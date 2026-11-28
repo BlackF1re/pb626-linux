@@ -71,7 +71,7 @@ jobs:
             test -s /tmp/pb626-test-themes/PB626-$size/matchbox/close.png
             test -s /tmp/pb626-test-themes/PB626-$size/matchbox/menu.png
           done
-          python3 -m py_compile BT0-uncaged/prepare-source-resume.py BT0-uncaged/prepare-source-hook.py
+          python3 -m py_compile BT0-uncaged/prepare-source-resume.py BT0-uncaged/prepare-source-hook.py BT0-uncaged/read-resume-diagnostic.py
           gcc -O2 -Wall -Wextra -Werror diagnostics/pb626-diag-clock.c -o /tmp/pb626-diag-clock
           /tmp/pb626-diag-clock resolution
           /tmp/pb626-diag-clock stamp
@@ -158,6 +158,7 @@ jobs:
           /tmp/test-led-morse
           cc -std=c99 -O2 -Wall -Wextra -Werror BT0-uncaged/test-resume-contract.c -o /tmp/test-resume-contract
           /tmp/test-resume-contract
+          python3 tests/test-resume-diagnostic.py
           cc -std=c99 -O2 -Wall -Wextra -Werror -I BT0-uncaged/test-stubs -I BT0-uncaged BT0-uncaged/test-led-runtime.c -o /tmp/test-led-runtime
           /tmp/test-led-runtime
           python3 -m py_compile BT0-uncaged/prepare-source-led.py
