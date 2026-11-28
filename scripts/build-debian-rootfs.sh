@@ -85,6 +85,7 @@ sudo install -D -m 755 boot/pb626-native-desktop "$pkg/usr/sbin/pb626-native-des
 sudo install -D -m 755 boot/native/pb626-usb "$pkg/usr/libexec/pb626-usb"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
 sudo install -D -m 755 diagnostics/pb626-diagnostics "$pkg/usr/sbin/pb626-diagnostics"
+sudo install -D -m 755 BT0-uncaged/read-resume-diagnostic.py "$pkg/usr/sbin/pb626-resume-status"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution
