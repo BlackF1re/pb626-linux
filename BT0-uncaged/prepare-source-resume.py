@@ -76,6 +76,31 @@ change("unsigned long dramc_init(struct dram_para *para)\n{", r'''
 #define PB626_WDOG_CTL ((void *)0x01c20c90U)
 #define PB626_WDOG_MODE ((void *)0x01c20c94U)
 #define PB626_SUSP_MAGIC 0x53555350U
+#define PB626_RESUME_DIAG_TAG 0x50425200U
+
+enum pb626_resume_diag_code {
+	PB626_DIAG_MAGIC_SEEN = 1,
+	PB626_DIAG_BAD_SPL_HEADER = 2,
+	PB626_DIAG_BAD_RESUME_ADDRESS = 3,
+	PB626_DIAG_BAD_DRAM_GEOMETRY = 4,
+	PB626_DIAG_BAD_ZQ = 5,
+	PB626_DIAG_BAD_METADATA = 6,
+	PB626_DIAG_BAD_DCR_MODE = 7,
+	PB626_DIAG_PAD_NOT_RETAINED = 8,
+	PB626_DIAG_PAD_RETAINED = 9,
+	PB626_DIAG_DRAM_RESTORE_STARTED = 10,
+	PB626_DIAG_DRAM_RESTORE_FAILED = 11,
+	PB626_DIAG_DRAM_RESTORE_OK = 12,
+	PB626_DIAG_CPU_STATE_INVALID = 13,
+	PB626_DIAG_HANDOFF_ATTEMPTED = 14,
+	PB626_DIAG_HANDOFF_RETURNED = 15,
+};
+
+static void pb626_resume_diag(unsigned int code)
+{
+	writel(PB626_RESUME_DIAG_TAG | (code & 0xffU), PB626_RTC_GP(4));
+	asm volatile("dsb sy" ::: "memory");
+}
 
 static void pb626_resume_watchdog(void)
 {
@@ -97,6 +122,9 @@ static void pb626_try_resume(struct dram_para *para)
 
 	if (readl(PB626_RTC_GP(2)) != PB626_SUSP_MAGIC)
 		return;
+
+	/* GP4 is diagnostic-only; GP0..GP3 remain the Linux handoff ABI. */
+	pb626_resume_diag(PB626_DIAG_MAGIC_SEEN);
 	addr = readl(PB626_RTC_GP(1));
 	zq = readl(PB626_RTC_GP(0));
 	dcr = readl(PB626_RTC_GP(3)) & ~(0x1fU << 27);
@@ -105,43 +133,69 @@ static void pb626_try_resume(struct dram_para *para)
 	writel(0, PB626_RTC_GP(2));
 	asm volatile("dsb sy" ::: "memory");
 
-	/* eGON.FEL is an explicit RAM rescue upload. Never jump into a
-	 * retained OS image during FEL. The earlier Menu hook has priority. */
+	/* Menu/FEL has already had priority in the reset hook. */
 	if (readl((void *)4) != 0x4e4f4765U ||
-	    readl((void *)8) != 0x3054422eU)
+	    readl((void *)8) != 0x3054422eU) {
+		pb626_resume_diag(PB626_DIAG_BAD_SPL_HEADER);
 		return;
-	if (!pb626_resume_metadata_valid(addr, dcr, zq))
+	}
+	if (addr < 0x40008000U || addr >= 0x50000000U || (addr & 3U)) {
+		pb626_resume_diag(PB626_DIAG_BAD_RESUME_ADDRESS);
 		return;
-	/* Validate the exact observed geometry and the pinned helper's
-	 * command/mode bits before touching the DRAM clock or pads. */
+	}
+	if ((dcr & PB626_DRAM_GEOMETRY_MASK) != PB626_DRAM_GEOMETRY) {
+		pb626_resume_diag(PB626_DIAG_BAD_DRAM_GEOMETRY);
+		return;
+	}
+	if (zq > 0xfffffU) {
+		pb626_resume_diag(PB626_DIAG_BAD_ZQ);
+		return;
+	}
+	if (!pb626_resume_metadata_valid(addr, dcr, zq)) {
+		pb626_resume_diag(PB626_DIAG_BAD_METADATA);
+		return;
+	}
+
+	/* Validate the exact observed geometry before touching DRAM state. */
 	if (dcr != (DRAM_DCR_TYPE_DDR3 |
 		    DRAM_DCR_IO_WIDTH(PB626_DRAM_IO_WIDTH >> 3) |
 		    DRAM_DCR_CHIP_DENSITY(3) |
 		    DRAM_DCR_BUS_WIDTH((PB626_DRAM_BUS_WIDTH >> 3) - 1) |
 		    DRAM_DCR_CMD_RANK_ALL |
-		    DRAM_DCR_MODE(DRAM_DCR_MODE_INTERLEAVE)))
+		    DRAM_DCR_MODE(DRAM_DCR_MODE_INTERLEAVE))) {
+		pb626_resume_diag(PB626_DIAG_BAD_DCR_MODE);
 		return;
+	}
 
 	/* Arm before clock setup: retained-state recovery must never hang
 	 * without the cold-reset escape. Linux stops it on successful resume. */
 	pb626_resume_watchdog();
 	mctl_setup_dram_clock(para->clock, para->mbus_clock);
-	if (!(readl(&dram->ppwrsctl) & 1)) {
+	if (!(readl(&dram->ppwrsctl) & 1U)) {
+		pb626_resume_diag(PB626_DIAG_PAD_NOT_RETAINED);
 		writel(0, PB626_WDOG_MODE);
 		return;
 	}
+	pb626_resume_diag(PB626_DIAG_PAD_RETAINED);
 
 	/* No relocation or RAM size probing after this point. */
 	para->io_width = PB626_DRAM_IO_WIDTH;
 	para->bus_width = PB626_DRAM_BUS_WIDTH;
 	para->density = PB626_DRAM_DENSITY;
-	if (dramc_init_helper(para, true, dcr, zq) != PB626_DRAM_BYTES)
+	pb626_resume_diag(PB626_DIAG_DRAM_RESTORE_STARTED);
+	if (dramc_init_helper(para, true, dcr, zq) != PB626_DRAM_BYTES) {
+		pb626_resume_diag(PB626_DIAG_DRAM_RESTORE_FAILED);
 		pb626_resume_failed(PB626_ERR_RESUME_DRAM);
+	}
+	pb626_resume_diag(PB626_DIAG_DRAM_RESTORE_OK);
 
 	asm volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
-	if (sctlr & 5)
+	if (sctlr & 5U) {
+		pb626_resume_diag(PB626_DIAG_CPU_STATE_INVALID);
 		pb626_resume_failed(PB626_ERR_RESUME_CPU_STATE);
+	}
 	sctlr &= ~0x1800U;
+	pb626_resume_diag(PB626_DIAG_HANDOFF_ATTEMPTED);
 	asm volatile("cpsid if\n"
 		     "mcr p15, 0, %0, c1, c0, 0\n"
 		     "mov r0, #0\n"
@@ -150,6 +204,7 @@ static void pb626_try_resume(struct dram_para *para)
 		     "dsb sy\nisb sy\n"
 		     "bx %1\n"
 		     : : "r"(sctlr), "r"(addr) : "r0", "memory");
+	pb626_resume_diag(PB626_DIAG_HANDOFF_RETURNED);
 	pb626_resume_failed(PB626_ERR_RESUME_CPU_STATE);
 }
 
