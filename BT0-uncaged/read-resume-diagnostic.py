@@ -32,6 +32,12 @@ CODES = {
     15: "cpu_resume unexpectedly returned to SPL",
 }
 
+def decode(value):
+    if value & 0xffffff00 != TAG:
+        return None, None
+    code = value & 0xff
+    return code, CODES.get(code, "unknown diagnostic code")
+
 def main():
     if os.geteuid() != 0:
         raise SystemExit("Run as root to read /dev/mem")
@@ -44,12 +50,11 @@ def main():
         os.close(fd)
 
     print("RTC GP4: 0x%08x" % value)
-    if value & 0xffffff00 != TAG:
+    code, description = decode(value)
+    if code is None:
         print("No PB626 resume diagnostic marker is present.")
         return 1
-    code = value & 0xff
-    print("Resume diagnostic %d: %s" %
-          (code, CODES.get(code, "unknown diagnostic code")))
+    print("Resume diagnostic %d: %s" % (code, description))
     return 0
 
 if __name__ == "__main__":
