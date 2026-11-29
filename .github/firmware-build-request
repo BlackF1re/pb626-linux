@@ -1,1 +1,1 @@
-Build current branch with USB gadget re-enumeration across s2idle.
+Build firmware with PCF8563 RTC wake and unattended suspend qualification.
