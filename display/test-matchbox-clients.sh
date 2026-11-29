@@ -30,6 +30,8 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1
 done
 xwininfo -root -tree | grep -F '"Keyboard"'
+timeout 5s "$keyboard_dir/matchbox-keyboard"
+test "$(xwininfo -root -tree | grep -Fc '"Keyboard"')" = 1
 kill "$kb"
 wait "$kb" || :
 kb=

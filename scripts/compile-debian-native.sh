@@ -10,7 +10,7 @@ in_build() { sudo chroot "$build" "$@"; }
 sudo install -d "$build/tmp/pb626-build"
 sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-sleep.h,pb626-ddx-fb.h,pb626-x11-epd.c,pb626-taskbar.c,test-pb626-taskbar.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
 sudo cp -a "$kernel/uapi" "$build/tmp/pb626-build/uapi"
-sudo install -m 644 boot/debian/pb626-charge.c display/keyboard-us.xml display/test-matchbox-clients.sh "$build/tmp/pb626-build/"
+sudo install -m 644 boot/debian/pb626-charge.c display/keyboard-us.xml display/test-matchbox-clients.sh display/prepare-keyboard-singleton.py "$build/tmp/pb626-build/"
 sudo install -m 644 display/{matchbox-keyboard-eink.patch,matchbox-panel-power-supply.patch,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
 
 fetch_source() {
@@ -90,6 +90,7 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   export LDFLAGS="${ldflags[*]} -Wl,-z,max-page-size=4096"
   cd matchbox-keyboard
   patch -p1 < ../matchbox-keyboard-eink.patch
+  python3 ../prepare-keyboard-singleton.py .
   autoreconf -fi
   ./configure --prefix=/usr --sysconfdir=/etc --disable-shared --enable-static
   make -j2

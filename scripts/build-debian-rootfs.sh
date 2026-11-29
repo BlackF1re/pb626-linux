@@ -76,6 +76,7 @@ sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/COPYING" "$pkg/usr
 sudo install -m 755 "$built/keyboard-install/usr/bin/matchbox-keyboard" \
   "$built/panel-install/usr/bin/matchbox-panel" \
   "$built/panel-install/usr/bin/mb-applet-battery" "$pkg/usr/libexec/pb626/bin/"
+sudo ln -s /usr/libexec/pb626/bin/matchbox-keyboard "$pkg/usr/bin/matchbox-keyboard"
 # Keep the exact patched client binaries in a private PATH; Debian owns its
 # normal Matchbox packages, data, libraries and unaffected applets.
 sudo cp -a boot/debian/rootfs/usr/. "$pkg/usr/"
@@ -133,6 +134,24 @@ Description: PocketBook 626 native E Ink desktop and hardware integration
  Includes the scanout worker, X11 bridge, patched Matchbox clients and
  board-specific systemd services. Uses the paired PB626 kernel and DTB.
 CONTROL
+# Divert just the distribution executable; retain package data and upgrades.
+sudo tee "$pkg/DEBIAN/preinst" >/dev/null <<'PREINST'
+#!/bin/sh
+set -e
+case "$1" in install|upgrade)
+    dpkg-divert --package pb626-runtime --add --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
+    ;;
+esac
+PREINST
+sudo tee "$pkg/DEBIAN/postrm" >/dev/null <<'POSTRM'
+#!/bin/sh
+set -e
+case "$1" in remove|purge|abort-install)
+    dpkg-divert --package pb626-runtime --remove --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
+    ;;
+esac
+POSTRM
+sudo chmod 755 "$pkg/DEBIAN/preinst" "$pkg/DEBIAN/postrm"
 (cd "$pkg" && sudo find etc -type f -printf '/%p\n' | LC_ALL=C sort) | sudo tee "$pkg/DEBIAN/conffiles" >/dev/null
 sudo install -d "$pkg/usr/share/doc/pb626-runtime"
 sudo install -m 644 LICENSE "$pkg/usr/share/doc/pb626-runtime/copyright"
