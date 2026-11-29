@@ -1,0 +1,88 @@
+diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
+index afeedb6..14c8f89 100644
+--- a/drivers/phy/allwinner/phy-sun4i-usb.c
++++ b/drivers/phy/allwinner/phy-sun4i-usb.c
+@@ -26,6 +26,7 @@
+ #include <linux/phy/phy.h>
+ #include <linux/phy/phy-sun4i-usb.h>
+ #include <linux/platform_device.h>
++#include <linux/pm.h>
+ #include <linux/power_supply.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/reset.h>
+@@ -62,6 +63,9 @@
+ #define ISCR_FORCE_VBUS_MASK	(3 << 12)
+ #define ISCR_FORCE_VBUS_LOW	(2 << 12)
+ #define ISCR_FORCE_VBUS_HIGH	(3 << 12)
++#define ISCR_WAKE_STATUS		GENMASK(6, 4)
++#define ISCR_PHY0_CONTEXT		(ISCR_ID_PULLUP_EN | ISCR_DPDM_PULLUP_EN | \
++					 ISCR_FORCE_ID_MASK | ISCR_FORCE_VBUS_MASK)
+ 
+ /* Common Control Bits for Both PHYs */
+ #define PHY_PLL_BW			0x03
+@@ -129,6 +133,8 @@ struct sun4i_usb_phy_data {
+ 	/* phy0 / otg related variables */
+ 	struct extcon_dev *extcon;
+ 	bool phy0_init;
++	bool iscr_saved;
++	u32 iscr_context;
+ 	struct gpio_desc *id_det_gpio;
+ 	struct gpio_desc *vbus_det_gpio;
+ 	struct power_supply *vbus_power_supply;
+@@ -1121,12 +1127,56 @@ static const struct of_device_id sun4i_usb_phy_of_match[] = {
+ };
+ MODULE_DEVICE_TABLE(of, sun4i_usb_phy_of_match);
+ 
++static int sun4i_usb_phy_suspend_noirq(struct device *dev)
++{
++	struct sun4i_usb_phy_data *data = dev_get_drvdata(dev);
++
++	if (data->cfg != &sun5i_a13_cfg || !data->phy0_init ||
++	    data->dr_mode != USB_DR_MODE_PERIPHERAL ||
++	    sun4i_usb_phy0_have_vbus_det(data))
++		return 0;
++
++	data->iscr_context = readl(data->base + REG_ISCR) & ISCR_PHY0_CONTEXT;
++	data->iscr_saved = true;
++
++	return 0;
++}
++
++static int sun4i_usb_phy_resume_noirq(struct device *dev)
++{
++	struct sun4i_usb_phy_data *data = dev_get_drvdata(dev);
++	u32 iscr;
++
++	if (!data->iscr_saved)
++		return 0;
++
++	data->iscr_saved = false;
++
++	/*
++	 * The A13 can lose ISCR across suspend-to-RAM. Cable detection
++	 * keeps its cached ID and VBUS values, so it will not replay them.
++	 * Restore the PHY before MUSB restores its soft-connect bit.
++	 */
++	iscr = readl(data->base + REG_ISCR);
++	if ((iscr & ISCR_PHY0_CONTEXT) != data->iscr_context) {
++		/* Leave any write-one-to-clear wake status bits pending. */
++		iscr &= ~(ISCR_PHY0_CONTEXT | ISCR_WAKE_STATUS);
++		writel(iscr | data->iscr_context, data->base + REG_ISCR);
++	}
++
++	return 0;
++}
++
++static DEFINE_NOIRQ_DEV_PM_OPS(sun4i_usb_phy_pm_ops, sun4i_usb_phy_suspend_noirq,
++			      sun4i_usb_phy_resume_noirq);
++
+ static struct platform_driver sun4i_usb_phy_driver = {
+ 	.probe = sun4i_usb_phy_probe,
+ 	.remove = sun4i_usb_phy_remove,
+ 	.driver = {
+ 		.of_match_table= sun4i_usb_phy_of_match,
+ 		.name = "sun4i-usb-phy",
++		.pm = pm_sleep_ptr(&sun4i_usb_phy_pm_ops),
+ 	}
+ };
+ module_platform_driver(sun4i_usb_phy_driver);

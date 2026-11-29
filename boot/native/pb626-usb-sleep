@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+[ "${2:-}" = suspend ] || exit 0
+
+g=/sys/kernel/config/usb_gadget/pb626
+pending=/run/pb626-usb-sleep-udc
+
+case "${1:-}" in
+pre)
+    # systemd-sleep selects MemorySleepMode before running sleep hooks.
+    read -r modes </sys/power/mem_sleep
+    case " $modes " in
+        *" [s2idle] "*) ;;
+        *) exit 0 ;;
+    esac
+    [ -r "$g/UDC" ] && read -r udc <"$g/UDC" && [ -n "$udc" ] || exit 0
+    soft_connect=/sys/class/udc/$udc/soft_connect
+    [ -w "$soft_connect" ] || exit 0
+
+    # Stop the gadget before MUSB suspends so the host sees a clean detach.
+    # Keep the configfs binding and give the host time to notice the change.
+    printf '%s\n' "$udc" >"$pending"
+    if ! printf 'disconnect\n' >"$soft_connect"; then
+        rm -f "$pending"
+        exit 1
+    fi
+    sleep 1
+    ;;
+post)
+    [ -f "$pending" ] || exit 0
+    read -r udc <"$pending"
+    sleep 1
+    if [ -r "$g/UDC" ] && read -r current <"$g/UDC" && [ "$udc" = "$current" ]; then
+        printf 'connect\n' >"/sys/class/udc/$udc/soft_connect"
+    fi
+    rm -f "$pending"
+    ;;
+esac
