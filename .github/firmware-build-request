@@ -1,3 +1,2 @@
-Full firmware: SPL compiler fix, keyboard singleton, RTC ABI, USB tethering and conservative cleanup.
-Build the current branch with all required checks, not a partial rerun.
-Physical acceptance remains separate; no merge.
+Full firmware retry: repair USB tether shell syntax and remove duplicated script tail.
+Build current branch; physical qualification remains separate.
