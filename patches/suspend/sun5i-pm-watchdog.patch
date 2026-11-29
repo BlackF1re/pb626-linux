@@ -33,10 +33,24 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +			      u32 axp_val, void __iomem *timer);
  extern u32 sun5i_standby_blob_sz;
  
-@@ -381,5 +388,14 @@
+@@ -381,5 +388,32 @@
  static int sun5i_pm_finish(unsigned long arg)
  {
 -	/* mark the resume image as armed */
++	/* A13 does not document the A10-style RTC GP registers. Never
++	 * enter SRAM or cut the rails unless the handoff survives readback.
++	 * This does not prove retention across loss of SoC power.
++	 */
++	if (readl(pm.timer + SUN5I_STANDBY_GP_ZQ) !=
++	    (readl(pm.dramc + SUN5I_DRAMC_SDR_ZQSR) & 0xfffff) ||
++	    readl(pm.timer + SUN5I_STANDBY_GP_RESUME) !=
++	    virt_to_phys(cpu_resume) ||
++	    readl(pm.timer + SUN5I_STANDBY_GP_DCR) !=
++	    readl(pm.dramc + SUN5I_DRAMC_SDR_DCR)) {
++		pr_err("sun5i-pm: resume metadata readback failed; refusing rail cut\n");
++		return 1;
++	}
++
 +	/* The SoC watchdog provides a cold-reset escape if the SRAM code
 +	 * cannot restore DRAM or the PMIC acknowledges but never cuts power.
 +	 * The caller refused an already running watchdog.
@@ -48,15 +62,19 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +
 +	/* mark the resume image as armed */
  	writel(SUN5I_STANDBY_MAGIC, pm.timer + SUN5I_STANDBY_GP_MAGIC);
++	if (readl(pm.timer + SUN5I_STANDBY_GP_MAGIC) != SUN5I_STANDBY_MAGIC) {
++		pr_err("sun5i-pm: resume magic readback failed; refusing rail cut\n");
++		return 1;
++	}
  
-@@ -387,5 +403,5 @@
+@@ -387,5 +421,5 @@
  
  	/* never returns unless the PMIC write failed */
 -	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val);
 +	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
  }
  
-@@ -394,6 +410,9 @@
+@@ -394,6 +428,9 @@
  	int ret;
  
 -	if (state != PM_SUSPEND_MEM)
@@ -68,7 +86,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	pm.watchdog_armed = false;
  
  	save_regs(pm.ccu, pm.ccu_save, SUN5I_CCU_WORDS);
-@@ -433,8 +452,6 @@
+@@ -433,8 +470,6 @@
  
  	if (!ret) {
 -		/* stop the rescue watchdog armed by the SPL */
@@ -79,7 +97,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +		sun5i_ccu_restore();
  		restore_regs(pm.sramc, pm.sramc_save, SUN5I_SRAMC_WORDS);
  		restore_regs(pm.intc, pm.intc_save, SUN5I_INTC_WORDS);
-@@ -446,9 +463,13 @@
+@@ -446,9 +481,13 @@
  	} else {
  		pr_err("sun5i-pm: power-down failed, suspend aborted\n");
 -		sun5i_axp_abort();
