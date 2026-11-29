@@ -108,11 +108,24 @@ event generate $single <ButtonRelease-1> -x 10 -y 10
 update
 if {![winfo exists .picker]} {error "Choice picker vanished on release"}
 set choices .picker.body.list
+if {[winfo exists .picker.body.scroll] || [$choices yview] ne {0.0 1.0}} {
+    error "Power choices should all be visible without a scrollbar"
+}
 lassign [$choices bbox 1] x y width height
 event generate $choices <ButtonPress-1> -x [expr {$x+5}] -y [expr {$y+5}]
 event generate $choices <ButtonRelease-1> -x [expr {$x+5}] -y [expr {$y+5}]
 update
 if {$::lastSave ne {power-gestures s2idle light 450}} {error "Power gesture did not autosave"}
+set manyChoices {}
+for {set i 0} {$i < 80} {incr i} {lappend manyChoices "Choice $i"}
+set ::choiceTest [lindex $manyChoices end]
+choiceDialog . "Long list" ::choiceTest $manyChoices ""
+update
+if {![winfo ismapped .picker.body.scroll] || [winfo height .picker] > [winfo vrootheight .]-64} {
+    error "Long choice list should fit the screen and retain scrolling"
+}
+if {[lindex [.picker.body.list yview] 1] < 0.99} {error "Current choice is hidden"}
+destroy .picker
 if {$::idleEnabled(blank) || $::idleMinutes(blank) != 6} {error "Disabled stage lost its time"}
 .tabs.power.canvas.body.blank.enabled invoke
 if {$::lastSave ne {idle-policy 40 2 6 10 0 120 2 6 10 30 120}} {error "Idle stage did not autosave"}
@@ -146,6 +159,7 @@ timezoneDialog
 set ::zoneFilter Berlin
 timezoneFilter
 if {[.timezone.list size] != 1 || [.timezone.list get 0] ne "Europe/Berlin"} {error "Timezone filtering failed"}
+if {[winfo manager .timezone.results.scroll] ne ""} {error "Filtered time zones should fit without scrolling"}
 destroy .timezone
 destroy .
 exit 0

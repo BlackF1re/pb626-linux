@@ -34,6 +34,9 @@ if entry not in make_text:
 # failure is still known, rather than collapsing every error into hang().
 spl = tree / "common/spl/spl.c"
 change(spl, "#include <spl.h>", "#include <spl.h>\n#include <pb626-led.h>")
+# sunxi board_init_f already starts timer0 before the LED. Keep that
+# counter running through board_init_r while a pulse is still in progress.
+change(spl, "\ttimer_init();\n#endif", "\tif (!pb626_led_boot_pending())\n\t\ttimer_init();\n#endif")
 change(spl,
        'puts("SPL: Image data CRC check failed!\\n");\n\t\t\tret = -EINVAL;',
        'puts("SPL: Image data CRC check failed!\\n");\n'

@@ -14,6 +14,7 @@ void pb626_led_error(unsigned int code) __attribute__((noreturn));
  * any missing edges (at most 400 ms); FEL and resume do not wait. */
 void pb626_led_boot_start(unsigned int count);
 void pb626_led_boot_tick(unsigned int count);
+int pb626_led_boot_pending(void);
 
 /* Strong SPL hook: leave the active-low PE8 LED on for kernel takeover. */
 void spl_board_prepare_for_boot(void);

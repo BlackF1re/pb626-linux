@@ -69,10 +69,13 @@ static void reset_model(void)
 static void test_startup_handoff(void)
 {
 	reset_model();
+	assert(!pb626_led_boot_pending());
 	spl_board_prepare_for_boot();
 	assert(writes == 0 && delays == 0);
 	pb626_led_boot_start(clock_count);
+	assert(pb626_led_boot_pending());
 	spl_board_prepare_for_boot();
+	assert(!pb626_led_boot_pending());
 	assert(writes == 5 && delays == 4);
 	for (unsigned i = 0; i < 5; ++i)
 		assert(on[i] == !(i & 1));
@@ -90,11 +93,13 @@ static void test_startup_timing(void)
 	pb626_led_boot_start(origin);
 	assert(gate == 0x30U && writes == 1 && on[0] == 1);
 	for (unsigned i = 0; i < 4; ++i) {
+		assert(pb626_led_boot_pending());
 		pb626_led_boot_tick(origin + (i+1) * 2400000U - 1);
 		assert(writes == i + 1);
 		pb626_led_boot_tick(origin + (i+1) * 2400000U);
 		assert(writes == i + 2 && on[i+1] == (int)(i & 1));
 	}
+	assert(!pb626_led_boot_pending());
 	spl_board_prepare_for_boot();
 	assert(writes == 5 && delays == 0);
 	assert((cfg1 & ~0xfU) == (0xffffffffU & ~0xfU));
@@ -116,18 +121,24 @@ static void test_startup_timing(void)
 	reset_model();
 	magic2 = 0x4c45462eU;
 	pb626_led_boot_start(0);
+	assert(!pb626_led_boot_pending());
 	spl_board_prepare_for_boot();
 	assert(writes == 0 && delays == 0 && gate == 0x10U);
+}
+
+static void record_error_cycle(unsigned code, unsigned period)
+{
+	reset_model();
+	target = period;
+	if (!setjmp(escape))
+		pb626_led_error(code);
 }
 
 static void test_error_cycle(unsigned code)
 {
 	unsigned expected_code = (code < 1 || code > 13) ? PB626_ERR_DRAM_INIT : code;
 	unsigned period = expected_code < 10 ? 10 : 20;
-	reset_model();
-	target = period;
-	if (!setjmp(escape))
-		pb626_led_error(code);
+	record_error_cycle(code, period);
 	assert(writes == period && delays == period);
 	assert((cfg1 & 0xfU) == 1U);
 	for (unsigned phase = 0; phase < period; ++phase) {

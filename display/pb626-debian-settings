@@ -87,34 +87,50 @@ proc choiceDialog {owner caption variable choices command} {
     if {$parent eq "."} {set d .picker}
     if {[winfo exists $d]} {raise $d; return}
     toplevel $d
+    wm withdraw $d
     wm title $d $caption
     wm transient $d $parent
     label $d.title -text $caption -font {{Liberation Sans} 19 bold} -anchor w
     pack $d.title -fill x -padx 18 -pady 14
     frame $d.body
-    listbox $d.body.list -font {{Liberation Sans} 20} -height [expr {min(7,[llength $choices])}] \
-        -width 19 -exportselection 0 -relief flat -borderwidth 0 -yscrollcommand [list $d.body.scroll set]
-    scrollbar $d.body.scroll -width 28 -command [list $d.body.list yview]
+    listbox $d.body.list -font {{Liberation Sans} 20} -height 1 \
+        -width 19 -exportselection 0 -relief flat -borderwidth 0
     set list $d.body.list
     $list insert end {*}$choices
-    set row [lsearch -exact $choices [set $variable]]
-    if {$row >= 0} {$list selection set $row; $list see $row}
-    pack $d.body.scroll -side right -fill y
     pack $list -side left -fill both -expand 1
     pack $d.body -fill both -expand 1 -padx 18
     button $d.cancel -text "Cancel" -command [list destroy $d]
     pack $d.cancel -fill x -padx 18 -pady 14
-    bind $list <ButtonPress-1> {set ::choiceStartY %Y; set ::choiceScrollY %Y}
-    bind $list <B1-Motion> {
-        set rows [expr {int(($::choiceScrollY - %Y) / 30.0)}]
-        if {$rows} {%W yview scroll $rows units; incr ::choiceScrollY [expr {-30*$rows}]}
-        break
+    update idletasks
+    set oneRow [winfo reqheight $list]
+    set heightBudget [expr {[winfo vrootheight $parent] - 64 - [winfo reqheight $d]}]
+    $list configure -height 2
+    update idletasks
+    set rowHeight [expr {max(1, [winfo reqheight $list] - $oneRow)}]
+    set visibleRows [expr {min([llength $choices], 1 + max(0, $heightBudget) / $rowHeight)}]
+    $list configure -height $visibleRows
+    if {$visibleRows < [llength $choices]} {
+        scrollbar $d.body.scroll -width 28 -command [list $list yview]
+        $list configure -yscrollcommand [list $d.body.scroll set]
+        pack $d.body.scroll -side right -fill y -before $list
+        bind $list <B1-Motion> "[list choiceDrag $list %Y $rowHeight]; break"
     }
+    set row [lsearch -exact $choices [set $variable]]
+    if {$row >= 0} {$list selection set $row; $list see $row}
+    bind $list <ButtonPress-1> {set ::choiceStartY %Y; set ::choiceScrollY %Y}
     bind $list <ButtonRelease-1> "[list choiceRelease $d $list $variable $choices $command %y %Y]; break"
     bind $list <Return> "[list choiceKeyboard $d $list $variable $choices $command]; break"
     bind $d <Escape> [list destroy $d]
+    wm deiconify $d
     grab $d
     focus $list
+}
+proc choiceDrag {list rootY rowHeight} {
+    set rows [expr {int(($::choiceScrollY - $rootY) / double($rowHeight))}]
+    if {$rows} {
+        $list yview scroll $rows units
+        incr ::choiceScrollY [expr {-$rowHeight*$rows}]
+    }
 }
 proc choiceKeyboard {dialog list variable choices command} {
     set row [lindex [$list curselection] 0]
@@ -510,6 +526,11 @@ proc timezoneFilter {} {
             .timezone.list insert end $z
         }
     }
+    if {[.timezone.list size] > [.timezone.list cget -height]} {
+        pack .timezone.results.scroll -side right -fill y -before .timezone.list
+    } else {
+        pack forget .timezone.results.scroll
+    }
 }
 proc timezoneSave {} {
     set chosen [.timezone.list curselection]
@@ -539,7 +560,6 @@ proc timezoneDialog {} {
     listbox .timezone.list -height 8 -exportselection 0 -yscrollcommand {.timezone.results.scroll set}
     # Keep the list a child of the dialog for simple testable bindings.
     scrollbar .timezone.results.scroll -width 32 -command {.timezone.list yview}
-    pack .timezone.results.scroll -side right -fill y
     pack .timezone.list -in .timezone.results -side left -fill both -expand 1
     label .timezone.message -textvariable ::zoneMessage -anchor w
     button .timezone.save -text "Save time zone" -command timezoneSave

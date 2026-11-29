@@ -74,6 +74,11 @@ void pb626_led_boot_tick(unsigned int count)
 	pb626_led_drive(!(boot_phase & 1));
 }
 
+int pb626_led_boot_pending(void)
+{
+	return boot_phase < 4;
+}
+
 void spl_board_prepare_for_boot(void)
 {
 	unsigned int i;

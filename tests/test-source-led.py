@@ -23,6 +23,12 @@ void board_init_f(ulong dummy)
 }
 ''',
         "common/spl/spl.c": r'''#include <spl.h>
+void board_init_r(void)
+{
+#if !defined(CONFIG_PPC) && !defined(CONFIG_ARCH_MX6)
+	timer_init();
+#endif
+}
 void crc(void)
 {
 		if (dcrc != spl_image->dcrc) {
@@ -123,6 +129,7 @@ void sunxi_board_init(void)
     assert "pb626-led.o" in (tree / "arch/arm/mach-sunxi/Makefile").read_text()
     assert "PB626_ERR_PAYLOAD_CRC" in (tree / "common/spl/spl.c").read_text()
     assert "PB626_ERR_MMC_FIND" in (tree / "common/spl/spl.c").read_text()
+    assert "if (!pb626_led_boot_pending())\n\t\ttimer_init();" in (tree / "common/spl/spl.c").read_text()
     mmc = (tree / "common/spl/spl_mmc.c").read_text()
     for code in ("MMC_FIND", "MMC_INIT", "HEADER_READ", "HEADER_CRC",
                  "PAYLOAD_READ"):
