@@ -58,7 +58,7 @@ else
     bash scripts/compile-debian-native.sh "$build" "$kernel" "$work"
     mkdir -p "$compiled_cache"
     sudo tar --numeric-owner -C "$build/tmp/pb626-build" -czf "$compiled_cache/compiled.tar.gz" \
-        pb626-epd pb626-x11-epd pb626-charge pb626-taskbar \
+        pb626-epd pb626-x11-epd pb626-charge pb626-charge-init pb626-charge-epd pb626-taskbar \
         xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so \
         xserver-xorg-video-dummy-0.4.0/debian/copyright \
         xserver-xorg-video-dummy-0.4.0/COPYING \
@@ -338,7 +338,24 @@ bash "$repo/scripts/build-direct-image.sh" "$root" "$out"
 sudo install -m 644 "$work/pb626-runtime.deb" "$out/pb626-runtime_armhf.deb"
 cp "$kernel/pb626-megi-zImage" "$out/pb626-native-zImage"
 cp "$kernel/"{pb626-elan-emmc-native.dtb,KERNELRELEASE,KERNEL-SOURCE.txt,pb626-megi.config} "$out/"
-python3 BT0-uncaged/pack-kernel.py "$out/pb626-native-zImage" "$out/pb626-elan-emmc-native.dtb" "$out/raw-linux.img"
+/usr/bin/python3 boot/debian/charge-initramfs.py "$built/pb626-charge-init" "$built/pb626-charge-epd" \
+    /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf "$work/charge-initramfs"
+python3 BT0-uncaged/pack-kernel.py "$out/pb626-native-zImage" "$out/pb626-elan-emmc-native.dtb" \
+    "$out/raw-linux.img" --initrd "$work/charge-initramfs"
+python3 - "$out/raw-linux.img" <<'PY'
+import runpy
+import sys
+from pathlib import Path
+
+installer = runpy.run_path("scripts/installer/install-direct.py")
+raw = Path(sys.argv[1]).read_bytes()
+installer["validate_raw"](raw)
+slot = installer["WBF_SLOT"]
+assert raw.count(slot) == 1
+waveform = bytes([0xef]) * len(slot)
+personalized = installer["charge_waveform"](raw, waveform)
+assert len(personalized) == len(raw) and slot not in personalized and waveform in personalized
+PY
 # Optional native-only SD qualification image. Preserve the original DTB,
 # eMMC alias/root path and all independent FEL safety contracts.
 sd_dtb="$out/pb626-elan-emmc-native-sd.dtb"
@@ -356,7 +373,8 @@ test "$(fdtget -t u "$sd_dtb" "$sd_node" max-frequency)" = 12500000
 test "$(fdtget -t s "$sd_dtb" /soc/mmc@1c11000 status)" = okay
 fdtget "$sd_dtb" "$sd_node" cd-gpios >/dev/null
 fdtget "$sd_dtb" "$sd_node" vmmc-supply >/dev/null
-python3 BT0-uncaged/pack-kernel.py "$out/pb626-native-zImage" "$sd_dtb" "$out/pb626-raw-linux-sd.img"
+python3 BT0-uncaged/pack-kernel.py "$out/pb626-native-zImage" "$sd_dtb" \
+    "$out/pb626-raw-linux-sd.img" --initrd "$work/charge-initramfs"
 git rev-parse HEAD > "$out/BUILD-COMMIT"
 cp "$out/BUILD-COMMIT" "$out/CONTENT-BUILD-COMMIT"
 (cd "$out" && sha256sum pb626-* KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)

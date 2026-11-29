@@ -28,6 +28,10 @@ _start:
     ldr r1, =dtb_end
     ldr r2, =0x47000000
     bl copy_words
+    ldr r0, =initrd_start
+    ldr r1, =initrd_end
+    ldr r2, =0x45000000
+    bl copy_words
     dsb sy
     /* Cheap format checks, not a substitute for an integrity check. */
     ldr r0, =0x46000024
@@ -95,3 +99,7 @@ dtb_start:
     .incbin "board.dtb"
 .balign 4
 dtb_end:
+initrd_start:
+    .incbin "initrd.bin"
+.balign 4
+initrd_end:

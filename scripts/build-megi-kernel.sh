@@ -38,6 +38,7 @@ for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun
   git -C linux apply --check "$repo/patches/suspend/$patch.patch"
   git -C linux apply "$repo/patches/suspend/$patch.patch"
 done
+git -C linux apply "$repo/patches/pb626-charge-reboot.patch"
 cp BT0-uncaged/pb626-resume-contract.h linux/arch/arm/mach-sunxi/
 git -C linux diff --check
 ;;
@@ -72,6 +73,7 @@ echo 'Local patch: patches/a13-mbus-dma-devlink.patch' >> kernel-cache/KERNEL-SO
 echo 'Local patch: patches/sun5i-eink-runtime-pm.patch' >> kernel-cache/KERNEL-SOURCE.txt
 echo 'Local patch: patches/sun4i-lradc-system-pm.patch' >> kernel-cache/KERNEL-SOURCE.txt
 echo 'Local patch: patches/axp209-boot-source.patch' >> kernel-cache/KERNEL-SOURCE.txt
+echo 'Local patch: patches/pb626-charge-reboot.patch' >> kernel-cache/KERNEL-SOURCE.txt
 for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog sun5i-pm-axp-cache sun5i-pm-axp-diagnostic sun5i-usb-phy-restore pb626-pcf8563-irq pb626-axp209-rtc-wake; do
   echo "Local patch: patches/suspend/$patch.patch" >> kernel-cache/KERNEL-SOURCE.txt
 done

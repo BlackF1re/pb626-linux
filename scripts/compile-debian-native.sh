@@ -66,6 +66,10 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   # Charger-only UI spends most of its lifetime waiting for events.
   native_cc -Os -ffunction-sections -fdata-sections -Wl,--gc-sections pb626-charge.c -o pb626-charge
   ./pb626-charge --self-test
+  cc -O2 -Wall -Wextra -Werror -static -s pb626-charge.c -o pb626-charge-init
+  cc -O3 -Wall -Wextra -Werror -static -s -I uapi pb626-epd.c -o pb626-charge-epd
+  ./pb626-charge-init --self-test
+  test "$(./pb626-charge-epd --protocol)" = pb626-epd-shm-4
   strip pb626-charge
   test "$(./pb626-epd --protocol)" = pb626-epd-shm-4
   strip pb626-epd pb626-x11-epd

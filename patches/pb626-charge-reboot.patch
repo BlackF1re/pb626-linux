@@ -1,0 +1,72 @@
+diff --git a/drivers/mfd/axp20x-i2c.c b/drivers/mfd/axp20x-i2c.c
+index 94e160f..80d55f0 100644
+--- a/drivers/mfd/axp20x-i2c.c
++++ b/drivers/mfd/axp20x-i2c.c
+@@ -20,6 +20,7 @@
+ #include <linux/module.h>
+ #include <linux/mfd/axp20x.h>
+ #include <linux/of.h>
++#include <linux/reboot.h>
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
+ #include <linux/sysfs.h>
+@@ -87,6 +88,51 @@ static int pb626_enable_rtc_gpio2_irq(struct axp20x_dev *axp20x)
+ 	return ret;
+ }
+ 
++/* Cache byte 0 is also the SPL resume discriminator. A warm reboot uses
++ * a distinct magic and never takes place while a deep resume is armed.
++ */
++#define PB626_NORMAL_REBOOT 0x62
++
++struct pb626_reboot_marker {
++	struct axp20x_dev *axp;
++	struct notifier_block notifier;
++};
++
++static int pb626_mark_reboot(struct notifier_block *notifier,
++			    unsigned long action, void *data)
++{
++	struct pb626_reboot_marker *marker =
++		container_of(notifier, struct pb626_reboot_marker, notifier);
++
++	if (action == SYS_RESTART)
++		regmap_write(marker->axp->regmap, AXP20X_DATACACHE(0),
++			     PB626_NORMAL_REBOOT);
++	return NOTIFY_DONE;
++}
++
++static void pb626_init_reboot_marker(struct axp20x_dev *axp)
++{
++	struct pb626_reboot_marker *marker;
++	unsigned int value;
++
++	if (!of_property_read_bool(of_chosen, "pb626,early-charge"))
++		return;
++
++	if (!regmap_read(axp->regmap, AXP20X_DATACACHE(0), &value) &&
++	    value == PB626_NORMAL_REBOOT) {
++		axp->pb626_boot_source = 0;
++		regmap_write(axp->regmap, AXP20X_DATACACHE(0), 0);
++	}
++
++	marker = devm_kzalloc(axp->dev, sizeof(*marker), GFP_KERNEL);
++	if (!marker)
++		return;
++	marker->axp = axp;
++	marker->notifier.notifier_call = pb626_mark_reboot;
++	if (devm_register_reboot_notifier(axp->dev, &marker->notifier))
++		dev_warn(axp->dev, "warm reboot marker registration failed\n");
++}
++
+ static int axp20x_i2c_probe(struct i2c_client *i2c)
+ {
+ 	struct axp20x_dev *axp20x;
+@@ -140,6 +186,7 @@ static int axp20x_i2c_probe(struct i2c_client *i2c)
+ 			dev_warn(axp20x->dev, "RTC GPIO2 IRQ unavailable: %d\n", ret);
+ 	}
+ 	if (axp20x->variant == AXP209_ID) {
++		pb626_init_reboot_marker(axp20x);
+ 		ret = devm_device_add_group(axp20x->dev, &pb626_power_group);
+ 		if (ret)
+ 			dev_warn(axp20x->dev, "boot source attributes unavailable: %d\n", ret);

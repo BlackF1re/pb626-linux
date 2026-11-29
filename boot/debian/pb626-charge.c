@@ -17,6 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -173,7 +175,8 @@ static bool cmdline_normal(void)
 
 static int select_boot(void)
 {
-    bool force = cmdline_normal() || access(normal_marker, F_OK) == 0;
+    bool force = cmdline_normal() || access(normal_marker, F_OK) == 0 ||
+        access("/proc/device-tree/chosen/pb626,early-charge", F_OK) == 0;
     /* A normal, explicit reboot must not re-enter charge mode if the
      * PMIC retains its original startup-source bit across a warm reset. */
     if (access(next_boot, F_OK) == 0) {
@@ -277,7 +280,7 @@ static int render(int percent, bool full)
     return ret;
 }
 
-static int power_key(void)
+static int input_named(const char *expected)
 {
     glob_t g = {0};
     int found = -1;
@@ -287,11 +290,11 @@ static int power_key(void)
             if (fd < 0) continue;
             char name[128] = {0};
             if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 &&
-                !strcmp(name, "axp20x-pek") && found < 0) {
+                !strcmp(name, expected)) {
                 found = fd;
-            } else {
-                close(fd);
+                break;
             }
+            close(fd);
         }
     globfree(&g);
     return found;
@@ -388,7 +391,7 @@ static int run_charge(void)
 {
     if (access(charge_marker, F_OK) || access(normal_marker, F_OK) == 0)
         return -1;
-    int key = power_key(), events = uevents();
+    int key = input_named("axp20x-pek"), events = uevents();
     /* Do not strand the user in a target with no power-button path. */
     if (key < 0 || events < 0)
         return -1;
@@ -454,6 +457,335 @@ static int run_charge(void)
     }
 }
 
+enum { LIGHT_MS = 3000, EARLY_SAMPLE_MS = 2000, GLYPH_SIDE = 128, GLYPH_BYTES = 1 + 128 * 16 };
+static const char glyph_chars[] = "0123456789%-FUL";
+static uint8_t glyph_masks[sizeof(glyph_chars) - 1][GLYPH_BYTES];
+static const char frame_path[] = "/run/charge.pgm";
+static const char backlight[] = "/sys/class/backlight/backlight";
+
+static int write_setting(const char *path, const char *value)
+{
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    size_t count = strlen(value);
+    ssize_t written = write(fd, value, count);
+    close(fd);
+    return written == (ssize_t)count ? 0 : -1;
+}
+
+static void charge_light(bool on)
+{
+    char brightness[128], power[128];
+    snprintf(brightness, sizeof(brightness), "%s/brightness", backlight);
+    snprintf(power, sizeof(power), "%s/bl_power", backlight);
+    if (!on)
+        write_setting(power, "4\n");
+    if (!write_setting(brightness, on ? "1\n" : "0\n") && on)
+        write_setting(power, "0\n");
+}
+
+static void rounded_rect(int x, int y, int width, int height, int radius,
+                         int filled, uint8_t shade)
+{
+    for (int row = 0; row < height; row++) {
+        int edge = row < height / 2 ? row : height - 1 - row;
+        int inset = 0;
+        int dy = 2 * (radius - edge) - 1;
+        while (edge < radius && inset < radius) {
+            int dx = 2 * (radius - inset) - 1;
+            if (dx * dx + dy * dy <= 4 * radius * radius)
+                break;
+            inset++;
+        }
+        int end = filled < width - inset ? filled : width - inset;
+        if (end > inset)
+            rect(x + inset, y + row, end - inset, 1, shade);
+    }
+}
+
+static void early_image(int level, bool full)
+{
+    memset(image, 255, sizeof(image));
+    rounded_rect(628, 379, 37, 106, 13, 37, 0);
+    rounded_rect(93, 294, 544, 276, 39, 544, 0);
+    rounded_rect(110, 311, 510, 242, 24, 510, 255);
+    rounded_rect(115, 316, 500, 232, 20, level > 0 ? level * 5 : 0, 0);
+    char label[5];
+    if (full)
+        strcpy(label, "FULL");
+    else if (level < 0)
+        strcpy(label, "--%");
+    else
+        snprintf(label, sizeof(label), "%u%%", (unsigned)level % 101);
+    int width = 0;
+    for (const char *c = label; *c; c++)
+        width += glyph_masks[strchr(glyph_chars, *c) - glyph_chars][0];
+    int x = (W - width) / 2;
+    for (const char *c = label; *c; c++) {
+        const uint8_t *glyph = glyph_masks[strchr(glyph_chars, *c) - glyph_chars];
+        for (int row = 0; row < GLYPH_SIDE; row++)
+            for (int col = 0; col < GLYPH_SIDE; col++)
+                if (glyph[1 + row * 16 + col / 8] & (0x80 >> (col % 8)))
+                    image[(615 + row) * W + x + col] = 0;
+        x += glyph[0];
+    }
+}
+
+static pid_t early_draw(int level, bool full, bool clean)
+{
+    early_image(level, full);
+    FILE *frame = fopen(frame_path, "wbe");
+    if (!frame)
+        return -1;
+    bool ok = fprintf(frame, "P5\n%d %d\n255\n", W, H) > 0 &&
+        fwrite(image, 1, sizeof(image), frame) == sizeof(image);
+    if (fclose(frame) || !ok)
+        return -1;
+    pid_t child = fork();
+    if (child == 0) {
+        int nullfd = open("/dev/null", O_RDWR | O_CLOEXEC);
+        if (nullfd < 0)
+            _exit(1);
+        for (int fd = 0; fd <= 2; fd++)
+            if (dup2(nullfd, fd) < 0)
+                _exit(1);
+        setenv("PB626_EPD_RENDER", "indexed", 1);
+        execl("/epd", "/epd", "/default.wbf", clean ? "full" : "partial",
+              frame_path, (char *)NULL);
+        _exit(1);
+    }
+    return child;
+}
+
+static bool normal_key(unsigned int code)
+{
+    return code == KEY_LEFT || code == KEY_RIGHT || code == KEY_HOME ||
+           code == KEY_MENU || code == KEY_POWER;
+}
+
+static bool read_full(void)
+{
+    char status[24];
+    return !read_text("/sys/class/power_supply/axp20x-battery/status", status, sizeof(status)) &&
+        !strcmp(status, "Full");
+}
+
+/* The renderer is the only transient child. Input handling and the light
+ * deadline remain live while the panel is scanning. */
+static bool early_charge(void)
+{
+    FILE *font = fopen("/glyphs", "rbe");
+    if (!font)
+        return false;
+    size_t size = fread(glyph_masks, 1, sizeof(glyph_masks), font);
+    fclose(font);
+    if (size != sizeof(glyph_masks))
+        return false;
+    FILE *wbf = fopen("/default.wbf", "rbe");
+    if (!wbf)
+        return false;
+    uint8_t header[8];
+    size = fread(header, 1, sizeof(header), wbf);
+    fclose(wbf);
+    /* An unpersonalized image can still boot the ordinary system. */
+    if (size != sizeof(header) || !memcmp(header, "PB626_FA", sizeof(header)))
+        return false;
+
+    static const char *const inputs[] = {
+        "GPIO Keys", "1c22800.lradc", "axp20x-pek", "ELAN eKTF2227 Touchscreen"
+    };
+    struct pollfd p[] = {{-1, POLLIN, 0}, {-1, POLLIN, 0}, {-1, POLLIN, 0},
+                         {-1, POLLIN, 0}, {uevents(), POLLIN, 0}};
+    struct charge_state s = {.last = -2, .absent_since = -1};
+    pid_t drawing = 0;
+    int64_t light_deadline = 0, draw_deadline = 0;
+    int rendered = -2, desired = -1, target = -1, partial_updates = 0;
+    bool rendered_full = false, desired_full = false, target_full = false;
+    bool force_clean = true, pending_sample = true, quit = false, unplugged = false;
+    charge_light(false);
+    for (int attempt = 0; ; attempt++) {
+        for (size_t i = 0; i < sizeof(inputs) / sizeof(*inputs); i++)
+            if (p[i].fd < 0)
+                p[i].fd = input_named(inputs[i]);
+        if (p[0].fd >= 0 && p[1].fd >= 0 && p[3].fd >= 0 && !access("/dev/video0", F_OK))
+            break;
+        if (attempt == 20)
+            goto done;
+        struct timespec delay = {0, 100000000};
+        nanosleep(&delay, NULL);
+    }
+    while (!quit) {
+        int64_t now = now_ms();
+        if (light_deadline && now >= light_deadline) {
+            charge_light(false);
+            light_deadline = 0;
+        }
+        if (drawing > 0) {
+            int status;
+            pid_t ended = waitpid(drawing, &status, WNOHANG);
+            if (ended == drawing) {
+                drawing = 0;
+                if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+                    rendered = target;
+                    rendered_full = target_full;
+                    partial_updates = force_clean ? 0 : partial_updates + 1;
+                    force_clean = false;
+                } else if (force_clean) {
+                    break;
+                } else {
+                    force_clean = true;
+                }
+            } else if ((ended < 0 && errno != EINTR) || now >= draw_deadline) {
+                break;
+            }
+        }
+        if (pending_sample || now >= s.next) {
+            pending_sample = false;
+            int present = external_present();
+            int level = present == 1 ? capacity() : -1;
+            enum action act = sample(&s, now, present, level);
+            if (act == POWER_OFF) {
+                if (external_present() == 0) {
+                    unplugged = true;
+                    break;
+                }
+                s.absent_since = -1;
+                s.next = 0;
+            } else if (act == TELEMETRY_ERROR) {
+                break;
+            } else if (present == 1) {
+                s.next = now + EARLY_SAMPLE_MS;
+                desired_full = level >= 0 && read_full();
+                desired = desired_full ? 100 : level;
+            }
+        }
+        if (!drawing && s.absent_since < 0 && !s.failures &&
+            (force_clean || desired != rendered || desired_full != rendered_full)) {
+            target = desired;
+            target_full = desired_full;
+            force_clean = force_clean || partial_updates >= 9;
+            drawing = early_draw(target, target_full, force_clean);
+            if (drawing < 0)
+                break;
+            draw_deadline = now + 45000;
+        }
+        int64_t next = s.next;
+        if (light_deadline && light_deadline < next)
+            next = light_deadline;
+        if (drawing > 0 && now + 50 < next)
+            next = now + 50;
+        int ready = poll(p, sizeof(p) / sizeof(*p), next > now ? (int)(next - now) : 0);
+        if (ready < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        for (unsigned int i = 0; i < 4; i++) {
+            if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                quit = true;
+                break;
+            }
+            if (!(p[i].revents & POLLIN))
+                continue;
+            struct input_event e;
+            while (read(p[i].fd, &e, sizeof(e)) == sizeof(e)) {
+                if (e.type != EV_KEY || e.value != 1)
+                    continue;
+                if (i == 3 && e.code == BTN_TOUCH) {
+                    charge_light(true);
+                    light_deadline = now_ms() + LIGHT_MS;
+                } else if (i < 3 && normal_key(e.code)) {
+                    quit = true;
+                    break;
+                }
+            }
+            if (quit)
+                break;
+        }
+        if ((p[4].revents & POLLIN) && power_event(p[4].fd))
+            pending_sample = true;
+        if (p[4].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            close(p[4].fd);
+            p[4].fd = -1;
+        }
+    }
+done:
+    charge_light(false);
+    for (size_t i = 0; i < sizeof(p) / sizeof(*p); i++)
+        if (p[i].fd >= 0)
+            close(p[i].fd);
+    if (drawing > 0) {
+        kill(drawing, SIGKILL);
+        int64_t end = now_ms() + 3000;
+        while (waitpid(drawing, NULL, WNOHANG) == 0 && now_ms() < end) {
+            struct timespec pause = {0, 50000000};
+            nanosleep(&pause, NULL);
+        }
+    }
+    int present = unplugged ? external_present() : -1;
+    if (present == 0)
+        reboot(RB_POWER_OFF);
+    return present == 1;
+}
+
+static void mount_or_stop(const char *source, const char *dest, const char *fs,
+                          unsigned long flags)
+{
+    if (!mount(source, dest, fs, flags, NULL))
+        return;
+    perror(dest);
+    for (;;)
+        pause();
+}
+
+static void early_boot(void)
+{
+    mount_or_stop(NULL, "/", NULL, MS_REC | MS_PRIVATE);
+    mount_or_stop("devtmpfs", "/dev", "devtmpfs", MS_NOSUID);
+    mount_or_stop("sysfs", "/sys", "sysfs", MS_NOSUID | MS_NODEV | MS_NOEXEC);
+    mount_or_stop("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC);
+    char source[24] = "unknown";
+    if (!cmdline_normal()) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (!read_pmic("pb626_boot_source", source, sizeof(source)))
+                break;
+            struct timespec delay = {0, 100000000};
+            nanosleep(&delay, NULL);
+        }
+    }
+    if (choose_charger(true, false, source)) {
+        /* The LED handoff from SPL is for normal boot. */
+        write_setting("/sys/class/leds/led/trigger", "none\n");
+        write_setting("/sys/class/leds/led/brightness", "0\n");
+        while (early_charge())
+            continue;
+    }
+    write_setting("/proc/sys/kernel/printk", "7\n");
+    while (access("/dev/mmcblk2p1", F_OK)) {
+        struct timespec delay = {0, 100000000};
+        nanosleep(&delay, NULL);
+    }
+    mount_or_stop("/dev/mmcblk2p1", "/newroot", "ext4", MS_RDONLY);
+    mount_or_stop("/dev", "/newroot/dev", NULL, MS_MOVE);
+    mount_or_stop("/sys", "/newroot/sys", NULL, MS_MOVE);
+    mount_or_stop("/proc", "/newroot/proc", NULL, MS_MOVE);
+    unlink("/init");
+    unlink("/epd");
+    unlink("/glyphs");
+    unlink("/default.wbf");
+    unlink(frame_path);
+    unlink("/run/pb626-epd.levels");
+    if (!chdir("/newroot")) {
+        mount_or_stop(".", "/", NULL, MS_MOVE);
+        if (!chroot(".") && !chdir("/"))
+            execl("/sbin/init", "/sbin/init", (char *)NULL);
+    }
+    perror("PB626 normal init");
+    for (;;)
+        pause();
+}
+
 static void self_test(void)
 {
     char *ok[] = {"/bin/sh", "-c", "exit 0", NULL};
@@ -479,7 +811,18 @@ static void self_test(void)
         assert(black == (unsigned int)(n < 0 ? 0 : 484 * n / 100));
         for (size_t i = 0; i < sizeof(image); i++)
             assert(image[i] == 0 || image[i] == 255);
+        early_image(n, false);
+        black = 0;
+        for (int x = 115; x < 615; x++)
+            black += image[430 * W + x] == 0;
+        assert(black == (unsigned int)(n < 0 ? 0 : 5 * n));
     }
+    glyph_masks[strchr(glyph_chars, 'F') - glyph_chars][1] = 0x80;
+    glyph_masks[strchr(glyph_chars, 'F') - glyph_chars][0] = 60;
+    early_image(100, true);
+    assert(image[615 * W + (W - 60) / 2] == 0);
+    assert(normal_key(KEY_MENU) && normal_key(KEY_HOME) && normal_key(KEY_LEFT)
+        && normal_key(KEY_RIGHT) && normal_key(KEY_POWER) && !normal_key(BTN_TOUCH));
     struct charge_state s = { .last = -2, .absent_since = -1, .armed = true };
     assert(sample(&s, 0, 1, 0) == DRAW_FULL);
     s.last = 0; s.updates = 1;
@@ -506,13 +849,15 @@ static void self_test(void)
 
 int main(int argc, char **argv)
 {
+    if (getpid() == 1 && !strcmp(argv[0], "/init"))
+        early_boot();
     if (argc != 2) return 2;
     if (!strcmp(argv[1], "--self-test")) { self_test(); return 0; }
     if (!strcmp(argv[1], "probe")) {
         char source[32] = "unknown";
         if (read_pmic("pb626_boot_source", source, sizeof(source)))
             strcpy(source, "unknown");
-        int key = power_key();
+        int key = input_named("axp20x-pek");
         printf("boot_source=%s\nexternal_present=%d\ncapacity=%d\npek_available=%d\nqualified=%d\n",
                source, external_present(), capacity(), key >= 0, access(qualified, F_OK) == 0);
         if (key >= 0) close(key);

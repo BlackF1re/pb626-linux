@@ -26,6 +26,7 @@ from pathlib import Path
 P1_BYTES = 14260224 * 512
 CHUNK = 4194304
 WBF_HASH = 'bc3e0338e3b537dfb69470727cae0bbba3e10aa62f82cc1a47fd7737447cc05f'
+WBF_SLOT = b'PB626_FACTORY_WBF_SLOT_V1\0'.ljust(103662, b'\0')
 REMOTE = '/bin/sh /usr/libexec/pb626-install-direct.sh'
 
 
@@ -52,6 +53,23 @@ def validate_raw(raw):
     header[4:8] = bytes(4)
     require(zlib.crc32(header) == hcrc and zlib.crc32(raw[64:64+length]) == dcrc, "Raw kernel CRC")
     require(len(raw) == (64 + length + 511) // 512 * 512 and not any(raw[64+length:]), "Raw padding")
+
+
+def charge_waveform(raw, waveform):
+    offset = raw.find(WBF_SLOT)
+    if offset < 0:
+        return raw
+    end = 64 + struct.unpack_from(">I", raw, 12)[0]
+    require(offset >= 64 and offset + len(WBF_SLOT) <= end and
+            raw.find(WBF_SLOT, offset + len(WBF_SLOT)) < 0, 'Invalid charge waveform slot')
+    require(len(waveform) == len(WBF_SLOT), 'Unexpected charge waveform size')
+    result = bytearray(raw)
+    result[offset:offset + len(WBF_SLOT)] = waveform
+    struct.pack_into(">I", result, 24, zlib.crc32(result[64:end]))
+    struct.pack_into(">I", result, 4, 0)
+    struct.pack_into(">I", result, 4, zlib.crc32(result[:64]))
+    validate_raw(result)
+    return bytes(result)
 
 def pin_session(path, identity):
     if path is None:
@@ -592,6 +610,9 @@ def main():
                     path=backup/name
                     require(path.stat().st_size==size and filehash(path)==sums.get(name),'Invalid backup: '+name)
             print('Bootloader SHA256:', sha(spl), flush=True)
+        waveform = get_wbf(r) if WBF_SLOT in raw else None
+        if waveform is not None:
+            raw = charge_waveform(raw, waveform)
         if args.rootfs_only:
             print('Checking the installed raw kernel against this bundle...',flush=True)
             for i,offset in enumerate(range(0,len(raw),CHUNK)):
@@ -634,7 +655,7 @@ def main():
             print('SUCCESS: BT0 alone written and read back; rootfs and kernel unchanged.', flush=True)
             return
         print('Reading factory waveform, VCOM and sleep artwork over TCP...', flush=True)
-        personal = {'default.wbf': get_wbf(r)}
+        personal = {'default.wbf': waveform if waveform is not None else get_wbf(r)}
         theme = r.request('theme')
         require(len(theme)==770198, 'Unsupported stock theme size')
         personal.update(theme_module.decode_theme(theme))
