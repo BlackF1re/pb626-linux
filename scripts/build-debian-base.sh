@@ -23,7 +23,7 @@ test -s "$keyring"
 runtime=(
   systemd-sysv systemd-resolved systemd-timesyncd systemd-zram-generator udev
   dbus dbus-user-session libpam-systemd opendoas ca-certificates tzdata
-  iproute2 iw iwd iwgtk rfkill wireless-regdb firmware-realtek nftables
+  iproute2 iw iwd iwgtk rfkill wireless-regdb firmware-realtek nftables dnsmasq-base
   kmod procps psmisc util-linux util-linux-extra e2fsprogs usbutils i2c-tools
   lm-sensors v4l-utils curl openssh-server nano htop mc xidle evtest iputils-ping
   xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev

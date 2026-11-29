@@ -596,6 +596,17 @@ button $p.off -text "Turn Wi-Fi off" -command {if {[act wifi-off]} {networkStatu
 button $p.cli -text "Wi-Fi terminal (iwctl)" -command {if {[act wifi-on]} {term "Wi-Fi" iwctl}}
 button $p.dns -text "Network and DNS status" -command {term "Network status" sh -c {ip address; ip route; resolvectl status; read -r x}}
 foreach w {on off cli dns} {pack $p.$w -fill x -padx 12 -pady 7}
+section $p tether "USB tethering (IPv4)" "Connect Wi-Fi first. USB reconnects briefly; the cable peer receives an address automatically. Off by default."
+set tetherText "USB sharing not yet checked."
+label $p.tetherstatus -textvariable tetherText -anchor w -justify left -wraplength 520
+proc tetherStatus {} {
+    if {[catch {exec /usr/bin/systemctl show -p ActiveState --value pb626-usb-tether.service} state]} {set state unavailable}
+    set ::tetherText "USB sharing: $state"
+}
+button $p.tetheron -text "Start USB sharing" -command {if {[act usb-tether-on]} {after 1500 tetherStatus}}
+button $p.tetheroff -text "Stop USB sharing" -command {if {[act usb-tether-off]} {after 1500 tetherStatus}}
+button $p.tetherrefresh -text "Refresh USB sharing status" -command tetherStatus
+foreach w {tetherstatus tetheron tetheroff tetherrefresh} {pack $p.$w -fill x -padx 12 -pady 4}
 
 set p .tabs.power.canvas.body
 section $p energy "Energy and performance" "Manage the indicator and CPU frequency policy."
@@ -719,7 +730,7 @@ lightRefresh
 # or on first entering the System page.
 set statusLoaded 0
 bind .tabs <<NotebookTabChanged>> {
-    if {[.tabs select] eq ".tabs.net"} {networkStatus}
+    if {[.tabs select] eq ".tabs.net"} {networkStatus; tetherStatus}
     if {[.tabs select] eq ".tabs.power"} {batterySummary}
     if {[.tabs select] eq ".tabs.system" && !$::statusLoaded} {
         set ::statusLoaded 1

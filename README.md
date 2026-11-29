@@ -15,7 +15,7 @@ without the factory OS, microSD or a host PC.
 ## Features
 
 - BT0-uncaged: direct eMMC boot, early Menu-to-FEL recovery and retained-DRAM resume.
-- Debian minbase, systemd, APT, iwd, USB ACM and unprivileged reader session.
+- Debian minbase, systemd, APT, iwd, USB ACM, optional USB tethering and unprivileged reader session.
 - E Ink V4L2 worker and X11 bridge, waveform-aware partial refresh and grayscale,
   frontlight and touch support, Matchbox keyboard, taskbar and settings.
 - Runtime device power management and suspend-to-RAM with a paired kernel and
@@ -45,6 +45,7 @@ Alpine scripts and notes remain for reference, not as a second distribution.
 
 - [Bootloader LED errors](docs/BOOTLOADER-ERRORS.md)
 - [Real-time clock](docs/RTC.md)
+- [USB tethering](docs/USB-TETHERING.md)
 - [Suspend and resume](docs/SUSPEND.md)
 - [Hardware and factory observations](docs/HARDWARE-PROFILE.md)
 - [Factory boot chain and partition layout](docs/STOCK-BOOT-CHAIN.md)

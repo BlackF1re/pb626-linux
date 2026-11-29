@@ -484,8 +484,17 @@ wifi-on)
     rfkill unblock wifi
     systemctl enable --now iwd.service
     ;;
+usb-tether-on|usb-tether-off)
+    [ "$#" -eq 1 ] || exit 2
+    if [ "$1" = usb-tether-on ]; then
+        exec systemctl --no-block start pb626-usb-tether.service
+    else
+        exec systemctl --no-block stop pb626-usb-tether.service
+    fi
+    ;;
 wifi-off)
     [ "$#" -eq 1 ] || exit 2
+    systemctl stop pb626-usb-tether.service
     rfkill block wifi
     systemctl disable --now iwd.service
     ;;

@@ -47,6 +47,12 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/etc/pb626/mixed-waveform-qualified|$tmp/mixed-qualified|g" \
     boot/debian/pb626-admin >"$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
+admin usb-tether-on
+admin usb-tether-off
+grep -Fxq -- '--no-block start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq -- '--no-block stop pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"
+if admin usb-tether-on extra; then exit 1; fi
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 test "$(admin light-status)" = '0 50'
 admin restore-light
 test "$(cat "$tmp/backlight/panel/brightness")" = 0
