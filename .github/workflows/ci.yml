@@ -179,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic}.patch; do
+            for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore}.patch; do
               sed -n 's|^--- a/||p' "$patch"
             done
             printf '%s\n' include/uapi/linux/sun5i-eink.h
@@ -235,7 +235,7 @@ jobs:
           root=/tmp/pb626-pinned-kernel
           mkdir -p /tmp/pb626-uapi/linux
           cp "$root/include/uapi/linux/sun5i-eink.h" /tmp/pb626-uapi/linux/sun5i-eink.h
-          for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic}.patch; do
+          for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore}.patch; do
             git -C "$root" apply --check "$GITHUB_WORKSPACE/$patch"
             git -C "$root" apply "$GITHUB_WORKSPACE/$patch"
           done
