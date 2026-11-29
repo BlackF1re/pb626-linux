@@ -35,6 +35,8 @@ def change(old, new):
         raise SystemExit("Unknown DRAM source context: " + old[:70])
     s = s.replace(old, new)
 
+change("static void mctl_setup_dram_clock(u32 clk, u32 mbus_clk)",
+       "static void __attribute__((noinline, noclone)) mctl_setup_dram_clock(u32 clk, u32 mbus_clk)")
 change("static unsigned long dramc_init_helper(struct dram_para *para)",
        "static unsigned long dramc_init_helper(struct dram_para *para,\n"
        "\t\t\t\t       bool retained, u32 saved_dcr, u32 saved_zq)")
@@ -109,7 +111,7 @@ static void __attribute__((noreturn)) pb626_resume_failed(unsigned int code)
 	pb626_led_error(code);
 }
 
-static void __attribute__((noinline, noclone)) pb626_try_resume(struct dram_para *para)
+void __attribute__((noinline, noclone)) pb626_try_resume(struct dram_para *para)
 {
 	struct sunxi_dram_reg *dram = (void *)SUNXI_DRAMC_BASE;
 	u32 addr, dcr, zq, sctlr;
@@ -205,7 +207,7 @@ static void __attribute__((noinline, noclone)) pb626_try_resume(struct dram_para
 unsigned long dramc_init(struct dram_para *para)
 {''')
 change("\tif (!para)\n\t\treturn 0;\n\n\t/* if everything is known", 
-       "\tif (!para)\n\t\treturn 0;\n\n\tpb626_try_resume(para);\n"
+       "\tif (!para)\n\t\treturn 0;\n\n"
        "\tpb626_led_boot_start(~readl((void *)0x01c20c18U));\n\n\t/* if everything is known")
 s = s.replace("dramc_init_helper(para)", "dramc_init_helper(para, false, 0, 0)")
 p.write_text(s)
@@ -216,3 +218,23 @@ early = "#ifdef CONFIG_SPL_BUILD\n\tpb626_led_boot_start(~readl((void *)0x01c20c
 if board_text.count(early) != 1:
     raise SystemExit("Unknown early LED call")
 board.write_text(board_text.replace(early, ""))
+
+# Check retention after board_init_f initializes I2C, but BEFORE the cold
+# AXP209 initialization masks IRQs, changes GPIO modes and sets rail voltages.
+# The board's statically initialized DRAM parameters live in SPL SRAM.
+wrapper = tree / "board/sunxi/dram_sun5i_auto.c"
+w = wrapper.read_text()
+anchor = "unsigned long sunxi_dram_init(void)\n{\n\treturn dramc_init(&dram_para);\n}"
+if w.count(anchor) != 1:
+    raise SystemExit("Unknown sun5i DRAM parameter wrapper")
+wrapper.write_text(w.replace(anchor,
+    "extern void pb626_try_resume(struct dram_para *para);\n"
+    "void pb626_board_try_resume(void)\n{\n\tpb626_try_resume(&dram_para);\n}\n\n" + anchor))
+board = tree / "board/sunxi/board.c"
+b = board.read_text()
+anchor = "void sunxi_board_init(void)\n{\n\tint power_failed = 0;\n"
+if b.count(anchor) != 1:
+    raise SystemExit("Unknown sunxi cold PMIC initialization context")
+board.write_text(b.replace(anchor,
+    "extern void pb626_board_try_resume(void);\n\n" + anchor +
+    "\n\tpb626_board_try_resume();\n"))

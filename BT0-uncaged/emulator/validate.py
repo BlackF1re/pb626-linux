@@ -246,6 +246,84 @@ def config_number(path, key):
             return int(line.split("=",1)[1],0)
     raise AssertionError("missing "+key)
 
+def resume_cases(image, sym, paired_addr):
+    """Run the compiled SPL consumer with a byte-cache model at the I2C API.
+    Stop at DRAM clock setup: no claim about electrical retention or TWI.
+    """
+    def record(addr, dcr=0x305d, zq=0xabcde):
+        payload = struct.pack("<I", addr) + zq.to_bytes(3, "little") + struct.pack("<H", dcr)
+        crc = 0
+        for byte in payload:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc << 1) ^ (0x07 if crc & 0x80 else 0)) & 0xff
+        return bytearray(b"\xa7\x91" + payload + bytes([crc]))
+
+    address = paired_addr or 0x40008000
+    result = {}
+    for case in ("valid", "fel", "missing", "crc", "address", "geometry", "read-fail", "consume-fail", "replay"):
+        cache = record(address)
+        if case == "missing":
+            cache[0] = 0
+        if case == "crc":
+            cache[11] ^= 1
+        if case == "address":
+            cache = record(address ^ 4)
+        if case == "geometry":
+            cache = record(address, dcr=0x3059)
+        if case == "replay":
+            cache[0], cache[1] = 0, 0x8e
+        board = Board(image, fel=(case == "fel"))
+        board.regs.update({0x01c20c90: 0, 0x01c20c94: 0})
+        calls = []
+        stubs = {sym["i2c_read"] & ~1: "read", sym["i2c_write"] & ~1: "write"}
+        for name in ("i2c_read", "i2c_write"):
+            addr = sym[name]
+            board.uc.mem_write(addr & ~1, b"\x70\x47" if addr & 1 else b"\x1e\xff\x2f\xe1")
+
+        def bus(uc, pc, size, data):
+            op = stubs.get(pc)
+            if op is None:
+                return
+            chip, reg, alen, ptr = [uc.reg_read(r) for r in
+                                    (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)]
+            length = struct.unpack("<I", uc.mem_read(uc.reg_read(UC_ARM_REG_SP), 4))[0]
+            require(chip == 0x34 and alen == 1 and length == 1 and 4 <= reg <= 15,
+                    "unexpected PMIC cache transaction")
+            calls.append((op, reg))
+            failed = (case == "read-fail" and op == "read" and reg == 6 or
+                      case == "consume-fail" and op == "write" and reg == 4)
+            if not failed:
+                if op == "read":
+                    uc.mem_write(ptr, bytes([cache[reg - 4]]))
+                else:
+                    cache[reg - 4] = uc.mem_read(ptr, 1)[0]
+            uc.reg_write(UC_ARM_REG_R0, int(failed))
+
+        board.uc.hook_add(UC_HOOK_CODE, bus)
+        board.uc.reg_write(UC_ARM_REG_LR, RETURN)
+        stop = board.run(sym["pb626_board_try_resume"],
+                         {RETURN: "cold", sym["mctl_setup_dram_clock"] & ~1: "clock"},
+                         budget=300000)
+        accepted = case == "valid" and paired_addr != 0
+        require(stop == ("clock" if accepted else "cold"), case + ": resume decision")
+        if case == "fel":
+            require(not calls and cache[0] == 0xa7, "FEL touched PMIC record")
+        elif case == "consume-fail":
+            require(cache[0] == 0xa7 and cache[1] == 0x95, "consume failure not detected")
+        else:
+            require(cache[0] == 0, case + ": record not consumed")
+        expected_diag = {"valid": 0x81 if accepted else 0x94, "missing": 0x93,
+                         "crc": 0x94, "address": 0x94, "geometry": 0x94,
+                         "read-fail": 0x95, "consume-fail": 0x95,
+                         "fel": 0x91, "replay": 0x8e}[case]
+        require(cache[1] == expected_diag, case + ": diagnostic")
+        require(all(a in (0x01c20c90, 0x01c20c94) for a, _ in board.writes),
+                case + ": early hardware side effect")
+        require(bool(board.writes) == accepted, case + ": watchdog ordering")
+        result[case] = {"stop": stop, "marker": cache[0], "diagnostic": cache[1]}
+    return result
+
 def candidate(directory, deep, baseline):
     prefix = directory/"resume" if deep else directory
     image = (prefix/("BT0-uncaged-resume.bin" if deep else "BT0-uncaged-cold.bin")).read_bytes()
@@ -275,6 +353,8 @@ def candidate(directory, deep, baseline):
         require(result["boot_device"] == baseline["boot_device"], "boot device differs from reference")
         require(result["effective_user_lba"] == baseline["effective_user_lba"], "raw LBA differs from reference")
     result["led"] = led_cases(image, sym)
+    if deep:
+        result["resume_record"] = resume_cases(image, sym, int((prefix/"cpu-resume-phys.txt").read_text(), 0))
     result["full_boot_probe"] = Board(image,[63]*5).run(0,{0x40008000:"kernel-entry"},probe=True)
     return result
 

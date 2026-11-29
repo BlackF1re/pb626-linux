@@ -1,4 +1,3 @@
-Firmware qualification: unified Debian installer and suspend-to-RAM
-Source head: 5df98df78c88c8776104f7fa4350d99d0f132609
-Scope: one kernel, Debian native firmware, resume bootloader, RAM recovery, Windows installer and all required tests.
-No merge. Physical qualification remains separate.
+Firmware qualification: paired AXP209 retained-DRAM resume
+Scope: full kernel, SPL, executable consumer model, SRAM model, Debian and installer.
+Physical qualification remains separate. Do not merge or flash on an unsuccessful build.
