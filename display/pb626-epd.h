@@ -9,10 +9,14 @@
 enum { WIDTH = 758, HEIGHT = 1024, PIXELS = WIDTH * HEIGHT, WHITE = 15 };
 enum { KEEP = 255, SCRUB = 128 };
 enum { TILE = 32, TILE_COLS = (WIDTH + TILE - 1) / TILE, TILE_ROWS = (HEIGHT + TILE - 1) / TILE };
+enum { LEVELS = 16, TRANSITIONS = LEVELS * LEVELS };
+enum mode { INIT, DU, GC16, GL16, A2, DU4, MIXED };
 
 struct shared_frame {
 	uint8_t tiles[TILE_ROWS][TILE_COLS];
 	uint8_t pixels[PIXELS];
+	/* Worker result, valid only after the update ACK. Indexed by old | target << 4. */
+	uint8_t mode_by_transition[TRANSITIONS];
 };
 
 /* Logical levels and saturated counters are nibbles; IPC samples

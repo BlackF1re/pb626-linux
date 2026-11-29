@@ -243,6 +243,8 @@ static void test_gray(void)
 	for (int profile = GRAY_BALANCED; profile <= GRAY_MONO; profile++) {
 		setup_gray(profile, 0, 1.0);
 		setup_quantization();
+		assert(quantize(gray_value(0, 0, 0), 48, 7, 9) == 0);
+		assert(quantize(gray_value(255, 255, 255), 48, 7, 9) == WHITE);
 		for (int y = 0; y < 16; y++)
 			for (int x = 0; x < 16; x++)
 				for (unsigned int v = 0; v < 256; v++) {
@@ -517,6 +519,15 @@ static void test_stock_sleep(void)
 	puts("Stock sleep filter, overlay mask and all four rotations passed");
 }
 
+static void acknowledge_test(uint8_t command, struct shared_frame *frame,
+			     const uint8_t *desired, uint8_t *panel)
+{
+	uint8_t mode = command == PREVIEW ? DU : command == PREVIEW_DU4 ? DU4 :
+		       command == SETTLE ? GL16 : GC16;
+	memset(frame->mode_by_transition, mode, sizeof(frame->mode_by_transition));
+	acknowledge(command, frame, desired, panel);
+}
+
 static void test_optional_halo_filters(void)
 {
 	static uint8_t panel[PACKED_PIXELS];
@@ -538,7 +549,7 @@ static void test_optional_halo_filters(void)
 	/* Mandatory cleanup remains eligible in both modes, regardless of
 	 * surrounding white and phase. */
 	const int x = 15, y = 17;
-	nibble_set(fast_changes, y * WIDTH + x, CLEAN_AFTER);
+	ghost_history[y * WIDTH + x] = CLEAN_AFTER;
 	for (unsigned int stage = 0; stage < 4; stage++) {
 		shadow_stage = stage;
 		cleanup_filter = HALO_SHADOW;
@@ -549,7 +560,7 @@ static void test_optional_halo_filters(void)
 	assert(!needs_scrub(panel, x + 1, y));
 	cleanup_filter = HALO_NONE;
 	assert(needs_scrub(panel, x + 1, y));
-	nibble_set(fast_changes, y * WIDTH + x, 0);
+	ghost_history[y * WIDTH + x] = 0;
 	shadow_stage = 0;
 }
 
@@ -560,12 +571,12 @@ static void test_combined_cleanup(void)
 	const size_t ghost = WIDTH + 1, changed = 3 * TILE + 1;
 	memset(desired, 0xff, sizeof(desired));
 	memset(panel, 0xff, sizeof(panel));
-	memset(fast_changes, 0, sizeof(fast_changes));
+	memset(ghost_history, 0, sizeof(ghost_history));
 	memset(cleanup_pixels, 0, sizeof(cleanup_pixels));
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
-	nibble_set(fast_changes, ghost, CLEAN_AFTER);
+	ghost_history[ghost] = CLEAN_AFTER;
 	cleanup_pixels[0][0] = 1;
-	nibble_set(fast_changes, changed, 2);
+	ghost_history[changed] = 2;
 	nibble_set(desired, changed, 7);
 	dirty_tiles[0][3] = 1;
 	int old_halo = clean_halo;
@@ -580,9 +591,9 @@ static void test_combined_cleanup(void)
 	assert(frame.pixels[ghost] == (WHITE | SCRUB));
 	assert(frame.pixels[changed] == (7 | SCRUB));
 	assert(frame.pixels[changed + 1] == KEEP);
-	acknowledge(SETTLE_CLEAN, &frame, desired, panel);
-	assert(!cleanup_pixels[0][0] && !nibble_get(fast_changes, ghost));
-	assert(!nibble_get(fast_changes, changed) && nibble_get(panel, changed) == 7);
+	acknowledge_test(SETTLE_CLEAN, &frame, desired, panel);
+	assert(!cleanup_pixels[0][0] && !ghost_debt(ghost));
+	assert(!ghost_debt(changed) && nibble_get(panel, changed) == 7);
 	assert(!dirty_tiles_pending());
 	clean_halo = old_halo;
 }
@@ -596,14 +607,14 @@ static void test_prospective_local_cleanup(void)
 	memset(desired, 0xff, sizeof(desired));
 	memset(panel, 0xff, sizeof(panel));
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
-	memset(fast_changes, 0, sizeof(fast_changes));
+	memset(ghost_history, 0, sizeof(ghost_history));
 	memset(cleanup_pixels, 0, sizeof(cleanup_pixels));
 	nibble_set(panel, p, 6);
 	nibble_set(panel, adjacent, 7);
 	nibble_set(desired, p, 7);
 	nibble_set(desired, adjacent, 7);
-	nibble_set(fast_changes, p, CLEAN_AFTER - 1);
-	nibble_set(fast_changes, unrelated, CLEAN_AFTER);
+	ghost_history[p] = CLEAN_AFTER - 1;
+	ghost_history[unrelated] = CLEAN_AFTER;
 	cleanup_pixels[0][4] = 1;
 	dirty_tiles[0][0] = 1;
 	uint8_t command = PREVIEW;
@@ -611,50 +622,85 @@ static void test_prospective_local_cleanup(void)
 	assert(command == SETTLE_LOCAL_CLEAN);
 	assert(frame.tiles[0][0] && frame.tiles[1][1] && !frame.tiles[0][4]);
 	assert(frame.pixels[p] == (7 | SCRUB) && frame.pixels[adjacent] == (7 | SCRUB));
-	assert(nibble_get(fast_changes, p) == CLEAN_AFTER - 1);
-	acknowledge(command, &frame, desired, panel);
-	assert(!nibble_get(fast_changes, p) && nibble_get(panel, p) == 7);
-	assert(cleanup_pixels[0][4] == 1 && nibble_get(fast_changes, unrelated) == CLEAN_AFTER);
+	assert(ghost_debt(p) == CLEAN_AFTER - 1);
+	acknowledge_test(command, &frame, desired, panel);
+	assert(!ghost_debt(p) && nibble_get(panel, p) == 7);
+	assert(cleanup_pixels[0][4] == 1 && ghost_debt(unrelated) == CLEAN_AFTER);
 	assert(!dirty_tiles_pending());
+
+	/* Absorb an overdue stationary pixel in the same dirty tile. */
+	const size_t stationary = p - 3;
+	ghost_history[stationary] = CLEAN_AFTER;
+	cleanup_pixels[0][0] = 1;
+	nibble_set(desired, p, 6);
+	dirty_tiles[0][0] = 1;
+	command = PREVIEW;
+	int old_halo = clean_halo;
+	clean_halo = 0;
+	assert(prepare_update(&command, desired, panel, &frame, 0, FAST_AUTO) == 2);
+	assert(command == SETTLE_LOCAL_CLEAN);
+	assert(frame.pixels[p] == (6 | SCRUB) && frame.pixels[stationary] == (WHITE | SCRUB));
+	assert(!frame.tiles[0][4]);
+	acknowledge_test(command, &frame, desired, panel);
+	assert(!cleanup_pixels[0][0] && !ghost_debt(stationary));
+	clean_halo = old_halo;
 
 	/* A binary update must remain fast despite a near-saturated budget. */
 	nibble_set(desired, p, WHITE);
-	nibble_set(fast_changes, p, CLEAN_AFTER - 1);
+	ghost_history[p] = CLEAN_AFTER - 1;
 	dirty_tiles[0][0] = 1;
 	command = PREVIEW;
 	assert(prepare_update(&command, desired, panel, &frame, 0, FAST_DU) == 1);
 	assert(command == PREVIEW && frame.pixels[p] == WHITE);
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
-	memset(fast_changes, 0, sizeof(fast_changes));
+	memset(ghost_history, 0, sizeof(ghost_history));
 	memset(cleanup_pixels, 0, sizeof(cleanup_pixels));
 }
 
-static void test_settle_cleanup_budget(void)
+static void test_mixed_cleanup_history(void)
 {
 	static uint8_t desired[PACKED_PIXELS], panel[PACKED_PIXELS];
 	static struct shared_frame frame;
-	const size_t pixel = WIDTH + 1;
+	const size_t fast = (TILE - 1) * WIDTH + TILE - 1;
+	const size_t side = fast + 1, diagonal = side + WIDTH;
+	const size_t gray = fast + 2 * WIDTH;
 	memset(desired, 0xff, sizeof(desired));
 	memset(panel, 0xff, sizeof(panel));
-	memset(fast_changes, 0, sizeof(fast_changes));
+	nibble_set(panel, side, 4);
+	nibble_set(panel, diagonal, 4);
+	memcpy(desired, panel, sizeof(desired));
+	memset(ghost_history, 0, sizeof(ghost_history));
 	memset(cleanup_pixels, 0, sizeof(cleanup_pixels));
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
-	for (int i = 0; i < CLEAN_AFTER + 2; i++) {
-		nibble_set(desired, pixel, i & 1 ? 6 : 9);
+	ghost_history[gray] = CLEAN_AFTER;
+	cleanup_pixels[1][0] = 1;
+	for (unsigned int i = 0; i < 8; i++) {
+		unsigned int from = nibble_get(panel, fast), target = i & 1 ? WHITE : 0;
+		unsigned int gray_from = nibble_get(panel, gray), gray_target = i & 1 ? 6 : 9;
+		nibble_set(desired, fast, target);
+		nibble_set(desired, gray, gray_target);
 		dirty_tiles[0][0] = 1;
-		assert(prepare(SETTLE, desired, panel, &frame) == 1);
-		/* Preparation alone must not consume the budget. */
-		assert(nibble_get(fast_changes, pixel) == (i < CLEAN_AFTER ? i : CLEAN_AFTER));
+		dirty_tiles[1][0] = 1;
+		assert(prepare(SETTLE, desired, panel, &frame) == 2);
+		assert(ghost_debt(fast) == 2 * i);
+		memset(frame.mode_by_transition, INIT, sizeof(frame.mode_by_transition));
+		frame.mode_by_transition[from | (target << 4)] = DU;
+		frame.mode_by_transition[gray_from | (gray_target << 4)] = GL16;
 		acknowledge(SETTLE, &frame, desired, panel);
+		assert(!ghost_debt(gray) && !cleanup_pixels[1][0]);
 	}
-	assert(nibble_get(fast_changes, pixel) == CLEAN_AFTER && cleanup_pixels[0][0] == 1);
-	int old_halo = clean_halo;
-	clean_halo = 0;
-	assert(prepare(CLEAN, desired, panel, &frame) == 1);
-	assert(frame.pixels[pixel] == (nibble_get(panel, pixel) | SCRUB));
-	acknowledge(CLEAN, &frame, desired, panel);
-	assert(!nibble_get(fast_changes, pixel) && !cleanup_pixels[0][0]);
-	clean_halo = old_halo;
+	assert(ghost_debt(fast) == CLEAN_AFTER && cleanup_pixels[0][0] == 1);
+	assert(prepare(CLEAN, desired, panel, &frame) == 8);
+	assert(frame.pixels[fast] == (WHITE | SCRUB));
+	assert(frame.pixels[side] == (4 | SCRUB));
+	assert(frame.pixels[diagonal] == KEEP);
+	acknowledge_test(CLEAN, &frame, desired, panel);
+	assert(!ghost_debt(fast) && !cleanup_pixels[0][0]);
+	for (unsigned int i = 0; i < 5; i++)
+		record_drive(fast, i & 1 ? 0 : WHITE, A2, &cleanup_pixels[0][0]);
+	assert(ghost_debt(fast) == CLEAN_AFTER && cleanup_pixels[0][0] == 1);
+	record_drive(fast, 0, GC16, &cleanup_pixels[0][0]);
+	assert(!ghost_debt(fast) && !cleanup_pixels[0][0]);
 }
 
 static void test_exact_preview_policy(void)
@@ -743,7 +789,7 @@ int main(void)
 	test_stock_sleep();
 	test_optional_halo_filters();
 	test_exact_preview_policy();
-	test_settle_cleanup_budget();
+	test_mixed_cleanup_history();
 	test_combined_cleanup();
 	test_prospective_local_cleanup();
 	assert(binding_index(KEY_LEFT) == 0 && binding_index(KEY_RIGHT) == 1);
@@ -795,13 +841,13 @@ int main(void)
 	assert(frame.tiles[ty][tx] && !frame.tiles[0][0]);
 	assert(frame.pixels[pixel] == 0 && frame.pixels[pixel + 1] == KEEP);
 	assert(nibble_get(panel, pixel) == WHITE);
-	acknowledge(PREVIEW, &frame, desired, panel);
+	acknowledge_test(PREVIEW, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 0 && dirty_tiles[ty][tx]);
 	assert(dirty_tiles_pending());
 	assert(prepare(PREVIEW, desired, panel, &frame) == 0);
 	assert(dirty_tiles[ty][tx]);
 	assert(prepare(SETTLE, desired, panel, &frame) == 1);
-	acknowledge(SETTLE, &frame, desired, panel);
+	acknowledge_test(SETTLE, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 6 && !dirty_tiles[ty][tx]);
 	assert(!dirty_tiles_pending());
 
@@ -809,9 +855,9 @@ int main(void)
 		nibble_set(desired, pixel, nibble_get(desired, pixel) ? 0 : WHITE);
 		dirty_tiles[ty][tx] = 1;
 		assert(prepare(PREVIEW, desired, panel, &frame) == 1);
-		acknowledge(PREVIEW, &frame, desired, panel);
+		acknowledge_test(PREVIEW, &frame, desired, panel);
 	}
-	assert(nibble_get(fast_changes, pixel) == CLEAN_AFTER && cleanup_pixels[ty][tx] == 1);
+	assert(ghost_debt(pixel) == CLEAN_AFTER && cleanup_pixels[ty][tx] == 1);
 	assert(automatic_command(100000, 0, 1, 1, 1) == PREVIEW);
 	assert(bound_preview(PREVIEW, MAX_PENDING_US - 1) == PREVIEW);
 	assert(bound_preview(PREVIEW, MAX_PENDING_US) == SETTLE);
@@ -831,22 +877,22 @@ int main(void)
 	assert(frame.pixels[pixel] == (nibble_get(panel, pixel) | SCRUB));
 	assert(frame.pixels[pixel + 1] == KEEP);
 	assert(frame.tiles[ty][tx] && !frame.tiles[0][0]);
-	acknowledge(CLEAN, &frame, desired, panel);
-	assert(nibble_get(fast_changes, pixel) == 0 && cleanup_pixels[ty][tx] == 0 && !dirty_tiles[ty][tx]);
+	acknowledge_test(CLEAN, &frame, desired, panel);
+	assert(ghost_debt(pixel) == 0 && cleanup_pixels[ty][tx] == 0 && !dirty_tiles[ty][tx]);
 
 	clean_halo = 1;
 	const size_t edge = (TILE - 1) * WIDTH + TILE - 1;
-	nibble_set(fast_changes, edge, CLEAN_AFTER);
+	ghost_history[edge] = CLEAN_AFTER;
 	cleanup_pixels[0][0] = 1;
-	nibble_set(fast_changes, edge + WIDTH, 2);
+	ghost_history[edge + WIDTH] = 2;
 	nibble_set(desired, edge + 1, 0); nibble_set(panel, edge + 1, 0);
-	assert(prepare(CLEAN, desired, panel, &frame) == 8);
-	assert(frame.pixels[edge + 1] == KEEP);
+	assert(prepare(CLEAN, desired, panel, &frame) == 9);
+	assert(frame.pixels[edge + 1] == SCRUB);
 	assert(frame.pixels[edge + WIDTH + 1] == (WHITE | SCRUB) && frame.tiles[1][1]);
 	assert(frame.pixels[edge + WIDTH + 2] == KEEP && !frame.tiles[0][2]);
-	acknowledge(CLEAN, &frame, desired, panel);
+	acknowledge_test(CLEAN, &frame, desired, panel);
 	assert(!cleanup_pixels[0][0] && !cleanup_pixels[1][0]);
-	assert(!nibble_get(fast_changes, edge) && !nibble_get(fast_changes, edge + WIDTH));
+	assert(!ghost_debt(edge) && !ghost_debt(edge + WIDTH));
 
 	dirty_tiles[ty][tx] = 1; /* Damage that reverted before the next capture. */
 	assert(prepare(SETTLE, desired, panel, &frame) == 0 && !dirty_tiles[ty][tx]);
@@ -877,8 +923,8 @@ int main(void)
     assert(prepare(PREVIEW_DU4, fd, fp, &ff) == 1);
     assert(ff.pixels[p + 1] == KEEP);
     assert(ff.pixels[p] == 10 && !a2_eligible(&ff, fp));
-    acknowledge(PREVIEW_DU4, &ff, fd, fp);
-    assert(nibble_get(fp, p) == 10 && nibble_get(fast_changes, p) == 1);
+    acknowledge_test(PREVIEW_DU4, &ff, fd, fp);
+    assert(nibble_get(fp, p) == 10 && ghost_debt(p) == 2);
 	for (unsigned int i = 0; i <= WHITE; i++) {
 		assert(preview_level4(i) <= WHITE && preview_level4(i) % 5 == 0);
 	}

@@ -25,7 +25,6 @@ enum { SOURCES = HEIGHT, GATES = WIDTH,
        GATE_HIGH_CLOCKS = 85, GROUPS = SOURCES / 4,
        HEADER_WORDS = SUN5I_EINK_HDR_SIZE / sizeof(uint32_t),
        FRAME_WORDS = HEADER_WORDS + CLOCKS * ROWS, FRAME_BYTES = FRAME_WORDS * 4,
-       LEVELS = 16, TRANSITIONS = LEVELS * LEVELS,
        LUT_BYTES = TRANSITIONS / 4, MAX_PHASES = 256, QUEUE_SIZE = 8,
        GROUP_CODES = 256, GROUP_HASH_SIZE = 2 * GROUP_CODES };
 
@@ -33,7 +32,6 @@ enum { S_LE = 1 << 13, G_MODE = 1 << 15, S_OE = 1 << 20,
        S_SP = 1 << 21, G_CLK = 1 << 22, G_SP = 1 << 23,
        BASE = G_MODE | G_SP, IDLE = BASE | S_SP };
 
-enum mode { INIT, DU, GC16, GL16, A2, DU4, MIXED };
 static const char *const modes[] = { "reset", "du", "full", "partial", "a2", "du4", "mixed" };
 static const char state_path[] = "/run/pb626-epd.levels";
 static const enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
@@ -423,7 +421,8 @@ static enum mode mixed_transition(const struct renderer *r, unsigned int t)
 	return best;
 }
 
-static bool plan_mixed(struct renderer *r, const bool *active, enum mode baseline)
+static bool plan_mixed(struct renderer *r, const bool *active, enum mode baseline,
+		       uint8_t *mode_by_transition)
 {
 	uint8_t codes[TRANSITIONS], selected[TRANSITIONS];
 	unsigned int used = 0, scans = 0, counts[DU4 + 1] = {0};
@@ -447,6 +446,8 @@ static bool plan_mixed(struct renderer *r, const bool *active, enum mode baselin
 	if (!scans || scans > r->cache[baseline].count ||
 	    counts[baseline] == used)
 		return false;
+	for (unsigned int j = 0; j < used; j++)
+		mode_by_transition[codes[j]] = selected[j];
 	struct update *u = &r->planned;
 	u->count = 0;
 	for (unsigned int i = 0; i < scans; i++) {
@@ -921,7 +922,8 @@ static void invalidate(void)
 }
 
 static void apply(struct renderer *renderer, enum mode mode, const uint8_t *image,
-		  const uint8_t (*tiles)[TILE_COLS], bool reset, bool fallback)
+		  const uint8_t (*tiles)[TILE_COLS], bool reset,
+		  uint8_t *mode_by_transition)
 {
 	uint64_t started = now_us();
 	bool reset_first = reset || !renderer->known || mode == INIT;
@@ -987,21 +989,21 @@ static void apply(struct renderer *renderer, enum mode mode, const uint8_t *imag
 	}
 	if (mode != INIT && changed) {
 		cache_mode(renderer, mode);
-		if (fallback && mode == A2) {
+		if (mode_by_transition && mode == A2) {
 			cache_mode(renderer, DU);
 			mode = select_a2_or_du(renderer, active);
 		}
-		if (fallback && mode == DU4 && !supports(renderer, mode, active)) {
+		if (mode_by_transition && mode == DU4 && !supports(renderer, mode, active)) {
 			mode = GL16;
 			cache_mode(renderer, mode);
 		}
-		if (fallback && mode == GL16 && !supports(renderer, mode, active)) {
+		if (mode_by_transition && mode == GL16 && !supports(renderer, mode, active)) {
 			mode = GC16;
 			cache_mode(renderer, mode);
 		}
 		if (!supports(renderer, mode, active))
 			fail("this mode cannot perform every requested transition; use partial or full");
-		if (fallback && renderer->auto_exact && !reset_first &&
+		if (mode_by_transition && renderer->auto_exact && !reset_first &&
 		    (mode == DU || mode == A2 || mode == DU4 || mode == GL16)) {
 			/* The bridge supplied exact target levels. Evaluate actual
 			 * scan lengths after decoding the current temperature. */
@@ -1013,14 +1015,14 @@ static void apply(struct renderer *renderer, enum mode mode, const uint8_t *imag
 		}
 		/* Compare against a proven eligible single-mode baseline.
 		 * A required GC16 fallback is never replaced by a mixture. */
-		if (fallback && (mode == GL16 || mode == DU4) &&
+		if (mode_by_transition && (mode == GL16 || mode == DU4) &&
 		    renderer->mixed_enabled && !reset_first) {
 			cache_mode(renderer, GL16);
 			cache_mode(renderer, GC16);
 			cache_mode(renderer, DU);
 			if (renderer->mixed_a2) cache_mode(renderer, A2);
 			if (renderer->mixed_du4) cache_mode(renderer, DU4);
-			if (plan_mixed(renderer, active, mode))
+			if (plan_mixed(renderer, active, mode, mode_by_transition))
 				mode = MIXED;
 		}
 	}
@@ -1053,6 +1055,8 @@ static void apply(struct renderer *renderer, enum mode mode, const uint8_t *imag
 			}
 		}
 	renderer->known = true;
+	if (mode_by_transition && mode != MIXED)
+		memset(mode_by_transition, mode, TRANSITIONS);
 	if (renderer->profile) {
 		uint64_t total = now_us() - started;
 		fprintf(stderr, "epd: prepare_us=%llu update_us=%llu\n",
@@ -1096,7 +1100,7 @@ int main(int argc, char **argv)
         fail("IDX8 cannot losslessly encode all ED060XD4 control states; use pin32");
     }
     if (argc == 2 && !strcmp(argv[1], "--protocol")) {
-		puts("pb626-epd-shm-4");
+		puts("pb626-epd-shm-5");
 		return EXIT_SUCCESS;
 	}
 	if ((argc == 2 && !strcmp(argv[1], "--help")) || argc < 3 || argc > 4) {
@@ -1189,7 +1193,8 @@ int main(int argc, char **argv)
 		if (!*argv[3] || *end || frame_fd < 3 || frame_fd > INT32_MAX ||
 		    fstat(frame_fd, &info) || info.st_size != (off_t)sizeof(struct shared_frame))
 			fail("invalid shared frame descriptor");
-		const struct shared_frame *image = mmap(NULL, sizeof(*image), PROT_READ, MAP_SHARED, frame_fd, 0);
+		struct shared_frame *image = mmap(NULL, sizeof(*image), PROT_READ | PROT_WRITE,
+						  MAP_SHARED, frame_fd, 0);
 		close(frame_fd);
 		if (image == MAP_FAILED)
 			fail("could not map shared frame");
@@ -1210,7 +1215,9 @@ int main(int argc, char **argv)
 			case CLEAN: case RESET: mode = GC16; break;
 			default: fail("invalid update command");
 			}
-			apply(&renderer, mode, image->pixels, image->tiles, command == RESET, true);
+			memset(image->mode_by_transition, INIT, sizeof(image->mode_by_transition));
+			apply(&renderer, mode, image->pixels, image->tiles, command == RESET,
+			      image->mode_by_transition);
 			if (fputc(command, stdout) == EOF || fflush(stdout))
 				fail("could not acknowledge E Ink update");
 		}
@@ -1227,7 +1234,7 @@ int main(int argc, char **argv)
 				for (size_t i = 0; i < PIXELS; i++)
 					target[i] |= SCRUB;
 		}
-		apply(&renderer, mode, target, NULL, false, false);
+		apply(&renderer, mode, target, NULL, false, NULL);
 		free(target);
 	}
 	if (renderer.known)

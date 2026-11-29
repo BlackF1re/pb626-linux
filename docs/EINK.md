@@ -55,7 +55,7 @@ used to drive a transition absent from the *current temperature table*.
 
 Persistent worker starts INIT before Xorg; skips duplicate INIT only after
 positive ACK. PIN32 with indexed group rendering, eight DMA buffers,
-pb626-epd-shm-4; never change pin timing, waveform or VCOM. History and
+pb626-epd-shm-5; never change pin timing, waveform or VCOM. History and
 ghosting counts advance only after completed scanout. Failed operations
 recover with RESET, or stop when the worker cannot be reaped.
 

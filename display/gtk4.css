@@ -1,0 +1,6 @@
+/* Keep GTK's grayscale font edges and use its strongest text color
+ * for ordinary content and buttons. Preserve contextual button states. */
+window.background:not(.osd),
+button.text-button:not(.flat):not(.link):not(.osd):not(.suggested-action):not(.destructive-action):not(:active):not(:checked):not(:disabled) {
+    color: @theme_text_color;
+}

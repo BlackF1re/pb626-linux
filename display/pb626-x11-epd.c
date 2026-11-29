@@ -42,7 +42,7 @@
 enum { MENU_HOLD_US = 1000000, LAYOUT_QUIET_US = 180000, QUIET_US = 300000,
        MAX_PENDING_US = 850000, CAPTURE_COALESCE_US = 24000, WINDOW_COALESCE_US = 64000,
        CLEAN_QUIET_US = 1200000, LARGE_CLEAN_QUIET_US = 5000000,
-       LARGE_CLEAN_PIXELS = PIXELS / 16, CLEAN_AFTER = 8, MAX_REGIONS = 8 };
+       LARGE_CLEAN_PIXELS = PIXELS / 16, CLEAN_AFTER = 15, MAX_REGIONS = 8 };
 enum { KEYBOARD_SHOW = 1, KEYBOARD_HIDE, KEYBOARD_TOGGLE };
 
 /* Native power-key lock is an accidental-input lock, not authentication. */
@@ -1527,16 +1527,44 @@ enum fast_profile { FAST_DU, FAST_A2, FAST_DU4, FAST_AUTO };
 /* Bridge-local scheduling command; wire protocol remains GC16/CLEAN. */
 enum { SETTLE_CLEAN = 'S', SETTLE_LOCAL_CLEAN = 'H' };
 
-/* Count completed non-scrub transitions, including GL16. A direct
- * grayscale update must not bypass the bounded ghosting budget.
- * This conservative budget does not model optical reflectance. */
-static uint8_t fast_changes[PACKED_PIXELS];
-_Static_assert(CLEAN_AFTER <= 15, "ghosting counter fits a nibble");
+/* Low nibble: accumulated fast-drive debt. High nibble: most recent
+ * source shade, used to identify the previous contour during cleanup. */
+static uint8_t ghost_history[PIXELS];
+_Static_assert(CLEAN_AFTER <= 15, "ghosting debt fits a nibble");
+static const uint8_t ghost_cost[MIXED + 1] = {
+	[INIT] = 2, [DU] = 2, [A2] = 3, [DU4] = 2, [MIXED] = 2,
+};
 static uint16_t cleanup_pixels[TILE_ROWS][TILE_COLS];
 static int clean_halo = 1;
 enum halo_filter { HALO_NONE, HALO_HQ, HALO_SHADOW };
 static enum halo_filter cleanup_filter;
 static unsigned int shadow_stage;
+
+static inline unsigned int ghost_debt(size_t i)
+{
+	return ghost_history[i] & 15;
+}
+
+static void record_drive(size_t i, unsigned int old, uint8_t mode,
+			 uint16_t *tile_cleanup_count)
+{
+	unsigned int debt = ghost_debt(i);
+	/* On the factory WBF, GL16 applies the same sequence as GC16 on
+	 * every changed pixel. The white-to-white scrub still needs GC16.
+	 * Keep the previous eight-update cadence for DU, with a shorter
+	 * budget for A2. These are scheduling limits, not optical units. */
+	unsigned int cost = mode <= MIXED ? ghost_cost[mode] : ghost_cost[INIT];
+	if (!cost && !debt)
+		return;
+	unsigned int next = debt + cost;
+	if (!cost)
+		next = 0;
+	else if (next > CLEAN_AFTER)
+		next = CLEAN_AFTER;
+	if ((next == CLEAN_AFTER) != (debt == CLEAN_AFTER))
+		*tile_cleanup_count += next == CLEAN_AFTER ? 1 : -1;
+	ghost_history[i] = next ? (old << 4) | next : 0;
+}
 
 /* Factory-inspired white->white pulse suppression, only for the optional
  * same-level halo. Never skip a changed pixel or a mandatory scrub.
@@ -1576,21 +1604,32 @@ static int cleanup_near_tile(int tx, int ty)
 	return 0;
 }
 
+static int halo_matches(unsigned int shade, unsigned int source,
+			unsigned int target, int side)
+{
+	/* Preserve the same-shade border. Across a contour, repair gray
+	 * edge pixels and pixels matching the preceding high-contrast
+	 * shade on the four sides. Leave unrelated diagonal shades alone. */
+	return shade == target ||
+	       (side && ((shade != 0 && shade != WHITE) ||
+			 (shade == source && abs((int)source - (int)target) >= 8)));
+}
+
 static int needs_scrub(const uint8_t *panel, int x, int y)
 {
 	size_t pixel = y * WIDTH + x;
-	if (nibble_get(fast_changes, pixel) == CLEAN_AFTER)
+	if (ghost_debt(pixel) == CLEAN_AFTER)
 		return 1;
 	if (!clean_halo || !halo_allowed(panel, x, y, cleanup_filter, shadow_stage))
 		return 0;
 
-	/* The reference chart showed a residual outline just beyond the changed
-	 * pixels. Include a one-pixel border on the same shade of paper.
-	 */
+	unsigned int shade = nibble_get(panel, pixel);
 	for (int ny = y ? y - 1 : y; ny <= y + 1 && ny < HEIGHT; ny++)
 		for (int nx = x ? x - 1 : x; nx <= x + 1 && nx < WIDTH; nx++) {
 			size_t neighbor = ny * WIDTH + nx;
-			if (nibble_get(fast_changes, neighbor) == CLEAN_AFTER && nibble_get(panel, neighbor) == nibble_get(panel, pixel))
+			if (ghost_debt(neighbor) == CLEAN_AFTER &&
+			    halo_matches(shade, ghost_history[neighbor] >> 4,
+					 nibble_get(panel, neighbor), nx == x || ny == y))
 				return 1;
 		}
 	return 0;
@@ -1684,14 +1723,6 @@ static int exact_du4_candidate(const uint8_t *desired, const uint8_t *panel)
 
 enum { TARGET_GRAY = 1, TARGET_NOT_DU4 = 2, SOURCE_GRAY = 4, SCRUB_NEXT = 8 };
 
-/* A changed pixel that would saturate its budget in this very update.
- * Use its final shade for the halo, exactly as a subsequent CLEAN would. */
-static int local_scrub_seed(const uint8_t *desired, const uint8_t *panel, size_t i)
-{
-	return nibble_get(fast_changes, i) >= CLEAN_AFTER - 1 &&
-	       nibble_get(desired, i) != nibble_get(panel, i);
-}
-
 static int local_scrub_halo(const uint8_t *desired, const uint8_t *panel, int x, int y)
 {
 	if (!clean_halo)
@@ -1700,7 +1731,15 @@ static int local_scrub_halo(const uint8_t *desired, const uint8_t *panel, int x,
 	for (int ny = y ? y - 1 : y; ny <= y + 1 && ny < HEIGHT; ny++)
 		for (int nx = x ? x - 1 : x; nx <= x + 1 && nx < WIDTH; nx++) {
 			size_t i = ny * WIDTH + nx;
-			if (local_scrub_seed(desired, panel, i) && nibble_get(desired, i) == shade)
+			if (!dirty_tiles[ny / TILE][nx / TILE])
+				continue;
+			unsigned int debt = ghost_debt(i);
+			if (debt < CLEAN_AFTER - 1)
+				continue;
+			unsigned int old = nibble_get(panel, i), target = nibble_get(desired, i);
+			unsigned int source = old == target ? ghost_history[i] >> 4 : old;
+			if ((debt == CLEAN_AFTER || old != target) &&
+			    halo_matches(shade, source, target, nx == x || ny == y))
 				return 1;
 		}
 	return 0;
@@ -1740,20 +1779,25 @@ static unsigned int prepare_internal(uint8_t command, const uint8_t *desired, co
 				continue;
 			int right, bottom, differs = 0;
 			tile_bounds(tx, ty, &right, &bottom);
+			int touched = dirty_tiles[ty][tx];
+			if (classes && touched && cleanup_pixels[ty][tx])
+				*classes |= SCRUB_NEXT;
 			for (int y = ty * TILE; y < bottom; y++)
 				for (int x = tx * TILE; x < right; x++) {
 					size_t i = y * WIDTH + x;
 					uint8_t target = nibble_get(desired, i), old = nibble_get(panel, i);
 					int scrub = (cleaning && target == old && needs_scrub(panel, x, y)) ||
 						    (command == SETTLE_CLEAN && target != old) ||
-						    (local && (target != old || local_scrub_halo(desired, panel, x, y)));
+						    (local && (target != old ||
+							      (touched && ghost_debt(i) == CLEAN_AFTER) ||
+							      local_scrub_halo(desired, panel, x, y)));
 					uint8_t level = target;
 					differs |= target != old;
 					if (classes && target != old) {
 						if (target != 0 && target != WHITE) *classes |= TARGET_GRAY;
 						if (target % 5) *classes |= TARGET_NOT_DU4;
 						if (old != 0 && old != WHITE) *classes |= SOURCE_GRAY;
-						if (nibble_get(fast_changes, i) >= CLEAN_AFTER - 1) *classes |= SCRUB_NEXT;
+						if (ghost_debt(i) >= CLEAN_AFTER - 1) *classes |= SCRUB_NEXT;
 					}
 					if (command == PREVIEW || command == PREVIEW_A2)
 						level = abs(target - old) >= 3 ? preview_level(target, old) : old;
@@ -1804,10 +1848,14 @@ static unsigned int prepare_update(uint8_t *command, const uint8_t *desired,
 		/* Do not turn a fast binary/DU4 update or a large page turn
 		 * into GC16 just to save a future scrub. For a small frame
 		 * already needing GL16, absorb the imminent local cleanup. */
-		if (*command == SETTLE && (classes & SCRUB_NEXT) &&
+		if (*command == SETTLE && (classes & SCRUB_NEXT) && (classes & TARGET_NOT_DU4) &&
 		    changes < LARGE_CLEAN_PIXELS && cleanup_filter == HALO_NONE) {
-			*command = SETTLE_LOCAL_CLEAN;
-			return prepare(*command, desired, panel, frame);
+			unsigned int local = prepare(SETTLE_LOCAL_CLEAN, desired, panel, frame);
+			if (local < LARGE_CLEAN_PIXELS) {
+				*command = SETTLE_LOCAL_CLEAN;
+				return local;
+			}
+			return prepare(SETTLE, desired, panel, frame);
 		}
 		return changes;
 	}
@@ -1818,7 +1866,7 @@ static void acknowledge(uint8_t command, const struct shared_frame *frame,
 			const uint8_t *desired, uint8_t *panel)
 {
 	if (command == RESET) {
-		memset(fast_changes, 0, sizeof(fast_changes));
+		memset(ghost_history, 0, sizeof(ghost_history));
 		memset(cleanup_pixels, 0, sizeof(cleanup_pixels));
 		memset(dirty_tiles, 0, sizeof(dirty_tiles));
 		memcpy(panel, desired, PACKED_PIXELS);
@@ -1841,18 +1889,10 @@ static void acknowledge(uint8_t command, const struct shared_frame *frame,
 					}
 					uint8_t level = sample & WHITE;
 					differs |= level != nibble_get(desired, i);
-					if (sample & SCRUB) {
-						if (nibble_get(fast_changes, i) == CLEAN_AFTER)
-							cleanup_pixels[ty][tx]--;
-						nibble_set(fast_changes, i, 0);
-					} else if ((command == PREVIEW || command == PREVIEW_A2 ||
-                             command == PREVIEW_DU4 || command == SETTLE) &&
-                             nibble_get(panel, i) != level &&
-                             nibble_get(fast_changes, i) < CLEAN_AFTER) {
-						nibble_set(fast_changes, i, nibble_get(fast_changes, i) + 1);
-						if (nibble_get(fast_changes, i) == CLEAN_AFTER)
-							cleanup_pixels[ty][tx]++;
-					}
+					unsigned int old = nibble_get(panel, i);
+					if (sample & SCRUB || old != level)
+						record_drive(i, old, frame->mode_by_transition[old | (level << 4)],
+							     &cleanup_pixels[ty][tx]);
 					nibble_set(panel, i, level);
 				}
 			dirty_tiles[ty][tx] = differs;
@@ -1942,7 +1982,7 @@ static void acknowledge_sleep_frame(const struct shared_frame *frame, uint8_t *p
 {
 	for (size_t i = 0; i < PIXELS; i++)
 		nibble_set(panel, i, frame->pixels[i]);
-	memset(fast_changes, 0, sizeof(fast_changes));
+	memset(ghost_history, 0, sizeof(ghost_history));
 	memset(cleanup_pixels, 0, sizeof(cleanup_pixels));
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
 }

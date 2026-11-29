@@ -69,9 +69,9 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   cc -O2 -Wall -Wextra -Werror -static -s pb626-charge.c -o pb626-charge-init
   cc -O3 -Wall -Wextra -Werror -static -s -I uapi pb626-epd.c -o pb626-charge-epd
   ./pb626-charge-init --self-test
-  test "$(./pb626-charge-epd --protocol)" = pb626-epd-shm-4
+  test "$(./pb626-charge-epd --protocol)" = pb626-epd-shm-5
   strip pb626-charge
-  test "$(./pb626-epd --protocol)" = pb626-epd-shm-4
+  test "$(./pb626-epd --protocol)" = pb626-epd-shm-5
   strip pb626-epd pb626-x11-epd
   for binary in pb626-epd pb626-x11-epd pb626-charge pb626-taskbar; do
     check_native_elf "$binary"

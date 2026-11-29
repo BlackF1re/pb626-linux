@@ -221,6 +221,7 @@ static void test_mixed_plan(void)
 	const unsigned int codes[] = {0xf0, 0x01, 0x5f, 0x9f};
 	const enum mode expected[] = {A2, DU, DU4, GL16};
 	bool active[TRANSITIONS] = {0};
+	uint8_t applied[TRANSITIONS] = {0};
 	r.cache[A2].count = 2;
 	r.cache[DU].count = 3;
 	r.cache[DU4].count = 4;
@@ -236,7 +237,10 @@ static void test_mixed_plan(void)
 			set_cached_signal(&r.cache[expected[j]], i, t, 1 + i % 2);
 		assert(mixed_transition(&r, t) == expected[j]);
 	}
-	assert(plan_mixed(&r, active, GL16));
+	assert(plan_mixed(&r, active, GL16, applied));
+	for (unsigned int j = 0; j < 4; j++)
+		assert(applied[codes[j]] == expected[j]);
+	assert(applied[0xff] == INIT);
 	unsigned int scan = 0;
 	for (unsigned int p = 0; p < r.planned.count; p++)
 		for (unsigned int n = 0; n < r.planned.phases[p].scans; n++, scan++)
@@ -249,16 +253,16 @@ static void test_mixed_plan(void)
 			}
 	assert(scan == 6);
 	/* The mixed plan must not be longer than the eligible baseline. */
-	assert(!plan_mixed(&r, active, DU4));
+	assert(!plan_mixed(&r, active, DU4, applied));
 	bool uniform[TRANSITIONS] = { [0x9f] = true };
-	assert(!plan_mixed(&r, uniform, GL16));
+	assert(!plan_mixed(&r, uniform, GL16, applied));
 	r.mixed_a2 = false;
 	assert(mixed_transition(&r, codes[0]) == GL16);
 	active[0xff] = true;
-	assert(!plan_mixed(&r, active, GL16));
+	assert(!plan_mixed(&r, active, GL16, applied));
 	active[0xff] = false;
 	active[0x32] = true;
-	assert(!plan_mixed(&r, active, GL16));
+	assert(!plan_mixed(&r, active, GL16, applied));
 }
 
 static void test_fast_mode_selection(void)
