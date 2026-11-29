@@ -124,7 +124,7 @@ class Tests(unittest.TestCase):
         with patch.object(direct.sys.stdin,"isatty",return_value=True), \
              patch.object(direct.getpass,"getpass",side_effect=["abc","abcd","abcd"]) as ask, \
              patch.object(direct.subprocess,"check_output",return_value=hashed) as crypt:
-            self.assertEqual(direct.hash_password("Ubuntu","openssl.exe"),hashed+b"\n")
+            self.assertEqual(direct.hash_password("openssl.exe"),hashed+b"\n")
             self.assertEqual(ask.call_count,3)
             self.assertEqual(crypt.call_args.kwargs["input"],b"abcd\n")
     def test_windows_confirmation(self):

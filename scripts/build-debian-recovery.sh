@@ -75,7 +75,7 @@ printf two >"$work/module-fixture/z.ko"
     sudo qemu-arm "$root/bin/busybox" sort -z |
     xargs -0 sudo qemu-arm "$root/bin/busybox" sha256sum) >"$work/arm-module-hashes"
 cmp "$work/host-module-hashes" "$work/arm-module-hashes"
-mkdir -p "$out"/{recovery,tools,source}
+mkdir -p "$out"/{recovery,tools}
 cp "$kernel/pb626-megi-zImage" "$out/recovery/"
 printf '\0\0\0\0' >> "$out/recovery/pb626-megi-zImage"
 cp "$kernel/pb626-elan-emmc-backup.dtb" "$out/recovery/"
@@ -114,16 +114,12 @@ for dtb in "$out/recovery/"*.dtb; do
     fdtput -t x "$dtb" /chosen linux,initrd-start 45000000
     fdtput -t x "$dtb" /chosen linux,initrd-end "$(printf '%x' "$end")"
 done
-cp scripts/{fel-boot.sh,Start-PB626.ps1} "$out/recovery/"
+cp scripts/fel-boot.sh "$out/recovery/"
 git rev-parse HEAD >"$out/recovery/BUILD-COMMIT"
-(cd "$out/recovery" && sha256sum pb626-megi-zImage *.dtb *.gz BUILD-COMMIT fel-boot.sh Start-PB626.ps1 > SHA256SUMS)
+(cd "$out/recovery" && sha256sum pb626-megi-zImage *.dtb *.gz BUILD-COMMIT fel-boot.sh > SHA256SUMS)
 cp scripts/restore/{Backup-PB626Fast.ps1,Restore-PB626Fast.ps1,pb626-restore-fast.sh,README.md} "$out/tools/"
 gzip -n -9 -c "$payload/scanner" >"$out/tools/pb626-restore-scan.gz"
 (cd "$out/tools" && sha256sum pb626-restore-scan.gz > SHA256SUMS.fast && sha256sum *.ps1 *.sh *.gz README.md SHA256SUMS.fast > SHA256SUMS)
-cp -a BT0-uncaged "$out/source/"
-mkdir -p "$out/source/scripts"
-cp scripts/{build-native-image.py,pb626_sleep_theme.py,prepare-install.sh} "$out/source/scripts/"
-cp scripts/installer/{PB626.ps1,PB626.cmd,pb626.sh,install-direct.py,dump-network.py} "$out/"
 cp LICENSE "$out/"
 cp "$payload/DEBIAN-BUSYBOX-COPYRIGHT" "$out/recovery/DEBIAN-BUSYBOX-COPYRIGHT"
 echo "Debian recovery initramfs: $(stat -c '%s' "$ram") bytes"

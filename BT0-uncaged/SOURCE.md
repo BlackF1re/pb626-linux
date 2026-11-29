@@ -46,7 +46,7 @@ The lab sunxi-tools source includes not only the MMU override, but the
 8 KiB maximum USB send chunks and legacy U-Boot DRAM read probes.
 The recovered patch is checked against the original fel.c and fel_lib.c
 hashes. A locally rebuilt host tool ran --help and --list-socs; USB
-qualification remains pending. See build-fel-host.sh and FLASH-KIT.md.
+qualification remains pending. See build-fel-host.sh and [firmware artifacts](../docs/FLASH-KIT.md).
 
 The recovered lab dram_sun4i.c and pb626-defconfig are byte-identical to
 those copied from the currently pinned 2021.04 tree by Actions:

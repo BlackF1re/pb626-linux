@@ -1,21 +1,13 @@
 #!/bin/sh
 set -eu
 # Native Debian ships patched clients in a package-owned private directory.
-# Alpine continues to use the original /usr/bin builds.
 if [ -d /usr/libexec/pb626/bin ]; then
     export PATH="/usr/libexec/pb626/bin:$PATH"
 fi
 # GTK4 software rendering on the unaccelerated Xorg session.
-if [ -f /etc/debian_version ]; then
-    export GSK_RENDERER=cairo
-    # The private Matchbox Keyboard 0.1.1 cannot parse Debian's newer
-    # include-based keyboard.xml. Use the PB626-owned flat XML layout.
-    export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml
-fi
-# Make HarfBuzz symbols available to FreeType's auto-hinter on musl.
-if [ ! -f /etc/debian_version ] && [ -r /usr/lib/libharfbuzz.so.0 ]; then
-    export LD_PRELOAD="/usr/lib/libharfbuzz.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
-fi
+export GSK_RENDERER=cairo
+# The private keyboard uses the PB626-owned flat XML layout.
+export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml
 if [ -z "${DISPLAY:-}" ]; then
     echo 'PB626: DISPLAY is unset; launch this session through pb626-desktop/xinit.' >&2
     exit 1
@@ -50,7 +42,7 @@ if [ -f /etc/debian_version ]; then
     esac
 fi
 # Supervise every X client independently. Client failures must not terminate
-# xinit; only loss of X itself (or the legacy local E Ink renderer) ends the
+# xinit; only loss of X itself (or a manually launched renderer) ends the
 # session and lets the outer desktop service recover it.
 supervise_client() (
     child=
@@ -105,38 +97,23 @@ if [ -f /etc/debian_version ] && [ "${PB626_TASKBAR:-0}" = 1 ] && command -v pb6
     supervise_client pb626-taskbar &
     taskbar=$!
 fi
-if [ -f /etc/debian_version ]; then
-    supervise_client matchbox-keyboard --daemon &
-else
-    supervise_client matchbox-keyboard --daemon us &
-fi
+supervise_client matchbox-keyboard --daemon &
 keyboard=$!
 screen=
 if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then
     pb626-x11-epd "$1" "$2" &
     screen=$!
 fi
-if [ -f /etc/debian_version ]; then
-    # Debian Trixie ships Matchbox Desktop 2.x; legacy 1.x flags are rejected.
-    supervise_client matchbox-desktop --mode desktop &
-else
-    # Alpine builds the pinned Matchbox Desktop 1.x, which retains these flags.
-    supervise_client matchbox-desktop --bg col-solid:white --font 'Sans bold 18px' \
-        --fontcol black --no-outline --no-title --icon-size 112 --icon-padding 8 &
-fi
+supervise_client matchbox-desktop --mode desktop &
 desktop=$!
 watcher=
 trap 'kill "$wm" "$keyboard" "$desktop" ${panel:+"$panel"} ${taskbar:+"$taskbar"} ${screen:+"$screen"} ${idle_pid:+"$idle_pid"} ${watcher:+"$watcher"} 2>/dev/null || true' EXIT
 trap 'exit 1' HUP INT TERM
 if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then
     : > "${PB626_EPD_SESSION_STARTED:?}"
-    if [ ! -f /etc/debian_version ]; then
-        (while [ -d "/proc/$PB626_EPD_BRIDGE_PID" ]; do sleep 1; done) &
-        screen=$!
-    fi
 fi
 if [ -n "$screen" ]; then
-    # The local E Ink renderer is session-critical on the legacy Alpine path.
+    # A manually launched local renderer is session-critical.
     wait "$screen"
 else
     # Debian's renderer is supervised by pb626-desktop.service. Keep the X

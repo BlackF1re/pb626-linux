@@ -7,7 +7,7 @@
 #     honor PB626_FEL_KEEP_MMU_OFF=1 for the *single* SPL command.
 #   * A second SPL in the same power cycle is unsafe/unreliable. Power the
 #     reader OFF, enter FEL from cold, and run this script only once.
-#   * A whole 6 MiB USB write/readback was unreliable under usbipd/WSL. Every
+#   * A whole 6 MiB USB write/readback was unreliable in the original FEL tests. Every
 #     image is transferred and verified in independent 64 KiB chunks instead.
 #   * The raw ARM entry stub sets r0=0, r1=-1, r2=DTB@0x43200000, and jumps to
 #     zImage@0x42000000. It DOES NOT apply U-Boot FDT fixups. DTB must include
@@ -17,7 +17,7 @@
 #     independent Linux signature). A blank E Ink screen proves nothing.
 #
 # Usage: bash fel-boot.sh IMAGE_DIR elan-display|elan-emmc-backup standard|diagnostic [--no-execute]
-# Needs in WSL: the audited local SPL + 52-byte stub and patched sunxi-fel;
+# Needs on Linux: the audited local SPL + 52-byte stub and patched sunxi-fel;
 # kernel, DTB and initramfs come from the matching Megi CI artifact.
 # Never writes the factory eMMC, internal bootloader, removable microSD or SPI.
 set -Eeuo pipefail
@@ -58,7 +58,7 @@ ramfs=$imgs/$initrd
 manifest=$imgs/SHA256SUMS
 
 for tool in timeout split cmp sha256sum stat awk lsusb; do
-    command -v "$tool" >/dev/null || { echo "Missing WSL utility: $tool" >&2; exit 10; }
+    command -v "$tool" >/dev/null || { echo "Missing Linux utility: $tool" >&2; exit 10; }
 done
 for f in "$fel" "$spl" "$entry" "$kernel" "$fdt" "$ramfs" "$manifest"; do
     [[ -s $f ]] || { echo "Missing FEL input: $f" >&2; exit 11; }

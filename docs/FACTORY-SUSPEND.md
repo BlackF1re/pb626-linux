@@ -92,65 +92,7 @@ address. See BT0-uncaged/RESUME.md. Validate the exact x16 geometry
 before accepting resume; require pad retention and matching metadata;
 restore without DDR reset or destructive RAM sizing; preserve the
 first 64 bytes overwritten by DQS training; keep early FEL priority
-and a bounded failure/recovery policy. The original installed SPL
-remains untouched.
-
-## Adaptation in this repository
-
-1. Idle policy now distinguishes unattended requests from explicit
-   suspend. Unattended sleep requires confirmed battery discharge, no
-   charging and no active/unknown non-loopback link. Both paths honor
-   logind inhibitors and the physical qualification marker. Tests mock
-   systemctl and sysfs, including rejected and accepted requests.
-   Unlike the vendor process scan, this does not claim to detect every
-   arbitrary CLI job; applications should use inhibitors.
-2. Deep SPL validates the exact observed device/bus width and density,
-   not merely capacity. The shared metadata predicate is used in the
-   SPL and tested on host; the SPL cache key includes it. Source-built
-   resume SPL is paired with the normal kernel by the installer.
-3. Patches under patches/suspend correct the pinned Megi PMIC
-   repeated-start/read (no false success on unexpected status),
-   preserve the DRAM host-port enable mask and ARM caller registers
-   during SRAM abort, and attempt to restore the PMIC wake flag and
-   changed APB1 clock/gate on preparation failure or abort. The CPU PM
-   notifier result is checked. These fixes are not a
-   demonstrated hardware rollback; a failed PMIC rollback is logged.
-4. The watchdog patch bounds DRAM command/pad polling, refuses an
-   already active watchdog, and retains the rescue watchdog through
-   kernel register restoration. If the PMIC acknowledges but power does
-   not disappear, or DRAM cannot be safely restored, the SRAM path
-   invalidates the RTC resume marker and waits for reset without
-   returning through DRAM. This is a recovery policy, not a
-   measured watchdog or rail-cut guarantee.
-5. The normal kernel enables SUN5I_PM and ARM_CPU_SUSPEND. The same
-   kernel and modules feed Debian and RAM recovery. The build executes
-   the actual compiled SRAM object against a limited MMIO fault model
-   on every run and checks I2C failures, abort register/port restoration,
-   controller stalls and resume-marker invalidation. The installer
-   binds the matching resume SPL to the recovery image. The model
-   does not establish electrical power loss, DRAM retention or the
-   hardware watchdog.
-
-## Remaining qualification
-
-The paired resume SPL needs cold boot/FEL and retention tests
-with the normal kernel, actual DCR/ZQ, saved memory signatures,
-PMIC rail measurements, watchdog recovery and power-key wake. Check
-clock/reset sequencing against the actual board and prove that all
-peripherals recover after power removal, including MMC, USB, Wi-Fi,
-ELAN, E Ink and RTC. The suspend source bounds DRAM-controller polling and has a
-watchdog escape, but the actual reset/rail-cut sequence and validation
-of the precise resume address remain open. Keep unattended suspend disabled
-until these are addressed and independent recovery is available.
-
-For s2idle, use the existing qualification checklist. The kernel
-wakeup-count contract and the final user-space-to-kernel transition
-need a coordinated design, not an early write in an unrelated hook.
-Timer wake is not established with the current DT. Do not add a fake
-RTC IRQ or copy stock governor changes. Record power and wake source
-measurements before choosing automatic policy or comparing the two
-sleep depths.
-
+and a bounded failure/recovery policy. The native installer now supplies the paired source-built SPL.
 
 ## 2026-11-29: A13 handoff transport discrepancy
 

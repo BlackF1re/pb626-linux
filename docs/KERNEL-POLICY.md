@@ -17,9 +17,7 @@ resume-capable BT0. Physical qualification still gates system suspend.
   waveform, VCOM, panel drive, queue size, pin timings or charger logic.
   Future charger-only UI can use the built-in panel; recovery deliberately
   leaves it unbound, with the established PB4 off hog.
-- Keep the internal EHCI/OHCI host and rtl8xxxu for Wi-Fi. External MUSB
-  is gadget-only, with configfs CDC ACM and no mass-storage/other gadget
-  functions. Recovery disables the internal host and I2C2, not the shared
+- Keep the internal EHCI/OHCI host and rtl8xxxu for Wi-Fi. External MUSB is gadget-only, with configfs ACM and opt-in RNDIS; RAM recovery also uses NCM. No mass storage. Recovery disables the internal host and I2C2, not the shared
   PHY or SRAM. No legacy touchscreen probes.
 - Disable inherited video decoder, conventional display engine and SPI2
   in all normal DTBs. The possible NOR is unconfirmed on this eMMC unit;
@@ -80,8 +78,7 @@ modular. Remove legacy IP sets/xtables, protocol-specific conntrack/NAT
 helpers, flow offload, multipath TCP and unused nft queue/OSF/forwarding
 extensions. Keep WireGuard, TUN (OpenVPN), IPsec ESP/XFRM and IPv4/IPv6
 policy routing for VPNs, on demand; no VPN or firewall rules are
-automatically enabled by this change. ConnMan's nftables backend can
-still use the normal NAT/filter primitives. No SCSI/USB storage, F2FS,
+automatically enabled by this change. Native optional USB sharing uses the normal nftables NAT/filter primitives. No SCSI/USB storage, F2FS,
 NBD, CUSE, autofs or unused sensors. Keep ext4 built-in and VFAT, loop,
 FUSE as modules. The old SD and recovery eMMC safety conditions remain.
 
@@ -89,7 +86,7 @@ FUSE as modules. The old SD and recovery eMMC safety conditions remain.
 
 Compare the paired artifacts to the last known-good kernel:
 - resolved config, zImage/module sizes, DTB CMA/status and module ABI;
-- RAM desktop, authenticated native USB console and read-only FEL rescue;
+- native desktop, authenticated USB console and read-only FEL rescue;
 - eight-buffer E Ink restart under memory pressure, frontlight and touch;
 - Wi-Fi reconnect, IPv4/IPv6, nft inet rules and the chosen VPN;
 - Lima explicit load/unload, memory pressure, thermal/charging telemetry;
@@ -107,8 +104,7 @@ interfaces. The legacy UEVENT_HELPER_PATH is empty, firmware user-helper
 fallback is disabled, and the independent FEL recovery remains supported.
 Explicit keys, AF_ALG hash/skcipher, AES, ECB/CBC, HMAC/CMAC, MD5/SHA1/SHA2,
 RSA and X.509/PKCS8 support cover the iwd kernel crypto contract. This is
-not a reason to enable broad BPF or unrelated board drivers. See
-DEBIAN-MIGRATION.md for qualification.
+not a reason to enable broad BPF or unrelated board drivers. See [native system](NATIVE-SYSTEM.md) and [qualification](HARDWARE-QUALIFICATION.md).
 
 ## Cortex-A8 compiler qualification
 

@@ -24,8 +24,7 @@ Optional active tests:
     sudo pb626-diagnostics --output sleep-trace.txt --trace-suspend
 
 Input records event values: use only test keys and do not type passwords.
-Suspend honors systemd policy, requires an already-qualified s2idle and
-pm_test none, requires manual wake, and may disconnect SSH. A new kernel
+The current --suspend/--trace-suspend commands are intentionally restricted to qualified s2idle and pm_test none; the default systemd deep policy is not covered by these diagnostics. Do not use them to qualify deep sleep; see [the dedicated procedure](../docs/SUSPEND.md). Manual wake may disconnect SSH. A new kernel
 success counter is required for a confirmed suspend. It reports elapsed
 time including sleep and journal timestamps, not power-button latency.
 

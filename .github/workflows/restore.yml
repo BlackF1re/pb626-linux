@@ -10,7 +10,6 @@ on:
       - 'scripts/build-debian-recovery.sh'
       - 'scripts/installer/**'
       - 'scripts/windows/**'
-      - 'scripts/prepare-install.sh'
       - '!scripts/restore/README.md'
   workflow_dispatch:
   workflow_call:

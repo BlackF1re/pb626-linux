@@ -18,12 +18,7 @@ This removes about 0.89 MiB of always-touched worker storage, not DMA.
 PIN32 timing, voltage, waveform, grayscale, protocol and eight-buffer
 queue are unchanged. No framebuffer/depth changes.
 
-Panel and keyboard are independently retried, while a dead WM or desktop
-ends the session. Native OpenRC has a limited restart budget and USB login
-is independent. ELAN registration is given a bounded startup window.
-The renderer gets modest OOM preference; ordinary apps do not inherit it.
-Run pb626-profile-memory as root before and after a workload. Record
-PSS, MemAvailable, CMA, zram and PSI; PSS alone excludes kernel memory.
+Each X client is retried independently with backoff; X server or managed renderer failure restarts the desktop. USB login remains independent. Measure PSS, MemAvailable, CMA, zram and PSI with pb626-profile-memory.
 
 ## Debian renderer resource isolation
 
@@ -44,7 +39,7 @@ weight with pb626-profile-memory while compiling, browsing, sleeping
 and restarting. Confirm the old scope disappears before a new owner
 acquires the panel. For diagnostic recovery, set PB626_RESOURCE_SCOPE=0
 in the desktop service environment and restart; this restores the
-previous same-service behavior. Alpine/FEL are unchanged.
+previous same-service behavior.
 
 ## Device-driven desktop lifetime
 
@@ -55,10 +50,10 @@ missing E Ink must not block the independent USB rescue console forever.
 The worker still verifies the sun5i-eink driver and format before output.
 PID 1 creates/removes the existing runtime directory; no Debian loop
 polls for video0 or manually deletes the service-owned directory.
-The legacy Alpine/manual startup path keeps its original bounded wait.
+Manual startup retains a bounded wait.
 ELAN readiness uses the weak dev-input-pb626_touch.device dependency
 and a 5-second job timeout instead of a repeated sysfs scan in Debian.
-Absence permits the existing pointer fallback. Manual/Alpine startup
+Absence permits the existing pointer fallback. Manual startup
 keeps bounded discovery. Dynamic touch hotplug is not implemented.
 The Debian rootfs builder runs its own systemd-analyze verify and
 udevadm verify on installed units/rules before emitting an image.
@@ -85,7 +80,7 @@ sysfs, uptime and a fake systemctl, never the host power manager.
 - Measure Wi-Fi power/runtime PM and module dependencies before unloading.
 - RGB565, smaller XShm strips, packed levels/transitions, SIMD and shared
   framebuffer need correctness and latency comparisons; do not combine
-  their theoretical savings as if measured. Retain current 24-bit X11.
+  their theoretical savings as if measured. The default is RGB565 (16-bit); 24-bit remains a compatibility override.
 - Do not free the DMA queue during ordinary use; suspend/charger-only UI,
   critical battery shutdown, pstore/ramoops and in-place updates need
   board qualification. Keep last verified rescue image.

@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=System Status
-Exec=xterm -T "System Status" -e /usr/bin/pb626-settings status
-Icon=utilities-system-monitor
-Categories=Utility;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assemble an independent Windows x64 kit, using only same-run artifacts.
-# Standard Linux recovery and the historical hash gate remain unchanged.
+# Independent Linux recovery and the reference SPL hash gate remain unchanged.
 set -Eeuo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo"
@@ -63,7 +63,7 @@ if fdtget "$out/recovery/pb626-elan-emmc-backup.dtb" /chosen pb626,windows-rndis
 (cd "$out/recovery" && sha256sum BUILD-COMMIT *.dtb *.gz pb626-megi-zImage DEBIAN-BUSYBOX-COPYRIGHT >SHA256SUMS)
 cp scripts/windows/{PB626.ps1,PB626.cmd,windows-fel.py} "$out/"
 cp scripts/installer/{install-direct.py,dump-network.py} "$out/"
-cp scripts/{build-native-image.py,pb626_sleep_theme.py} "$out/source/scripts/"
+cp scripts/pb626_sleep_theme.py "$out/source/scripts/"
 cp BT0-uncaged/build.py "$out/source/BT0-uncaged/"
 cp docs/WINDOWS-FLASH.md "$out/README.md"
 cp LICENSE "$out/"

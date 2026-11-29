@@ -1,18 +1,5 @@
 #!/bin/sh
 set -eu
-grep -Fxq '::sysinit:/sbin/openrc sysinit' boot/pb626-native.inittab
-grep -Fxq '::shutdown:/sbin/openrc shutdown' boot/pb626-native.inittab
-if grep -q 'respawn:' boot/pb626-native.inittab; then
-    echo "Unexpected forbidden match in $0" >&2
-    exit 1
-fi
-grep -Fxq 'supervisor=supervise-daemon' boot/native/init.d/pb626-desktop
-grep -Fxq 'supervisor=supervise-daemon' boot/native/init.d/pb626-console
-grep -Fq 'exec /sbin/getty' boot/pb626-native-console
-# Reject malformed/unapproved helper calls before accessing any device or command.
-for args in 'frontlight -1' 'frontlight 101' 'frontlight 08' 'frontlight 1+2' 'frontlight' 'reboot extra' 'shell' 'wifi-on extra'; do
-    if sh boot/native/pb626-admin $args; then echo "Unsafe accepted command: $args" >&2; exit 1; fi
-done
 # The documented systemd key is TimerSlackNSec, not TimerSlackNS.
 for unit in systemd-journald systemd-resolved systemd-timesyncd; do
     grep -Fxq 'TimerSlackNSec=25ms' "boot/debian/rootfs/usr/lib/systemd/system/$unit.service.d/60-pb626-timers.conf"
@@ -79,11 +66,10 @@ grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # the client and consequently terminate the xinit-managed session.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
-grep -Fxq '    supervise_client matchbox-desktop --mode desktop &' display/pb626-xsession
-grep -Fq '    supervise_client matchbox-desktop --bg col-solid:white' display/pb626-xsession
+grep -Fxq 'supervise_client matchbox-desktop --mode desktop &' display/pb626-xsession
 # A broken X client must not terminate the X session; only X server loss or the legacy local renderer is fatal.
-grep -Fxq '    export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-xsession
-grep -Fxq '    supervise_client matchbox-keyboard --daemon &' display/pb626-xsession
+grep -Fxq 'export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-xsession
+grep -Fxq 'supervise_client matchbox-keyboard --daemon &' display/pb626-xsession
 grep -Fxq 'wm_theme=PB626' display/pb626-xsession
 grep -Fxq 'supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar yes &' display/pb626-xsession
 grep -Fxq 'if [ -n "$screen" ]; then' display/pb626-xsession
@@ -117,14 +103,8 @@ if grep -Fq '    border: 2px solid' display/gtk.css; then
 fi
 # The physical PE8 power LED is the DTS node named "led"; ignore USB LEDs.
 grep -Fq 'led=/sys/class/leds/led' boot/debian/pb626-admin
-grep -Fq 'power_led=/sys/class/leds/led' boot/init-megi
-grep -Fq 'power_led=/sys/class/leds/led' boot/native/init.d/pb626-board
-if grep -Fq 'for led in /sys/class/leds/*' boot/init-megi; then
-    echo "Unexpected forbidden match in $0" >&2
-    exit 1
-fi
-if grep -Fq 'for led in /sys/class/leds/*' boot/native/init.d/pb626-board; then
-    echo "Unexpected forbidden match in $0" >&2
+if grep -Fq 'for led in /sys/class/leds/*' boot/debian/pb626-admin; then
+    echo "Unexpected broad LED access" >&2
     exit 1
 fi
 echo "Native service contracts passed"

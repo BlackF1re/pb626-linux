@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Flash the paired CI artifact over USB NCM without a full eMMC dump.
 
-Run on WSL/Linux with Python 3.7+, iproute2, openssl and cdc_ncm.
+The Windows console supplies its native host tools. Linux transport requires Python, iproute2, openssl and cdc_ncm.
 The old Recovery class is retained for emergency compatibility tests only.
 """
 import argparse
@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import struct
+import zlib
 import subprocess
 import sys
 import time
@@ -40,6 +41,17 @@ class Cancelled(Exception):
 class TransportInterrupted(OSError):
     pass
 
+
+
+def validate_raw(raw):
+    require(len(raw) >= 512 and len(raw) % 512 == 0, "Raw kernel alignment")
+    magic, hcrc, _, length, load, entry, dcrc = struct.unpack_from(">7I", raw)
+    require(magic == 0x27051956 and load == entry == 0x40008000, "Raw kernel header")
+    require(0 < length <= 0x800000 and 64 + length <= len(raw), "Raw kernel size")
+    header = bytearray(raw[:64])
+    header[4:8] = bytes(4)
+    require(zlib.crc32(header) == hcrc and zlib.crc32(raw[64:64+length]) == dcrc, "Raw kernel CRC")
+    require(len(raw) == (64 + length + 511) // 512 * 512 and not any(raw[64+length:]), "Raw padding")
 
 def pin_session(path, identity):
     if path is None:
@@ -223,9 +235,9 @@ class EthernetRecovery:
             require(os.name == "nt", "Windows native mode requires Windows")
             require(self.lines("hello", timeout=5)==["PB626-NCM-1"], "Wrong recovery protocol")
         elif configure:
-            require(os.name != "nt", "Run this installer in WSL or Linux")
+            require(os.name != "nt", "Use the native Windows console or configure recovery on Linux")
             require(os.geteuid() == 0, "Run as root to configure USB NCM")
-            require(shutil.which("ip"), "Install iproute2 in WSL/Linux")
+            require(shutil.which("ip"), "Install iproute2 on Linux")
             if shutil.which("modprobe"):
                 subprocess.run(["modprobe","cdc_ncm"], check=False,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -239,7 +251,7 @@ class EthernetRecovery:
                     self.interface = interfaces[0]
                     break
                 time.sleep(0.5)
-            require(self.interface, "PB626 USB NCM missing: check usbipd and WSL cdc_ncm driver")
+            require(self.interface, "PB626 USB NCM missing: check the Linux cdc_ncm driver and recovery USB")
             subprocess.check_call(["ip","link","set",self.interface,"up"])
             subprocess.check_call(["ip","addr","replace","169.254.62.2/30","dev",self.interface])
             deadline = time.monotonic()+45
@@ -431,10 +443,9 @@ def checked_inputs(kit, spl_mode='qualified'):
                  'pb626-bt0-menu.raw', 'pb626-native-zImage', 'pb626-elan-emmc-native.dtb'):
         require(filehash(native/name) == sums.get(name), 'Invalid artifact: '+name)
     sys.path.insert(0, str(kit/'source/scripts'))
-    builder = importlib.import_module('build-native-image')
     raw = (native/'raw-linux.img').read_bytes()
     require(0 < len(raw) <= 0x800000+512, 'Kernel too large')
-    builder.validate_raw(raw)
+    validate_raw(raw)
     pad = lambda x: x+bytes(-len(x)%4)
     length = struct.unpack_from('>I', raw, 12)[0]
     require(raw[64:64+length].endswith(pad((native/'pb626-native-zImage').read_bytes())+
@@ -492,7 +503,8 @@ def write_if_different(r, cid, kind, index, data, record=None, compare=True):
     return True
 
 
-def hash_password(distro, openssl=None):
+def hash_password(openssl=None):
+    require(os.name != 'nt' or openssl is not None, 'Windows requires the bundled OpenSSL')
     require(sys.stdin.isatty(), 'Interactive terminal required for password entry')
     while True:
         password = getpass.getpass('Root password (min 4): ')
@@ -503,8 +515,6 @@ def hash_password(distro, openssl=None):
             break
         print('Passwords differ.',flush=True)
     cmd = [str(openssl or 'openssl'), 'passwd', '-6', '-stdin']
-    if os.name == 'nt' and openssl is None:
-        cmd = ['wsl.exe', '-d', distro, '-u', 'root', '--']+cmd
     result = subprocess.check_output(cmd, input=(password+'\n').encode('utf-8')).strip()
     require(re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}', result),
             'Invalid SHA-512 crypt output')
@@ -515,7 +525,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--kit', type=Path, default=Path(__file__).resolve().parent)
     ap.add_argument('--port', help='Legacy compatibility; ACM is not used for bulk data')
-    ap.add_argument('--distro', default='Ubuntu')
     ap.add_argument('--windows', action='store_true', help='Native Windows TCP; adapter configured by launcher')
     ap.add_argument('--spl', choices=('keep','qualified','resume'), default='qualified')
     partial=ap.add_mutually_exclusive_group()
@@ -630,7 +639,7 @@ def main():
         require(len(theme)==770198, 'Unsupported stock theme size')
         personal.update(theme_module.decode_theme(theme))
         require('CID='+cid in r.lines('probe'), 'CID changed')
-        personal['password'] = hash_password(args.distro, kit/'host/openssl.exe' if args.windows else None)
+        personal['password'] = hash_password(kit/'host/openssl.exe' if args.windows else None)
         description = 'Replace p1 (all files)' if args.rootfs_only else 'Replace p1 (all files) and kernel/DTB'
         if spl is not None:
             description += ' and BT0'

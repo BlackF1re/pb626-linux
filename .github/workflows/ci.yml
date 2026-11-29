@@ -55,12 +55,12 @@ jobs:
           sh -n tests/probe-smoke.sh
           sh -n scripts/inspect-live.sh
           sh -n scripts/pb626-network.sh
-          sh -n boot/init-megi
-          for f in boot/pb626-native-{desktop,console} boot/native/init.d/* boot/native/pb626-* display/pb626-{desktop,xsession}; do sh -n "$f"; done
+          for f in boot/pb626-native-desktop boot/native/pb626-usb display/pb626-{desktop,xsession}; do sh -n "$f"; done
           bash -n scripts/build-debian-rootfs.sh
           bash -n scripts/build-debian-base.sh
-          # Retired build entry points must not be referenced by live build code.
-          if git grep -nE 'build-alpine-rootfs[.]sh|build-native-rootfs[.]sh|build-desktop-base[.]sh|build-megi-desktop[.]sh|assemble-megi-ram[.]sh' -- scripts boot .github/workflows ':!.github/workflows/ci.yml'; then exit 1; fi
+          # Retired build/install entry points must not reappear or be referenced.
+          if git grep -nE 'build-alpine-rootfs[.]sh|build-native-rootfs[.]sh|build-desktop-base[.]sh|build-megi-desktop[.]sh|assemble-megi-ram[.]sh|Start-PB626(Desktop)?[.]ps1|prepare-install[.]sh|build-native-image[.]py|boot/init-megi|boot/native/init[.]d/|scripts/installer/PB626[.](ps1|cmd)|pb626-native-alpine-openrc' -- scripts boot display tests .github/workflows ':!.github/workflows/ci.yml'; then exit 1; fi
+          test -z "$(git ls-files boot/native/init.d boot/init-megi scripts/installer/PB626.ps1 scripts/installer/PB626.cmd scripts/Start-PB626.ps1 scripts/Start-PB626Desktop.ps1)"
           bash -n scripts/compile-debian-native.sh
           bash -n scripts/audit-armhf-compiler.sh
           bash -n scripts/build-megi-kernel.sh
@@ -86,7 +86,6 @@ jobs:
           if sh diagnostics/pb626-diagnostics --interval 0; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --input /dev/sda 1; then exit 1; fi
           bash -n scripts/build-debian-recovery.sh
-          bash -n scripts/prepare-install.sh
           bash -n scripts/build-direct-image.sh
           sh -n scripts/restore/pb626-install-direct.sh
           sh -n scripts/apply-live-desktop-fixes.sh
@@ -99,7 +98,6 @@ jobs:
           bash -n scripts/windows/build-host.sh scripts/windows/assemble-kit.sh
           python3 tests/test-windows-flasher.py
           sh -n boot/recovery/init
-          sh -n scripts/installer/pb626.sh
           gcc -O2 -Wall -Wextra -Werror boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
           /tmp/test-pb626-charge --self-test
           sh -n boot/debian/pb626-admin
@@ -117,10 +115,9 @@ jobs:
           fi
           tail -n 5 /tmp/pb626-settings-test.log
           if ! command -v tclsh >/dev/null; then sudo apt-get update; sudo apt-get install -y --no-install-recommends tcl; fi
-          tclsh tests/check-control-center.tcl display/pb626-control-center display/pb626-debian-settings display/pb626-open-document
+          tclsh tests/check-control-center.tcl display/pb626-debian-settings display/pb626-open-document
           bash -n scripts/fel-boot.sh
           bash -n scripts/configure-megi-kernel.sh
-          sh -n display/pb626-settings
           bash -n display/pb626-xsession
           bash -n scripts/build-megi-variants.sh
           shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh scripts/pb626-network.sh
@@ -128,7 +125,7 @@ jobs:
       - name: Parse PowerShell
         run: |
           pwsh -NoProfile -Command '
-            foreach ($file in @("scripts/Start-PB626.ps1", "scripts/Start-PB626Desktop.ps1", "scripts/installer/PB626.ps1", "scripts/windows/PB626.ps1", "scripts/restore/Backup-PB626Fast.ps1", "scripts/restore/Restore-PB626Fast.ps1")) {
+            foreach ($file in @("scripts/windows/PB626.ps1", "scripts/restore/Backup-PB626Fast.ps1", "scripts/restore/Restore-PB626Fast.ps1")) {
               $tokens = $errors = $null
               [void][System.Management.Automation.Language.Parser]::ParseFile(
                 "$PWD/$file", [ref]$tokens, [ref]$errors)
@@ -137,8 +134,6 @@ jobs:
           '
       - name: Inventory test
         run: sh tests/probe-smoke.sh
-      - name: Image builder test
-        run: python3 tests/test-native-image.py
 
   bt0-hook:
     name: BT0 hook

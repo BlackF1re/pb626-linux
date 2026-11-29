@@ -15,16 +15,11 @@ For local use, with Python 3 and the pinned dependencies:
     python BT0-uncaged/emulator/validate.py --reference BT0-uncaged.bin --candidates bootloader-stage --report emulation.json --require-reference
 
 The same Unicorn Cortex-A8 engine executes machine code from each
-eGON image, starting at address zero for the Menu hook. SRAM, LRADC,
-GPIO PE8, clock gate, RTC magic and timer register are explicit models.
-The normal path and deep candidate cold path must match the reference
-Menu/FEL decisions and preserved registers, also with the RTC SUSP
-marker armed. Candidate .FEL upload dispatch must select
-BOOT_DEVICE_BOARD, not the forced native MMC2 path. The raw-sector
+eGON image, starting at address zero for the Menu hook. SRAM, LRADC, GPIO PE8, clock gate and timer are explicit models. Candidate Menu/FEL decisions and preserved registers must match the reference. FEL dispatch selects BOOT_DEVICE_BOARD. The resume consumer exercises AXP209 record reads/writes, CRC/address/geometry, consume failure and replay, stopping before actual DRAM clock setup. The raw-sector
 function is executed, with the configured user-area offset accounted for
 separately.
 The startup LED functions execute actual ARM instructions with exact
-virtual timer counts, including wraparound and FEL/retained-state skip.
+virtual timer counts, including wraparound and FEL skip; the resume path decides before cold animation.
 
 A full-boot probe deliberately stops at the first unmodelled access.
 It does NOT return arbitrary success values for clock, DRAM, PMIC or MMC
@@ -43,11 +38,4 @@ waits); FEL and retained-DRAM paths do not wait or touch PE8. The
 actual handoff runs in the model with an advancing timer. Optical timing
 and hardware recovery still require physical qualification.
 
-The dependency-free instruction interpreter also runs 5249 Menu cases
-per actual binary (timeout loop shortened in that model only). Both
-current source candidates and the private reference passed this test
-locally on the artifacts of run 45880109622. The Unicorn runner does
-not shorten the timeout. Run 45880302150 passed both candidate-only
-contracts, including real ARM LED code and effective LBA 80. It failed
-the required comparison solely because the reference secret was absent.
-The first full-boot probe boundary was CCM register 0x01c20054.
+The dependency-free Menu interpreter also exercises 5249 cases per binary. The reference comparison is mandatory; no model proves real retention.

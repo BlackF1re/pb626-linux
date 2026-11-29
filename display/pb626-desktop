@@ -36,7 +36,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 # Debian uses a weak, bounded systemd device dependency for ELAN.
-# Manual/Alpine launches retain the existing bounded discovery window.
+# Manual launches retain the bounded discovery window.
 if [ "$managed" = no ]; then
     for attempt in $(seq 1 20); do
         found=no

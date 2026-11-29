@@ -2,10 +2,7 @@
 
 The [Windows installer](WINDOWS-FLASH.md) is the normal supported installation
 path. It contains Debian 13 armhf, the paired Linux kernel, DTB, modules,
-resume bootloader, RAM recovery and host tools. The former standalone Linux
-flash kit used the historical cold-boot SPL and is no longer produced;
-the Linux recovery artifact remains available. Historical Linux/WSL and Alpine procedures are reference-only; the
-retired Alpine build entry points remain in Git history. See [cleanup notes](REPOSITORY-LIFECYCLE.md).
+resume bootloader, RAM recovery and host tools. The separate RAM recovery artifact contains a Linux FEL uploader and emergency serial backup/restore tools, not a second installer.
 
 ## Build graph
 
@@ -43,6 +40,21 @@ retain their separate input-keyed caches. BUILD-COMMIT identifies the
 current verified assembly; CONTENT-BUILD-COMMIT records cached native
 content provenance. The final gate requires all selected jobs to pass.
 CI does not establish physical wake or retention.
+
+## Linux RAM-only recovery
+
+Extract same-run `pb626-debian-recovery` and `pb626-fel-host` (or use
+the verified local lab FEL inputs). On Linux use
+the repository's `prepare-fel-inputs.py` to prepare checked inputs, then
+from a cold Menu/FEL session (example paths):
+
+    python3 scripts/prepare-fel-inputs.py --host ./fel-host --output ./lab
+    sudo env PB626_LAB_DIR="$PWD/lab" PB626_FEL_TOOL="$PWD/lab/sunxi-fel" \
+        bash recovery/fel-boot.sh recovery elan-emmc-backup diagnostic
+
+Adjust paths to the extracted artifacts. Do not issue SPL twice per power cycle.
+This is a RAM boot, not a Linux installation procedure. The normal Windows
+kit has its own recovery launcher. See [backup format](../scripts/restore/README.md).
 
 ## Flash and restore semantics
 
