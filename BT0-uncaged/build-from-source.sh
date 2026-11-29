@@ -95,6 +95,10 @@ grep -Fx 'CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_SECTOR=0x40' .config
 grep -Fx 'CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_DATA_PART_OFFSET=0x10' .config
 grep -Fx 'CONFIG_SPL_LEGACY_IMAGE_SUPPORT=y' .config
 grep -Fx 'CONFIG_MMC_SUNXI_SLOT_EXTRA=2' .config
+if grep -Fxq 'CONFIG_SPL_OS_BOOT=y' .config; then
+    echo 'The native charger handoff requires the raw SPL image jump.' >&2
+    exit 1
+fi
 cp .config "$out/native.config"
 make -j"$(nproc)" spl/u-boot-spl.bin spl/sunxi-spl.bin
 cp spl/sunxi-spl.bin "$out/BT0-uncaged-cold.bin"

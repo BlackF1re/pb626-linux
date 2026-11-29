@@ -1,0 +1,31 @@
+/* Applied after the native description. Only the charger boot uses this DT. */
+&{/chosen} {
+  /delete-property/ stdout-path;
+  /delete-property/ pb626,emmc-root;
+  bootargs = "loglevel=0";
+  pb626,early-charge;
+};
+
+/* The lowest existing A13 operating point, with its unchanged voltage. */
+&cpu0 {
+  operating-points = <432000 1200000>;
+};
+
+&mmc2 { status = "disabled"; };
+&ehci0 { status = "disabled"; };
+&ohci0 { status = "disabled"; };
+&usb_otg { status = "disabled"; };
+&usbphy { status = "disabled"; };
+&otg_sram { status = "disabled"; };
+&uart1 { status = "disabled"; };
+&mali { status = "disabled"; };
+&reg_1v8_nor { status = "disabled"; };
+&reg_3v3_mmc0 { status = "disabled"; };
+&pcf8563 { status = "disabled"; };
+&{/soc/i2c@1c2ac00/pmic@34} {
+  /delete-property/ pocketbook,rtc-gpio2-wakeup;
+};
+
+&{/leds/led} {
+  default-state = "off";
+};

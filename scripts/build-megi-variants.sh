@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the three supported board configurations: RAM, recovery, native.
+# Build the RAM, recovery, native and charger board configurations.
 set -euo pipefail
 if (( $# != 3 )); then
   echo 'usage: build-megi-variants.sh LINUX_TREE OUT_DIR REPOSITORY_ROOT' >&2
@@ -17,15 +17,16 @@ original=$(mktemp)
 cp "$src" "$original"
 trap 'cp "$original" "$src"; rm -f "$original"' EXIT
 mkdir -p "$out"
-for variant in elan-display elan-emmc-backup elan-emmc-native; do
+for variant in elan-display elan-emmc-backup elan-emmc-native elan-charge; do
   cp "$original" "$src"
   cat "$repo/board/megi/common.fragment" >> "$src"
   case "$variant" in
-    elan-display|elan-emmc-native)
+    elan-display|elan-emmc-native|elan-charge)
       for fragment in elan elan-display elan-ektf2227; do
         cat "$repo/board/megi/$fragment.fragment" >> "$src"
       done
-      if [[ $variant == elan-emmc-native ]]; then cat "$repo/board/megi/elan-emmc-native.fragment" >> "$src"; fi
+      if [[ $variant != elan-display ]]; then cat "$repo/board/megi/elan-emmc-native.fragment" >> "$src"; fi
+      if [[ $variant == elan-charge ]]; then cat "$repo/board/megi/elan-charge.fragment" >> "$src"; fi
       ;;
     elan-emmc-backup)
       for fragment in elan elan-ektf2227 elan-emmc-backup; do
@@ -37,7 +38,7 @@ for variant in elan-display elan-emmc-backup elan-emmc-native; do
       ;;
   esac
   # Keep the built-in display driver disabled in recovery.
-  if [[ "$variant" == elan-display || "$variant" == elan-emmc-native ]]; then
+  if [[ "$variant" != elan-emmc-backup ]]; then
     printf '\n&{/soc/display-controller@1c0c000} { status = "okay"; };\n' >> "$src"
   else
     printf '\n&{/soc/display-controller@1c0c000} { status = "disabled"; };\n' >> "$src"
@@ -55,6 +56,7 @@ for dtb in "$out"/pb626-*.dtb; do
   test "$(fdtget -t s "$dtb" /display-engine status)" = disabled
   test "$(fdtget -t s "$dtb" /soc/video-codec@1c0e000 status)" = disabled
   host_status=okay
+  usb_status=okay
   gpu_status=okay
   touch_status=okay
   emmc_status=disabled
@@ -69,17 +71,34 @@ for dtb in "$out"/pb626-*.dtb; do
       ;;
     pb626-elan-display.dtb) sd_status=disabled ;;
     pb626-elan-emmc-native.dtb) emmc_status=okay; sd_status=disabled; fdtget "$dtb" /chosen pb626,emmc-root >/dev/null ;;
+    pb626-elan-charge.dtb)
+      host_status=disabled
+      usb_status=disabled
+      gpu_status=disabled
+      sd_status=disabled
+      fdtget "$dtb" /chosen pb626,early-charge >/dev/null
+      fdtget "$dtb" /chosen pb626,display-bringup >/dev/null
+      if fdtget "$dtb" /chosen stdout-path >/dev/null 2>&1 ||
+         fdtget "$dtb" /chosen pb626,emmc-root >/dev/null 2>&1; then
+        exit 1
+      fi
+      test "$(fdtget -t s "$dtb" /chosen bootargs)" = "loglevel=0"
+      test "$(fdtget -t u "$dtb" /cpus/cpu@0 operating-points)" = "432000 1200000"
+      test "$(fdtget -t s "$dtb" /soc/phy@1c13400 status)" = disabled
+      test "$(fdtget -t s "$dtb" /soc/i2c@1c2b000/rtc@51 status)" = disabled
+      test "$(fdtget -t s "$dtb" /leds/led default-state)" = off
+      ;;
     *) exit 2 ;;
   esac
   test "$(fdtget -t s "$dtb" '/soc/mmc@1c11000' status)" = "$emmc_status"
   test "$(fdtget -t s "$dtb" '/soc/mmc@1c0f000' status)" = "$sd_status"
   test "$(fdtget -t s "$dtb" '/soc/display-controller@1c0c000' compatible)" = 'custom,pocketbook-touch-lux-3-tcon0-ed060xd4-display'
   display_status=disabled
-  case "${dtb##*/}" in pb626-elan-display.dtb|pb626-elan-emmc-native.dtb) display_status=okay;; esac
+  case "${dtb##*/}" in pb626-elan-display.dtb|pb626-elan-emmc-native.dtb|pb626-elan-charge.dtb) display_status=okay;; esac
   test "$(fdtget -t s "$dtb" /soc/display-controller@1c0c000 status)" = "$display_status"
   # Essential Megi board devices: firmware pinout does not equal driver success.
   test "$(fdtget -t s "$dtb" '/soc/usb@1c13000' dr_mode)" = peripheral
-  test "$(fdtget -t s "$dtb" '/soc/usb@1c13000' status)" = okay
+  test "$(fdtget -t s "$dtb" '/soc/usb@1c13000' status)" = "$usb_status"
   test "$(fdtget -t s "$dtb" '/soc/usb@1c14000' status)" = "$host_status"
   test "$(fdtget -t s "$dtb" '/soc/usb@1c14400' status)" = "$host_status"
   # Missing status is equivalent to okay in the upstream Mali node.

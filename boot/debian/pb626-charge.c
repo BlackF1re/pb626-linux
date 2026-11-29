@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
- * Native charger-only target: read kernel telemetry, render a binary battery
- * using the existing E Ink worker, and let systemd own boot/poweroff.
+ * Read kernel telemetry and render a binary battery using the E Ink worker.
+ * The native charger boots from RAM and hands normal boot back to SPL.
  * No raw PMIC writes, no X11, no changes to charging parameters. */
 #define _GNU_SOURCE
 #include <assert.h>
@@ -176,7 +176,7 @@ static bool cmdline_normal(void)
 static int select_boot(void)
 {
     bool force = cmdline_normal() || access(normal_marker, F_OK) == 0 ||
-        access("/proc/device-tree/chosen/pb626,early-charge", F_OK) == 0;
+        access("/proc/device-tree/chosen/pb626,emmc-root", F_OK) == 0;
     /* A normal, explicit reboot must not re-enter charge mode if the
      * PMIC retains its original startup-source bit across a warm reset. */
     if (access(next_boot, F_OK) == 0) {
@@ -599,24 +599,20 @@ static bool early_charge(void)
                          {-1, POLLIN, 0}, {uevents(), POLLIN, 0}};
     struct charge_state s = {.last = -2, .absent_since = -1};
     pid_t drawing = 0;
-    int64_t light_deadline = 0, draw_deadline = 0;
+    int64_t light_deadline = 0, draw_deadline = 0, draw_retry = 0;
+    int64_t input_retry = 0;
     int rendered = -2, desired = -1, target = -1, partial_updates = 0;
     bool rendered_full = false, desired_full = false, target_full = false;
     bool force_clean = true, pending_sample = true, quit = false, unplugged = false;
     charge_light(false);
-    for (int attempt = 0; ; attempt++) {
-        for (size_t i = 0; i < sizeof(inputs) / sizeof(*inputs); i++)
-            if (p[i].fd < 0)
-                p[i].fd = input_named(inputs[i]);
-        if (p[0].fd >= 0 && p[1].fd >= 0 && p[3].fd >= 0 && !access("/dev/video0", F_OK))
-            break;
-        if (attempt == 20)
-            goto done;
-        struct timespec delay = {0, 100000000};
-        nanosleep(&delay, NULL);
-    }
     while (!quit) {
         int64_t now = now_ms();
+        if (now >= input_retry) {
+            for (size_t i = 0; i < sizeof(inputs) / sizeof(*inputs); i++)
+                if (p[i].fd < 0)
+                    p[i].fd = input_named(inputs[i]);
+            input_retry = now + EARLY_SAMPLE_MS;
+        }
         if (light_deadline && now >= light_deadline) {
             charge_light(false);
             light_deadline = 0;
@@ -631,13 +627,17 @@ static bool early_charge(void)
                     rendered_full = target_full;
                     partial_updates = force_clean ? 0 : partial_updates + 1;
                     force_clean = false;
-                } else if (force_clean) {
-                    break;
                 } else {
                     force_clean = true;
+                    draw_retry = now + EARLY_SAMPLE_MS;
                 }
-            } else if ((ended < 0 && errno != EINTR) || now >= draw_deadline) {
-                break;
+            } else if (ended < 0 && errno == ECHILD) {
+                drawing = 0;
+                force_clean = true;
+                draw_retry = now + EARLY_SAMPLE_MS;
+            } else if (draw_deadline && now >= draw_deadline) {
+                kill(drawing, SIGKILL);
+                draw_deadline = 0;
             }
         }
         if (pending_sample || now >= s.next) {
@@ -653,27 +653,31 @@ static bool early_charge(void)
                 s.absent_since = -1;
                 s.next = 0;
             } else if (act == TELEMETRY_ERROR) {
-                break;
+                s.failures = 1;
+                s.next = now + EARLY_SAMPLE_MS;
             } else if (present == 1) {
                 s.next = now + EARLY_SAMPLE_MS;
                 desired_full = level >= 0 && read_full();
                 desired = desired_full ? 100 : level;
             }
         }
-        if (!drawing && s.absent_since < 0 && !s.failures &&
+        if (!drawing && now >= draw_retry && s.absent_since < 0 && !s.failures &&
             (force_clean || desired != rendered || desired_full != rendered_full)) {
             target = desired;
             target_full = desired_full;
             force_clean = force_clean || partial_updates >= 9;
             drawing = early_draw(target, target_full, force_clean);
-            if (drawing < 0)
-                break;
-            draw_deadline = now + 45000;
+            if (drawing < 0) {
+                drawing = 0;
+                draw_retry = now + EARLY_SAMPLE_MS;
+            } else {
+                draw_deadline = now + 45000;
+            }
         }
         int64_t next = s.next;
         if (light_deadline && light_deadline < next)
             next = light_deadline;
-        if (drawing > 0 && now + 50 < next)
+        if (drawing > 0 && draw_deadline && now + 50 < next)
             next = now + 50;
         int ready = poll(p, sizeof(p) / sizeof(*p), next > now ? (int)(next - now) : 0);
         if (ready < 0) {
@@ -683,8 +687,9 @@ static bool early_charge(void)
         }
         for (unsigned int i = 0; i < 4; i++) {
             if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                quit = true;
-                break;
+                close(p[i].fd);
+                p[i].fd = -1;
+                continue;
             }
             if (!(p[i].revents & POLLIN))
                 continue;
@@ -710,7 +715,6 @@ static bool early_charge(void)
             p[4].fd = -1;
         }
     }
-done:
     charge_light(false);
     for (size_t i = 0; i < sizeof(p) / sizeof(*p); i++)
         if (p[i].fd >= 0)
@@ -724,8 +728,11 @@ done:
         }
     }
     int present = unplugged ? external_present() : -1;
-    if (present == 0)
+    if (present == 0) {
         reboot(RB_POWER_OFF);
+        for (;;)
+            pause();
+    }
     return present == 1;
 }
 
@@ -741,47 +748,12 @@ static void mount_or_stop(const char *source, const char *dest, const char *fs,
 
 static void early_boot(void)
 {
-    mount_or_stop(NULL, "/", NULL, MS_REC | MS_PRIVATE);
     mount_or_stop("devtmpfs", "/dev", "devtmpfs", MS_NOSUID);
     mount_or_stop("sysfs", "/sys", "sysfs", MS_NOSUID | MS_NODEV | MS_NOEXEC);
-    mount_or_stop("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC);
-    char source[24] = "unknown";
-    if (!cmdline_normal()) {
-        for (int attempt = 0; attempt < 20; attempt++) {
-            if (!read_pmic("pb626_boot_source", source, sizeof(source)))
-                break;
-            struct timespec delay = {0, 100000000};
-            nanosleep(&delay, NULL);
-        }
-    }
-    if (choose_charger(true, false, source)) {
-        /* The LED handoff from SPL is for normal boot. */
-        write_setting("/sys/class/leds/led/trigger", "none\n");
-        write_setting("/sys/class/leds/led/brightness", "0\n");
-        while (early_charge())
-            continue;
-    }
-    write_setting("/proc/sys/kernel/printk", "7\n");
-    while (access("/dev/mmcblk2p1", F_OK)) {
-        struct timespec delay = {0, 100000000};
-        nanosleep(&delay, NULL);
-    }
-    mount_or_stop("/dev/mmcblk2p1", "/newroot", "ext4", MS_RDONLY);
-    mount_or_stop("/dev", "/newroot/dev", NULL, MS_MOVE);
-    mount_or_stop("/sys", "/newroot/sys", NULL, MS_MOVE);
-    mount_or_stop("/proc", "/newroot/proc", NULL, MS_MOVE);
-    unlink("/init");
-    unlink("/epd");
-    unlink("/glyphs");
-    unlink("/default.wbf");
-    unlink(frame_path);
-    unlink("/run/pb626-epd.levels");
-    if (!chdir("/newroot")) {
-        mount_or_stop(".", "/", NULL, MS_MOVE);
-        if (!chroot(".") && !chdir("/"))
-            execl("/sbin/init", "/sbin/init", (char *)NULL);
-    }
-    perror("PB626 normal init");
+    while (early_charge())
+        continue;
+    /* The AXP209 reboot notifier tells SPL to choose the ordinary DT. */
+    reboot(RB_AUTOBOOT);
     for (;;)
         pause();
 }

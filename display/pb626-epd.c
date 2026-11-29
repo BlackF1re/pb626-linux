@@ -1114,7 +1114,8 @@ int main(int argc, char **argv)
 	} else if (argc != 4) {
 		fail("serve requires a shared frame descriptor");
 	}
-	if (access("/proc/device-tree/chosen/pb626,display-bringup", F_OK))
+	if (access("/sys/firmware/devicetree/base/chosen/pb626,display-bringup", F_OK) &&
+	    access("/proc/device-tree/chosen/pb626,display-bringup", F_OK))
 		fail("boot the verified elan-display DTB first");
 
 	struct v4l2_capability caps = {0};

@@ -10,7 +10,7 @@ index 94e160f..80d55f0 100644
  #include <linux/regmap.h>
  #include <linux/slab.h>
  #include <linux/sysfs.h>
-@@ -87,6 +88,51 @@ static int pb626_enable_rtc_gpio2_irq(struct axp20x_dev *axp20x)
+@@ -87,6 +88,52 @@ static int pb626_enable_rtc_gpio2_irq(struct axp20x_dev *axp20x)
  	return ret;
  }
  
@@ -41,7 +41,8 @@ index 94e160f..80d55f0 100644
 +	struct pb626_reboot_marker *marker;
 +	unsigned int value;
 +
-+	if (!of_property_read_bool(of_chosen, "pb626,early-charge"))
++	if (!of_property_read_bool(of_chosen, "pb626,early-charge") &&
++	    !of_property_read_bool(of_chosen, "pb626,emmc-root"))
 +		return;
 +
 +	if (!regmap_read(axp->regmap, AXP20X_DATACACHE(0), &value) &&
@@ -62,7 +63,7 @@ index 94e160f..80d55f0 100644
  static int axp20x_i2c_probe(struct i2c_client *i2c)
  {
  	struct axp20x_dev *axp20x;
-@@ -140,6 +186,7 @@ static int axp20x_i2c_probe(struct i2c_client *i2c)
+@@ -140,6 +187,7 @@ static int axp20x_i2c_probe(struct i2c_client *i2c)
  			dev_warn(axp20x->dev, "RTC GPIO2 IRQ unavailable: %d\n", ret);
  	}
  	if (axp20x->variant == AXP209_ID) {

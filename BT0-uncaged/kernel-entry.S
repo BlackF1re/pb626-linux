@@ -1,6 +1,5 @@
-/* RAM/FEL tested: preserve the proven CPU setup and kernel relocation.
- * No delay or diagnostic hash on the successful path. GPIO PE8 is active low.
- * Only the raw Linux image changes; the installed BT0 is not touched. */
+/* Preserve the native kernel relocation. The paired SPL can request a
+ * separate device tree and RAM filesystem for a cold charger start. */
 .syntax unified
 .arm
 .arch armv7-a
@@ -8,6 +7,8 @@
 .global _start
 _start:
     cpsid if, #0x13
+    mov r5, r0
+    mov r6, r1
     bl led_on
     mrc p15, 0, r4, c1, c0, 0
     tst r4, #5
@@ -24,14 +25,36 @@ _start:
     ldr r1, =kernel_end
     ldr r2, =0x46000000
     bl copy_words
-    ldr r0, =dtb_start
-    ldr r1, =dtb_end
+    ldr r0, =0x50424348
+    cmp r5, r0
+    bne normal_dtb
+    mvn r0, r0
+    cmp r6, r0
+    bne normal_dtb
+    ldr r0, =charge_dtb_start
+    ldr r1, =charge_dtb_end
+    cmp r0, r1
+    beq normal_dtb
+    /* The installer replaces the fixed-size waveform slot. Until then the
+     * image can boot normally, including when written without the installer. */
+    ldr r2, =waveform_slot
+    ldr r2, [r2]
+    ldr r3, =0x32364250  /* "PB62" */
+    cmp r2, r3
+    beq normal_dtb
     ldr r2, =0x47000000
     bl copy_words
     ldr r0, =initrd_start
     ldr r1, =initrd_end
     ldr r2, =0x45000000
     bl copy_words
+    b check_image
+normal_dtb:
+    ldr r0, =dtb_start
+    ldr r1, =dtb_end
+    ldr r2, =0x47000000
+    bl copy_words
+check_image:
     dsb sy
     /* Cheap format checks, not a substitute for an integrity check. */
     ldr r0, =0x46000024
@@ -91,6 +114,15 @@ fatal:
     b 1b
 .ltorg
 .balign 4
+charge_dtb_start:
+    .incbin "charge.dtb"
+.balign 4
+charge_dtb_end:
+initrd_start:
+    .incbin "initrd.bin"
+.balign 4
+initrd_end:
+    .include "waveform-slot.inc"
 kernel_start:
     .incbin "kernel.bin"
 .balign 4
@@ -99,7 +131,3 @@ dtb_start:
     .incbin "board.dtb"
 .balign 4
 dtb_end:
-initrd_start:
-    .incbin "initrd.bin"
-.balign 4
-initrd_end:

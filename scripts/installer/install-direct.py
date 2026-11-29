@@ -55,6 +55,13 @@ def validate_raw(raw):
     require(len(raw) == (64 + length + 511) // 512 * 512 and not any(raw[64+length:]), "Raw padding")
 
 
+def validate_native_pair(raw, kernel, dtb):
+    validate_raw(raw)
+    length = struct.unpack_from('>I', raw, 12)[0]
+    pair = kernel + bytes(-len(kernel) % 4) + dtb + bytes(-len(dtb) % 4)
+    require(raw[64:64+length].endswith(pair), 'Kernel/DTB mismatch')
+
+
 def charge_waveform(raw, waveform):
     offset = raw.find(WBF_SLOT)
     if offset < 0:
@@ -463,12 +470,8 @@ def checked_inputs(kit, spl_mode='qualified'):
     sys.path.insert(0, str(kit/'source/scripts'))
     raw = (native/'raw-linux.img').read_bytes()
     require(0 < len(raw) <= 0x800000+512, 'Kernel too large')
-    validate_raw(raw)
-    pad = lambda x: x+bytes(-len(x)%4)
-    length = struct.unpack_from('>I', raw, 12)[0]
-    require(raw[64:64+length].endswith(pad((native/'pb626-native-zImage').read_bytes())+
-                                      pad((native/'pb626-elan-emmc-native.dtb').read_bytes())),
-            'Kernel/DTB mismatch')
+    validate_native_pair(raw, (native/'pb626-native-zImage').read_bytes(),
+                         (native/'pb626-elan-emmc-native.dtb').read_bytes())
     sys.path.insert(0, str(kit/'source/BT0-uncaged'))
     bt0 = importlib.import_module('build')
     spl = None

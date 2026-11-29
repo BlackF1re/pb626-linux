@@ -238,3 +238,27 @@ if b.count(anchor) != 1:
 board.write_text(b.replace(anchor,
     "extern void pb626_board_try_resume(void);\n\n" + anchor +
     "\n\tpb626_board_try_resume();\n"))
+
+# Only the paired native raw entry consumes this register handoff. Older
+# kernels ignore it, and FEL and the retained-DRAM path never reach this jump.
+spl = tree / "common/spl/spl.c"
+s = spl.read_text()
+anchor = '\timage_entry();'
+if s.count(anchor) != 1:
+    raise SystemExit("Unknown native SPL image handoff")
+s = s.replace("#include <spl.h>", "#include <spl.h>\n#include <i2c.h>", 1)
+spl.write_text(s.replace(anchor, r'''	if (spl_image->os == IH_OS_LINUX && spl_image->entry_point == 0x40008000) {
+		u8 source, cache;
+
+		/* AXP209 input status: external startup and live ACIN or VBUS.
+		 * Data cache 0 retains the Linux warm-reboot marker. */
+		if (!i2c_read(0x34, 0x00, 1, &source, 1) &&
+		    (source & 1) && (source & 0xa0) &&
+		    !i2c_read(0x34, 0x04, 1, &cache, 1) && cache != 0x62) {
+			typedef void __noreturn (*charge_entry_t)(u32, u32);
+
+			((charge_entry_t)spl_image->entry_point)(0x50424348U,
+							      ~0x50424348U);
+		}
+	}
+	image_entry();'''))

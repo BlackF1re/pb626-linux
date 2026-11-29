@@ -47,7 +47,7 @@ def main():
     args = parser.parse_args()
     entries = [
         (name, stat.S_IFDIR | 0o755, b"", 0, 0)
-        for name in ("dev", "sys", "proc", "run", "newroot")
+        for name in ("dev", "sys", "run")
     ]
     entries.extend([
         ("dev/console", stat.S_IFCHR | 0o600, b"", 5, 1),
