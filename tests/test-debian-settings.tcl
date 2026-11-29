@@ -10,7 +10,13 @@ proc exec {args} {
                 return ""
             }
             light-status {return "1 37"}
-            power-key-status {return "ignore"}
+            power-gestures-status {return "deep light 450"}
+            idle-policy-status {return "40 2 0 10 0 120 2 6 10 30 120"}
+            idle-network-status {return "1"}
+            power-gestures - idle-policy - idle-network - light-level {
+                set ::lastSave [lrange $args 2 end-1]
+                return ""
+            }
             led-status {return "on"}
             button-bindings-status {return "Left none none Right none none Home recent-apps none Menu refresh none"}
             battery-status {return "10 3"}
@@ -84,6 +90,32 @@ if {![winfo ismapped $canvas] || [winfo height $canvas] < 64} {
 }
 if {[bind .tabs.power.canvas.body.shutdownSection.title <B1-Motion>] eq ""} {error "Touch scrolling missing"}
 if {[bind .tabs.display.canvas.body.brightness <B1-Motion>] ne ""} {error "Slider must keep native motion"}
+set brightness .tabs.display.canvas.body.brightness
+.tabs select .tabs.display
+update
+lassign [$brightness coords 70] x y
+event generate $brightness <ButtonPress-1> -x $x -y $y
+if {abs($::level - 70) > 1} {error "A tap did not jump to the requested brightness"}
+event generate $brightness <ButtonRelease-1> -x $x -y $y
+update
+if {[lindex $::lastSave 0] ne "light-level"} {error "Brightness was not saved on release"}
+.tabs select .tabs.power
+update
+set single .tabs.power.canvas.body.powerkey.select
+event generate $single <Enter> -x 10 -y 10
+event generate $single <ButtonPress-1> -x 10 -y 10
+event generate $single <ButtonRelease-1> -x 10 -y 10
+update
+if {![winfo exists .picker]} {error "Choice picker vanished on release"}
+set choices .picker.body.list
+lassign [$choices bbox 1] x y width height
+event generate $choices <ButtonPress-1> -x [expr {$x+5}] -y [expr {$y+5}]
+event generate $choices <ButtonRelease-1> -x [expr {$x+5}] -y [expr {$y+5}]
+update
+if {$::lastSave ne {power-gestures s2idle light 450}} {error "Power gesture did not autosave"}
+if {$::idleEnabled(blank) || $::idleMinutes(blank) != 6} {error "Disabled stage lost its time"}
+.tabs.power.canvas.body.blank.enabled invoke
+if {$::lastSave ne {idle-policy 40 2 6 10 0 120 2 6 10 30 120}} {error "Idle stage did not autosave"}
 $canvas yview moveto 0.0
 swipeStart $canvas 380
 swipeMove $canvas 180

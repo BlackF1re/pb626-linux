@@ -6,7 +6,6 @@ for unit in systemd-journald systemd-resolved systemd-timesyncd; do
 done
 # Direct systemctl suspend must fail, not silently skip the prepare unit.
 sleep_unit=boot/debian/rootfs/usr/lib/systemd/system/pb626-sleep.service
-grep -Fxq "AssertPathExists=/etc/pb626/suspend-qualified" "$sleep_unit"
 grep -Fxq "Requisite=pb626-desktop.service" "$sleep_unit"
 grep -Fxq "Requires=pb626-sleep.service" boot/debian/rootfs/usr/lib/systemd/system/systemd-suspend.service.d/pb626.conf
 grep -Fxq "After=pb626-sleep.service" boot/debian/rootfs/usr/lib/systemd/system/systemd-suspend.service.d/pb626.conf
@@ -17,7 +16,8 @@ for contract in 'After=pb626-desktop.service' 'Before=sleep.target systemd-suspe
     grep -Fxq "$contract" "$sleep_unit"
 done
 sleep_conf=boot/debian/rootfs/etc/systemd/sleep.conf.d/60-pb626.conf
-for contract in 'MemorySleepMode=deep' 'SuspendState=mem' \
+grep -Fxq 'ExecStartPre=/usr/sbin/pb626-admin system-sleep-prepare' boot/debian/rootfs/usr/lib/systemd/system/systemd-suspend.service.d/pb626.conf
+for contract in 'MemorySleepMode=' 'SuspendState=mem' \
     'AllowHibernation=no' 'AllowHybridSleep=no' 'AllowSuspendThenHibernate=no'; do
     grep -Fxq "$contract" "$sleep_conf"
 done

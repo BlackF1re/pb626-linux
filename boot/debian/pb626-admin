@@ -48,6 +48,31 @@ atomic_save() {
         return 1
     fi
 }
+valid_timer() {
+    case "$1" in 0|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]) return 0 ;; *) return 2 ;; esac
+}
+usb_unplugged() {
+    seen=0
+    for supply in /sys/class/power_supply/*; do
+        [ -r "$supply/type" ] && [ "$(cat "$supply/type")" = USB ] || continue
+        seen=1
+        for attr in present online; do
+            [ -r "$supply/$attr" ] || continue
+            [ "$(cat "$supply/$attr")" = 0 ] || return 1
+        done
+        [ -r "$supply/online" ] || return 1
+    done
+    [ "$seen" = 1 ]
+}
+idle_allowed() {
+    battery_capacity >/dev/null || return 1
+    if [ -r "$state/idle-network" ] && [ "$(cat "$state/idle-network")" = 0 ]; then return 0; fi
+    for iface in /sys/class/net/*; do
+        [ -d "$iface" ] && [ "${iface##*/}" != lo ] || continue
+        read -r link <"$iface/operstate" || return 1
+        case "$link" in down|lowerlayerdown|notpresent) ;; *) return 1 ;; esac
+    done
+}
 lock_state() {
     mkdir -p "$state"
     exec 9>"$state/settings.lock"
@@ -239,6 +264,19 @@ light-status)
     read_light
     printf '%s %s\n' "$enabled" "$level"
     ;;
+idle-light)
+    [ "$#" -eq 2 ] && valid_percent "$2" || exit 2
+    lock_state
+    read_light
+    if [ "$2" -eq 100 ]; then
+        enabled=0
+    else
+        level=$(( (level * (100 - $2) + 50) / 100 ))
+        [ "$level" -gt 0 ] || level=1
+    fi
+    [ ! -e /run/pb626-lock-indicator ] || enabled=0
+    apply_light
+    ;;
 restore-board|restore-light)
     [ "$#" -eq 1 ] || exit 2
     lock_state
@@ -399,6 +437,66 @@ restart-desktop)
     [ "$#" -eq 1 ] || exit 2
     exec systemctl --no-block restart pb626-desktop.service
     ;;
+power-gestures)
+    [ "$#" -eq 4 ] || exit 2
+    case "$2" in lock|s2idle|deep|poweroff) ;; *) exit 2 ;; esac
+    case "$3" in light|lock|s2idle|deep|poweroff) ;; *) exit 2 ;; esac
+    case "$4" in 200|250|300|350|400|450|500|600|750) ;; *) exit 2 ;; esac
+    lock_state
+    atomic_save power-key "$2 $3 $4"
+    ;;
+power-gestures-status)
+    [ "$#" -eq 1 ] || exit 2
+    single=lock double=light interval=350
+    if [ -r "$state/power-key" ]; then
+        read -r single double interval <"$state/power-key" || :
+    fi
+    case "$single" in suspend) single=deep ;; lock|s2idle|deep|poweroff) ;; *) single=lock ;; esac
+    printf '%s %s %s\n' "$single" "${double:-light}" "${interval:-350}"
+    ;;
+idle-policy)
+    { [ "$#" -eq 7 ] || [ "$#" -eq 12 ]; } && valid_level "$2" || exit 2
+    percent=$2
+    shift 2
+    previous=0
+    index=0
+    for minutes do
+        index=$((index + 1))
+        valid_timer "$minutes" || exit 2
+        if [ "$index" -gt 5 ]; then
+            [ "$minutes" -gt 0 ] || exit 2
+            continue
+        fi
+        [ "$minutes" -gt 0 ] || continue
+        [ "$minutes" -gt "$previous" ] || { echo "Enabled stages must have increasing times." >&2; exit 2; }
+        previous=$minutes
+    done
+    lock_state
+    atomic_save idle-policy "$percent $*"
+    ;;
+idle-network)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in 0|1) ;; *) exit 2 ;; esac
+    lock_state
+    atomic_save idle-network "$2"
+    ;;
+idle-network-status)
+    [ "$#" -eq 1 ] || exit 2
+    if [ -r "$state/idle-network" ]; then cat "$state/idle-network"; else echo 1; fi
+    ;;
+idle-policy-status)
+    [ "$#" -eq 1 ] || exit 2
+    if [ -r "$state/idle-policy" ]; then
+        cat "$state/idle-policy"
+    else
+        old=0
+        if [ -r "$state/desktop.conf" ]; then
+            old=$(sed -n 's/^PB626_IDLE_MINUTES=//p' "$state/desktop.conf" | tail -n 1)
+        fi
+        case "$old" in 5|10|15|30|60) ;; *) old=0 ;; esac
+        printf '50 0 0 0 %s 0\n' "$old"
+    fi
+    ;;
 power-key)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in ignore|lock|poweroff) ;; suspend|s2idle) [ -f /etc/pb626/suspend-qualified ] || exit 2 ;; *) exit 2 ;; esac
@@ -408,7 +506,7 @@ power-key)
 power-key-status)
     [ "$#" -eq 1 ] || exit 2
     if [ -r "$state/power-key" ]; then
-        value=$(cat "$state/power-key")
+        read -r value unused <"$state/power-key"
         if [ "$value" = s2idle ]; then echo suspend; else printf '%s\n' "$value"; fi
     else echo lock; fi
     ;;
@@ -451,6 +549,88 @@ lock-indicator)
         ;;
     *) exit 2 ;;
     esac
+    ;;
+sleep-now|sleep-idle)
+    [ "$#" -eq 3 ] && valid_timer "$3" || exit 2
+    case "$2" in s2idle|deep) ;; *) exit 2 ;; esac
+    if [ "$1" = sleep-idle ]; then
+        idle_allowed || exit 1
+    else
+        [ "$3" -eq 0 ] || exit 2
+    fi
+    usb_unplugged || { echo "Unplug USB to put the reader to sleep." >&2; exit 1; }
+    exec 8>/run/pb626-sleep.lock
+    flock -x -w 5 8 || exit 1
+    read -r uptime unused </proc/uptime
+    [ ! -e /run/pb626-sleep-active ] || exit 1
+    if [ -r /run/pb626-sleep-request ]; then
+        read -r old_mode old_delay old_reason requested </run/pb626-sleep-request
+        [ "$((${uptime%%.*} - requested))" -gt 125 ] || exit 1
+    fi
+    printf '%s %s %s %s\n' "$2" "$3" "$1" "${uptime%%.*}" >/run/pb626-sleep-request
+    if ! systemctl --no-block --check-inhibitors=yes suspend; then
+        rm -f /run/pb626-sleep-request
+        exit 1
+    fi
+    ;;
+system-sleep-prepare|system-sleep-finish)
+    [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
+    exec 8>/run/pb626-sleep.lock
+    flock -x -w 5 8 || exit 1
+    rtc=/sys/class/rtc/rtc0
+    alarm=$rtc/wakealarm
+    if [ "$1" = system-sleep-finish ]; then
+        rm -f /run/pb626-sleep-request /run/pb626-sleep-active
+        if [ -r /run/pb626-sleep-alarm ]; then
+            read -r target delay before < /run/pb626-sleep-alarm
+            rm -f /run/pb626-sleep-alarm
+            if current=$(cat "$alarm") && [ "$current" = "$target" ]; then printf '0\n' >"$alarm"; fi
+            for count in "$rtc"/device/wakeup/wakeup*/event_count; do
+                events=$(cat "$count" 2>/dev/null) || continue
+                now=$(cat "$rtc/since_epoch") || continue
+                if [ "$events" -gt "$before" ] && [ "$now" -ge "$target" ] && [ "$now" -le "$((target + 15))" ] &&
+                   [ "${SERVICE_RESULT:-success}" = success ] && usb_unplugged; then
+                    printf '%s\n' "$delay" >/run/pb626-idle-resume
+                fi
+                break
+            done
+        fi
+        exit 0
+    fi
+    mode=s2idle delay=0
+    if [ -r /run/pb626-sleep-request ]; then
+        read -r mode delay reason requested </run/pb626-sleep-request
+        rm -f /run/pb626-sleep-request
+        read -r uptime unused </proc/uptime
+        [ "$((${uptime%%.*} - requested))" -le 125 ] || exit 1
+        [ "$reason" != sleep-idle ] || idle_allowed
+    fi
+    rm -f /run/pb626-idle-resume
+    usb_unplugged || exit 1
+    : >/run/pb626-sleep-active
+    printf '%s\n' "$mode" >/sys/power/mem_sleep
+    if [ "$delay" -gt 0 ]; then
+        mkdir -p "$state/suspend-test"
+        exec 7>>"$state/suspend-test/lock"
+        flock -n 7 || exit 1
+        [ -r "$alarm" ] && [ -z "$(cat "$alarm")" ] || exit 1
+        [ "$(cat "$rtc/device/power/wakeup")" = enabled ] || exit 1
+        for count in "$rtc"/device/wakeup/wakeup*/event_count; do
+            before=$(cat "$count") || exit 1
+            break
+        done
+        now=$(cat "$rtc/since_epoch")
+        # PCF8563 alarms have minute resolution. Round up to the next minute.
+        target=$(( (now + delay * 60 + 59) / 60 * 60 ))
+        printf '%s %s %s\n' "$target" "$delay" "$before" >/run/pb626-sleep-alarm
+        printf '%s\n' "$target" >"$alarm"
+        [ "$(cat "$alarm")" = "$target" ] || exit 1
+    fi
+    usb_unplugged
+    ;;
+idle-poweroff)
+    [ "$#" -eq 1 ] && idle_allowed && usb_unplugged || exit 1
+    exec systemctl --no-block --check-inhibitors=yes poweroff
     ;;
 suspend|suspend-idle)
     [ "$#" -eq 1 ] || exit 2
@@ -497,6 +677,14 @@ wifi-off)
     systemctl stop pb626-usb-tether.service
     rfkill block wifi
     systemctl disable --now iwd.service
+    ;;
+ssh-access)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in
+        1) exec systemctl enable --now ssh.service ;;
+        0) exec systemctl disable --now ssh.service ;;
+        *) exit 2 ;;
+    esac
     ;;
 button-bindings-status)
     [ "$#" -eq 1 ] || exit 2

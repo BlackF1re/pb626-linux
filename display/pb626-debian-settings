@@ -10,23 +10,19 @@ option add *Font {{Liberation Sans} 15}
 option add *Button.padY 10
 option add *Button.padX 14
 option add *Button.anchor w
-option add *Button.relief solid
-option add *Button.borderWidth 1
+option add *Button.relief flat
+option add *Button.background #eeeeee
+option add *Button.borderWidth 0
 option add *Button.activeBackground black
 option add *Button.activeForeground white
-option add *Menubutton.relief solid
-option add *Menubutton.borderWidth 1
-option add *Menu.activeBackground black
-option add *Menu.activeForeground white
-option add *Menu.tearOff 0
 option add *Scale.sliderLength 40
 option add *highlightColor black
 ttk::style theme use clam
 ttk::style configure TNotebook -background white -borderwidth 0
-ttk::style configure TNotebook.Tab -padding {10 12} -font {{Liberation Sans} 14 bold} -foreground black -background white -borderwidth 1
+ttk::style configure TNotebook.Tab -padding {12 14} -font {{Liberation Sans} 14 bold} -foreground black -background #eeeeee -borderwidth 0
 ttk::style map TNotebook.Tab -background {selected black active #eeeeee} -foreground {selected white}
 wm title . "PocketBook Settings"
-wm geometry . 700x840
+wm geometry . [expr {min(720, [winfo screenwidth .])}]x[expr {min(900, [winfo screenheight .]-60)}]
 
 proc section {parent name title {description ""}} {
     frame $parent.$name -background white
@@ -72,30 +68,132 @@ proc term {title args} {
         tk_messageBox -icon error -message $err
     }
 }
-proc choose {parent name caption variable choices} {
+proc choiceAccept {dialog variable value command} {
+    destroy $dialog
+    set old [set $variable]
+    set $variable $value
+    if {$command ne "" && [{*}$command] eq "0"} {set $variable $old}
+}
+proc choiceRelease {dialog list variable choices command y rootY} {
+    if {abs($rootY - $::choiceStartY) > 12} {return}
+    set row [$list nearest $y]
+    lassign [$list bbox $row] x top width height
+    if {$height eq "" || $y < $top || $y >= $top + $height} {return}
+    choiceAccept $dialog $variable [lindex $choices $row] $command
+}
+proc choiceDialog {owner caption variable choices command} {
+    set parent [winfo toplevel $owner]
+    set d $parent.picker
+    if {$parent eq "."} {set d .picker}
+    if {[winfo exists $d]} {raise $d; return}
+    toplevel $d
+    wm title $d $caption
+    wm transient $d $parent
+    label $d.title -text $caption -font {{Liberation Sans} 19 bold} -anchor w
+    pack $d.title -fill x -padx 18 -pady 14
+    frame $d.body
+    listbox $d.body.list -font {{Liberation Sans} 20} -height [expr {min(7,[llength $choices])}] \
+        -width 19 -exportselection 0 -relief flat -borderwidth 0 -yscrollcommand [list $d.body.scroll set]
+    scrollbar $d.body.scroll -width 28 -command [list $d.body.list yview]
+    set list $d.body.list
+    $list insert end {*}$choices
+    set row [lsearch -exact $choices [set $variable]]
+    if {$row >= 0} {$list selection set $row; $list see $row}
+    pack $d.body.scroll -side right -fill y
+    pack $list -side left -fill both -expand 1
+    pack $d.body -fill both -expand 1 -padx 18
+    button $d.cancel -text "Cancel" -command [list destroy $d]
+    pack $d.cancel -fill x -padx 18 -pady 14
+    bind $list <ButtonPress-1> {set ::choiceStartY %Y; set ::choiceScrollY %Y}
+    bind $list <B1-Motion> {
+        set rows [expr {int(($::choiceScrollY - %Y) / 30.0)}]
+        if {$rows} {%W yview scroll $rows units; incr ::choiceScrollY [expr {-30*$rows}]}
+        break
+    }
+    bind $list <ButtonRelease-1> "[list choiceRelease $d $list $variable $choices $command %y %Y]; break"
+    bind $list <Return> "[list choiceKeyboard $d $list $variable $choices $command]; break"
+    bind $d <Escape> [list destroy $d]
+    grab $d
+    focus $list
+}
+proc choiceKeyboard {dialog list variable choices command} {
+    set row [lindex [$list curselection] 0]
+    if {$row ne ""} {choiceAccept $dialog $variable [lindex $choices $row] $command}
+}
+proc choose {parent name caption variable choices {command ""}} {
     frame $parent.$name
     label $parent.$name.label -text $caption -anchor w -justify left -wraplength 540
-    tk_optionMenu $parent.$name.select $variable {*}$choices
-    $parent.$name.select configure -width 13 -anchor w -padx 12 -pady 9
-    pack $parent.$name.label -fill x -pady {0 3}
-    pack $parent.$name.select -fill x
-    pack $parent.$name -fill x -padx 16 -pady 5
+    set select $parent.$name.select
+    if {![string match ::* $variable]} {set variable ::$variable}
+    button $select -textvariable $variable -width 14 -anchor e \
+        -command [list choiceDialog $select $caption $variable $choices $command]
+    pack $select -side right
+    pack $parent.$name.label -side left -fill x -expand 1 -padx {0 12}
+    pack $parent.$name -fill x -padx 16 -pady 4
+}
+proc makeSwitch {name on} {
+    image create photo $name -width 49 -height 28
+    for {set y 0} {$y < 28} {incr y} {
+        set dy [expr {$y-13.5}]
+        for {set x 0} {$x < 49} {incr x} {
+            set dx [expr {max(13-$x, $x-35, 0)}]
+            set r [expr {$dx*$dx+$dy*$dy}]
+            if {$r > 196} {continue}
+            set knob [expr {($x-($on ? 35 : 13))**2+$dy*$dy <= 81}]
+            $name put [expr {($on && !$knob) || (!$on && ($knob || $r >= 144)) ? "#000000" : "#ffffff"}] -to $x $y
+        }
+    }
+}
+makeSwitch switchOff 0
+makeSwitch switchOn 1
+proc toggle {widget caption variable command} {
+    frame $widget
+    label $widget.label -text $caption -anchor w -justify left -wraplength 420
+    checkbutton $widget.control -variable $variable -indicatoron 0 -image switchOff -selectimage switchOn \
+        -borderwidth 0 -relief flat -offrelief flat -overrelief flat -width 64 -height 44 \
+        -background white -activebackground #eeeeee -selectcolor white -command $command
+    bind $widget.label <ButtonRelease-1> [list toggleLabel $widget.control %Y]
+    pack $widget.control -side right
+    pack $widget.label -side left -fill x -expand 1
+    pack $widget -fill x -padx 16 -pady 3
+}
+proc toggleLabel {widget y} {
+    if {[info exists ::swipeStartY] && abs($y - $::swipeStartY) < 12} {$widget invoke}
+    swipeEnd
+}
+proc saveToggle {variable command} {
+    upvar #0 $variable value
+    if {![{*}$command]} {set value [expr {!$value}]}
+}
+proc renderToggle {variable other} {
+    upvar #0 $variable value $other alternative
+    set old $alternative
+    if {$value} {set alternative 0}
+    if {![desktopApply display]} {
+        set value [expr {!$value}]
+        set alternative $old
+    }
+}
+proc scaleTap {widget x y} {
+    if {[$widget identify $x $y] ne "slider"} {$widget set [$widget get $x $y]}
 }
 proc lightRefresh {} {
-    global level lightState lightText
+    global level lightState
     if {![catch {query light-status} result]} {
         lassign $result lightState level
-        set lightText [expr {$lightState ? "Frontlight on" : "Frontlight off"}]
     }
 }
 proc lightApply {} {
     global level
-    if {[act light-level $level]} {lightRefresh}
+    act light-level $level
+    lightRefresh
 }
-proc lightSwitch {action} {
-    if {[act $action]} {lightRefresh}
+proc lightSwitch {} {
+    act [expr {$::lightState ? "light-on" : "light-off"}]
+    lightRefresh
 }
 proc networkStatus {} {
+    set ::wifiEnabled [serviceEnabled iwd.service]
     set up 0
     set networks {}
     foreach p [glob -nocomplain /sys/class/net/*] {
@@ -109,6 +207,9 @@ proc networkStatus {} {
     } else {
         set ::networkText "[expr {$up ? "Connected / link up" : "Not connected"}] — [join $networks {, }]"
     }
+}
+proc serviceEnabled {unit} {
+    return [expr {![catch {exec /usr/bin/systemctl is-enabled --quiet $unit}]}]
 }
 proc wifi {} {
     if {[act wifi-on]} {
@@ -149,11 +250,9 @@ proc bindingsSelect {} {
     foreach {gesture offset} {short 0 long 1 double 2} {
         set i [expr {3*$key+$offset}]
         .bindings.$gesture.select configure -textvariable ::bindAction($i)
-        set m .bindings.$gesture.select.menu
-        $m delete 0 end
-        foreach action $::bindingActions {
-            $m add radiobutton -label $action -variable ::bindAction($i) -value $action
-        }
+        set select .bindings.$gesture.select
+        $select configure -command [list choiceDialog $select [.bindings.$gesture.label cget -text] \
+            ::bindAction($i) $::bindingActions ""]
     }
 }
 proc bindingsSave {} {
@@ -176,11 +275,7 @@ proc buttonSettings {} {
     wm transient .bindings .
     label .bindings.note -text "Choose a button, then set each gesture. Double-click delays the single press only when assigned." -anchor w -justify left -wraplength 450
     pack .bindings.note -fill x -padx 16 -pady 8
-    choose .bindings key "Physical button" bindingKey {Left Right Home Menu}
-    .bindings.key.select.menu delete 0 end
-    foreach key {Left Right Home Menu} {
-        .bindings.key.select.menu add command -label $key -command [list setBindingKey $key]
-    }
+    choose .bindings key "Physical button" bindingKey {Left Right Home Menu} bindingsSelect
     foreach {gesture caption index} {short "Short press" 0 long "Long press" 1 double "Double press" 2} {
         choose .bindings $gesture $caption ::bindAction($index) $::bindingActions
     }
@@ -305,6 +400,71 @@ proc desktopApply {section} {
         set restartNeeded 1
         set feedback "Saved. Restart desktop to apply."
     }
+    return $ok
+}
+proc powerGesturesSave {} {
+    act power-gestures $::powerSingle $::powerDouble $::powerWindow
+}
+proc idlePolicyLoad {values} {
+    lassign $values ::dimPercent
+    foreach {i key fallback} {1 dim 2 2 blank 5 3 s2idle 10 4 deep 30 5 off 120} {
+        set value [lindex $values $i]
+        set remembered [lindex $values [expr {$i+5}]]
+        set ::idleEnabled($key) [expr {$value > 0}]
+        set ::idleMinutes($key) [expr {$remembered ne "" && $remembered > 0 ? $remembered : ($value > 0 ? $value : $fallback)}]
+    }
+    set ::idleSaved $values
+}
+proc saveIdlePolicy {} {
+    if {$::idleTimer ne ""} {after cancel $::idleTimer; set ::idleTimer ""}
+    set thresholds {}
+    set times {}
+    foreach key {dim blank s2idle deep off} {
+        set value $::idleMinutes($key)
+        if {![regexp {^[1-9][0-9]{0,2}$} $value]} {
+            set ::feedback "Enter an inactivity time from 1 to 999 minutes."
+            return 0
+        }
+        lappend times $value
+        lappend thresholds [expr {$::idleEnabled($key) ? $value : 0}]
+    }
+    set values [list $::dimPercent {*}$thresholds {*}$times]
+    if {$values eq $::idleSaved} {return 1}
+    if {[act idle-policy {*}$values]} {
+        set ::idleSaved $values
+        set ::feedback "Inactivity settings saved."
+        return 1
+    }
+    return 0
+}
+proc applyIdleToggle {key} {
+    if {![saveIdlePolicy]} {set ::idleEnabled($key) [expr {!$::idleEnabled($key)}]}
+}
+proc queueIdlePolicy {} {
+    if {$::idleTimer ne ""} {after cancel $::idleTimer}
+    set ::idleTimer [after 800 saveIdlePolicy]
+}
+proc adjustMinutes {key amount} {
+    set old $::idleMinutes($key)
+    if {![regexp {^[1-9][0-9]{0,2}$} $old]} {set old 1}
+    set ::idleMinutes($key) [expr {min(999,max(1,$old+$amount))}]
+    queueIdlePolicy
+}
+proc idleStage {parent key caption} {
+    set row $parent.$key
+    frame $row
+    checkbutton $row.enabled -text $caption -variable ::idleEnabled($key) -anchor w \
+        -command [list applyIdleToggle $key] -padx 8 -pady 12
+    button $row.minus -text "−" -width 2 -padx 5 -command [list adjustMinutes $key -1]
+    entry $row.minutes -textvariable ::idleMinutes($key) -width 3 -justify center \
+        -relief solid -borderwidth 1 -validate key -validatecommand {regexp {^[0-9]{0,3}$} %P}
+    button $row.plus -text "+" -width 2 -padx 5 -command [list adjustMinutes $key 1]
+    label $row.unit -text "min"
+    bind $row.minutes <KeyRelease> {queueIdlePolicy}
+    bind $row.minutes <Return> {saveIdlePolicy}
+    pack $row.unit $row.plus $row.minutes $row.minus -side right -padx 2
+    pack $row.enabled -side left -fill x -expand 1
+    pack $row -fill x -padx 16 -pady 2
 }
 proc timeSummary {} {
     set stamp [clock format [clock seconds] -format "%Y-%m-%d %H:%M"]
@@ -317,7 +477,8 @@ proc timeSummary {} {
         if {$result eq "yes"} {set ntpState on}
         if {$result eq "no"} {set ntpState off}
     }
-    set ::timeText "$stamp   $zone\nAutomatic time: $ntpState"
+    set ::ntpEnabled [expr {$ntpState eq "on"}]
+    set ::timeText "$stamp   $zone"
 }
 proc manualTime {} {
     if {[winfo exists .manualtime]} {raise .manualtime; return}
@@ -412,7 +573,7 @@ set gamma 1.0
 set preview 0
 set mixed 0
 set restartNeeded 0
-set feedback "Changes apply only when saved."
+set feedback ""
 if {![catch {query desktop-status} data]} {
     foreach line [split $data "\n"] {
         if {![regexp {^([A-Z0-9_]+)=([a-z0-9.-]+)$} $line -> key value]} {continue}
@@ -437,12 +598,10 @@ if {![catch {query desktop-status} data]} {
         }
     }
 }
-set qualified [file isfile /etc/pb626/suspend-qualified]
 set mixedQualified [file isfile /etc/pb626/mixed-waveform-qualified]
 if {!$mixedQualified} {set mixed 0}
 set level 50
 set lightState 0
-set lightText "Frontlight off"
 set governor unknown
 set governors {}
 foreach p [glob -nocomplain /sys/devices/system/cpu/cpufreq/policy*] {
@@ -458,15 +617,26 @@ foreach p [glob -nocomplain /sys/devices/system/cpu/cpufreq/policy*] {
 set ledMode unavailable
 if {![catch {query led-status} value]} {set ledMode $value}
 set host [info hostname]
-set powerKey lock
-if {![catch {query power-key-status} value]} {set powerKey $value}
+set powerSingle lock
+set powerDouble light
+set powerWindow 350
+if {![catch {query power-gestures-status} value] && [llength $value] == 3} {
+    lassign $value powerSingle powerDouble powerWindow
+}
+set idleTimer ""
+set idleNetwork 1
+if {![catch {query idle-network-status} value] && $value in {0 1}} {set idleNetwork $value}
+if {[catch {query idle-policy-status} value] || [llength $value] ni {6 11}} {
+    set value {50 0 0 0 0 0}
+}
+idlePolicyLoad $value
 
 frame .header -background white
 canvas .header.icon -width 44 -height 44 -background white -borderwidth 0 -highlightthickness 0
 gear .header.icon
 frame .header.text -background white
 label .header.text.title -text "Settings" -font {{Liberation Sans} 24 bold} -anchor w
-label .header.text.subtitle -text "PocketBook 626 Plus / Debian — drag on labels to scroll" -font {{Liberation Sans} 12} -anchor w
+label .header.text.subtitle -text "PocketBook 626 Plus" -font {{Liberation Sans} 12} -anchor w
 pack .header.text.title .header.text.subtitle -fill x
 pack .header.icon -side left -padx {0 10}
 pack .header.text -side left -fill x -expand 1
@@ -512,71 +682,48 @@ bind . <Button-4> {scrollPage -3}
 bind . <Button-5> {scrollPage 3}
 set p .tabs.display.canvas.body
 section $p light "Frontlight" "Brightness and power are saved independently."
-label $p.state -textvariable lightText -font {{Liberation Sans} 15 bold} -anchor w
-pack $p.state -fill x -padx 16 -pady 3
+toggle $p.switch "Frontlight" lightState lightSwitch
 scale $p.brightness -from 1 -to 100 -orient horizontal -variable level -resolution 1 -length 500 \
     -label "Brightness (%)" -width 36 -troughcolor #aaaaaa
 pack $p.brightness -fill x -padx 16 -pady 8
-button $p.apply -text "Save brightness" -command lightApply
-# Save on release, not on every pointer motion; preserve the on/off state.
+bind $p.brightness <ButtonPress-1> {scaleTap %W %x %y}
 bind $p.brightness <ButtonRelease-1> {after idle lightApply}
-pack $p.apply -fill x -padx 16 -pady 4
-frame $p.switch
-button $p.switch.on -text "Turn on" -command {lightSwitch light-on}
-button $p.switch.off -text "Turn off" -command {lightSwitch light-off}
-pack $p.switch.on $p.switch.off -side left -expand 1 -fill x -padx 3
-pack $p.switch -fill x -padx 12 -pady 4
+foreach key {Left Right Up Down Home End} {bind $p.brightness <KeyRelease-$key> {after idle lightApply}}
 section $p rendering "E Ink rendering" "Exact rendering is recommended for reading. Fast modes retain their factory transition limits."
-choose $p gray "Grayscale profile" gray {balanced ui photo legacy mono}
-choose $p fast "Fast waveform" fast {du auto a2 du4}
-choose $p depth "X11 color depth" depth {16 24}
+choose $p gray "Grayscale profile" gray {balanced ui photo legacy mono} {desktopApply display}
+choose $p fast "Fast waveform" fast {du auto a2 du4} {desktopApply display}
+choose $p depth "Color depth" depth {16 24} {desktopApply display}
 label $p.note -text "Mono uses black and white only. Other profiles retain 16 gray levels.\nDisplay profile changes apply after restart." -anchor w -justify left -wraplength 560
 pack $p.note -fill x -padx 16 -pady 6
-choose $p tone "Tone curve" tone {srgb cie-lstar}
-choose $p gamma "Gamma" gamma {0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0}
-checkbutton $p.preview -text "Approximate motion preview" -variable preview -anchor w -command {if {$preview} {set mixed 0}}
-pack $p.preview -fill x -padx 12 -pady 4
+choose $p tone "Tone curve" tone {srgb cie-lstar} {desktopApply display}
+choose $p gamma "Gamma" gamma {0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0} {desktopApply display}
+toggle $p.preview "Approximate motion preview" preview {renderToggle preview mixed}
 if {$mixedQualified} {
-    checkbutton $p.mixed -text "Simultaneous mixed waveforms" -variable mixed -anchor w -command {if {$mixed} {set preview 0}}
-    pack $p.mixed -fill x -padx 12 -pady 4
+    toggle $p.mixed "Simultaneous mixed waveforms" mixed {renderToggle mixed preview}
 } else {
     label $p.mixednote -text "Mixed waveforms: awaiting panel qualification." -anchor w -justify left -wraplength 520
     pack $p.mixednote -fill x -padx 12 -pady 4
 }
-button $p.save -text "Save display settings" -command {desktopApply display}
-pack $p.save -fill x -padx 12 -pady 5
-section $p scaleui "Application scaling" "DPI changes text and controls in DPI-aware applications. Fixed-pixel applications and panels may not scale. Native resolution stays unchanged."
-choose $p dpi "Application DPI (auto = system default)" uiDpi {auto 96 120 144 168 192 216}
-button $p.dpisave -text "Save application DPI" -command {desktopApply dpi}
-pack $p.dpisave -fill x -padx 12 -pady 5
-section $p panels "Panels and window controls" "Adjust the bottom panel and title bars independently of application DPI."
-choose $p panelsize "Bottom panel height (px)" panelSize {32 40 48 56 64 72}
-choose $p titlesize "Window title bar height (px)" titlebarSize {32 40 48 56 64}
-button $p.panelsave -text "Save panel and title bar sizes" -command {desktopApply appearance}
-pack $p.panelsave -fill x -padx 12 -pady 5
-section $p tasks "Running applications (experimental)" "Top tabs show running windows. Tap to switch; hold a tab to request normal window closure. More pages appear if needed."
-checkbutton $p.taskenable -text "Show running application tabs" -variable taskbarEnabled -anchor w
-pack $p.taskenable -fill x -padx 12 -pady 4
-choose $p tasksize "Top task panel height (px)" taskbarSize {32 40 48 56 64 72}
-button $p.tasksave -text "Save running application panel" -command {desktopApply taskbar}
-pack $p.tasksave -fill x -padx 12 -pady 5
+section $p scaleui "Application scaling"
+choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
+section $p panels "Panels and window controls"
+choose $p panelsize "Bottom panel height (px)" panelSize {32 40 48 56 64 72} {desktopApply appearance}
+choose $p titlesize "Window title bar height (px)" titlebarSize {32 40 48 56 64} {desktopApply appearance}
+toggle $p.taskenable "Show running application tabs" taskbarEnabled {saveToggle taskbarEnabled {desktopApply taskbar}}
+choose $p tasksize "Top panel height (px)" taskbarSize {32 40 48 56 64 72} {desktopApply taskbar}
 section $p appearance "Power-off appearance"
 button $p.offimage -text "Power-off image…" -command shutdownPicker
 pack $p.offimage -fill x -padx 12 -pady 4
 set p .tabs.keys.canvas.body
 section $p basic "Physical buttons" "Choose short-press defaults or configure individual gestures below."
-choose $p arrows "Left / Right" buttons {arrows pages}
-choose $p home "Home button" home {keyboard home}
-choose $p menu "Menu short press" menu {menu escape}
+choose $p arrows "Left / Right" buttons {arrows pages} {desktopApply keys}
+choose $p home "Home button" home {keyboard home} {desktopApply keys}
+choose $p menu "Menu short press" menu {menu escape} {desktopApply keys}
 label $p.note -text "Advanced bindings override these defaults. By default, hold Home for running apps and Menu for a full refresh.\nWithout touch, hardware pointer controls remain available." -anchor w -justify left -wraplength 560
 pack $p.note -fill x -padx 16 -pady 10
-choose $p hold "Long press duration (ms)" holdMs {300 500 750 1000 1500 2000}
-button $p.holdsave -text "Save hold duration" -command {desktopApply hold}
-pack $p.holdsave -fill x -padx 12 -pady 5
+choose $p hold "Long press duration (ms)" holdMs {300 500 750 1000 1500 2000} {desktopApply hold}
 button $p.bindings -text "Advanced button bindings…" -command buttonSettings
 pack $p.bindings -fill x -padx 12 -pady 5
-button $p.save -text "Save button settings" -command {desktopApply keys}
-pack $p.save -fill x -padx 12 -pady 5
 section $p touchSection "Touchscreen" "Check the capabilities reported by X11. Contact count is not a test of two-finger gestures in applications."
 set touchText "Touch capabilities not yet checked."
 label $p.touchStatus -textvariable touchText -anchor w -justify left -wraplength 520
@@ -587,60 +734,78 @@ pack $p.touchCheck -fill x -padx 12 -pady 4
 set p .tabs.net.canvas.body
 section $p wireless "Wireless network" "Turn Wi-Fi on and connect to a saved or new network."
 set networkText "Wireless status not yet checked."
+set wifiEnabled 0
+proc wifiSwitch {} {
+    saveToggle wifiEnabled {act [expr {$::wifiEnabled ? "wifi-on" : "wifi-off"}]}
+    networkStatus
+}
+toggle $p.radio "Wi-Fi" wifiEnabled wifiSwitch
 label $p.status -textvariable networkText -anchor w -justify left -wraplength 520
 pack $p.status -fill x -padx 16 -pady 5
 button $p.refresh -text "Refresh connection status" -command networkStatus
 pack $p.refresh -fill x -padx 12 -pady 4
-button $p.on -text "Wi-Fi networks (iwgtk)" -command wifi
-button $p.off -text "Turn Wi-Fi off" -command {if {[act wifi-off]} {networkStatus; set feedback "Wi-Fi disabled."}}
-button $p.cli -text "Wi-Fi terminal (iwctl)" -command {if {[act wifi-on]} {term "Wi-Fi" iwctl}}
+button $p.on -text "Choose Wi-Fi network" -command wifi
+button $p.cli -text "Wi-Fi terminal" -command {if {[act wifi-on]} {networkStatus; term "Wi-Fi" iwctl}}
 button $p.dns -text "Network and DNS status" -command {term "Network status" sh -c {ip address; ip route; resolvectl status; read -r x}}
-foreach w {on off cli dns} {pack $p.$w -fill x -padx 12 -pady 7}
+foreach w {on cli dns} {pack $p.$w -fill x -padx 16 -pady 4}
 section $p tether "USB tethering (IPv4)" "Connect Wi-Fi first. USB reconnects briefly; the cable peer receives an address automatically. Off by default."
 set tetherText "USB sharing not yet checked."
+set tetherEnabled 0
 label $p.tetherstatus -textvariable tetherText -anchor w -justify left -wraplength 520
 proc tetherStatus {} {
     if {[catch {exec /usr/bin/systemctl show -p ActiveState --value pb626-usb-tether.service} state]} {set state unavailable}
     set ::tetherText "USB sharing: $state"
+    set ::tetherEnabled [expr {$state in {active activating}}]
 }
-button $p.tetheron -text "Start USB sharing" -command {if {[act usb-tether-on]} {after 1500 tetherStatus}}
-button $p.tetheroff -text "Stop USB sharing" -command {if {[act usb-tether-off]} {after 1500 tetherStatus}}
+toggle $p.tetherSwitch "Share Wi-Fi via USB" tetherEnabled {
+    saveToggle tetherEnabled {act [expr {$::tetherEnabled ? "usb-tether-on" : "usb-tether-off"}]}
+    after 2000 tetherStatus
+}
 button $p.tetherrefresh -text "Refresh USB sharing status" -command tetherStatus
-foreach w {tetherstatus tetheron tetheroff tetherrefresh} {pack $p.$w -fill x -padx 12 -pady 4}
+foreach w {tetherstatus tetherrefresh} {pack $p.$w -fill x -padx 16 -pady 4}
 
 set p .tabs.power.canvas.body
-section $p energy "Energy and performance" "Manage the indicator and CPU frequency policy."
+section $p sleepSection "Power button"
+choose $p powerkey "Single press" powerSingle {lock s2idle deep poweroff} powerGesturesSave
+choose $p doublekey "Double press" powerDouble {light lock s2idle deep poweroff} powerGesturesSave
+choose $p doublewindow "Double-press window (ms)" powerWindow {200 250 300 350 400 450 500 600 750} powerGesturesSave
+section $p inactivity "Inactivity" "Enabled stages run in order. Set each time in minutes since the last touch or key press."
+foreach {key title} {dim "Dim frontlight" blank "Blank screen" s2idle "Sleep (s2idle)" deep "Deep sleep" off "Shut down"} {
+    idleStage $p $key $title
+    if {$key eq "dim"} {
+        frame $p.dimLevel
+        label $p.dimLevel.value -textvariable dimPercent -width 3
+        label $p.dimLevel.label -text "Brightness reduction (%)" -anchor w
+        scale $p.dimLevel.scale -from 1 -to 100 -orient horizontal -showvalue 0 \
+            -variable dimPercent -width 26 -length 170
+        bind $p.dimLevel.scale <ButtonPress-1> {scaleTap %W %x %y}
+        bind $p.dimLevel.scale <ButtonRelease-1> {after idle queueIdlePolicy}
+        foreach arrow {Left Right Up Down Home End} {bind $p.dimLevel.scale <KeyRelease-$arrow> queueIdlePolicy}
+        pack $p.dimLevel.value -side right
+        pack $p.dimLevel.scale -side right -fill x -expand 1 -padx 8
+        pack $p.dimLevel.label -side left
+        pack $p.dimLevel -fill x -padx 22 -pady {0 6}
+    }
+}
+toggle $p.network "Keep awake while a network link is active" idleNetwork {
+    saveToggle idleNetwork {act idle-network $::idleNetwork}
+}
+section $p sleepNow "Sleep now" "USB power keeps the reader awake."
+frame $p.manual
+button $p.manual.normal -text "Sleep (s2idle)" -command {act sleep-now s2idle 0}
+button $p.manual.deep -text "Deep sleep" -command {act sleep-now deep 0}
+pack $p.manual.normal $p.manual.deep -side left -expand 1 -fill x -padx 3
+pack $p.manual -fill x -padx 13 -pady 4
+section $p energy "Energy and performance"
 if {$ledMode ne "unavailable"} {
-    choose $p led "Power indicator" ledMode {heartbeat on off}
-    button $p.ledapply -text "Save indicator state" -command {act led $ledMode}
-    pack $p.ledapply -fill x -padx 12 -pady 4
+    choose $p led "Power indicator" ledMode {heartbeat on off} {act led $ledMode}
 }
 if {[llength $governors]} {
-    choose $p cpu "CPU governor" governor $governors
-    button $p.cpuapply -text "Apply CPU policy and save" -command {act governor $governor}
-    pack $p.cpuapply -fill x -padx 12 -pady 4
+    choose $p cpu "CPU governor" governor $governors {act governor $governor}
     if {[string is integer -strict $cpuMin] && [string is integer -strict $cpuMax]} {
         label $p.cpufreq -text "Allowed range: [expr {$cpuMin / 1000}]–[expr {$cpuMax / 1000}] MHz"
         pack $p.cpufreq -fill x -padx 16 -pady 2
     }
-}
-section $p sleepSection "Power button and sleep"
-set keyChoices {lock ignore poweroff}
-if {$qualified} {lappend keyChoices suspend}
-choose $p powerkey "Power key action" powerKey $keyChoices
-button $p.keyapply -text "Save power key action" -command {if {[act power-key $powerKey]} {tk_messageBox -message "Saved; applies to the next short press."}}
-pack $p.keyapply -fill x -padx 12 -pady 4
-if {$qualified} {
-    choose $p idle "Sleep after minutes (0 = never)" idle {0 5 10 15 30 60}
-    label $p.idlenote -text "Automatic sleep only on battery with no active network link. Manual suspend still honors application inhibitors." -anchor w -wraplength 560 -justify left
-    pack $p.idlenote -fill x -padx 16 -pady 4
-    button $p.idleapply -text "Save idle policy" -command {desktopApply idle}
-    button $p.sleep -text "Suspend now" -command {power suspend}
-    pack $p.idleapply $p.sleep -fill x -padx 12 -pady 4
-} else {
-    set idle 0
-    label $p.sleepnote -text "Lock is available now. Suspend is disabled until hardware wakeup is qualified." -anchor w -wraplength 560 -justify left
-    pack $p.sleepnote -fill x -padx 16 -pady 10
 }
 section $p batterySection "Battery protection"
 set batteryText "Battery status not yet checked."
@@ -652,8 +817,8 @@ button $p.battery -text "Battery warning / shutdown…" -command batterySettings
 pack $p.battery -fill x -padx 12 -pady 4
 section $p shutdownSection "Restart and shut down" "Save open documents before restarting."
 button $p.reboot -text "Restart reader" -command {power reboot}
-button $p.off -text "Shut down" -command {power poweroff}
-pack $p.reboot $p.off -fill x -padx 12 -pady 4
+button $p.shutdown -text "Shut down" -command {power poweroff}
+pack $p.reboot $p.shutdown -fill x -padx 12 -pady 4
 
 set p .tabs.system.canvas.body
 section $p storageSection "Storage"
@@ -675,17 +840,19 @@ pack $p.host.label $p.host.entry $p.host.apply -fill x -pady 3
 pack $p.host -fill x -padx 16 -pady 4
 section $p timeSection "Date and time"
 set timeText "Time status not yet checked."
+set ntpEnabled 0
 label $p.clock -textvariable timeText -anchor w -justify left -wraplength 520
 pack $p.clock -fill x -padx 16 -pady 4
-frame $p.ntp
-button $p.ntp.on -text "Automatic time on" -command {if {[act ntp true]} {timeSummary}}
-button $p.ntp.off -text "Automatic time off" -command {if {[act ntp false]} {timeSummary}}
-pack $p.ntp.on $p.ntp.off -side left -fill x -expand 1 -padx 3
-pack $p.ntp -fill x -padx 8 -pady 4
+toggle $p.ntp "Set time automatically" ntpEnabled {
+    saveToggle ntpEnabled {act ntp [expr {$::ntpEnabled ? "true" : "false"}]}
+    timeSummary
+}
 button $p.timezone -text "Choose time zone…" -command timezoneDialog
 button $p.manualtime -text "Set date and time…" -command manualTime
 pack $p.timezone $p.manualtime -fill x -padx 12 -pady 4
 section $p administration "Administration"
+set sshEnabled 0
+toggle $p.ssh "Allow SSH connections" sshEnabled {saveToggle sshEnabled {act ssh-access $::sshEnabled}}
 button $p.admin -text "Administrator terminal" -command {term "Administrator login" su -}
 button $p.refresh -text "Refresh system diagnostics" -command {timeSummary; updateStatus}
 pack $p.admin $p.refresh -fill x -padx 12 -pady 4
@@ -693,9 +860,14 @@ section $p diagnostics "System diagnostics" "A read-only snapshot. Refresh when 
 text $p.info -height 16 -wrap word -font {{Liberation Mono} 11} -background white -foreground black -state disabled -relief solid -borderwidth 1
 pack $p.info -fill x -padx 16 -pady 5
 label .feedback -textvariable feedback -anchor w -justify left -wraplength 620
+proc closeSettings {} {
+    if {$::idleTimer ne "" && ![saveIdlePolicy]} {return}
+    destroy .
+}
 frame .footer
 button .footer.restart -text "Restart desktop" -command desktopRestart
-button .footer.close -text "Close settings" -command {destroy .}
+button .footer.close -text "Close settings" -command closeSettings
+wm protocol . WM_DELETE_WINDOW closeSettings
 pack .footer.restart .footer.close -side left -expand 1 -fill x -padx 3
 # Reserve the global actions and status before allocating the scrollable pages.
 pack .footer -side bottom -fill x -padx 9 -pady 8
@@ -706,6 +878,7 @@ pack .tabs -fill both -expand 1 -padx 8 -pady 4
 proc swipeStart {canvas y} {
     set ::swipeCanvas $canvas
     set ::swipeY $y
+    set ::swipeStartY $y
 }
 proc swipeMove {canvas y} {
     if {![info exists ::swipeCanvas] || $::swipeCanvas ne $canvas} {return}
@@ -715,12 +888,12 @@ proc swipeMove {canvas y} {
         set ::swipeY [expr {$::swipeY - 20*$units}]
     }
 }
-proc swipeEnd {} {unset -nocomplain ::swipeCanvas ::swipeY}
+proc swipeEnd {} {unset -nocomplain ::swipeCanvas ::swipeY ::swipeStartY}
 proc bindSwipe {w canvas} {
     if {[winfo class $w] in {Frame Label Canvas}} {
         bind $w <ButtonPress-1> [list swipeStart $canvas %Y]
         bind $w <B1-Motion> [list swipeMove $canvas %Y]
-        bind $w <ButtonRelease-1> swipeEnd
+        if {[bind $w <ButtonRelease-1>] eq ""} {bind $w <ButtonRelease-1> swipeEnd}
     }
     foreach child [winfo children $w] {bindSwipe $child $canvas}
 }
@@ -734,6 +907,6 @@ bind .tabs <<NotebookTabChanged>> {
     if {[.tabs select] eq ".tabs.power"} {batterySummary}
     if {[.tabs select] eq ".tabs.system" && !$::statusLoaded} {
         set ::statusLoaded 1
-        after idle {storageSummary; timeSummary; updateStatus}
+        after idle {set ::sshEnabled [serviceEnabled ssh.service]; storageSummary; timeSummary; updateStatus}
     }
 }

@@ -9,6 +9,7 @@
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xrandr.h>
+#include <X11/extensions/sync.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -16,6 +17,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <sys/inotify.h>
 #include <sys/file.h>
 #include <sys/shm.h>
 #include <sys/socket.h>
@@ -89,13 +91,15 @@ static int screen_geometry(Display *display, Window root, int *offset)
 	return 0;
 }
 
-static int power_action(const char *action, const char *arg)
+static int power_action_args(const char *action, const char *arg, const char *extra)
 {
 	pid_t pid = fork();
 	if (pid < 0)
 		return -1;
 	if (!pid) {
-		if (arg)
+		if (extra)
+			execl("/usr/sbin/pb626-admin", "pb626-admin", action, arg, extra, (char *)NULL);
+		else if (arg)
 			execl("/usr/sbin/pb626-admin", "pb626-admin", action, arg, (char *)NULL);
 		else
 			execl("/usr/sbin/pb626-admin", "pb626-admin", action, (char *)NULL);
@@ -108,21 +112,148 @@ static int power_action(const char *action, const char *arg)
 	return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
 }
 
-enum power_policy { POWER_LOCK, POWER_SUSPEND, POWER_IGNORE, POWER_OFF };
-static enum power_policy power_policy(void)
+static int power_action(const char *action, const char *arg)
 {
-	char value[32];
+	return power_action_args(action, arg, NULL);
+}
+
+enum power_action_kind { POWER_NONE, POWER_LOCK, POWER_S2IDLE, POWER_DEEP, POWER_OFF, POWER_LIGHT };
+struct power_policy { enum power_action_kind single, twice; unsigned interval; };
+
+static enum power_action_kind power_kind(const char *value)
+{
+	if (!strcmp(value, "s2idle")) return POWER_S2IDLE;
+	if (!strcmp(value, "deep") || !strcmp(value, "suspend")) return POWER_DEEP;
+	if (!strcmp(value, "ignore")) return POWER_NONE;
+	if (!strcmp(value, "poweroff")) return POWER_OFF;
+	if (!strcmp(value, "light")) return POWER_LIGHT;
+	return POWER_LOCK;
+}
+
+static struct power_policy read_power_policy(void)
+{
+	struct power_policy policy = { POWER_LOCK, POWER_LIGHT, 350000 };
+	char single[32], twice[32];
+	unsigned interval;
 	FILE *file = fopen("/var/lib/pb626/power-key", "r");
 	if (!file)
-		return POWER_LOCK;
-	int got = fscanf(file, "%31s", value);
+		return policy;
+	int got = fscanf(file, "%31s %31s %u", single, twice, &interval);
 	fclose(file);
-	if (got != 1)
-		return POWER_LOCK;
-	if (!strcmp(value, "suspend") || !strcmp(value, "s2idle")) return POWER_SUSPEND;
-	if (!strcmp(value, "ignore")) return POWER_IGNORE;
-	if (!strcmp(value, "poweroff")) return POWER_OFF;
-	return POWER_LOCK;
+	if (got >= 1)
+		policy.single = power_kind(single);
+	if (got == 3 && interval >= 200 && interval <= 750) {
+		policy.twice = power_kind(twice);
+		policy.interval = interval * 1000;
+	}
+	return policy;
+}
+
+enum { IDLE_DIM, IDLE_BLANK, IDLE_S2IDLE, IDLE_DEEP, IDLE_OFF, IDLE_STAGES };
+struct idle_policy {
+	unsigned dim, minutes[IDLE_STAGES];
+};
+struct idle_state {
+	struct idle_policy policy;
+	XSyncCounter counter;
+	uint64_t check_at, previous_ms, baseline_ms;
+	unsigned stages, offset, sleeping_from;
+	int blank;
+};
+
+static struct idle_policy read_idle_policy(void)
+{
+	struct idle_policy policy = { .dim = 50 };
+	FILE *file = fopen("/var/lib/pb626/idle-policy", "r");
+	if (!file) {
+		const char *legacy = getenv("PB626_IDLE_MINUTES");
+		if (legacy && strspn(legacy, "0123456789") == strlen(legacy) && strlen(legacy) <= 2)
+			policy.minutes[IDLE_DEEP] = strtoul(legacy, NULL, 10);
+		return policy;
+	}
+	int got = fscanf(file, "%u %u %u %u %u %u", &policy.dim,
+			 &policy.minutes[0], &policy.minutes[1], &policy.minutes[2],
+			 &policy.minutes[3], &policy.minutes[4]);
+	fclose(file);
+	if (got != 6)
+		return (struct idle_policy){0};
+	return policy;
+}
+
+static XSyncCounter idle_counter(Display *display)
+{
+	int major, minor, count;
+	if (!XSyncInitialize(display, &major, &minor))
+		return None;
+	XSyncSystemCounter *list = XSyncListSystemCounters(display, &count);
+	XSyncCounter counter = None;
+	for (int i = 0; list && i < count; i++)
+		if (!strcmp(list[i].name, "IDLETIME"))
+			counter = list[i].counter;
+	if (list)
+		XSyncFreeSystemCounterList(list);
+	return counter;
+}
+
+static unsigned read_idle_resume(void)
+{
+	unsigned delay = 0;
+	FILE *file = fopen("/run/pb626-idle-resume", "r");
+	if (file) {
+		if (fscanf(file, "%u", &delay) != 1 || delay > 999)
+			delay = 0;
+		fclose(file);
+		unlink("/run/pb626-idle-resume");
+	}
+	return delay;
+}
+
+static uint64_t idle_ms(Display *display, XSyncCounter counter)
+{
+	XSyncValue elapsed;
+	if (!counter || !XSyncQueryCounter(display, counter, &elapsed) || XSyncValueIsNegative(elapsed))
+		return 0;
+	return ((uint64_t)XSyncValueHigh32(elapsed) << 32) | XSyncValueLow32(elapsed);
+}
+
+static void idle_reset(Display *display, struct idle_state *idle)
+{
+	idle->previous_ms = idle->baseline_ms = idle_ms(display, idle->counter);
+	idle->offset = idle->stages = idle->sleeping_from = 0;
+	idle->check_at = now_us();
+}
+
+static int idle_enabled(const struct idle_policy *policy)
+{
+	for (int i = 0; i < IDLE_STAGES; i++)
+		if (policy->minutes[i])
+			return 1;
+	return 0;
+}
+
+static void idle_light(unsigned reduction)
+{
+	char value[4];
+	snprintf(value, sizeof(value), "%u", reduction <= 100 ? reduction : 100);
+	(void)power_action("idle-light", value);
+}
+
+static int idle_suspend(struct idle_state *idle, int stage)
+{
+	unsigned current = idle->policy.minutes[stage];
+	unsigned delay = 0;
+	for (int next = stage + 1; next < IDLE_STAGES; next++) {
+		if (idle->policy.minutes[next] > current) {
+			delay = idle->policy.minutes[next] - current;
+			break;
+		}
+	}
+	char value[16];
+	snprintf(value, sizeof(value), "%u", delay);
+	if (power_action_args("sleep-idle", stage == IDLE_DEEP ? "deep" : "s2idle", value))
+		return -1;
+	idle->sleeping_from = current;
+	return 0;
 }
 
 static int grab_lock(Display *d, Window root)
@@ -148,7 +279,11 @@ static void release_lock(Display *d)
 
 /* A complete short press/release toggles. Repeats and orphan releases
  * cannot initiate a sleep operation. */
-struct power_input { uint64_t pressed; int dropped; };
+struct power_input {
+	uint64_t pressed, release[2], first_tap, deadline;
+	int dropped;
+	struct power_policy policy;
+};
 enum sleep_phase { SLEEP_AWAKE, SLEEP_PREPARED, SLEEP_RESUMING };
 
 static int power_press(int fd, struct power_input *state)
@@ -159,7 +294,7 @@ static int power_press(int fd, struct power_input *state)
 		/* evdev requires discarding events up to the next SYN_REPORT
 		 * after overflow. Never act on an ambiguous power gesture. */
 		if (e.type == EV_SYN && e.code == SYN_DROPPED) {
-			state->pressed = 0;
+			state->pressed = state->deadline = 0;
 			state->dropped = 1;
 			count = 0;
 			continue;
@@ -175,8 +310,11 @@ static int power_press(int fd, struct power_input *state)
 		if (e.value == 1)
 			state->pressed = when ? when : 1;
 		else if (e.value == 0) {
-			if (state->pressed && when >= state->pressed && when - state->pressed < 1500000)
+			if (state->pressed && when >= state->pressed && when - state->pressed < 1500000) {
+				if (count < 2)
+					state->release[count] = when;
 				count++;
+			}
 			state->pressed = 0;
 		}
 	}
@@ -190,7 +328,30 @@ static void discard_power_edges(int fd, struct power_input *state)
 {
 	if (fd >= 0)
 		(void)power_press(fd, state);
-	state->pressed = 0;
+	state->pressed = state->deadline = 0;
+}
+
+static enum power_action_kind power_gesture(struct power_input *input, int presses, uint64_t now)
+{
+	enum power_action_kind action = POWER_NONE;
+	for (int i = 0; i < presses && i < 2; i++) {
+		uint64_t tap = input->release[i];
+		if (input->deadline) {
+			if (tap >= input->first_tap && tap - input->first_tap <= input->policy.interval) {
+				input->deadline = 0;
+				return input->policy.twice;
+			}
+			action = input->policy.single;
+		}
+		input->policy = read_power_policy();
+		input->first_tap = tap;
+		input->deadline = now + input->policy.interval;
+	}
+	if (input->deadline && now >= input->deadline) {
+		input->deadline = 0;
+		action = input->policy.single;
+	}
+	return action;
 }
 
 enum { BUTTON_KEYS = 4, BUTTON_GESTURES = 3, DOUBLE_US = 350000 };
@@ -1940,12 +2101,26 @@ int main(int argc, char **argv)
 	int lock_pending = 0;
 	enum sleep_phase system_sleep = SLEEP_AWAKE;
 	int sleep_fd = -1, geometry_changed = 0;
-	nfds_t sleep_index = 0;
+	struct idle_state idle = {0};
+	nfds_t sleep_index = 0, settings_index = 0;
 	if (getenv("PB626_SYSTEM_SLEEP")) {
 		int fd = sleep_listener();
 		if (fd < 0) goto failed;
 		sleep_index = source_count;
 		sources[source_count++] = (struct pollfd){ .fd = fd, .events = POLLIN };
+		idle.policy = read_idle_policy();
+		idle.counter = idle_counter(display);
+		idle_reset(display, &idle);
+		if (source_count < sizeof(sources) / sizeof(sources[0])) {
+			int settings = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+			if (settings >= 0 && inotify_add_watch(settings, "/var/lib/pb626", IN_MOVED_TO | IN_CLOSE_WRITE) >= 0) {
+				settings_index = source_count;
+				sources[source_count++] = (struct pollfd){ .fd = settings, .events = POLLIN };
+			} else if (settings >= 0) {
+				close(settings);
+			}
+		}
+		(void)read_idle_resume();
 	}
 	static uint8_t frame[PACKED_PIXELS], previous[PACKED_PIXELS];
 	struct rect full = {0, 0, logical_width(capture_rotation), logical_height(capture_rotation)};
@@ -2038,6 +2213,17 @@ int main(int argc, char **argv)
 			keyboard_focus(display, root, active, keyboard, &previous_window, &controls);
 			focus_changed = 0;
 		}
+		int reset_idle = 0;
+		if (settings_index && sources[settings_index].fd >= 0) {
+			char changes[1024];
+			if (read(sources[settings_index].fd, changes, sizeof(changes)) > 0) {
+				struct idle_policy policy = read_idle_policy();
+				if (memcmp(&policy, &idle.policy, sizeof(policy))) {
+					idle.policy = policy;
+					reset_idle = 1;
+				}
+			}
+		}
 		if (sleep_index && sources[sleep_index].fd >= 0) {
 			uint8_t request = 0;
 			int client = sleep_request(sources[sleep_index].fd, &request);
@@ -2047,6 +2233,7 @@ int main(int argc, char **argv)
 				} else if (request == 'P' && system_sleep != SLEEP_RESUMING && has_frame &&
 					   (screen_locked || !grab_lock(display, root))) {
 					system_sleep = SLEEP_PREPARED;
+					idle.blank = 0;
 					/* Consume button edges preceding the system transaction.
 					 * A release after wake without a new press cannot toggle. */
 					discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
@@ -2089,21 +2276,31 @@ int main(int argc, char **argv)
 		}
 		if (power_index && sources[power_index].fd >= 0) {
 			int presses = power_press(sources[power_index].fd, &power_pressed);
-			if ((presses & 1) && !system_sleep && has_frame) {
-				enum power_policy policy = power_policy();
-				if (screen_locked) {
+			if (!system_sleep && has_frame) {
+				enum power_action_kind policy = POWER_NONE;
+				if (presses && (screen_locked || idle.blank)) {
+					power_pressed.deadline = 0;
+					reset_idle = 1;
+				} else {
+					policy = power_gesture(&power_pressed, presses, now_us());
+					if (presses || policy != POWER_NONE)
+						reset_idle = 1;
+				}
+				if (presses && screen_locked) {
 					screen_locked = 0;
 					release_lock(display);
 					XResetScreenSaver(display);
 					geometry_changed = 1;
 					focus_changed = 1;
 					lock_pending = dirty = 1;
+				} else if (policy == POWER_LIGHT) {
+					(void)power_action("light-toggle", NULL);
 				} else if (policy == POWER_OFF) {
 					(void)power_action("poweroff", NULL);
-				} else if (policy == POWER_SUSPEND) {
+				} else if (policy == POWER_S2IDLE || policy == POWER_DEEP) {
 					/* systemd's required prepare unit owns the lock/filter
 					 * transaction. A refused request does not lock X11. */
-					if (power_action("suspend", NULL))
+					if (power_action_args("sleep-now", policy == POWER_DEEP ? "deep" : "s2idle", "0"))
 						fprintf(stderr, "pb626: system suspend request refused\n");
 				} else if (policy == POWER_LOCK && !grab_lock(display, root)) {
 					screen_locked = 1;
@@ -2116,12 +2313,66 @@ int main(int argc, char **argv)
 		}
 		int pointer_changed = 0;
 		for (nfds_t i = 1; i < source_count; i++)
-			if (i != power_index && i != sleep_index && sources[i].fd >= 0)
+			if (i != power_index && i != sleep_index && i != settings_index && sources[i].fd >= 0)
 				pointer_changed |= handle_buttons(display, root, keyboard, sources[i].fd, &controls);
 		if (controls.custom_buttons && !controls.fallback)
 			pointer_changed |= flush_bindings(display, root, keyboard, &controls, now_us());
 		else
 			pointer_changed |= flush_menu(&controls, now_us());
+		if (!system_sleep && idle.counter && (reset_idle || (idle_enabled(&idle.policy) && now_us() >= idle.check_at))) {
+			uint64_t ms = idle_ms(display, idle.counter);
+			if (reset_idle || ms < idle.previous_ms) {
+				if (idle.stages & ((1u << IDLE_DIM) | (1u << IDLE_BLANK)))
+					idle_light(0);
+				if (idle.blank) {
+					idle.blank = 0;
+					release_lock(display);
+					controls.clean_requested = dirty = 1;
+					next_capture = layout_until = 0;
+				}
+				idle_reset(display, &idle);
+				ms = idle.previous_ms;
+				if (!reset_idle)
+					idle.baseline_ms = 0;
+			}
+			idle.previous_ms = ms;
+			idle.check_at = now_us() + 1000000;
+			uint64_t minutes = (ms - idle.baseline_ms) / 60000 + idle.offset;
+			for (int stage = 0; stage < IDLE_STAGES; stage++) {
+				unsigned start = idle.policy.minutes[stage];
+				if (!has_frame || !start || start > minutes || (idle.stages & (1u << stage)))
+					continue;
+				if (stage == IDLE_DIM) {
+					idle_light(idle.policy.dim);
+				} else if (stage == IDLE_BLANK && !screen_locked) {
+					if (grab_lock(display, root))
+						break;
+					memset(worker.frame, 0xff, PACKED_PIXELS);
+					if (submit(&worker, CLEAN))
+						goto failed;
+					acknowledge_sleep_frame(worker.frame, previous);
+					last_update = now_us();
+					queue_released = 0;
+					idle.blank = 1;
+					idle_light(100);
+				} else if (stage == IDLE_OFF) {
+					if (power_action("idle-poweroff", NULL))
+						continue;
+				} else if (stage == IDLE_S2IDLE || stage == IDLE_DEEP) {
+					/* An overdue deeper stage takes precedence after a blocked request. */
+					int next = stage + 1;
+					while (next < IDLE_STAGES && !idle.policy.minutes[next])
+						next++;
+					if (next < IDLE_STAGES && idle.policy.minutes[next] <= minutes)
+						continue;
+					if (idle_suspend(&idle, stage))
+						continue;
+					idle.stages |= 1u << stage;
+					break;
+				}
+				idle.stages |= 1u << stage;
+			}
+		}
 		if (screen_locked && lock_pending && has_frame) {
 			/* Filter the last acknowledged physical frame, not X11.
 			 * One GC16 update; RESET would run INIT. */
@@ -2181,7 +2432,7 @@ int main(int argc, char **argv)
 		struct capture_stats stats = {0};
 		uint64_t capture_start = now, damage_wait = 0, ack = 0;
 		int captured = 0;
-		if (screen_locked && !lock_pending) {
+		if ((screen_locked || idle.blank) && !lock_pending) {
 			dirty = pending = cleanup_count = 0;
 			goto wait_input;
 		}
@@ -2328,6 +2579,13 @@ int main(int argc, char **argv)
 			int indicator_error = power_action("lock-indicator", "awake");
 			if (system_sleep == SLEEP_RESUMING) {
 				discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
+				unsigned from = idle.sleeping_from, stages = idle.stages;
+				unsigned delay = read_idle_resume();
+				idle_reset(display, &idle);
+				if (from && delay) {
+					idle.offset = from + delay;
+					idle.stages = stages;
+				}
 				system_sleep = SLEEP_AWAKE;
 			}
 			sleep_reply(&sleep_fd, indicator_error ? 0 : 'R');
@@ -2358,7 +2616,7 @@ wait_input:
 				deadline = release_due;
 			}
 		}
-		if ((!screen_locked || lock_pending) && (dirty || !damage)) {
+		if (((!screen_locked && !idle.blank) || lock_pending) && (dirty || !damage)) {
 			uint64_t capture_due = next_capture > layout_until ? next_capture : layout_until;
 			if (capture_due < deadline) deadline = capture_due;
 		}
@@ -2375,6 +2633,10 @@ wait_input:
 		} else if (!screen_locked && controls.menu_due && controls.menu_due < deadline) {
 			deadline = controls.menu_due;
 		}
+		if (power_pressed.deadline && power_pressed.deadline < deadline)
+			deadline = power_pressed.deadline;
+		if (!system_sleep && idle.counter && idle_enabled(&idle.policy) && idle.check_at < deadline)
+			deadline = idle.check_at;
 		XFlush(display);
 		if (XPending(display))
 			continue;
@@ -2390,7 +2652,7 @@ wait_input:
 			goto failed;
 		for (nfds_t i = 1; i < source_count; i++) {
 			if (sources[i].revents & disconnected) {
-				if (i != power_index && i != sleep_index)
+				if (i != power_index && i != sleep_index && i != settings_index)
 					cancel_button_gestures(&controls);
 				close(sources[i].fd);
 				sources[i].fd = -1;

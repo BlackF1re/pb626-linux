@@ -18,14 +18,6 @@ if ! xset q >/dev/null 2>&1; then
 fi
 xset s off
 xset -dpms 2>/dev/null || :
-# Optional standard X11 idle detector, only after board suspend qualification.
-case ${PB626_IDLE_MINUTES:-0} in
-    5|10|15|30|60)
-        if [ -f /etc/pb626/suspend-qualified ]; then
-            xidle -no -timeout "$((PB626_IDLE_MINUTES * 60))" -program '/usr/bin/doas /usr/sbin/pb626-admin suspend-idle' &
-            idle_pid=$!
-        fi ;;
-esac
 xsetroot -solid white
 # Publish defaults to the X server, not just this process's environment.
 # xinit brings xrdb as a dependency. -nocpp avoids requiring a compiler.
@@ -107,7 +99,7 @@ fi
 supervise_client matchbox-desktop --mode desktop &
 desktop=$!
 watcher=
-trap 'kill "$wm" "$keyboard" "$desktop" ${panel:+"$panel"} ${taskbar:+"$taskbar"} ${screen:+"$screen"} ${idle_pid:+"$idle_pid"} ${watcher:+"$watcher"} 2>/dev/null || true' EXIT
+trap 'kill "$wm" "$keyboard" "$desktop" ${panel:+"$panel"} ${taskbar:+"$taskbar"} ${screen:+"$screen"} ${watcher:+"$watcher"} 2>/dev/null || true' EXIT
 trap 'exit 1' HUP INT TERM
 if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then
     : > "${PB626_EPD_SESSION_STARTED:?}"

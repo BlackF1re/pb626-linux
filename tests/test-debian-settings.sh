@@ -43,6 +43,9 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
     -e "s|/run/pb626-lock-indicator|$tmp/indicator|g" \
+    -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
+    -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
+    -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
     -e "s|/etc/pb626/suspend-qualified|$tmp/qualified|g" \
     -e "s|/etc/pb626/mixed-waveform-qualified|$tmp/mixed-qualified|g" \
     boot/debian/pb626-admin >"$tmp/admin"
@@ -248,6 +251,29 @@ rm "$tmp/net/wlan0/operstate"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
+# The new controls preserve disabled stages and enforce the live VBUS gate.
+admin power-gestures s2idle light 500
+test "$(admin power-gestures-status)" = 's2idle light 500'
+if admin power-gestures light lock 500; then exit 1; fi
+admin idle-policy 35 2 0 8 12 20 2 4 8 12 20
+test "$(admin idle-policy-status)" = '35 2 0 8 12 20 2 4 8 12 20'
+if admin idle-policy 35 2 0 8 7 20; then exit 1; fi
+printf '100.00 0.00\n' >"$tmp/uptime"
+admin sleep-now deep 0
+grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
+admin system-sleep-prepare
+test "$(cat "$tmp/mem_sleep")" = deep
+admin system-sleep-finish
+admin sleep-now s2idle 0
+printf '1\n' >"$tmp/power_supply/usb/present"
+if admin system-sleep-prepare; then exit 1; fi
+admin system-sleep-finish
+if admin sleep-now deep 0; then exit 1; fi
+printf '0\n' >"$tmp/power_supply/usb/present"
+admin sleep-now s2idle 0
+admin system-sleep-prepare
+test "$(cat "$tmp/mem_sleep")" = s2idle
+admin system-sleep-finish
 # Exercise the actual critical-battery transaction without the host's
 # power supplies or PID 1. No shutdown on a single sample or a charger.
 printf 'Battery\n' >"$tmp/power_supply/battery/type"
