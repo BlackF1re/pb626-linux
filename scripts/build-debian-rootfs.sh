@@ -211,10 +211,10 @@ sudo install -d "$root/var/log/journal"
 ctl() { sudo systemctl --root="$root" "$@"; }
 ctl set-default pb626-boot.target
 ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-poweroff-screen.service pb626-reboot-marker.service \
-  systemd-resolved.service systemd-timesyncd.service
+  systemd-resolved.service systemd-timesyncd.service ssh.service
 # iwd starts on demand; user can enable it persistently from Settings.
 # D-Bus activation is permitted for the normal iwgtk/iwctl clients.
-for unit in iwd.service ssh.service ssh.socket nftables.service \
+for unit in iwd.service ssh.socket nftables.service \
   apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer e2scrub_reap.service \
   systemd-networkd.service \
   systemd-networkd.socket systemd-networkd-wait-online.service getty@tty1.service; do
@@ -254,6 +254,27 @@ in_root /bin/bash -euo pipefail -c '
   awk -F: '\''($1=="root" || $1=="reader") && $2 ~ /^[!*]/ {n++} END {exit n!=2}'\'' /etc/shadow
   test "$(/usr/bin/pb626-epd --protocol)" = pb626-epd-shm-4
   test -s /usr/share/pb626/matchbox-keyboard/keyboard-us.xml
+  # Validate the actual ARM sshd configuration with an ephemeral host key.
+  # No private key generated on the build host is retained in the image.
+  sshcheck=$(mktemp -d /tmp/pb626-ssh.XXXXXX)
+  ssh_runtime_created=0
+  if [ ! -d /run/sshd ]; then
+    mkdir -m 755 /run/sshd
+    ssh_runtime_created=1
+  fi
+  ssh-keygen -q -t ed25519 -N "" -f "$sshcheck/host"
+  /usr/sbin/sshd -t -h "$sshcheck/host"
+  /usr/sbin/sshd -T -h "$sshcheck/host" > "$sshcheck/config"
+  grep -Fxq "permitrootlogin yes" "$sshcheck/config"
+  grep -Fxq "passwordauthentication yes" "$sshcheck/config"
+  grep -Fxq "permitemptypasswords no" "$sshcheck/config"
+  for cidr in 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 ::1/128 fc00::/7 fe80::/10; do
+    grep -Fxq "allowusers *@$cidr" "$sshcheck/config"
+  done
+  test "$(grep -c "^allowusers " "$sshcheck/config")" = 8
+  rm -rf "$sshcheck"
+  if [ "$ssh_runtime_created" = 1 ]; then rmdir /run/sshd; fi
+  test -z "$(find /etc/ssh -maxdepth 1 -name "ssh_host_*" -print)"
   test -x /usr/sbin/dnsmasq
   /usr/sbin/dnsmasq --test --conf-file=/dev/null --bind-interfaces --interface=pb626usb0 --except-interface=lo --listen-address=192.168.77.1 --dhcp-range=192.168.77.10,192.168.77.50,255.255.255.0,1h --dhcp-authoritative --no-resolv --server=127.0.0.53 --no-hosts --leasefile-ro --pid-file=
   command -v hwclock
@@ -290,14 +311,14 @@ in_root /bin/bash -euo pipefail -c '
     pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
     pb626-battery-warning.service pb626-poweroff-screen.service pb626-sleep.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service
+    serial-getty@ttyGS0.service ssh.service
   udevadm verify /usr/lib/udev/rules.d/7*-pb626-*.rules
 '
 test "$(ctl get-default)" = pb626-boot.target
-for unit in pb626-board.service pb626-desktop.service pb626-usb.service systemd-resolved.service pb626-reboot-marker.service; do
+for unit in pb626-board.service pb626-desktop.service pb626-usb.service systemd-resolved.service pb626-reboot-marker.service ssh.service; do
   test "$(ctl is-enabled "$unit")" = enabled
 done
-for unit in iwd.service man-db.timer e2scrub_all.timer e2scrub_reap.service; do
+for unit in iwd.service ssh.socket man-db.timer e2scrub_all.timer e2scrub_reap.service; do
   test "$(ctl is-enabled "$unit" || :)" = disabled
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked

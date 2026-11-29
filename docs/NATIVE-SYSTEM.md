@@ -14,8 +14,19 @@ controls board state. No stock firmware binaries are distributed.
 - Settings > Network enables iwd, with DHCP/routes and systemd-resolved.
   Use iwctl, iwgtk, resolvectl status and journalctl -u iwd; do not run
   another network manager alongside iwd. [USB sharing](USB-TETHERING.md)
-  is optional. SSH is disabled by default; provision host and reader
-  authorized keys before enabling ssh.service.
+  is optional. OpenSSH starts automatically in normal boot (not charger
+  mode), generating unique missing host keys before starting. Password
+  and public-key login are allowed for root and any login-capable user
+  from loopback, RFC1918 IPv4, IPv4 link-local, IPv6 ULA/link-local
+  addresses. This is a source-address restriction, not a guarantee that
+  the peer is on the directly attached LAN. The installed root password
+  is owner-provisioned; reader is locked until the owner sets a password
+  (`passwd reader`). New users can use SSH once created with a valid
+  login shell and credentials; no username allowlist changes are needed.
+  Use strong unique passwords, verify the host fingerprint, and do not
+  forward TCP port 22 from the Internet. For key-only access, set
+  `PasswordAuthentication no` in `/etc/ssh/sshd_config` and restart ssh.
+  To disable SSH entirely: `systemctl disable --now ssh.service`.
 - RTC is UTC; see [RTC](RTC.md). Persistent journal is bounded (8 MiB
   disk / 4 MiB runtime). Zram: 128 MiB logical, LZ4, priority 100;
   /tmp on eMMC. Use pb626-profile-memory and pb626-diagnostics.
