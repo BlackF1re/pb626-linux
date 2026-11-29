@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Frontlight
-Exec=xterm -T Frontlight -e /usr/bin/pb626-settings frontlight
-Icon=preferences-desktop
-Categories=Utility;

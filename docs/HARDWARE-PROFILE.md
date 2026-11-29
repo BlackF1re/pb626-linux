@@ -44,7 +44,7 @@ every unit: p7/etc/init.d/rcS chooses a driver by hwconfig.app device_touchpanel
 
 | Stock touch type | Factory module | FEL board variant | New kernel status |
 | --- | --- | --- | --- |
-| 8: ELAN eKTF2227, I2C2 0x15 (observed late eMMC board) | ektf2k_elan.ko | elan-display / elan-emmc-native | Native port uses patched eKTF2227 protocol; hardware touch verified |
+| 8: ELAN eKTF2227, I2C2 0x15 (observed late eMMC board) | ektf2k_elan.ko | elan-emmc-native | Native port uses patched eKTF2227 protocol; hardware touch verified |
 | 18: FocalTech FT5X / XC3 | ft5x_xc3.ko | not supported by current build | not qualified |
 | 19: Cypress TMA4 / XD4, 0x24 | cyttsp4.ko | not supported by current build | not qualified |
 | unknown | none | not a separate build | not qualified |
@@ -55,7 +55,7 @@ Common hardware from Megi DTS and the factory FEX:
 | --- | --- | --- |
 | Allwinner A13, 256 MiB | sun5i | CPU, DMA, CCU, regulators |
 | External microSD | MMC0 PF0–PF5, PG0 card detect, PE4 active-low power | disabled (observed I/O stalls) |
-| Internal eMMC (late), internal SD (early) | MMC2 PC6–PC11 | disabled in display RAM; enabled read-only in recovery; native root on MMC2 |
+| Internal eMMC (late), internal SD (early) | MMC2 PC6–PC11 | enabled read-only in RAM recovery; native root on MMC2 |
 | ED060XD4-family 1024x758 E Ink | DEBE/TCON0 and PD GPIOs | Megi sun5i-eink V4L2 /dev/video0 |
 | Panel power | TPS65185 I2C1 0x68, PD18 wake, PD19 VCOM, PE7 power, PE6 good | TPS65185 regulator |
 | Panel waveform storage | SPI2 MX25U4033 in inherited Megi DT; physical NOR on this unit unconfirmed; vendor /boot/*.wbf | factory default.wbf supplied offline; SPI2 disabled in standard DTBs, diagnostic modules only |
@@ -66,7 +66,7 @@ Common hardware from Megi DTS and the factory FEX:
 | Main PMIC | AXP209 I2C0 0x34 | axp20x, battery and charging |
 | RTC | PCF8563 I2C1 0x51 | rtc-pcf8563 |
 | Wi-Fi | RTL8188EUS, internal USB host (VID 0bda PID 8179 on early board) | EHCI/OHCI, rtl8xxxu; firmware loading observed |
-| USB gadget | OTG MUSB, serial CDC ACM | FEL RAM rescue and COM |
+| USB gadget | OTG MUSB, serial CDC ACM | RAM rescue NCM/RNDIS + ACM; native ACM / experimental RNDIS |
 
 ELAN VCOM: factory /boot/vcom of this specific unit is -2440 mV.
 The Megi TPS65185 driver takes a positive magnitude, so only the ELAN

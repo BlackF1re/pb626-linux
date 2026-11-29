@@ -5,7 +5,7 @@ export PATH=/sbin:/bin:/usr/sbin:/usr/bin HOME=/root TERM=linux
 wave=/lib/firmware/pb626/default.wbf
 [ -s "$wave" ] || { echo 'PB626: missing factory waveform' >&2; exit 1; }
 # Native Debian's device unit and RuntimeDirectory are owned by PID 1.
-# Retain the bounded legacy path for Alpine and manual rescue launches.
+# Retain the bounded path for manual rescue launches.
 if [ "${RUNTIME_DIRECTORY:-}" != /run/pb626-desktop ]; then
     for n in $(seq 1 30); do
         [ -c /dev/video0 ] && break

@@ -1,0 +1,86 @@
+#!/bin/sh
+# Called only by systemd. All state is transient and root-owned.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+state=/run/pb626-usb-tether
+usb=pb626usb0
+subnet=192.168.77.0/24
+address=192.168.77.1
+gadget=/usr/libexec/pb626-usb
+forwarding() { printf '/proc/sys/net/ipv4/conf/%s/forwarding\n' "$1"; }
+case "${1:-}" in
+prepare)
+    # Route lookup does not transmit a packet. Never NAT into an arbitrary
+    # VPN, USB peer, or Ethernet link instead of the selected Wi-Fi uplink.
+    uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
+    case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) exit 1;; esac
+    [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ] || {
+        echo "Connect Wi-Fi with an IPv4 route first." >&2; exit 1;
+    }
+    [ ! -e "/sys/class/net/$usb" ] || exit 1
+    # Reject existing prefixes that contain or lie inside the USB subnet.
+    routes=$(ip -4 route show match "$subnet")
+    more_routes=$(ip -4 route show root "$subnet")
+    if printf '%s\n%s\n' "$routes" "$more_routes" |
+        grep -Ev '^default( |$)|^$' | grep -q .; then
+        echo "USB subnet overlaps an existing route." >&2; exit 1
+    fi
+    if nft list table inet pb626_tether >/dev/null 2>&1; then
+        echo "Dedicated tether nftables table already exists." >&2; exit 1
+    fi
+    printf '%s\n' "$uplink" >"$state/uplink"
+    cat "$(forwarding "$uplink")" >"$state/forwarding"
+    touch "$state/gadget"
+    "$gadget" tether-on
+    [ -d "/sys/class/net/$usb" ] || exit 1
+    ip -4 address add "$address/24" dev "$usb"
+    ip link set "$usb" up
+    # No IPv6 routing or local IPv6 services on the peer-facing interface.
+    if [ -w "/proc/sys/net/ipv6/conf/$usb/disable_ipv6" ]; then
+        echo 1 >"/proc/sys/net/ipv6/conf/$usb/disable_ipv6"
+    fi
+    nft -f - <<NFT
+table inet pb626_tether {
+    chain input {
+        type filter hook input priority -5; policy accept;
+        iifname "$usb" udp sport 68 udp dport 67 accept
+        iifname "$usb" ip saddr $subnet ip daddr $address udp dport 53 accept
+        iifname "$usb" ip saddr $subnet ip daddr $address tcp dport 53 accept
+        iifname "$usb" drop
+    }
+    chain forward {
+        type filter hook forward priority -5; policy accept;
+        iifname "$usb" oifname "$uplink" ip saddr $subnet ct state new,established,related accept
+        oifname "$usb" iifname "$uplink" ip daddr $subnet ct state established,related accept
+        iifname "$usb" drop
+        oifname "$usb" drop
+    }
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        iifname "$usb" oifname "$uplink" ip saddr $subnet masquerade
+    }
+}
+NFT
+    touch "$state/nft"
+    # IPv4 forwarding is an ingress-interface setting. Do not change the
+    # global ip_forward knob (which resets other interface defaults).
+    echo 1 >"$(forwarding "$usb")"
+    touch "$state/changed-forwarding"
+    echo 1 >"$(forwarding "$uplink")"
+    ;;
+cleanup)
+    rc=0
+    if [ -e "$state/changed-forwarding" ] && [ -r "$state/uplink" ] && [ -r "$state/forwarding" ]; then
+        read -r uplink <"$state/uplink"
+        case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) exit 1;; esac
+        if [ -w "$(forwarding "$uplink")" ]; then
+            cat "$state/forwarding" >"$(forwarding "$uplink")" || rc=1
+        fi
+    fi
+    if [ -e "$state/gadget" ] && [ -w "$(forwarding "$usb")" ]; then echo 0 >"$(forwarding "$usb")" || rc=1; fi
+    if [ -e "$state/nft" ]; then nft delete table inet pb626_tether || rc=1; fi
+    if [ -e "$state/gadget" ]; then "$gadget" tether-off || rc=1; fi
+    exit "$rc"
+    ;;
+*) exit 2 ;;
+esac

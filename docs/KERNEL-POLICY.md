@@ -5,8 +5,10 @@ development board. The pinned Megi baseline is resolved through explicit
 enable/module/disable requests in scripts/configure-megi-kernel.sh and
 checked after olddefconfig, including when restoring a cached kernel.
 Unknown or disabled options may disappear from the resolved Kconfig; the
-negative checks reject both y and m. This is a shared kernel for RAM,
-native and recovery; only the board DTB controls hardware binding.
+negative checks reject both y and m. This is a shared kernel for native
+Debian and RAM recovery; the board DTB controls hardware binding.
+SUN5I_PM and ARM_CPU_SUSPEND are required; the paired installer includes
+resume-capable BT0. Physical qualification still gates system suspend.
 
 ## Hardware
 
@@ -15,9 +17,7 @@ native and recovery; only the board DTB controls hardware binding.
   waveform, VCOM, panel drive, queue size, pin timings or charger logic.
   Future charger-only UI can use the built-in panel; recovery deliberately
   leaves it unbound, with the established PB4 off hog.
-- Keep the internal EHCI/OHCI host and rtl8xxxu for Wi-Fi. External MUSB
-  is gadget-only, with configfs CDC ACM and no mass-storage/other gadget
-  functions. Recovery disables the internal host and I2C2, not the shared
+- Keep the internal EHCI/OHCI host and rtl8xxxu for Wi-Fi. External MUSB is gadget-only, with configfs ACM and opt-in RNDIS; RAM recovery also uses NCM. No mass storage. Recovery disables the internal host and I2C2, not the shared
   PHY or SRAM. No legacy touchscreen probes.
 - Disable inherited video decoder, conventional display engine and SPI2
   in all normal DTBs. The possible NOR is unconfirmed on this eMMC unit;
@@ -78,8 +78,7 @@ modular. Remove legacy IP sets/xtables, protocol-specific conntrack/NAT
 helpers, flow offload, multipath TCP and unused nft queue/OSF/forwarding
 extensions. Keep WireGuard, TUN (OpenVPN), IPsec ESP/XFRM and IPv4/IPv6
 policy routing for VPNs, on demand; no VPN or firewall rules are
-automatically enabled by this change. ConnMan's nftables backend can
-still use the normal NAT/filter primitives. No SCSI/USB storage, F2FS,
+automatically enabled by this change. Native optional USB sharing uses the normal nftables NAT/filter primitives. No SCSI/USB storage, F2FS,
 NBD, CUSE, autofs or unused sensors. Keep ext4 built-in and VFAT, loop,
 FUSE as modules. The old SD and recovery eMMC safety conditions remain.
 
@@ -87,7 +86,7 @@ FUSE as modules. The old SD and recovery eMMC safety conditions remain.
 
 Compare the paired artifacts to the last known-good kernel:
 - resolved config, zImage/module sizes, DTB CMA/status and module ABI;
-- RAM desktop, authenticated native USB console and read-only FEL rescue;
+- native desktop, authenticated USB console and read-only FEL rescue;
 - eight-buffer E Ink restart under memory pressure, frontlight and touch;
 - Wi-Fi reconnect, IPv4/IPv6, nft inet rules and the chosen VPN;
 - Lima explicit load/unload, memory pressure, thermal/charging telemetry;
@@ -105,5 +104,44 @@ interfaces. The legacy UEVENT_HELPER_PATH is empty, firmware user-helper
 fallback is disabled, and the independent FEL recovery remains supported.
 Explicit keys, AF_ALG hash/skcipher, AES, ECB/CBC, HMAC/CMAC, MD5/SHA1/SHA2,
 RSA and X.509/PKCS8 support cover the iwd kernel crypto contract. This is
-not a reason to enable broad BPF or unrelated board drivers. See
-DEBIAN-MIGRATION.md for qualification.
+not a reason to enable broad BPF or unrelated board drivers. See [native system](NATIVE-SYSTEM.md) and [qualification](HARDWARE-QUALIFICATION.md).
+
+## Cortex-A8 compiler qualification
+
+The pinned kernel implements ARMv8 AES and PMULL acceleration behind CPU
+feature checks. The A13 Cortex-A8 cannot register those providers.
+Disable CRYPTO_AES_ARM_CE and CRYPTO_GHASH_ARM_CE explicitly; retain
+generic AES and the ARM bit-sliced NEON provider. This does not remove
+an algorithm available on this hardware.
+
+The resolved configuration in full qualification run 46084101571 confirmed
+that SMP and KALLSYMS_ALL were already disabled; Thumb-2, dead-code/data
+elimination and Cortex-A8-specific tuning require separate experiments.
+The explicit branch qualification workflow builds the production baseline
+and each candidate in independent trees, reports vmlinux and compressed
+kernel sizes, and verifies the kernel policy after resolving Kconfig.
+Candidate builds never populate production caches or enter the flash kit.
+Dead-code/data elimination is explicitly experimental in upstream Kconfig;
+do not enable it or Thumb-2 until the actual boot/recovery contract and
+driver behavior are tested. Keep taskstats, Wi-Fi debugfs, wakelock ABI,
+module version checks and other diagnostic/compatibility facilities;
+removing an available interface solely to reduce code size does not meet
+the functional compatibility requirement.
+
+### Kernel compiler experiment results
+
+Full qualification run [46124456613](https://github.com/BlackF1re/pb626-linux/actions/runs/46124456613)
+completed all four isolated kernel builds successfully. GNU size and file
+sizes (bytes):
+
+| Profile | text | data | bss | zImage |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 7591711 | 2393288 | 220388 | 5548288 |
+| Thumb-2 | 5334135 | 2397372 | 220388 | 5039200 |
+| Dead-code elimination | 7453731 | 2355584 | 219300 | 5447296 |
+| Cortex-A8 tuning | 7591775 | 2393288 | 220388 | 5548256 |
+
+All four builds produced 62 modules. Thumb-2 is the strongest size candidate
+(about 2.15 MiB less text), but these results do not establish physical boot,
+module loading, E Ink correctness, resume or target timing. Keep production
+kernel flags unchanged pending on-device qualification.

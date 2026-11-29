@@ -3,6 +3,8 @@
 import gzip
 import importlib.util
 import io
+import struct
+import zlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,6 +15,18 @@ direct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(direct)
 
 class DirectInstallTests(unittest.TestCase):
+    def test_raw_crc(self):
+        payload = b'test'
+        header = bytearray(64)
+        struct.pack_into(">7I", header, 0, 0x27051956, 0, 0, len(payload),
+                         0x40008000, 0x40008000, zlib.crc32(payload))
+        struct.pack_into(">I", header, 4, zlib.crc32(header))
+        raw = bytes(header) + payload + bytes(512-64-len(payload))
+        direct.validate_raw(raw)
+        for invalid in (raw[:64]+b'fail'+raw[68:], raw[:-1], raw[:-1]+b'1'):
+            with self.assertRaises(RuntimeError):
+                direct.validate_raw(invalid)
+
     def test_extent(self):
         self.assertEqual(direct.P1_BYTES, 7301234688)
         self.assertEqual(divmod(direct.P1_BYTES, direct.CHUNK), (1740,3145728))

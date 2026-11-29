@@ -1,0 +1,16 @@
+[Unit]
+Description=PocketBook opt-in Wi-Fi sharing over USB
+BindsTo=pb626-usb.service iwd.service
+After=pb626-usb.service iwd.service systemd-resolved.service
+Requires=systemd-resolved.service
+ConditionPathExists=/run/pb626-normal-boot
+
+[Service]
+Type=simple
+RuntimeDirectory=pb626-usb-tether
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/libexec/pb626-usb-tether prepare
+ExecStart=/usr/bin/systemd-inhibit --what=sleep --mode=block --who=PB626 --why=USB-tethering /usr/sbin/dnsmasq --keep-in-foreground --conf-file=/dev/null --bind-interfaces --interface=pb626usb0 --except-interface=lo --listen-address=192.168.77.1 --dhcp-range=192.168.77.10,192.168.77.50,255.255.255.0,1h --dhcp-authoritative --no-resolv --server=127.0.0.53 --no-hosts --leasefile-ro --pid-file=
+ExecStopPost=/usr/libexec/pb626-usb-tether cleanup
+TimeoutStartSec=35s
+TimeoutStopSec=25s

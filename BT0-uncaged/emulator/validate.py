@@ -71,6 +71,7 @@ class Board:
                      PIO_GATE: 0x10, PE_CFG: 0xa5a5a5af, PE_DATA: 0xffffffff,
                      RTC_MAGIC: rtc, TIMER0: 0xffffffff}
         self.writes = []
+        self.timer_step = 0
         self.unsupported = None
         self.hit = None
         self.targets = {}
@@ -101,6 +102,8 @@ class Board:
             return
         if access == UC_MEM_READ:
             val = self.regs[address]
+            if address == TIMER0:
+                self.regs[address] = (val - self.timer_step) & 0xffffffff
             if address == ADC+8:
                 val = (int(self.index < len(self.samples)) | self.events) if self.converting else 0
             elif address == ADC+12:
@@ -155,8 +158,13 @@ def scenarios():
 
 def menu_cases(image, save, report):
     result = {}
-    for name, samples, events, fel, expected in scenarios():
-        board = Board(image, samples, events, fel)
+    # An armed deep resume must not change the first-stage Menu decision.
+    for name, samples, events, fel, expected, rtc in (
+        (name + suffix, samples, events, fel, expected, rtc)
+        for name, samples, events, fel, expected in scenarios()
+        for suffix, rtc in (("", 0), ("-resume-armed", 0x53555350))
+    ):
+        board = Board(image, samples, events, fel, rtc=rtc)
         initial = [board.uc.reg_read(r) for r in KEEP]
         cpsr = board.uc.reg_read(UC_ARM_REG_CPSR) & 0xff
         stop = board.run(0, {save & ~1: "native", 0x20: "rom-low",
@@ -174,34 +182,63 @@ def menu_cases(image, save, report):
             require(stop == "fel-thunk", name+": FEL return")
         if expected == 1:
             require(board.uc.reg_read(UC_ARM_REG_LR) == (0xa2c0 if fel else 0xffff1234), name+": LR")
-        require(not any(a in (PE_CFG,PE_DATA,PIO_GATE) for a,_ in board.writes), name+": early GPIO interference")
+        require(not any(a in (PE_CFG,PE_DATA,PIO_GATE,RTC_MAGIC) for a,_ in board.writes),
+                name+": early GPIO or RTC interference")
+        require(board.regs[RTC_MAGIC] == rtc, name+": RTC marker changed before FEL decision")
         result[name] = {"target": stop, "reason": words[1], "samples": list(words[3:3+words[2]])}
     return result
 
 def led_cases(image, sym):
-    for mode, rtc in ((False,0),(True,0),(False,0x53555350)):
-        board = Board(image, fel=mode, rtc=rtc)
-        origin = 0xffff0000
-        board.call(sym["pb626_led_boot_start"], origin)
-        if mode or rtc:
-            require(not board.writes, "LED touched FEL or retained DRAM")
-            continue
-        def states():
-            return [int(not(v & 0x100)) for a,v in board.writes if a == PE_DATA]
-        require(states() == [1], "initial LED")
-        for i, ms in enumerate((30,80,110,140)):
-            board.call(sym["pb626_led_boot_tick"], (origin+ms*24000-1)&0xffffffff)
-            require(len(states()) == i+1, "premature edge")
-            board.call(sym["pb626_led_boot_tick"], (origin+ms*24000)&0xffffffff)
-            require(states() == [1,0,1,0,1][:i+2], "edge timing")
-        require(board.regs[PE_CFG] == 0xa5a5a5a1, "neighbor mux altered")
-        require(board.regs[PE_DATA] == 0xfffffeff, "neighbor output altered")
-        require(board.regs[PIO_GATE] == 0x30, "neighbor clock altered")
-        board.call(sym["spl_board_prepare_for_boot"])
-        require(states()[-1] == 1, "handoff LED")
-        board.call(sym["pb626_led_boot_tick"], 0)
-        require(states()[-1] == 1, "timer interfered after handoff")
-    return "passed: real ARM instructions, 30/50/30/30 ms thresholds, wrap, FEL/resume isolation"
+    def states(board):
+        return [int(not(v & 0x100)) for a,v in board.writes if a == PE_DATA]
+
+    start = sym["pb626_led_boot_start"]
+    tick = sym["pb626_led_boot_tick"]
+    handoff = sym["spl_board_prepare_for_boot"]
+    board = Board(image, fel=True)
+    board.call(start, 0)
+    board.call(handoff)
+    require(not board.writes, "LED touched FEL")
+    board = Board(image)
+    board.call(handoff)
+    require(not board.writes, "unstarted cold animation touched GPIO")
+
+    board = Board(image)
+    origin = 0xffff0000
+    board.call(start, origin)
+    require(states(board) == [1], "initial LED")
+    for i, ms in enumerate((100,200,300,400)):
+        board.call(tick, (origin+ms*24000-1)&0xffffffff)
+        require(len(states(board)) == i+1, "premature edge")
+        board.call(tick, (origin+ms*24000)&0xffffffff)
+        require(states(board) == [1,0,1,0,1][:i+2], "edge timing")
+    require(board.regs[PE_CFG] == 0xa5a5a5a1, "neighbor mux altered")
+    require(board.regs[PE_DATA] == 0xfffffeff, "neighbor output altered")
+    require(board.regs[PIO_GATE] == 0x30, "neighbor clock altered")
+    board.call(handoff)
+    require(states(board) == [1,0,1,0,1], "handoff changed completed animation")
+    board.call(tick, 0)
+    require(states(board) == [1,0,1,0,1], "timer interfered after handoff")
+
+    # Execute the actual handoff and U-Boot delay/timer routines. The
+    # modeled downcounter advances 1 ms per read; no timing assertion
+    # here claims to measure the optical hardware.
+    for sparse in (False, True):
+        board = Board(image)
+        board.call(start, 0)
+        elapsed = 12000000 if sparse else 0
+        if sparse:
+            board.call(tick, elapsed)
+            require(states(board) == [1,0], "sparse poll skipped a pulse")
+            board.call(tick, elapsed)
+            require(states(board) == [1,0], "replayed missed edge")
+        board.regs[TIMER0] = (~elapsed) & 0xffffffff
+        board.timer_step = 24000
+        board.call(handoff)
+        require(states(board) == [1,0,1,0,1], "handoff failed to finish two pulses")
+        board.call(tick, elapsed+48000000)
+        require(states(board) == [1,0,1,0,1], "post-handoff edge")
+    return "passed: real ARM LED edges and handoff, sparse polls, wrap, FEL/resume isolation"
 
 def config_number(path, key):
     for line in path.read_text().splitlines():
@@ -209,9 +246,87 @@ def config_number(path, key):
             return int(line.split("=",1)[1],0)
     raise AssertionError("missing "+key)
 
+def resume_cases(image, sym, paired_addr):
+    """Run the compiled SPL consumer with a byte-cache model at the I2C API.
+    Stop at DRAM clock setup: no claim about electrical retention or TWI.
+    """
+    def record(addr, dcr=0x305d, zq=0xabcde):
+        payload = struct.pack("<I", addr) + zq.to_bytes(3, "little") + struct.pack("<H", dcr)
+        crc = 0
+        for byte in payload:
+            crc ^= byte
+            for _ in range(8):
+                crc = ((crc << 1) ^ (0x07 if crc & 0x80 else 0)) & 0xff
+        return bytearray(b"\xa7\x91" + payload + bytes([crc]))
+
+    address = paired_addr or 0x40008000
+    result = {}
+    for case in ("valid", "fel", "missing", "crc", "address", "geometry", "read-fail", "consume-fail", "replay"):
+        cache = record(address)
+        if case == "missing":
+            cache[0] = 0
+        if case == "crc":
+            cache[11] ^= 1
+        if case == "address":
+            cache = record(address ^ 4)
+        if case == "geometry":
+            cache = record(address, dcr=0x3059)
+        if case == "replay":
+            cache[0], cache[1] = 0, 0x8e
+        board = Board(image, fel=(case == "fel"))
+        board.regs.update({0x01c20c90: 0, 0x01c20c94: 0})
+        calls = []
+        stubs = {sym["i2c_read"] & ~1: "read", sym["i2c_write"] & ~1: "write"}
+        for name in ("i2c_read", "i2c_write"):
+            addr = sym[name]
+            board.uc.mem_write(addr & ~1, b"\x70\x47" if addr & 1 else b"\x1e\xff\x2f\xe1")
+
+        def bus(uc, pc, size, data):
+            op = stubs.get(pc)
+            if op is None:
+                return
+            chip, reg, alen, ptr = [uc.reg_read(r) for r in
+                                    (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)]
+            length = struct.unpack("<I", uc.mem_read(uc.reg_read(UC_ARM_REG_SP), 4))[0]
+            require(chip == 0x34 and alen == 1 and length == 1 and 4 <= reg <= 15,
+                    "unexpected PMIC cache transaction")
+            calls.append((op, reg))
+            failed = (case == "read-fail" and op == "read" and reg == 6 or
+                      case == "consume-fail" and op == "write" and reg == 4)
+            if not failed:
+                if op == "read":
+                    uc.mem_write(ptr, bytes([cache[reg - 4]]))
+                else:
+                    cache[reg - 4] = uc.mem_read(ptr, 1)[0]
+            uc.reg_write(UC_ARM_REG_R0, int(failed))
+
+        board.uc.hook_add(UC_HOOK_CODE, bus)
+        board.uc.reg_write(UC_ARM_REG_LR, RETURN)
+        stop = board.run(sym["pb626_board_try_resume"],
+                         {RETURN: "cold", sym["mctl_setup_dram_clock"] & ~1: "clock"},
+                         budget=300000)
+        accepted = case == "valid" and paired_addr != 0
+        require(stop == ("clock" if accepted else "cold"), case + ": resume decision")
+        if case == "fel":
+            require(not calls and cache[0] == 0xa7, "FEL touched PMIC record")
+        elif case == "consume-fail":
+            require(cache[0] == 0xa7 and cache[1] == 0x95, "consume failure not detected")
+        else:
+            require(cache[0] == 0, case + ": record not consumed")
+        expected_diag = {"valid": 0x81 if accepted else 0x94, "missing": 0x93,
+                         "crc": 0x94, "address": 0x94, "geometry": 0x94,
+                         "read-fail": 0x95, "consume-fail": 0x95,
+                         "fel": 0x91, "replay": 0x8e}[case]
+        require(cache[1] == expected_diag, case + ": diagnostic")
+        require(all(a in (0x01c20c90, 0x01c20c94) for a, _ in board.writes),
+                case + ": early hardware side effect")
+        require(bool(board.writes) == accepted, case + ": watchdog ordering")
+        result[case] = {"stop": stop, "marker": cache[0], "diagnostic": cache[1]}
+    return result
+
 def candidate(directory, deep, baseline):
-    prefix = directory/"deep-resume" if deep else directory
-    image = (prefix/("BT0-uncaged-deep-candidate.bin" if deep else "BT0-uncaged-source-candidate.bin")).read_bytes()
+    prefix = directory/"resume" if deep else directory
+    image = (prefix/("BT0-uncaged-resume.bin" if deep else "BT0-uncaged-cold.bin")).read_bytes()
     check_header(image)
     sym = symbols(prefix/("spl.elf"))
     result = {"sha256": hashlib.sha256(image).hexdigest()}
@@ -220,6 +335,14 @@ def candidate(directory, deep, baseline):
         require(result["menu"] == baseline["menu"], "Menu/FEL behavior differs from reference")
     board = Board(image)
     result["boot_device"] = board.call(sym["spl_boot_device"])
+    # U-Boot's non-OMAP ARM enum: MMC2=2, BOARD=12. The .FEL
+    # signature must bypass forced native MMC2 in the source candidates.
+    # The historical native reference is not the separate FEL upload SPL.
+    require(result["boot_device"] == 2, "wrong native boot device")
+    for rtc in (0, 0x53555350):
+        require(Board(image, fel=True, rtc=rtc).call(sym["spl_boot_device"]) == 12,
+                "FEL upload selected a native storage loader")
+    result["fel_upload_dispatch"] = "BOOT_DEVICE_BOARD (with and without SUSP marker)"
     cfg = prefix/"native.config"
     raw = config_number(cfg,"CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_SECTOR")
     offset = config_number(cfg,"CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_DATA_PART_OFFSET")
@@ -230,6 +353,8 @@ def candidate(directory, deep, baseline):
         require(result["boot_device"] == baseline["boot_device"], "boot device differs from reference")
         require(result["effective_user_lba"] == baseline["effective_user_lba"], "raw LBA differs from reference")
     result["led"] = led_cases(image, sym)
+    if deep:
+        result["resume_record"] = resume_cases(image, sym, int((prefix/"cpu-resume-phys.txt").read_text(), 0))
     result["full_boot_probe"] = Board(image,[63]*5).run(0,{0x40008000:"kernel-entry"},probe=True)
     return result
 
@@ -258,7 +383,7 @@ def main():
             report["reference"] = "NOT CONFIGURED"
         if args.candidates:
             report["native"] = candidate(args.candidates,False,base)
-            report["deep_cold_path"] = candidate(args.candidates,True,base)
+            report["resume_cold_path"] = candidate(args.candidates,True,base)
         require(not args.require_reference or base is not None,
                 "Configure PB626_REFERENCE_SPL_B64 to enable mandatory differential validation")
         report["result"] = "tested contract passed" if base else "candidate-only; no differential validation"

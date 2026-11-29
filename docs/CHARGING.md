@@ -18,7 +18,7 @@ external startup, it starts pb626-charge.target only. The normal board,
 desktop, gadget and battery-policy services are gated on a per-boot
 marker, including udev-activated starts. systemd basic/sysinit services
 and the same kernel remain; this is not suspend-to-RAM. No Wi-Fi, Xorg,
-Matchbox or browser is started by the charging target. WFI/CPUIdle and
+Matchbox or browser is started by the charging target. ARM WFI and
 the panel's native Runtime PM remain active.
 
 The compiled helper draws a 758x1024 black/white battery with a large
