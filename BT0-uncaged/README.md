@@ -71,3 +71,5 @@ fatal errors; deep recovery errors may be interrupted by the rescue
 watchdog. Codes reserved or without a reachable call site are not evidence
 of implemented failure classification. See emulator/README.md for the
 actual instruction model and its limits.
+
+See [LED error codes](../docs/BOOTLOADER-ERRORS.md).

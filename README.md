@@ -43,6 +43,8 @@ Alpine scripts and notes remain for reference, not as a second distribution.
 
 ## Technical reference
 
+- [Bootloader LED errors](docs/BOOTLOADER-ERRORS.md)
+- [Real-time clock](docs/RTC.md)
 - [Suspend and resume](docs/SUSPEND.md)
 - [Hardware and factory observations](docs/HARDWARE-PROFILE.md)
 - [Factory boot chain and partition layout](docs/STOCK-BOOT-CHAIN.md)

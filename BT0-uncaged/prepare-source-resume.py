@@ -36,7 +36,7 @@ def change(old, new):
     s = s.replace(old, new)
 
 change("static void mctl_setup_dram_clock(u32 clk, u32 mbus_clk)",
-       "static void __attribute__((noinline, noclone)) mctl_setup_dram_clock(u32 clk, u32 mbus_clk)")
+       "static void __attribute__((__noinline__, __noclone__)) mctl_setup_dram_clock(u32 clk, u32 mbus_clk)")
 change("static unsigned long dramc_init_helper(struct dram_para *para)",
        "static unsigned long dramc_init_helper(struct dram_para *para,\n"
        "\t\t\t\t       bool retained, u32 saved_dcr, u32 saved_zq)")
@@ -111,7 +111,7 @@ static void __attribute__((noreturn)) pb626_resume_failed(unsigned int code)
 	pb626_led_error(code);
 }
 
-void __attribute__((noinline, noclone)) pb626_try_resume(struct dram_para *para)
+void __attribute__((__noinline__, __noclone__)) pb626_try_resume(struct dram_para *para)
 {
 	struct sunxi_dram_reg *dram = (void *)SUNXI_DRAMC_BASE;
 	u32 addr, dcr, zq, sctlr;
