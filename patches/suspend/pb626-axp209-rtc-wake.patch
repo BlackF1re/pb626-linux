@@ -1,0 +1,92 @@
+diff --git a/drivers/mfd/axp20x-i2c.c b/drivers/mfd/axp20x-i2c.c
+index a905515..94e160f 100644
+--- a/drivers/mfd/axp20x-i2c.c
++++ b/drivers/mfd/axp20x-i2c.c
+@@ -16,6 +16,7 @@
+ #include <linux/acpi.h>
+ #include <linux/err.h>
+ #include <linux/i2c.h>
++#include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/mfd/axp20x.h>
+ #include <linux/of.h>
+@@ -58,9 +59,38 @@ static struct attribute *pb626_power_attrs[] = {
+ };
+ static const struct attribute_group pb626_power_group = { .attrs = pb626_power_attrs };
+ 
++static irqreturn_t pb626_rtc_gpio2_irq(int irq, void *data)
++{
++	/* Regmap acknowledges GPIO2; the RTC driver clears the alarm. */
++	return IRQ_HANDLED;
++}
++
++static int pb626_enable_rtc_gpio2_irq(struct axp20x_dev *axp20x)
++{
++	int irq, ret;
++
++	if (!axp20x->regmap_irqc)
++		return -ENXIO;
++
++	/* Keep GPIO2 enabled in the regmap IRQ mask across suspend. */
++	irq = regmap_irq_get_virq(axp20x->regmap_irqc, AXP20X_IRQ_GPIO2_INPUT);
++	if (irq < 0)
++		return irq;
++	if (!irq)
++		return -ENXIO;
++
++	ret = devm_request_threaded_irq(axp20x->dev, irq, NULL,
++					pb626_rtc_gpio2_irq, IRQF_ONESHOT,
++					"pb626-rtc-gpio2", axp20x);
++	if (!ret)
++		axp20x->pb626_rtc_irq = irq;
++	return ret;
++}
++
+ static int axp20x_i2c_probe(struct i2c_client *i2c)
+ {
+ 	struct axp20x_dev *axp20x;
++	bool rtc_gpio2_wakeup = false;
+ 	int ret;
+ 
+ 	axp20x = devm_kzalloc(&i2c->dev, sizeof(*axp20x), GFP_KERNEL);
+@@ -96,12 +126,19 @@ static int axp20x_i2c_probe(struct i2c_client *i2c)
+ 						 BIT(6) | BIT(1));
+ 			if (ret)
+ 				dev_warn(&i2c->dev, "RTC GPIO2 wake setup failed: %d\n", ret);
++			else
++				rtc_gpio2_wakeup = true;
+ 		}
+ 	}
+ 
+ 	ret = axp20x_device_probe(axp20x);
+ 	if (ret)
+ 		return ret;
++	if (rtc_gpio2_wakeup) {
++		ret = pb626_enable_rtc_gpio2_irq(axp20x);
++		if (ret)
++			dev_warn(axp20x->dev, "RTC GPIO2 IRQ unavailable: %d\n", ret);
++	}
+ 	if (axp20x->variant == AXP209_ID) {
+ 		ret = devm_device_add_group(axp20x->dev, &pb626_power_group);
+ 		if (ret)
+@@ -114,6 +151,8 @@ static void axp20x_i2c_remove(struct i2c_client *i2c)
+ {
+ 	struct axp20x_dev *axp20x = i2c_get_clientdata(i2c);
+ 
++	if (axp20x->pb626_rtc_irq)
++		devm_free_irq(axp20x->dev, axp20x->pb626_rtc_irq, axp20x);
+ 	axp20x_device_remove(axp20x);
+ }
+ 
+diff --git a/include/linux/mfd/axp20x.h b/include/linux/mfd/axp20x.h
+index 1416a45..1cc4b52 100644
+--- a/include/linux/mfd/axp20x.h
++++ b/include/linux/mfd/axp20x.h
+@@ -967,6 +967,7 @@ struct axp20x_dev {
+ 	struct regmap_irq_chip_data	*regmap_irqc;
+ 	/* AXP209 input power status sampled before child probes. */
+ 	int pb626_boot_source;
++	int pb626_rtc_irq;
+ 	enum axp20x_variants		variant;
+ 	int                             nr_cells;
+ 	const struct mfd_cell           *cells;
