@@ -8,9 +8,9 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 assert module.decode(0)[0] is None
-assert module.decode(0x50425208) == (
+assert module.decode(0x88) == (
     8, "DRAM pad retention flag was not set; SPL fell back to cold boot")
-assert module.decode(0x5042520e) == (
+assert module.decode(0x8e) == (
     14, "SPL reached the cpu_resume handoff")
-assert module.decode(0x504252ff) == (255, "unknown diagnostic code")
+assert module.decode(0x9f) == (31, "unknown diagnostic code")
 print("PB626 resume diagnostic decoding tests passed")

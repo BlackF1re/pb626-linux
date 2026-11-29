@@ -1,0 +1,31 @@
+diff --git a/drivers/mfd/axp20x-i2c.c b/drivers/mfd/axp20x-i2c.c
+--- a/drivers/mfd/axp20x-i2c.c
++++ b/drivers/mfd/axp20x-i2c.c
+@@ -51,9 +51,24 @@
+ }
+ static DEVICE_ATTR_RO(pb626_external_present);
+ 
+-static struct attribute *pb626_power_attrs[] = {
+-	&dev_attr_pb626_boot_source.attr,
+-	&dev_attr_pb626_external_present.attr,
++/* SPL/late suspend write directly to PMIC; bypass stale regmap cache. */
++static ssize_t pb626_resume_diag_show(struct device *dev,
++				    struct device_attribute *attr, char *buf)
++{
++	struct axp20x_dev *axp = dev_get_drvdata(dev);
++	unsigned int val;
++	int ret = regmap_read_bypassed(axp->regmap, 0x05, &val);
++
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "0x%02x\n", val);
++}
++static DEVICE_ATTR_RO(pb626_resume_diag);
++
++static struct attribute *pb626_power_attrs[] = {
++	&dev_attr_pb626_boot_source.attr,
++	&dev_attr_pb626_external_present.attr,
++	&dev_attr_pb626_resume_diag.attr,
+ 	NULL,
+ };
+ static const struct attribute_group pb626_power_group = { .attrs = pb626_power_attrs };

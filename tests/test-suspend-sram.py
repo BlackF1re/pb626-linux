@@ -21,10 +21,11 @@ from unicorn.arm_const import (
 CODE, STACK, DRAM, TWI, TIMER = 0x10000, 0x20000, 0x30000, 0x40000, 0x50000
 RETURN = CODE + 0xf00
 SP = STACK + 0x800
-MAGIC = 0x53555350
+MAGIC = 0xa7
 DCR, DPCR, HPCR = 4, 0x23c, 0x250
 CONTROL, STATUS, DATA = 0xc, 0x10, 8
-RTC_MAGIC = 0x128
+TIMER1_COUNT = 0x28
+AXP_CACHE_MARKER = 0x04
 REGS = [UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7,
         UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11,
         UC_ARM_REG_R12]
@@ -55,7 +56,8 @@ def run(code, entry, fatal, *, failure=None, stuck=None, cut=True, mask=0x555555
     original = [0xa5000000 | (i << 8) | ((mask >> i) & 1) for i in range(31)]
     for i, value in enumerate(original):
         put(uc, DRAM + HPCR + 4*i, value)
-    put(uc, TIMER + RTC_MAGIC, MAGIC)
+    marker = MAGIC
+    timer = 0xffffffff
     put(uc, DRAM + DCR, 0x305d)
     put(uc, TWI + CONTROL, 0x40)
     statuses = [0x08, 0x18, 0x28, 0x28]
@@ -66,6 +68,8 @@ def run(code, entry, fatal, *, failure=None, stuck=None, cut=True, mask=0x555555
     result = None
     refresh, pad_held = False, False
     stop_count = 0
+    tx = []
+    tx_number = 0
 
     def dram(uc, access, addr, size, value, _):
         nonlocal command, refresh, pad_held
@@ -88,30 +92,42 @@ def run(code, entry, fatal, *, failure=None, stuck=None, cut=True, mask=0x555555
             put(uc, addr, int(pad_held))
 
     def twi(uc, access, addr, size, value, _):
-        nonlocal phase, ctrl, status, result, stop_count
+        nonlocal phase, ctrl, status, result, stop_count, marker, tx_number, tx
         off = addr - TWI
         require(size == 4, "unexpected TWI access width")
         if access == UC_MEM_WRITE:
             if off == DATA:
+                tx.append(value)
                 bytes_sent.append(value)
             elif off == CONTROL:
                 ctrl = value & 0x40
                 if value & 0x10:
                     stop_count += 1
-                    if failure is None and phase == 3 and cut:
+                    if phase == 3 and tx == [0x68, 0x12, 0x04] and cut and failure is None:
                         require(refresh and pad_held, "PMIC cut before DRAM retention")
                         result = "cut"
                         uc.emu_stop()
+                    if phase == 3 and tx == [0x68, AXP_CACHE_MARKER, 0] and status == 0x28:
+                        marker = 0
+                    phase, tx = -1, []
+                    tx_number += 1
                 else:
                     phase += 1
                     require(phase < len(statuses), "unexpected extra I2C phase")
-                    status = 0x20 if failure == phase else statuses[phase]
-                    if failure != "timeout":
+                    status = 0x20 if tx_number == 0 and failure == phase else statuses[phase]
+                    if not (tx_number == 0 and failure == "timeout"):
                         ctrl |= 8
         elif off == CONTROL:
             put(uc, addr, ctrl)
         elif off == STATUS:
             put(uc, addr, status)
+
+    def timer_read(uc, access, addr, size, value, _):
+        nonlocal timer
+        require(access != UC_MEM_WRITE, "unexpected timer write")
+        require(addr == TIMER + TIMER1_COUNT and size == 4, "unexpected timer read")
+        put(uc, addr, timer)
+        timer = (timer - 12000000) & 0xffffffff
 
     def stack(uc, access, addr, size, value, _):
         require(not refresh and not pad_held, "stack accessed while DRAM unavailable")
@@ -119,15 +135,16 @@ def run(code, entry, fatal, *, failure=None, stuck=None, cut=True, mask=0x555555
     def on_fatal(uc, addr, size, _):
         nonlocal result
         # Stop at the actual fatal WFI, after the invalidation store and DSB.
-        require(get(uc, TIMER + RTC_MAGIC) == 0, "fatal path left resume armed")
+        require(marker == 0, "fatal path left PMIC resume armed with a responsive bus")
         result = "fatal"
         uc.emu_stop()
 
     uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, dram, begin=DRAM, end=DRAM+0xfff)
     uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, twi, begin=TWI, end=TWI+0xfff)
     uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, stack, begin=STACK, end=STACK+0xfff)
-    wfi = fatal + 12
+    wfi = fatal
     require(struct.unpack_from("<I", code, wfi)[0] == 0xe320f003, "fatal WFI encoding changed")
+    uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, timer_read, begin=TIMER, end=TIMER+0xfff)
     uc.hook_add(UC_HOOK_CODE, on_fatal, begin=CODE+wfi, end=CODE+wfi)
     uc.emu_start(CODE + entry, RETURN, count=80_000_000)
     if result is None:
@@ -145,7 +162,7 @@ def run(code, entry, fatal, *, failure=None, stuck=None, cut=True, mask=0x555555
         require(ports == [v & ~1 for v in original], "ports active at cut")
         require(commands == [0x15, 0x12], "wrong entry DRAM sequence")
         require(bytes_sent == [0x68, 0x12, 0x04], "wrong PMIC transaction")
-        require(get(uc, TIMER + RTC_MAGIC) == MAGIC, "valid resume lost")
+        require(marker == MAGIC, "valid PMIC resume record lost")
     return result
 
 def main():
@@ -156,7 +173,7 @@ def main():
         cols = line.split()
         if len(cols) == 3:
             syms[cols[2]] = int(cols[0], 16)
-    entry, fatal = syms["sun5i_standby_blob"], syms["fatal"]
+    entry, fatal = syms["sun5i_standby_blob"], syms["fatal_wait"]
     require(run(code, entry, fatal) == "cut", "normal modeled cut")
     for mask in (0, 0x7fffffff, 0x55555555, 0x2aaaaaaa):
         for phase in range(4):

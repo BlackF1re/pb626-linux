@@ -195,11 +195,13 @@ def led_cases(image, sym):
     start = sym["pb626_led_boot_start"]
     tick = sym["pb626_led_boot_tick"]
     handoff = sym["spl_board_prepare_for_boot"]
-    for mode, rtc in ((True,0),(False,0x53555350)):
-        board = Board(image, fel=mode, rtc=rtc)
-        board.call(start, 0)
-        board.call(handoff)
-        require(not board.writes, "LED touched FEL or retained DRAM")
+    board = Board(image, fel=True)
+    board.call(start, 0)
+    board.call(handoff)
+    require(not board.writes, "LED touched FEL")
+    board = Board(image)
+    board.call(handoff)
+    require(not board.writes, "unstarted cold animation touched GPIO")
 
     board = Board(image)
     origin = 0xffff0000

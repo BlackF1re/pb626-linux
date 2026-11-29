@@ -82,14 +82,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: kernel-complete
-          key: pb626-megi-complete-v1-facc87117511221-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'board/**', 'scripts/build-megi-variants.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/suspend/**') }}
+          key: pb626-megi-complete-v1-facc87117511221-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'board/**', 'scripts/build-megi-variants.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/suspend/**', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
       - name: Restore kernel cache
         if: steps.complete.outputs.cache-hit != 'true'
         id: cache
         uses: actions/cache@v4
         with:
           path: kernel-cache
-          key: pb626-megi-kernel-v3-facc87117511221-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/suspend/**') }}
+          key: pb626-megi-kernel-v3-facc87117511221-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/suspend/**', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
       - name: Restore pinned source cache
         if: steps.complete.outputs.cache-hit != 'true'
         id: linux-source
@@ -160,7 +160,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dtb-stage
-          key: pb626-dtbs-v1-facc87117511221-${{ runner.os }}-${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'kernel-cache/pb626-megi.config', 'board/**', 'scripts/build-megi-variants.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/suspend/**') }}
+          key: pb626-dtbs-v1-facc87117511221-${{ runner.os }}-${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'kernel-cache/pb626-megi.config', 'board/**', 'scripts/build-megi-variants.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/suspend/**', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
       - name: Build DTBs
         if: steps.complete.outputs.cache-hit != 'true' && steps.dtbs.outputs.cache-hit != 'true'
         run: |
@@ -232,6 +232,7 @@ jobs:
           python3 tests/test-suspend-sram.py kernel-stage/sleep-sun5i.o /tmp/suspend-sram.bin
       - name: Stamp kernel stage
         run: |
+          test -s kernel-stage/CPU-RESUME-PHYS
           git rev-parse HEAD > kernel-stage/BUILD-COMMIT
           (cd kernel-stage && find . -type f ! -path ./SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@v4
@@ -288,7 +289,10 @@ jobs:
 
   bootloader:
     name: BT0
+    needs: [kernel]
     uses: ./.github/workflows/source-bootloader.yml
+    with:
+      paired_kernel: true
     secrets: inherit
 
   fel-host:
@@ -350,7 +354,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: debian-dist
-          key: pb626-native-content-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/build-debian-rootfs.sh', 'scripts/build-matchbox-themes.py', 'scripts/build-direct-image.sh', 'scripts/build-rootfs-bmap.py', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/test_hook.py', 'scripts/compile-debian-native.sh', 'scripts/configure-megi-kernel.sh', 'scripts/profile-memory.sh', 'scripts/inspect-live.sh', 'scripts/probe-device.sh', 'boot/debian/**', 'boot/native/**', 'boot/pb626-native-desktop', 'display/**', 'diagnostics/pb626-diagnostics', 'diagnostics/pb626-diag-clock.c', 'BT0-uncaged/pack-kernel.py', 'BT0-uncaged/kernel-entry.S', 'tests/check-control-center.tcl', 'LICENSE') }}
+          key: pb626-native-content-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/build-debian-rootfs.sh', 'scripts/build-matchbox-themes.py', 'scripts/build-direct-image.sh', 'scripts/build-rootfs-bmap.py', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/test_hook.py', 'scripts/compile-debian-native.sh', 'scripts/configure-megi-kernel.sh', 'scripts/profile-memory.sh', 'scripts/inspect-live.sh', 'scripts/probe-device.sh', 'boot/debian/**', 'boot/native/**', 'boot/pb626-native-desktop', 'display/**', 'diagnostics/pb626-diagnostics', 'diagnostics/pb626-diag-clock.c', 'BT0-uncaged/read-resume-diagnostic.py', 'BT0-uncaged/pack-kernel.py', 'BT0-uncaged/kernel-entry.S', 'tests/check-control-center.tcl', 'LICENSE') }}
       - name: Download Debian base
         if: steps.native-content.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v4

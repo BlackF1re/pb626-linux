@@ -19,7 +19,6 @@
 #define PB626_PE8_GPIO_OUT   1U
 #define PB626_PIO_GATE       0x01c20068U
 #define PB626_GATE_BIT       (1U << 5)
-#define PB626_RTC_MAGIC      0x01c20d28U
 #define PB626_TIMER0_VAL     0x01c20c18U
 #define PB626_TIMER_HZ_MS    24000U
 #define PB626_BOOT_EDGE_MS   100U
@@ -48,10 +47,9 @@ static void pb626_led_drive(bool on)
 
 void pb626_led_boot_start(unsigned int count)
 {
-	/* Native cold boot only. Do not disturb FEL or retained DRAM. */
+	/* Caller must already have selected cold boot. Never animate FEL. */
 	if (readl((void *)4) != 0x4e4f4765U ||
-	    readl((void *)8) != 0x3054422eU ||
-	    readl((void *)PB626_RTC_MAGIC) == 0x53555350U)
+	    readl((void *)8) != 0x3054422eU)
 		return;
 
 	writel(readl((void *)PB626_PIO_GATE) | PB626_GATE_BIT,

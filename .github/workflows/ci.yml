@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, optimization/debian-runtime]
     paths:
       - '.github/workflows/**'
       - 'BT0-uncaged/**'
@@ -159,6 +159,7 @@ jobs:
           cc -std=c99 -O2 -Wall -Wextra -Werror BT0-uncaged/test-resume-contract.c -o /tmp/test-resume-contract
           /tmp/test-resume-contract
           python3 tests/test-resume-diagnostic.py
+          python3 tests/test-resume-address.py
           cc -std=c99 -O2 -Wall -Wextra -Werror -I BT0-uncaged/test-stubs -I BT0-uncaged BT0-uncaged/test-led-runtime.c -o /tmp/test-led-runtime
           /tmp/test-led-runtime
           python3 -m py_compile BT0-uncaged/prepare-source-led.py
@@ -179,7 +180,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog}.patch; do
+            for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic}.patch; do
               sed -n 's|^--- a/||p' "$patch"
             done
             printf '%s\n' include/uapi/linux/sun5i-eink.h
@@ -235,7 +236,7 @@ jobs:
           root=/tmp/pb626-pinned-kernel
           mkdir -p /tmp/pb626-uapi/linux
           cp "$root/include/uapi/linux/sun5i-eink.h" /tmp/pb626-uapi/linux/sun5i-eink.h
-          for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog}.patch; do
+          for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic}.patch; do
             git -C "$root" apply --check "$GITHUB_WORKSPACE/$patch"
             git -C "$root" apply "$GITHUB_WORKSPACE/$patch"
           done

@@ -207,3 +207,14 @@ compiled producer and consumer with missing/corrupt metadata.
 Compare additional DRAMC MCR/DLL and early SPL clock operations
 against the factory before changing them. Keep qualification closed.
 No vendor binaries are included.
+
+### Native AXP209 implementation
+
+The new kernel/SPL protocol supersedes the earlier Megi RTC transport,
+using factory ZQ byte order and a checksummed, one-shot PMIC record.
+The full build pairs the exact physical cpu_resume. The fatal SRAM
+path attempts PMIC marker invalidation and uses timer1 for the rail-cut
+grace interval. Factory MCR bit 28 and DLL disable operations after pad
+hold remain hardware-sensitive, and their necessity and rollback have
+not been qualified on this firmware. The native record's ownership in
+third-party/stock firmware is not established; do not mix artifacts.

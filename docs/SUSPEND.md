@@ -82,18 +82,13 @@ hardware transitions.
 
 ## Suspend-to-RAM boot contract
 
-Kernel commit 4d8a701b7f3e2293e7557a99e597f8ad9d06dd37 introduces
-pm-sun5i.c and sleep-sun5i.S. It records DRAM ZQ calibration,
-physical cpu_resume address, SUSP magic and DRAM geometry in RTC
-GP0..3, enters DRAM self-refresh, retains pads and uses AXP209 to
-cut SoC rails. The SPL must detect both retention and magic BEFORE
-cold DRAM initialization, recover DRAM nondestructively and jump to
-cpu_resume. It must preserve cold boot, FEL and failed-resume recovery.
-The historical SPL source is not fully recovered. The current source-built
-resume SPL implements the RTC/pad-retention handoff and is installed only
-with the matched kernel and rootfs. The hardware qualification marker is
-not installed automatically; confirm cold boot, independent FEL recovery,
-and actual retained-DRAM wake first.
+The original Megi RTC GP transport is replaced in native PB626 by the
+AXP209 data-cache protocol in [the ABI](../BT0-uncaged/RESUME.md).
+Linux writes and verifies the checksummed record before rail cut.
+The matching SPL consumes the record once, validates exact linked
+physical cpu_resume and DCR, and requires retained pads before
+non-destructive DRAM recovery. The qualification gate remains closed
+until actual memory retention and peripheral recovery are demonstrated.
 
 ## Qualification checklist
 

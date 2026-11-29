@@ -34,10 +34,11 @@ git -C linux apply --check "$repo/patches/sun4i-lradc-system-pm.patch"
 git -C linux apply "$repo/patches/sun4i-lradc-system-pm.patch"
 git -C linux apply --check "$repo/patches/axp209-boot-source.patch"
 git -C linux apply "$repo/patches/axp209-boot-source.patch"
-for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog; do
+for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog sun5i-pm-axp-cache sun5i-pm-axp-diagnostic; do
   git -C linux apply --check "$repo/patches/suspend/$patch.patch"
   git -C linux apply "$repo/patches/suspend/$patch.patch"
 done
+cp BT0-uncaged/pb626-resume-contract.h linux/arch/arm/mach-sunxi/
 git -C linux diff --check
 ;;
 compile)
@@ -52,6 +53,7 @@ make -C linux -j"$(nproc)" KCFLAGS=-Wno-error zImage modules
 mkdir -p kernel-cache module-root
 cp linux/arch/arm/boot/zImage kernel-cache/pb626-megi-zImage
 cp linux/.config kernel-cache/pb626-megi.config
+python3 scripts/pb626-resume-address.py linux/System.map linux/.config >kernel-cache/CPU-RESUME-PHYS
 test -s linux/arch/arm/mach-sunxi/pm-sun5i.o
 cp linux/arch/arm/mach-sunxi/sleep-sun5i.o kernel-cache/
 arm-linux-gnueabihf-objdump -dr kernel-cache/sleep-sun5i.o > kernel-cache/sram-disassembly.txt
@@ -70,7 +72,7 @@ echo 'Local patch: patches/a13-mbus-dma-devlink.patch' >> kernel-cache/KERNEL-SO
 echo 'Local patch: patches/sun5i-eink-runtime-pm.patch' >> kernel-cache/KERNEL-SOURCE.txt
 echo 'Local patch: patches/sun4i-lradc-system-pm.patch' >> kernel-cache/KERNEL-SOURCE.txt
 echo 'Local patch: patches/axp209-boot-source.patch' >> kernel-cache/KERNEL-SOURCE.txt
-for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog; do
+for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog sun5i-pm-axp-cache sun5i-pm-axp-diagnostic; do
   echo "Local patch: patches/suspend/$patch.patch" >> kernel-cache/KERNEL-SOURCE.txt
 done
 ;;

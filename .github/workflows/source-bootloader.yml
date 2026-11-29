@@ -2,6 +2,10 @@ name: Bootloader
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      paired_kernel:
+        type: boolean
+        default: false
     secrets:
       PB626_REFERENCE_SPL_B64:
         required: false
@@ -25,6 +29,23 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf \
             libc6-dev-armhf-cross bc bison flex libssl-dev python3-pyelftools \
             python3-setuptools device-tree-compiler libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config
+      - uses: actions/download-artifact@v4
+        if: inputs.paired_kernel == true
+        with:
+          name: pb626-kernel-stage
+          path: paired-kernel
+      - name: Resolve exact resume address
+        id: pairing
+        run: |
+          set -euo pipefail
+          addr=0x0
+          if [ "${{ inputs.paired_kernel }}" = true ]; then
+            test "$(cat paired-kernel/BUILD-COMMIT)" = "$(git rev-parse HEAD)"
+            (cd paired-kernel && sha256sum -c SHA256SUMS)
+            addr=$(cat paired-kernel/CPU-RESUME-PHYS)
+            [[ "$addr" =~ ^0x[0-9a-f]{8}$ ]]
+          fi
+          echo "address=$addr" >> "$GITHUB_OUTPUT"
       - name: Fingerprint toolchain
         id: tools
         run: |
@@ -34,14 +55,17 @@ jobs:
         id: cache
         with:
           path: bootloader-stage
-          key: pb626-source-spl-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-from-source.sh', 'BT0-uncaged/prepare-source-hook.py', 'BT0-uncaged/prepare-source-led.py', 'BT0-uncaged/pb626-led.c', 'BT0-uncaged/pb626-led.h', 'BT0-uncaged/led-morse.h', 'BT0-uncaged/prepare-source-resume.py', 'BT0-uncaged/pb626-resume-contract.h', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch') }}
+          key: pb626-source-spl-v5-${{ steps.pairing.outputs.address }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-from-source.sh', 'BT0-uncaged/prepare-source-hook.py', 'BT0-uncaged/prepare-source-led.py', 'BT0-uncaged/pb626-led.c', 'BT0-uncaged/pb626-led.h', 'BT0-uncaged/led-morse.h', 'BT0-uncaged/prepare-source-resume.py', 'BT0-uncaged/pb626-resume-contract.h', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch') }}
       - name: Build bootloader
         if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          PB626_CPU_RESUME_PHYS: ${{ steps.pairing.outputs.address }}
         run: bash BT0-uncaged/build-from-source.sh bootloader-stage
       - name: Verify bootloader
         run: |
           (cd bootloader-stage && sha256sum -c SHA256SUMS)
           (cd bootloader-stage/resume && sha256sum -c SHA256SUMS)
+          test "$(cat bootloader-stage/resume/cpu-resume-phys.txt)" = "${{ steps.pairing.outputs.address }}"
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-bootloader-stage

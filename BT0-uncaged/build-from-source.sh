@@ -139,6 +139,7 @@ printf '%s\n' "$toolsrev" >"$out/SUNXI-TOOLS-REV"
 # Build the resume-capable native SPL after the cold-path comparison binary.
 cd "$work/u-boot"
 mkdir -p "$out/resume"
+printf '%s\n' "${PB626_CPU_RESUME_PHYS:-0x0}" >"$out/resume/cpu-resume-phys.txt"
 python3 "$here/prepare-source-resume.py" "$PWD"
 make -j"$(nproc)" spl/u-boot-spl.bin spl/sunxi-spl.bin
 cp spl/sunxi-spl.bin "$out/resume/BT0-uncaged-resume.bin"

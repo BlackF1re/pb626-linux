@@ -14,7 +14,7 @@
 #define LED_BIT (1U << 8)
 #define MAX_PHASES 20
 
-static uint32_t cfg1, data, gate, rtc, magic1, magic2, clock_count;
+static uint32_t cfg1, data, gate, magic1, magic2, clock_count;
 static jmp_buf escape;
 static unsigned target, writes, delays;
 static unsigned long durations[MAX_PHASES];
@@ -24,7 +24,6 @@ uint32_t pb626_test_readl(uintptr_t address)
 {
 	if (address == 4) return magic1;
 	if (address == 8) return magic2;
-	if (address == 0x01c20d28U) return rtc;
 	if (address == 0x01c20c18U) return ~clock_count;
 	if (address == 0x01c20068U) return gate;
 	if (address == PE_CFG1) return cfg1;
@@ -57,7 +56,7 @@ void pb626_test_udelay(unsigned long usec)
 static void reset_model(void)
 {
 	cfg1 = 0xffffffffU;
-	gate = 0x10U; rtc = 0; magic1 = 0x4e4f4765U; magic2 = 0x3054422eU;
+	gate = 0x10U; magic1 = 0x4e4f4765U; magic2 = 0x3054422eU;
 	boot_phase = 5;
 	clock_count = 0;
 	data = 0xffffffffU;
@@ -114,11 +113,6 @@ static void test_startup_timing(void)
 	for (unsigned i = 0; i < 5; ++i)
 		assert(on[i] == !(i & 1));
 
-	reset_model();
-	rtc = 0x53555350U;
-	pb626_led_boot_start(0);
-	spl_board_prepare_for_boot();
-	assert(writes == 0 && delays == 0 && gate == 0x10U);
 	reset_model();
 	magic2 = 0x4c45462eU;
 	pb626_led_boot_start(0);
