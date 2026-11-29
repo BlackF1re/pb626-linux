@@ -83,6 +83,7 @@ jobs:
           sh -n diagnostics/pb626-diagnostics
           sh diagnostics/pb626-diagnostics --self-test
           sh diagnostics/pb626-diagnostics --help
+          python3 diagnostics/pb626-suspend-test --help
           if sh diagnostics/pb626-diagnostics --interval 0; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --input /dev/sda 1; then exit 1; fi
           bash -n scripts/build-debian-recovery.sh
@@ -180,7 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore}.patch; do
+            for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore,pb626-pcf8563-irq}.patch; do
               sed -n 's|^--- a/||p' "$patch"
             done
             printf '%s\n' include/uapi/linux/sun5i-eink.h
@@ -236,7 +237,7 @@ jobs:
           root=/tmp/pb626-pinned-kernel
           mkdir -p /tmp/pb626-uapi/linux
           cp "$root/include/uapi/linux/sun5i-eink.h" /tmp/pb626-uapi/linux/sun5i-eink.h
-          for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore}.patch; do
+          for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore,pb626-pcf8563-irq}.patch; do
             git -C "$root" apply --check "$GITHUB_WORKSPACE/$patch"
             git -C "$root" apply "$GITHUB_WORKSPACE/$patch"
           done

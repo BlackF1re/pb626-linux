@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+import argparse
+import ctypes
+import errno
+import fcntl
+import hashlib
+import json
+import mmap
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+POWER = Path("/sys/power")
+STATE = Path("/var/lib/pb626/suspend-test")
+REPORT = STATE / "report.json"
+PROBE = STATE / "emmc.bin"
+RENDERER = "/usr/bin/pb626-x11-epd"
+USB_SLEEP = "/usr/lib/systemd/system-sleep/pb626-usb"
+MODES = ("freeze", "s2idle", "deep")
+MEMORY_BYTES = 32 << 20
+DISK_BYTES = 2 << 20
+
+
+def boot_id():
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def write(path, value):
+    path.write_text(f"{value}\n", encoding="ascii")
+
+
+def atomic_report(report):
+    temporary = REPORT.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(REPORT)
+    directory = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def command(*argv, timeout=10):
+    return subprocess.run(argv, check=True, timeout=timeout, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+
+
+def selected(path):
+    return re.search(r"\[([^\]]+)\]", path.read_text())[1]
+
+
+def counters():
+    directory = POWER / "suspend_stats"
+    return {name: int((directory / name).read_text()) for name in ("success", "fail")}
+
+
+def check_rtc(rtc, irq):
+    if not rtc.is_dir() or not (rtc / "wakealarm").is_file():
+        raise RuntimeError(f"{rtc.name} has no wakealarm interface")
+    if (rtc / "device/power/wakeup").read_text().strip() != "enabled":
+        raise RuntimeError(f"wake is disabled for {rtc.name}")
+    device_name = (rtc / "name").read_text().split()[0]
+    registered = []
+    for line in Path("/proc/interrupts").read_text().splitlines():
+        match = re.match(r"\s*(\d+):", line)
+        if match and device_name in re.split(r"[\s,]+", line):
+            registered.append(int(match[1]))
+    if irq is None and len(registered) == 1:
+        irq = registered[0]
+    if irq not in registered:
+        raise RuntimeError(f"cannot identify the RTC IRQ for {rtc.name} ({device_name}): {registered}")
+    wake_events = list((rtc / "device/wakeup").glob("wakeup*/event_count"))
+    if len(wake_events) != 1:
+        raise RuntimeError(f"cannot identify the wakeup counter for {rtc.name}")
+    if (rtc / "wakealarm").read_text().strip():
+        raise RuntimeError(f"{rtc.name} already has an alarm")
+    return irq, wake_events[0]
+
+
+def preflight(args):
+    if not Path("/proc/device-tree/chosen/pb626,emmc-root").exists():
+        raise RuntimeError("native PB626 eMMC boot required")
+    if not 1 <= args.cycles <= 100 or not 70 <= args.seconds <= 900:
+        raise RuntimeError("use 1–100 cycles and 70–900 seconds")
+    if not re.fullmatch(r"rtc[0-9]+", args.rtc):
+        raise RuntimeError("select an RTC class device")
+    rtc = Path("/sys/class/rtc") / args.rtc
+    args.irq, args.rtc_wake_events = check_rtc(rtc, args.irq)
+    if (POWER / "pm_test").exists() and selected(POWER / "pm_test") != "none":
+        raise RuntimeError("pm_test must be none")
+    if not (POWER / "pm_wakeup_irq").is_file():
+        raise RuntimeError("kernel does not report the wake IRQ")
+    state = (POWER / "state").read_text().split()
+    mem_sleep = (POWER / "mem_sleep").read_text().replace("[", "").replace("]", "").split()
+    for mode in args.mode:
+        supported = mode in state if mode == "freeze" else "mem" in state and mode in mem_sleep
+        if not supported:
+            raise RuntimeError(f"sleep mode {mode} is unavailable")
+    counters()
+    if not os.access(USB_SLEEP, os.X_OK):
+        raise RuntimeError("native PB626 USB sleep hook is missing")
+    return rtc
+
+
+def snapshot():
+    rtc = Path("/sys/class/rtc/rtc0/since_epoch")
+    gadget = Path("/sys/kernel/config/usb_gadget")
+    diagnostic = Path("/sys/bus/i2c/devices/0-0034/pb626_resume_diag")
+    return {
+        "boot_id": boot_id(),
+        "utc": int(time.time()),
+        "rtc0": int(rtc.read_text()),
+        "pm": counters(),
+        "spl_resume_diagnostic": diagnostic.read_text().strip() if diagnostic.exists() else None,
+        "desktop": Path("/dev/video0").exists(),
+        "touch": Path("/dev/input/pb626_touch").exists(),
+        "acm": Path("/dev/ttyGS0").exists(),
+        "udc": [(p.name, (p / "state").read_text().strip())
+                for p in sorted(Path("/sys/class/udc").glob("*")) if (p / "state").is_file()],
+        "gadget_bound": any(p.read_text().strip() for p in gadget.glob("*/UDC")),
+        "wifi_carrier": any((p / "operstate").read_text().strip() == "up"
+                            for p in Path("/sys/class/net").glob("wl*")),
+    }
+
+
+def check_battery():
+    for supply in Path("/sys/class/power_supply").iterdir():
+        if (supply / "type").read_text().strip() == "Battery":
+            if int((supply / "capacity").read_text()) >= 20:
+                return
+            break
+    raise RuntimeError("the battery must report at least 20% before each sleep")
+
+
+def disk_digest():
+    read = subprocess.run(["dd", f"if={PROBE}", "iflag=direct", "bs=1M", "count=2",
+                           "status=none"], check=True, timeout=20, stdout=subprocess.PIPE)
+    if len(read.stdout) != DISK_BYTES:
+        raise RuntimeError("short direct eMMC read")
+    return hashlib.sha256(read.stdout).hexdigest()
+
+
+def arm(rtc, seconds, report, cycle):
+    alarm = rtc / "wakealarm"
+    if alarm.read_text().strip():
+        raise RuntimeError("RTC alarm already occupied")
+    now = int((rtc / "since_epoch").read_text())
+    # Minute-resolution chips round down; align explicitly and test the readback.
+    target = ((now + seconds + 59) // 60) * 60
+    cycle["alarm"] = target
+    cycle["rtc_at_arm"] = now
+    atomic_report(report)
+    write(alarm, target)
+    if alarm.read_text().strip() != str(target):
+        raise RuntimeError("RTC did not read back the armed alarm")
+
+
+def disarm(rtc, cycle):
+    alarm = rtc / "wakealarm"
+    if alarm.exists() and cycle.get("alarm") and alarm.read_text().strip() == str(cycle["alarm"]):
+        write(alarm, 0)
+
+
+def sleep_once(mode, rtc, args, report, cycle):
+    mem_sleep = POWER / "mem_sleep"
+    old_mode = selected(mem_sleep)
+    usb_prepared = False
+    monotonic_start = time.monotonic()
+    try:
+        command(RENDERER, "--sleep-prepare", timeout=130)
+        kernel_mode = "s2idle" if mode == "freeze" else mode
+        if old_mode != kernel_mode:
+            write(mem_sleep, kernel_mode)
+        if selected(mem_sleep) != kernel_mode:
+            raise RuntimeError(f"could not select {kernel_mode}")
+        usb_prepared = True
+        command(USB_SLEEP, "pre", "suspend")
+        cycle["rtc_events_before"] = int(args.rtc_wake_events.read_text())
+        arm(rtc, args.seconds, report, cycle)
+        wakeup_count = POWER / "wakeup_count"
+        write(wakeup_count, command("cat", str(wakeup_count), timeout=5).strip())
+        cycle["rtc_at_entry"] = int((rtc / "since_epoch").read_text())
+        if cycle["alarm"] - cycle["rtc_at_entry"] < 30:
+            raise RuntimeError("too little time remains on the RTC alarm")
+        start = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+        write(POWER / "state", "freeze" if mode == "freeze" else "mem")
+        cycle["suspended_seconds"] = round(
+            time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic() - start, 3)
+        cycle["rtc_at_return"] = int((rtc / "since_epoch").read_text())
+        try:
+            cycle["wake_irq"] = int((POWER / "pm_wakeup_irq").read_text())
+        except OSError as error:
+            if error.errno != errno.ENODATA:
+                raise
+            cycle["wake_irq"] = None
+        # The IRQ thread can service the alarm after userspace resumes.
+        deadline = time.monotonic() + 2
+        while True:
+            cycle["rtc_events_after"] = int(args.rtc_wake_events.read_text())
+            if (cycle["rtc_events_after"] > cycle["rtc_events_before"] or
+                    cycle["rtc_at_return"] < cycle["alarm"] or time.monotonic() >= deadline):
+                break
+            time.sleep(0.05)
+    finally:
+        try:
+            try:
+                disarm(rtc, cycle)
+            finally:
+                try:
+                    if usb_prepared:
+                        command(USB_SLEEP, "post", "suspend")
+                finally:
+                    if selected(mem_sleep) != old_mode:
+                        write(mem_sleep, old_mode)
+        finally:
+            command(RENDERER, "--sleep-resume", timeout=120)
+            cycle["awake_processing_seconds"] = round(time.monotonic() - monotonic_start, 3)
+
+
+def problems(cycle, args):
+    before, after = cycle["before"], cycle["after"]
+    failed = []
+    if after["boot_id"] != before["boot_id"]:
+        failed.append("boot_id_changed")
+    if after["pm"]["success"] != before["pm"]["success"] + 1 or after["pm"]["fail"] != before["pm"]["fail"]:
+        failed.append("kernel_suspend_counters")
+    if cycle["mode"] == "deep" and after["spl_resume_diagnostic"] != "0x8e":
+        failed.append("missing_spl_resume_handoff")
+    expected = cycle["alarm"] - cycle["rtc_at_entry"]
+    # Deep can return via SPL before Linux observes a wake IRQ.
+    irq_matches = cycle["wake_irq"] == args.irq or (cycle["mode"] == "deep" and
+                                                    cycle["wake_irq"] is None)
+    if (not irq_matches or cycle["rtc_events_after"] <= cycle["rtc_events_before"] or
+            cycle["rtc_at_return"] < cycle["alarm"] or
+            not expected - 3 <= cycle["suspended_seconds"] <= expected + 15):
+        failed.append("not_a_verified_rtc_wake")
+    for name in ("desktop", "touch", "acm", "gadget_bound", "wifi_carrier"):
+        if before[name] and not after[name]:
+            failed.append(f"lost_{name}")
+    if any(state == "configured" for _, state in before["udc"]) and not any(
+            state == "configured" for _, state in after["udc"]):
+        failed.append("usb_host_did_not_reconfigure")
+    return failed
+
+
+def collect_after(cycle, args):
+    for _ in range(31):
+        cycle["after"] = snapshot()
+        failed = problems(cycle, args)
+        if not any(reason.startswith(("lost_", "usb_host_")) for reason in failed):
+            return failed
+        time.sleep(1)
+    return failed
+
+
+def show_result(report):
+    lines = ["Suspend test finished", f"Result: {report['status'].upper()}", ""]
+    for mode, result in report["summary"].items():
+        lines.append(f"{mode}: {result['pass']}/{result['planned']} passed")
+    command(
+        "systemd-run", "--quiet", "--collect", "--service-type=exec", "--uid=reader",
+        "--setenv=DISPLAY=:0", "--setenv=XAUTHORITY=/run/pb626-desktop/Xauthority",
+        "/usr/bin/xmessage", "-center", "-buttons", "OK:0", "\n".join(lines),
+    )
+
+
+def finish(report, status):
+    report["status"] = status
+    report["finished_utc"] = int(time.time())
+    for mode, totals in report["summary"].items():
+        cycles = [row for row in report["cycles"] if row["mode"] == mode]
+        totals.update({outcome: sum(row["status"] == outcome for row in cycles)
+                       for outcome in ("pass", "fail", "interrupted")})
+        totals["unattempted"] = totals["planned"] - len(cycles)
+    atomic_report(report)
+
+
+def recover(previous):
+    if not previous or previous["status"] != "running":
+        return
+    if previous["cycles"] and previous["cycles"][-1]["status"] == "pending":
+        cycle = previous["cycles"][-1]
+        cycle["status"] = "interrupted"
+        cycle["after_boot_id"] = boot_id()
+        cycle["problems"] = ["cold_boot_or_runner_interrupted"]
+        try:
+            disarm(Path("/sys/class/rtc") / previous["rtc"], cycle)
+        except OSError as error:
+            cycle["problems"].append(str(error))
+    finish(previous, "aborted")
+
+
+def run(args, rtc):
+    report = {
+        "schema": 1, "status": "running", "boot_id": boot_id(),
+        "kernel": os.uname().release, "started_utc": int(time.time()), "rtc": args.rtc,
+        "board": Path("/proc/device-tree/model").read_text().rstrip("\0\n"),
+        "wake_irq": args.irq, "requested_seconds": args.seconds, "memory_bytes": MEMORY_BYTES,
+        "emmc_bytes": DISK_BYTES, "summary": {mode: {"planned": args.cycles} for mode in args.mode},
+        "cycles": [],
+    }
+    with mmap.mmap(-1, MEMORY_BYTES, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS) as ram:
+        libc = ctypes.CDLL(None, use_errno=True)
+        address = ctypes.c_void_p(ctypes.addressof(ctypes.c_char.from_buffer(ram)))
+        if libc.mlock(address, ctypes.c_size_t(MEMORY_BYTES)):
+            raise OSError(ctypes.get_errno(), "mlock failed (set LimitMEMLOCK=64M)")
+        ram[:] = os.urandom(MEMORY_BYTES)
+        ram_hash = hashlib.sha256(ram).digest()
+        data = os.urandom(DISK_BYTES)
+        PROBE.unlink(missing_ok=True)
+        with PROBE.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        probe_hash = hashlib.sha256(data).hexdigest()
+        if disk_digest() != probe_hash:
+            raise RuntimeError("eMMC probe failed before the test")
+        atomic_report(report)
+        # Require one verified wake in every requested mode before repeating any mode.
+        for number in range(1, args.cycles + 1):
+            for mode in args.mode:
+                cycle = {"mode": mode, "index": number, "status": "pending"}
+                report["cycles"].append(cycle)
+                atomic_report(report)
+                try:
+                    check_battery()
+                    cycle["before"] = snapshot()
+                    sleep_once(mode, rtc, args, report, cycle)
+                    issues = collect_after(cycle, args)
+                    cycle["ram_match"] = hashlib.sha256(ram).digest() == ram_hash
+                    cycle["emmc_match"] = disk_digest() == probe_hash
+                    if not cycle["ram_match"]:
+                        issues.append("locked_ram_mismatch")
+                    if not cycle["emmc_match"]:
+                        issues.append("direct_emmc_mismatch")
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                    issues = [str(error)]
+                cycle["problems"] = issues
+                cycle["status"] = "fail" if issues else "pass"
+                atomic_report(report)
+                if issues:
+                    # Missing a timed wake or corruption is unsafe to repeat unattended.
+                    finish(report, "failed")
+                    return report
+        finish(report, "passed")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="PB626 unattended RTC sleep qualification",
+        epilog="Run detached with systemd-run --property=LimitMEMLOCK=64M. "
+               "The report is /var/lib/pb626/suspend-test/report.json.")
+    parser.add_argument("action", choices=("check", "run", "recover"))
+    parser.add_argument("--rtc", default="rtc0")
+    parser.add_argument("--irq", type=int, help="override automatic detection of the RTC wake IRQ")
+    parser.add_argument("--mode", choices=MODES, nargs="+", default=list(MODES))
+    parser.add_argument("--cycles", type=int, default=100)
+    parser.add_argument("--seconds", type=int, default=75)
+    args = parser.parse_args()
+    args.mode = list(dict.fromkeys(args.mode))
+    if args.action == "check":
+        preflight(args)
+        print("RTC capability checks passed; physical wake must be demonstrated by a pilot cycle")
+        return 0
+    if os.getuid() != 0:
+        parser.error("run as root")
+    if args.action == "recover" and not REPORT.exists():
+        return 0
+    os.umask(0o077)
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        previous = json.loads(REPORT.read_text()) if REPORT.exists() else None
+        if args.action == "recover":
+            recover(previous)
+            PROBE.unlink(missing_ok=True)
+            return 0
+        if previous and previous["status"] == "running":
+            raise RuntimeError("recover the interrupted run before starting a new one")
+        if REPORT.exists():
+            raise RuntimeError(f"archive {REPORT} before starting another run")
+        rtc = preflight(args)
+        try:
+            report = run(args, rtc)
+        finally:
+            PROBE.unlink(missing_ok=True)
+        show_result(report)
+        return int(report["status"] != "passed")
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(f"pb626-suspend-test: {error}")

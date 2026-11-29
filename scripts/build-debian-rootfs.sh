@@ -88,6 +88,7 @@ sudo install -D -m 755 boot/native/pb626-usb-sleep "$pkg/usr/lib/systemd/system-
 sudo install -D -m 755 boot/debian/pb626-usb-tether "$pkg/usr/libexec/pb626-usb-tether"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
 sudo install -D -m 755 diagnostics/pb626-diagnostics "$pkg/usr/sbin/pb626-diagnostics"
+sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/sbin/pb626-suspend-test"
 sudo install -D -m 755 BT0-uncaged/read-resume-diagnostic.py "$pkg/usr/sbin/pb626-resume-status"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
@@ -211,7 +212,7 @@ sudo install -d "$root/var/log/journal"
 # Offline systemctl changes unit links, never runs a daemon in the chroot.
 ctl() { sudo systemctl --root="$root" "$@"; }
 ctl set-default pb626-boot.target
-ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-poweroff-screen.service pb626-reboot-marker.service \
+ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-poweroff-screen.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
   systemd-resolved.service systemd-timesyncd.service ssh.service
 # iwd starts on demand; user can enable it persistently from Settings.
 # D-Bus activation is permitted for the normal iwgtk/iwctl clients.
@@ -310,13 +311,13 @@ in_root /bin/bash -euo pipefail -c '
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
     pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service \
     pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
-    pb626-battery-warning.service pb626-poweroff-screen.service pb626-sleep.service \
+    pb626-battery-warning.service pb626-poweroff-screen.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
     serial-getty@ttyGS0.service ssh.service
   udevadm verify /usr/lib/udev/rules.d/7*-pb626-*.rules
 '
 test "$(ctl get-default)" = pb626-boot.target
-for unit in pb626-board.service pb626-desktop.service pb626-usb.service systemd-resolved.service pb626-reboot-marker.service ssh.service; do
+for unit in pb626-board.service pb626-desktop.service pb626-usb.service systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service ssh.service; do
   test "$(ctl is-enabled "$unit")" = enabled
 done
 for unit in iwd.service ssh.socket man-db.timer e2scrub_all.timer e2scrub_reap.service; do

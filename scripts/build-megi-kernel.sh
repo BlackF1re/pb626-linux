@@ -34,7 +34,7 @@ git -C linux apply --check "$repo/patches/sun4i-lradc-system-pm.patch"
 git -C linux apply "$repo/patches/sun4i-lradc-system-pm.patch"
 git -C linux apply --check "$repo/patches/axp209-boot-source.patch"
 git -C linux apply "$repo/patches/axp209-boot-source.patch"
-for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog sun5i-pm-axp-cache sun5i-pm-axp-diagnostic sun5i-usb-phy-restore; do
+for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog sun5i-pm-axp-cache sun5i-pm-axp-diagnostic sun5i-usb-phy-restore pb626-pcf8563-irq; do
   git -C linux apply --check "$repo/patches/suspend/$patch.patch"
   git -C linux apply "$repo/patches/suspend/$patch.patch"
 done
@@ -72,7 +72,7 @@ echo 'Local patch: patches/a13-mbus-dma-devlink.patch' >> kernel-cache/KERNEL-SO
 echo 'Local patch: patches/sun5i-eink-runtime-pm.patch' >> kernel-cache/KERNEL-SOURCE.txt
 echo 'Local patch: patches/sun4i-lradc-system-pm.patch' >> kernel-cache/KERNEL-SOURCE.txt
 echo 'Local patch: patches/axp209-boot-source.patch' >> kernel-cache/KERNEL-SOURCE.txt
-for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog sun5i-pm-axp-cache sun5i-pm-axp-diagnostic sun5i-usb-phy-restore; do
+for patch in sun5i-pm-twi-read sun5i-pm-sram-abort sun5i-pm-prepare-rollback sun5i-pm-watchdog sun5i-pm-axp-cache sun5i-pm-axp-diagnostic sun5i-usb-phy-restore pb626-pcf8563-irq; do
   echo "Local patch: patches/suspend/$patch.patch" >> kernel-cache/KERNEL-SOURCE.txt
 done
 ;;

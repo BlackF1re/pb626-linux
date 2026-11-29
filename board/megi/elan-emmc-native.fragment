@@ -23,3 +23,12 @@
 &{/backlight} {
   num-interpolated-steps = <10>;
 };
+
+/* PCF8563 INT is wired to the shared A13 NMI and AXP209 GPIO2. */
+&{/soc/i2c@1c2b000/rtc@51} {
+  interrupts = <0>;
+  wakeup-source;
+};
+&{/soc/i2c@1c2ac00/pmic@34} {
+  pocketbook,rtc-gpio2-wakeup;
+};

@@ -176,7 +176,7 @@ c=linux/scripts/config
 # A13 Cortex-A8 has NEON but no ARMv8 AES/PMULL instructions. Both CE
 # providers reject this CPU at init. Keep generic AES and bit-sliced NEON.
 "$c" --file linux/.config -d CRYPTO_AES_ARM_CE -d CRYPTO_GHASH_ARM_CE
-# External PCF8563, standard RTC ABI; do not invent an alarm IRQ.
+# External PCF8563 with the standard RTC ABI.
 "$c" --file linux/.config -e RTC_CLASS -e RTC_HCTOSYS -e RTC_SYSTOHC \
   -e RTC_INTF_DEV -e RTC_INTF_SYSFS -e RTC_INTF_PROC -e RTC_DRV_PCF8563 \
   --set-str RTC_HCTOSYS_DEVICE rtc0 --set-str RTC_SYSTOHC_DEVICE rtc0

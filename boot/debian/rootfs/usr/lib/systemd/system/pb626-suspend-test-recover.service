@@ -1,0 +1,11 @@
+[Unit]
+Description=Finalize an interrupted PocketBook suspend test
+After=pb626-board.service
+ConditionPathExists=/var/lib/pb626/suspend-test/report.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/pb626-suspend-test recover
+
+[Install]
+WantedBy=multi-user.target

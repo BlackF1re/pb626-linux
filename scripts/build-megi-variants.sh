@@ -96,6 +96,11 @@ for dtb in "$out"/pb626-*.dtb; do
   test "$(fdtget -t x "$dtb" '/backlight' default-brightness-level)" = 0
   if [[ $dtb == *elan-emmc-native.dtb ]]; then
     test "$(fdtget -t u "$dtb" /backlight num-interpolated-steps)" = 10
+    rtc=/soc/i2c@1c2b000/rtc@51
+    pmic=/soc/i2c@1c2ac00/pmic@34
+    test "$(fdtget -t u "$dtb" "$rtc" interrupts)" = "$(fdtget -t u "$dtb" "$pmic" interrupts)"
+    fdtget "$dtb" "$rtc" wakeup-source >/dev/null
+    fdtget "$dtb" "$pmic" pocketbook,rtc-gpio2-wakeup >/dev/null
   fi
   fdtget -t x "$dtb" '/backlight' brightness-levels > /dev/null
   test "$(fdtget -t s "$dtb" '/leds' compatible)" = gpio-leds
