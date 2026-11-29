@@ -111,14 +111,13 @@ def preflight(args):
     return rtc
 
 
-def snapshot():
-    rtc = Path("/sys/class/rtc/rtc0/since_epoch")
+def snapshot(rtc):
     gadget = Path("/sys/kernel/config/usb_gadget")
     diagnostic = Path("/sys/bus/i2c/devices/0-0034/pb626_resume_diag")
     return {
         "boot_id": boot_id(),
         "utc": int(time.time()),
-        "rtc0": int(rtc.read_text()),
+        "rtc_epoch": int((rtc / "since_epoch").read_text()),
         "pm": counters(),
         "spl_resume_diagnostic": diagnostic.read_text().strip() if diagnostic.exists() else None,
         "desktop": Path("/dev/video0").exists(),
@@ -174,7 +173,6 @@ def sleep_once(mode, rtc, args, report, cycle):
     mem_sleep = POWER / "mem_sleep"
     old_mode = selected(mem_sleep)
     usb_prepared = False
-    monotonic_start = time.monotonic()
     try:
         command(RENDERER, "--sleep-prepare", timeout=130)
         kernel_mode = "s2idle" if mode == "freeze" else mode
@@ -187,15 +185,28 @@ def sleep_once(mode, rtc, args, report, cycle):
         cycle["rtc_events_before"] = int(args.rtc_wake_events.read_text())
         arm(rtc, args.seconds, report, cycle)
         wakeup_count = POWER / "wakeup_count"
-        write(wakeup_count, command("cat", str(wakeup_count), timeout=5).strip())
+        count = command("cat", str(wakeup_count), timeout=5).strip()
+        try:
+            write(wakeup_count, count)
+        except OSError as error:
+            # PM rejects a stale count if a wake event races with suspend.
+            if error.errno != errno.EINVAL:
+                raise
+            cycle["entry_error"] = "wakeup_count_changed"
+            return
         cycle["rtc_at_entry"] = int((rtc / "since_epoch").read_text())
         if cycle["alarm"] - cycle["rtc_at_entry"] < 30:
             raise RuntimeError("too little time remains on the RTC alarm")
-        start = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
-        write(POWER / "state", "freeze" if mode == "freeze" else "mem")
-        cycle["suspended_seconds"] = round(
-            time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic() - start, 3)
+        try:
+            write(POWER / "state", "freeze" if mode == "freeze" else "mem")
+        except OSError as error:
+            if error.errno not in (errno.EBUSY, errno.EAGAIN, errno.EINTR):
+                raise
+            cycle["entry_error"] = f"suspend_rejected_{errno.errorcode[error.errno]}"
+            return
+        # The monotonic clock can advance during s2idle on this board.
         cycle["rtc_at_return"] = int((rtc / "since_epoch").read_text())
+        cycle["rtc_elapsed_seconds"] = cycle["rtc_at_return"] - cycle["rtc_at_entry"]
         try:
             cycle["wake_irq"] = int((POWER / "pm_wakeup_irq").read_text())
         except OSError as error:
@@ -223,7 +234,6 @@ def sleep_once(mode, rtc, args, report, cycle):
                         write(mem_sleep, old_mode)
         finally:
             command(RENDERER, "--sleep-resume", timeout=120)
-            cycle["awake_processing_seconds"] = round(time.monotonic() - monotonic_start, 3)
 
 
 def problems(cycle, args):
@@ -235,13 +245,11 @@ def problems(cycle, args):
         failed.append("kernel_suspend_counters")
     if cycle["mode"] == "deep" and after["spl_resume_diagnostic"] != "0x8e":
         failed.append("missing_spl_resume_handoff")
-    expected = cycle["alarm"] - cycle["rtc_at_entry"]
     # Deep can return via SPL before Linux observes a wake IRQ.
     irq_matches = cycle["wake_irq"] == args.irq or (cycle["mode"] == "deep" and
                                                     cycle["wake_irq"] is None)
     if (not irq_matches or cycle["rtc_events_after"] <= cycle["rtc_events_before"] or
-            cycle["rtc_at_return"] < cycle["alarm"] or
-            not expected - 3 <= cycle["suspended_seconds"] <= expected + 15):
+            not cycle["alarm"] <= cycle["rtc_at_return"] <= cycle["alarm"] + 15):
         failed.append("not_a_verified_rtc_wake")
     for name in ("desktop", "touch", "acm", "gadget_bound", "wifi_carrier"):
         if before[name] and not after[name]:
@@ -252,9 +260,9 @@ def problems(cycle, args):
     return failed
 
 
-def collect_after(cycle, args):
+def collect_after(cycle, args, rtc):
     for _ in range(31):
-        cycle["after"] = snapshot()
+        cycle["after"] = snapshot(rtc)
         failed = problems(cycle, args)
         if not any(reason.startswith(("lost_", "usb_host_")) for reason in failed):
             return failed
@@ -265,7 +273,8 @@ def collect_after(cycle, args):
 def show_result(report):
     lines = ["Suspend test finished", f"Result: {report['status'].upper()}", ""]
     for mode, result in report["summary"].items():
-        lines.append(f"{mode}: {result['pass']}/{result['planned']} passed")
+        lines.append(f"{mode}: {result['pass']}/{result['planned']} passed, "
+                     f"{result['fail'] + result['interrupted']} failed")
     command(
         "systemd-run", "--quiet", "--collect", "--service-type=exec", "--uid=reader",
         "--setenv=DISPLAY=:0", "--setenv=XAUTHORITY=/run/pb626-desktop/Xauthority",
@@ -273,14 +282,18 @@ def show_result(report):
     )
 
 
-def finish(report, status):
-    report["status"] = status
-    report["finished_utc"] = int(time.time())
+def summarize(report):
     for mode, totals in report["summary"].items():
         cycles = [row for row in report["cycles"] if row["mode"] == mode]
         totals.update({outcome: sum(row["status"] == outcome for row in cycles)
                        for outcome in ("pass", "fail", "interrupted")})
         totals["unattempted"] = totals["planned"] - len(cycles)
+
+
+def finish(report, status):
+    report["status"] = status
+    report["finished_utc"] = int(time.time())
+    summarize(report)
     atomic_report(report)
 
 
@@ -306,7 +319,7 @@ def run(args, rtc):
         "board": Path("/proc/device-tree/model").read_text().rstrip("\0\n"),
         "wake_irq": args.irq, "requested_seconds": args.seconds, "memory_bytes": MEMORY_BYTES,
         "emmc_bytes": DISK_BYTES, "summary": {mode: {"planned": args.cycles} for mode in args.mode},
-        "cycles": [],
+        "cycles": [], "blocked_modes": {},
     }
     with mmap.mmap(-1, MEMORY_BYTES, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS) as ram:
         libc = ctypes.CDLL(None, use_errno=True)
@@ -324,34 +337,45 @@ def run(args, rtc):
         probe_hash = hashlib.sha256(data).hexdigest()
         if disk_digest() != probe_hash:
             raise RuntimeError("eMMC probe failed before the test")
+        summarize(report)
         atomic_report(report)
-        # Require one verified wake in every requested mode before repeating any mode.
         for number in range(1, args.cycles + 1):
             for mode in args.mode:
+                if mode in report["blocked_modes"]:
+                    continue
                 cycle = {"mode": mode, "index": number, "status": "pending"}
                 report["cycles"].append(cycle)
                 atomic_report(report)
                 try:
                     check_battery()
-                    cycle["before"] = snapshot()
+                    cycle["before"] = snapshot(rtc)
                     sleep_once(mode, rtc, args, report, cycle)
-                    issues = collect_after(cycle, args)
+                    if "entry_error" in cycle:
+                        cycle["after"] = snapshot(rtc)
+                        issues = [cycle["entry_error"]]
+                    else:
+                        issues = collect_after(cycle, args, rtc)
                     cycle["ram_match"] = hashlib.sha256(ram).digest() == ram_hash
                     cycle["emmc_match"] = disk_digest() == probe_hash
                     if not cycle["ram_match"]:
                         issues.append("locked_ram_mismatch")
                     if not cycle["emmc_match"]:
                         issues.append("direct_emmc_mismatch")
+                    stop = not (cycle["ram_match"] and cycle["emmc_match"])
                 except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                     issues = [str(error)]
+                    stop = True
                 cycle["problems"] = issues
                 cycle["status"] = "fail" if issues else "pass"
-                atomic_report(report)
-                if issues:
-                    # Missing a timed wake or corruption is unsafe to repeat unattended.
+                if stop:
                     finish(report, "failed")
                     return report
-        finish(report, "passed")
+                # A missed deadline may leave the device asleep until manual recovery.
+                if cycle.get("rtc_at_return", 0) > cycle.get("alarm", 0) + 15:
+                    report["blocked_modes"][mode] = "missed_rtc_deadline"
+                summarize(report)
+                atomic_report(report)
+        finish(report, "failed" if any(cycle["problems"] for cycle in report["cycles"]) else "passed")
     return report
 
 

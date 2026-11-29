@@ -1,1 +1,1 @@
-Build firmware with PCF8563 RTC wake and unattended suspend qualification.
+Build firmware with the AXP209 GPIO2 RTC wake IRQ and reliable suspend test accounting.
