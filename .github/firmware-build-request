@@ -1,2 +1,1 @@
-Full firmware retry: repair USB tether shell syntax and remove duplicated script tail.
-Build current branch; physical qualification remains separate.
+Build current branch with A13 USB PHY context restoration.
