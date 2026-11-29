@@ -149,3 +149,61 @@ Timer wake is not established with the current DT. Do not add a fake
 RTC IRQ or copy stock governor changes. Record power and wake source
 measurements before choosing automatic policy or comparing the two
 sleep depths.
+
+
+## 2026-11-29: A13 handoff transport discrepancy
+
+Full firmware run 46186516707 (320fdccf) passed build/model tests.
+Five PM_DEBUG stages succeeded on the reader, but real deep sleep
+returned to a new Linux boot ID. GP4 was zero before and after.
+The 4 MiB locked-memory test never returned; ext4 replayed its journal.
+This is a failed physical resume, not memory or storage qualification.
+
+Independent ARM disassembly of the supplied factory BT0 and raw bImage
+confirmed the SHA-256 hashes above and the matching producer/consumer:
+
+| Factory bImage file offset | Observed operation |
+| --- | --- |
+| 0x411fc–0x41258 (also 0x4598c–0x459e8) | Read DRAMC ZQSR (+0xb0), mask to 20 bits, write little-endian bytes to AXP209 data cache 0x0a, 0x0b, 0x0c via TWI. Retry on failure. |
+| 0x41278–0x41280 | After successful cache writes, invoke DRAM retention helper, set DRAMC MCR bit 28 and update five DLL controls. |
+| 0x40f98–0x40fec | Disable 31 host ports, precharge (0x15), self-refresh (0x12), assert DPCR bit 0. |
+| 0x3f3c0–0x3f3ec | Retained DRAM entry, additional standby setup, then PMIC sleep. |
+| 0x40d4c–0x40de4 and 0x40de8–0x40e80 | Read/modify/write AXP209 0x31 with bit 3, then 0x12 with mask 0x5b cleared, then WFI. |
+
+BT0 file-relative 0x4b64 and 0x4c40 check DPCR bit 0.
+0x4c58–0x4ccc reads PMIC 0x0c, 0x0b, 0x0a and reconstructs the same
+20-bit ZQ value, writes ZQCR0; 0x4cd4 releases pad hold; 0x4cdc runs
+training. 0x818–0x82c tests the standby flag, arms watchdog, jumps to
+0x40100000 (literal 0x4010f000 at 0x908 minus 0xf000 at 0x7f8).
+This corroborates the factory handoff, not electrical retention.
+
+Megi instead assumes battery-backed RTC GP registers at 0x01c20d20
+through 0x01c20d2c; PR20 adds 0x01c20d30. A13 User Manual v1.2
+section 11.2 and v1.5 section 10.2 do not list them in the timer
+block: the table goes from +0xa0..0xa8 to CPU_CFG at +0x140.
+The board has an external PCF8563. Omission and zero GP4 are not
+conclusive silicon tests, but retention at these addresses is unproven.
+
+References:
+- https://bootlin.com/~maxime/pub/datasheet/A13%20user%20manual%20v1.2%2020130108.pdf
+- https://linux-sunxi.org/images/3/3d/A13_User_Manual_v1.5_20150510.pdf
+- https://dl.linux-sunxi.org/AXP/AXP209_Datasheet_v1.0en.pdf
+
+The watchdog patch now checks handoff readback before entering SRAM,
+including magic after arming. A mismatch unwinds through the existing
+PMIC/clock rollback rather than cutting power. This is containment,
+not a replacement transport. Matching readback would not establish
+retention across power loss.
+
+Next: replace the unqualified RTC handoff in both kernel and SPL,
+prefer the factory-demonstrated AXP209 data cache after auditing
+ownership of its 12 bytes, and preserve the factory ZQ byte order.
+Derive the exact physical cpu_resume address from the paired kernel
+build, not a broad DRAM range or the vendor trampoline address.
+Verify and consume metadata before destructive initialization;
+handle stale/partial metadata, failed I2C and watchdog resets.
+Add durable diagnostics even for absent magic, and model the actual
+compiled producer and consumer with missing/corrupt metadata.
+Compare additional DRAMC MCR/DLL and early SPL clock operations
+against the factory before changing them. Keep qualification closed.
+No vendor binaries are included.
