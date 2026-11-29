@@ -1,1 +1,1 @@
-Build current branch with A13 USB PHY context restoration.
+Build current branch with USB gadget re-enumeration across s2idle.
