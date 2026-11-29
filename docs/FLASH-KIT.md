@@ -4,8 +4,8 @@ The [Windows installer](WINDOWS-FLASH.md) is the normal supported installation
 path. It contains Debian 13 armhf, the paired Linux kernel, DTB, modules,
 resume bootloader, RAM recovery and host tools. The former standalone Linux
 flash kit used the historical cold-boot SPL and is no longer produced;
-the Linux recovery artifact remains available. Historical Linux/WSL and
-Alpine installation procedures are retained in the repository for reference.
+the Linux recovery artifact remains available. Historical Linux/WSL and Alpine procedures are reference-only; the
+retired Alpine build entry points remain in Git history. See [cleanup notes](REPOSITORY-LIFECYCLE.md).
 
 ## Build graph
 

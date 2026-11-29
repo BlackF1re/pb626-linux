@@ -59,6 +59,8 @@ jobs:
           for f in boot/pb626-native-{desktop,console} boot/native/init.d/* boot/native/pb626-* display/pb626-{desktop,xsession}; do sh -n "$f"; done
           bash -n scripts/build-debian-rootfs.sh
           bash -n scripts/build-debian-base.sh
+          # Retired build entry points must not be referenced by live build code.
+          if git grep -nE 'build-alpine-rootfs[.]sh|build-native-rootfs[.]sh|build-desktop-base[.]sh|build-megi-desktop[.]sh|assemble-megi-ram[.]sh' -- scripts boot .github/workflows ':!.github/workflows/ci.yml'; then exit 1; fi
           bash -n scripts/compile-debian-native.sh
           bash -n scripts/audit-armhf-compiler.sh
           bash -n scripts/build-megi-kernel.sh

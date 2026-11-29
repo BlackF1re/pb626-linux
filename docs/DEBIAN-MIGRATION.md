@@ -10,9 +10,9 @@ The rootfs is for eMMC, not initramfs.
 
 ## Build and installation
 
-The existing firmware workflow publishes the candidate as
-`pb626-native-debian13-armhf` alongside the last compatible Alpine
-native and FEL artifacts. The artifact has the same validated offline
+The current firmware workflow publishes `pb626-native-debian13-armhf`
+as a stage artifact and the complete paired `pb626-windows-installer`.
+Alpine artifacts are no longer produced. The artifact has the same validated offline
 installer input names (rootfs tar, raw kernel, native DTB, KERNELRELEASE,
 BUILD-COMMIT, SHA256SUMS), plus the resolved kernel config, package list and
 `pb626-runtime_armhf.deb`. The offline image builder accepts the new explicit

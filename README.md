@@ -38,8 +38,8 @@ SRAM routine, bootloader model, host tests and actual package manifests.
 Build success is not a substitute for physical qualification.
 
 Feature branches request a full build through `.github/firmware-build-request`.
-Alpine is no longer built or distributed by the active workflows. Historical
-Alpine scripts and notes remain for reference, not as a second distribution.
+Alpine is no longer built or distributed. The five obsolete Alpine build
+entry points were retired; [historical sources](https://github.com/BlackF1re/pb626-linux/tree/7fdd492252cc460e8d6fd70b40472bac547670e6) remain in Git. Hardware and independent recovery references are retained.
 
 ## Technical reference
 

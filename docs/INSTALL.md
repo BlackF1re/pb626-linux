@@ -2,7 +2,7 @@
 
 > **Historical installation guide. For the current paired Debian installer, use [Windows flashing](WINDOWS-FLASH.md). The former standalone Linux/WSL and Alpine firmware bundles are not built by the active workflow.**
 
-For normal Debian installation, use the paired Actions artifact `pb626-debian-flash-kit` and `PB626.ps1 -Action Install`. It streams a CI-built ext4 image, kernel and tested BT0 without reading a full dump or building a filesystem locally; see [FLASH-KIT.md](FLASH-KIT.md). The steps below are the legacy offline full-dump procedure and recovery fallback.
+For current Debian installation, use `pb626-windows-installer` from a successful full firmware build, following [WINDOWS-FLASH.md](WINDOWS-FLASH.md). The steps below are historical and require their matching old artifacts; do not mix them with the current paired kernel/SPL. The former build scripts remain in [Git history](https://github.com/BlackF1re/pb626-linux/tree/7fdd492252cc460e8d6fd70b40472bac547670e6).
 
 This guide uses Windows 10/11 and Ubuntu in WSL2. You do not need to compile Linux or the desktop.
 

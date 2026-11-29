@@ -255,6 +255,7 @@ in_root /bin/bash -euo pipefail -c '
   test "$(/usr/bin/pb626-epd --protocol)" = pb626-epd-shm-4
   test -s /usr/share/pb626/matchbox-keyboard/keyboard-us.xml
   test -x /usr/sbin/dnsmasq
+  /usr/sbin/dnsmasq --test --conf-file=/dev/null --bind-interfaces --interface=pb626usb0 --except-interface=lo --listen-address=192.168.77.1 --dhcp-range=192.168.77.10,192.168.77.50,255.255.255.0,1h --dhcp-authoritative --no-resolv --server=127.0.0.53 --no-hosts --leasefile-ro --pid-file=
   command -v hwclock
   test "$(readlink /usr/bin/matchbox-keyboard)" = /usr/libexec/pb626/bin/matchbox-keyboard
   sh -n /usr/libexec/pb626-usb-tether

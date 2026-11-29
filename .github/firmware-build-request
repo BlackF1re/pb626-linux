@@ -1,3 +1,3 @@
-Firmware qualification: paired AXP209 retained-DRAM resume
-Scope: full kernel, SPL, executable consumer model, SRAM model, Debian and installer.
-Physical qualification remains separate. Do not merge or flash on an unsuccessful build.
+Full firmware: SPL compiler fix, keyboard singleton, RTC ABI, USB tethering and conservative cleanup.
+Build the current branch with all required checks, not a partial rerun.
+Physical acceptance remains separate; no merge.

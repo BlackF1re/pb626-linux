@@ -83,7 +83,8 @@ stop)
     unbind
     remove_rndis
     rm -f "$cfg/acm.usb0"
-    rmdir "$g/functions/acm.usb0" "$cfg/strings/0x409"         "$cfg" "$g/strings/0x409" "$g"
+    rmdir "$g/functions/acm.usb0" "$cfg/strings/0x409" \
+        "$cfg" "$g/strings/0x409" "$g"
     ;;
 *) exit 2 ;;
 esac

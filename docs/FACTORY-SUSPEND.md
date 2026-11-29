@@ -86,8 +86,9 @@ The actual boot0, not a generic vendor reference, contains this branch:
 
 Factory uses PMIC scratch registers plus a fixed trampoline; pinned
 Megi uses RTC GP0..3 for ZQ, physical cpu_resume, SUSP magic and DCR.
-These are incompatible ABIs. Preserve Megi's ABI, not the vendor jump
-address or scratch-register policy. Validate the exact x16 geometry
+These were incompatible ABIs. The current native AXP209 cache contract
+supersedes the old Megi RTC transport; do not use the vendor fixed jump
+address. See BT0-uncaged/RESUME.md. Validate the exact x16 geometry
 before accepting resume; require pad retention and matching metadata;
 restore without DDR reset or destructive RAM sizing; preserve the
 first 64 bytes overwritten by DQS training; keep early FEL priority
