@@ -820,12 +820,10 @@ proc usbStatus {} {
     }
 }
 proc usbApply {} {
-    if {$::boardOnly && $::usbMode eq "Console" && ![catch {exec /usr/bin/systemctl is-active --quiet pb626-usb-tether.service}]} {
-        set ::feedback "Disable USB tethering in desktop network settings first."
-        usbStatus
-        return 0
-    }
-    if {![act usb-mode $::usbMode]} {return 0}
+    if {$::boardOnly} {
+        set op [expr {$::usbMode eq "MTP" ? "usb-mtp-on" : "usb-mtp-off"}]
+        if {![act $op]} {usbStatus; return 0}
+    } elseif {![act usb-mode $::usbMode]} {return 0}
     set ::usbText "Switching USB mode…"
     after cancel $::usbRefresh
     set ::usbRefresh [after 1000 usbStatus]
@@ -876,6 +874,10 @@ button $p.manual.normal -text "Sleep (s2idle)" -command {act sleep-now s2idle 0}
 button $p.manual.deep -text "Deep sleep" -command {act sleep-now deep 0}
 pack $p.manual.normal $p.manual.deep -side left -expand 1 -fill x -padx 3
 pack $p.manual -fill x -padx 13 -pady 4
+} else {
+    section $p deepSleep "Advanced sleep" "Deep sleep remains available here until the desktop supports selecting the sleep mode."
+    button $p.deep -text "Deep sleep" -command {act sleep-now deep 0}
+    pack $p.deep -fill x -padx 12 -pady 4
 }
 section $p energy "Energy and performance"
 if {$ledMode ne "unavailable"} {

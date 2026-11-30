@@ -700,6 +700,16 @@ usb-tether-on|usb-tether-off)
         exec systemctl --no-block stop pb626-usb-tether.service
     fi
     ;;
+usb-mtp-on|usb-mtp-off)
+    [ "$#" -eq 1 ] || exit 2
+    if [ "$1" = usb-mtp-on ]; then
+        mode=$(systemctl show -p ActiveState --value pb626-usb-tether.service) || exit 1
+        [ "$mode" = inactive ] || { echo "Disable USB tethering before enabling file transfer." >&2; exit 1; }
+        exec systemctl --no-block start pb626-usb-mtp.service
+    else
+        exec systemctl --no-block stop pb626-usb-mtp.service
+    fi
+    ;;
 usb-mode)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in

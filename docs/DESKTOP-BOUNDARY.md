@@ -30,3 +30,5 @@ Still to migrate: full multi-stage inactivity policy, system time/timezone,
 storage mounting, hostname, CPU policy where supported, and network selection
 UI (currently the existing on-demand chooser). Keep legacy controls until
 their replacements are complete and physically tested.
+
+Until Kaarne can select the Linux memory-sleep mode, the device app keeps an explicit deep-sleep action. The USB file-transfer toggle uses separate MTP-only start/stop operations, so turning off file transfer does not stop tethering.
