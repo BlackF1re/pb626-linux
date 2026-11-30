@@ -34,7 +34,7 @@
 
 #include "pb626-epd.h"
 #include "pb626-ddx-fb.h"
-#include "pb626-sleep.h"
+#include "pb626-rotation.h"
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -45,8 +45,8 @@ enum { MENU_HOLD_US = 1000000, LAYOUT_QUIET_US = 180000, QUIET_US = 300000,
        LARGE_CLEAN_PIXELS = PIXELS / 16, CLEAN_AFTER = 15, MAX_REGIONS = 8 };
 enum { KEYBOARD_SHOW = 1, KEYBOARD_HIDE, KEYBOARD_TOGGLE };
 
-/* Native power-key lock is an accidental-input lock, not authentication. */
-static int screen_locked;
+/* Freeze scanout only after the final pre-suspend frame was acknowledged. */
+static int capture_paused;
 
 static enum pb_rotation capture_rotation;
 static int capture_y_offset;
@@ -158,7 +158,6 @@ struct idle_state {
 	XSyncCounter counter;
 	uint64_t check_at, previous_ms, baseline_ms;
 	unsigned stages, offset, sleeping_from;
-	int blank;
 };
 
 static struct idle_policy read_idle_policy(void)
@@ -254,27 +253,6 @@ static int idle_suspend(struct idle_state *idle, int stage)
 		return -1;
 	idle->sleeping_from = current;
 	return 0;
-}
-
-static int grab_lock(Display *d, Window root)
-{
-	if (XGrabKeyboard(d, root, False, GrabModeAsync, GrabModeAsync, CurrentTime) != GrabSuccess)
-		return -1;
-	if (XGrabPointer(d, root, False, ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
-			 GrabModeAsync, GrabModeAsync, None, None, CurrentTime) != GrabSuccess) {
-		XUngrabKeyboard(d, CurrentTime);
-		XFlush(d);
-		return -1;
-	}
-	XFlush(d);
-	return 0;
-}
-
-static void release_lock(Display *d)
-{
-	XUngrabPointer(d, CurrentTime);
-	XUngrabKeyboard(d, CurrentTime);
-	XFlush(d);
 }
 
 /* A complete short press/release toggles. Repeats and orphan releases
@@ -583,7 +561,7 @@ static int flush_bindings(Display *d, Window root, Atom keyboard,
 	int changed = 0;
 	for (int i = 0; i < BUTTON_KEYS; i++) {
 		struct button_binding *b = &controls->bindings[i];
-		if (screen_locked) {
+		if (capture_paused) {
 			b->down = b->pending = b->second = b->long_fired = 0;
 			b->hold_due = 0;
 		} else if (b->down && b->hold_due && now >= b->hold_due) {
@@ -603,7 +581,7 @@ static int flush_bindings(Display *d, Window root, Atom keyboard,
 static uint64_t binding_deadline(const struct controls *controls)
 {
 	uint64_t deadline = UINT64_MAX;
-	if (screen_locked) return deadline;
+	if (capture_paused) return deadline;
 	for (int i = 0; i < BUTTON_KEYS; i++) {
 		const struct button_binding *b = &controls->bindings[i];
 		if (b->down && b->hold_due && b->hold_due < deadline) deadline = b->hold_due;
@@ -616,7 +594,7 @@ static uint64_t binding_deadline(const struct controls *controls)
  * monotonic timer, without changing its short-press semantics. */
 static int flush_menu(struct controls *controls, uint64_t now)
 {
-	if (screen_locked) {
+	if (capture_paused) {
 		controls->menu_pressed = controls->menu_due = 0;
 	} else if (controls->menu_due && now >= controls->menu_due) {
 		controls->menu_pressed = controls->menu_due = 0;
@@ -642,7 +620,7 @@ static int handle_buttons(Display *display, Window root, Atom keyboard, int fd,
 	int changed = 0;
 	struct input_event event;
 	while (read(fd, &event, sizeof(event)) == (ssize_t)sizeof(event)) {
-		if (event.type != EV_KEY || screen_locked)
+		if (event.type != EV_KEY || capture_paused)
 			continue;
 		/* A physical key is activity even when it only sends a client message. */
 		if (event.value)
@@ -1285,7 +1263,7 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 					next = value >= 128 ? WHITE : 0;
 				else if (value != 17u * next)
 					next = quantize(value, uses_contrast ? contrast[x] : 0, px, py);
-				if (draw_pointer && !screen_locked)
+				if (draw_pointer && !capture_paused)
 					next = pointer_level(pointer, vertical, x, output_y, next);
 				if (nibble_get(frame, i) != next) {
 					stats->changed++;
@@ -1953,40 +1931,6 @@ static int sleep_request(int listener, uint8_t *request)
 	}
 	return fd;
 }
-static void prepare_sleep_frame(struct shared_frame *frame, const uint8_t *panel,
-				enum pb_rotation rotation)
-{
-	const char *path = logical_width(rotation) > logical_height(rotation) ?
-		"/lib/firmware/pb626/sleep-landscape.pb" : "/lib/firmware/pb626/sleep-portrait.pb";
-	uint8_t *bitmap = NULL;
-	size_t size = 0;
-	FILE *f = fopen(path, "rb");
-	if (f) {
-		if (!fseek(f, 0, SEEK_END)) {
-			long length = ftell(f);
-			if (length > 0 && length <= 500000 && !fseek(f, 0, SEEK_SET)) {
-				bitmap = malloc((size_t)length);
-				if (bitmap && fread(bitmap, 1, (size_t)length, f) == (size_t)length)
-					size = (size_t)length;
-			}
-		}
-		fclose(f);
-	}
-	if (!sleep_bitmap_valid(bitmap, size, rotation))
-		fprintf(stderr, "pb626: stock sleep bitmap unavailable (%s); using blur only\n", path);
-	memset(frame->tiles, 1, sizeof(frame->tiles));
-	sleep_compose(panel, frame->pixels, bitmap, size, rotation);
-	free(bitmap);
-}
-static void acknowledge_sleep_frame(const struct shared_frame *frame, uint8_t *panel)
-{
-	for (size_t i = 0; i < PIXELS; i++)
-		nibble_set(panel, i, frame->pixels[i]);
-	memset(ghost_history, 0, sizeof(ghost_history));
-	memset(cleanup_pixels, 0, sizeof(cleanup_pixels));
-	memset(dirty_tiles, 0, sizeof(dirty_tiles));
-}
-
 int main(int argc, char **argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--sleep-prepare")) return sleep_client('P');
@@ -2081,7 +2025,6 @@ int main(int argc, char **argv)
 		stop_worker(&worker);
 		return EXIT_FAILURE;
 	}
-	enum pb_rotation panel_rotation = capture_rotation;
 	XSetErrorHandler(handle_x_error);
 	XSelectInput(display, root, PropertyChangeMask | StructureNotifyMask | SubstructureNotifyMask);
 	int randr_event, randr_error;
@@ -2221,7 +2164,7 @@ int main(int argc, char **argv)
 			if (damage && event.type == damage_event + XDamageNotify) {
 				if (profile && !damage_seen)
 					damage_seen = now_us();
-				if (!screen_locked || lock_pending) {
+				if (!capture_paused || lock_pending) {
 					if (!dirty && may_retry_capture(has_frame, controls.clean_requested,
 								 lock_pending, capture_retry))
 						next_capture = damage_capture_due(next_capture, now_us());
@@ -2231,7 +2174,7 @@ int main(int argc, char **argv)
 				/* Root child windows (menus, dialogs, clients) may be
 				 * mapped before their first paint, or unmapped before
 				 * the uncovered window has repainted. Coalesce once. */
-				if (damage && !screen_locked &&
+				if (damage && !capture_paused &&
 				    may_retry_capture(has_frame, controls.clean_requested, lock_pending, capture_retry)) {
 					next_capture = window_capture_due(next_capture, now_us(), &window_coalescing);
 					dirty = 1;
@@ -2244,12 +2187,12 @@ int main(int argc, char **argv)
 				geometry_changed = 1;
 			} else if (event.type == PropertyNotify && event.xproperty.atom == active)
 				focus_changed = 1;
-			else if (!screen_locked && event.type == KeyPress && event.xkey.keycode == toggle) {
+			else if (!capture_paused && event.type == KeyPress && event.xkey.keycode == toggle) {
 				keyboard_command(display, root, keyboard, KEYBOARD_TOGGLE);
 				controls.keyboard_changed = 1;
 			}
 		}
-		if (focus_changed && !screen_locked) {
+		if (focus_changed && !capture_paused) {
 			keyboard_focus(display, root, active, keyboard, &previous_window, &controls);
 			focus_changed = 0;
 		}
@@ -2270,35 +2213,22 @@ int main(int argc, char **argv)
 			if (client >= 0) {
 				if (sleep_fd >= 0) {
 					sleep_reply(&client, 0);
-				} else if (request == 'P' && system_sleep != SLEEP_RESUMING && has_frame &&
-					   (screen_locked || !grab_lock(display, root))) {
+				} else if (request == 'P' && system_sleep == SLEEP_PREPARED && capture_paused) {
+					sleep_reply(&client, 'P');
+				} else if (request == 'P' && system_sleep == SLEEP_AWAKE && has_frame &&
+					   !power_action("session-event", "sleep")) {
+					/* Session owns visual/input state; wait for scanout ACK. */
 					system_sleep = SLEEP_PREPARED;
-					idle.blank = 0;
-					/* Consume button edges preceding the system transaction.
-					 * A release after wake without a new press cannot toggle. */
 					discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
-					if (!screen_locked) {
-						screen_locked = 1;
-						lock_pending = 1;
-						cancel_button_gestures(&controls);
-					}
-					if (lock_pending)
-						sleep_fd = client;
-					else {
-						if (release_idle && !queue_released) {
-							if (submit(&worker, RELEASE_QUEUE)) {
-								sleep_reply(&client, 0);
-								goto failed;
-							}
-							queue_released = 1;
-						}
-						sleep_reply(&client, power_action("lock-indicator", "sleep") ? 0 : 'P');
-					}
+					cancel_button_gestures(&controls);
+					lock_pending = dirty = 1;
+					next_capture = layout_until = 0;
+					sleep_fd = client;
 				} else if (request == 'R') {
 					if (system_sleep) {
 						system_sleep = SLEEP_RESUMING;
-						screen_locked = 0;
-						release_lock(display);
+						capture_paused = 0;
+						(void)power_action("session-event", "wake");
 						XResetScreenSaver(display);
 						discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 						focus_changed = 1;
@@ -2318,34 +2248,19 @@ int main(int argc, char **argv)
 			int presses = power_press(sources[power_index].fd, &power_pressed);
 			if (!system_sleep && has_frame) {
 				enum power_action_kind policy = POWER_NONE;
-				if (presses && (screen_locked || idle.blank)) {
-					power_pressed.deadline = 0;
+				policy = power_gesture(&power_pressed, presses, now_us());
+				if (presses || policy != POWER_NONE)
 					reset_idle = 1;
-				} else {
-					policy = power_gesture(&power_pressed, presses, now_us());
-					if (presses || policy != POWER_NONE)
-						reset_idle = 1;
-				}
-				if (presses && screen_locked) {
-					screen_locked = 0;
-					release_lock(display);
-					XResetScreenSaver(display);
-					geometry_changed = 1;
-					focus_changed = 1;
-					lock_pending = dirty = 1;
+				if (policy == POWER_LOCK) {
+					(void)power_action("session-event", "toggle");
 				} else if (policy == POWER_LIGHT) {
 					(void)power_action("light-toggle", NULL);
 				} else if (policy == POWER_OFF) {
 					(void)power_action("poweroff", NULL);
 				} else if (policy == POWER_S2IDLE || policy == POWER_DEEP) {
-					/* systemd's required prepare unit owns the lock/filter
-					 * transaction. A refused request does not lock X11. */
+					/* systemd owns the suspend and scanout barrier. */
 					if (power_action_args("sleep-now", policy == POWER_DEEP ? "deep" : "s2idle", "0"))
 						fprintf(stderr, "pb626: system suspend request refused\n");
-				} else if (policy == POWER_LOCK && !grab_lock(display, root)) {
-					screen_locked = 1;
-					cancel_button_gestures(&controls);
-					lock_pending = dirty = 1;
 				}
 				if (lock_pending)
 					next_capture = layout_until = 0;
@@ -2364,12 +2279,6 @@ int main(int argc, char **argv)
 			if (reset_idle || ms < idle.previous_ms) {
 				if (idle.stages & ((1u << IDLE_DIM) | (1u << IDLE_BLANK)))
 					idle_light(0);
-				if (idle.blank) {
-					idle.blank = 0;
-					release_lock(display);
-					controls.clean_requested = dirty = 1;
-					next_capture = layout_until = 0;
-				}
 				idle_reset(display, &idle);
 				ms = idle.previous_ms;
 				if (!reset_idle)
@@ -2384,17 +2293,8 @@ int main(int argc, char **argv)
 					continue;
 				if (stage == IDLE_DIM) {
 					idle_light(idle.policy.dim);
-				} else if (stage == IDLE_BLANK && !screen_locked) {
-					if (grab_lock(display, root))
-						break;
-					memset(worker.frame, 0xff, PACKED_PIXELS);
-					if (submit(&worker, CLEAN))
-						goto failed;
-					acknowledge_sleep_frame(worker.frame, previous);
-					last_update = now_us();
-					queue_released = 0;
-					idle.blank = 1;
-					idle_light(100);
+				} else if (stage == IDLE_BLANK) {
+					(void)power_action("session-event", "idle");
 				} else if (stage == IDLE_OFF) {
 					if (power_action("idle-poweroff", NULL))
 						continue;
@@ -2413,36 +2313,7 @@ int main(int argc, char **argv)
 				idle.stages |= 1u << stage;
 			}
 		}
-		if (screen_locked && lock_pending && has_frame) {
-			/* Filter the last acknowledged physical frame, not X11.
-			 * One GC16 update; RESET would run INIT. */
-			prepare_sleep_frame(worker.frame, previous, panel_rotation);
-			if (submit(&worker, CLEAN)) {
-				sleep_reply(&sleep_fd, 0);
-				goto failed;
-			}
-			acknowledge_sleep_frame(worker.frame, previous);
-			last_update = now_us();
-			queue_released = 0;
-			if (release_idle && system_sleep) {
-				if (submit(&worker, RELEASE_QUEUE)) {
-					sleep_reply(&sleep_fd, 0);
-					goto failed;
-				}
-				queue_released = 1;
-			}
-			lock_pending = dirty = pending = cleanup_count = 0;
-			controls.clean_requested = 0;
-			int indicator_error = power_action("lock-indicator", system_sleep ? "sleep" : "locked");
-			if (indicator_error && system_sleep) {
-				/* Reject preparation. ExecStopPost will restore X11;
-				 * the PM core must not suspend on a failed preparation. */
-				sleep_reply(&sleep_fd, 0);
-			} else {
-				sleep_reply(&sleep_fd, 'P');
-			}
-		}
-		if (!screen_locked && geometry_changed) {
+		if (!capture_paused && geometry_changed) {
 			enum pb_rotation old = capture_rotation;
 			int old_x = offset, old_y = capture_y_offset;
 			if (screen_geometry(display, root, &offset))
@@ -2472,7 +2343,7 @@ int main(int argc, char **argv)
 		struct capture_stats stats = {0};
 		uint64_t capture_start = now, damage_wait = 0, ack = 0;
 		int captured = 0;
-		if ((screen_locked || idle.blank) && !lock_pending) {
+		if (capture_paused && !lock_pending) {
 			dirty = pending = cleanup_count = 0;
 			goto wait_input;
 		}
@@ -2563,7 +2434,7 @@ int main(int argc, char **argv)
 		if (changes) {
 			uint8_t wire = (command == SETTLE_CLEAN || command == SETTLE_LOCAL_CLEAN) ? CLEAN : command;
 			if (lock_pending && has_frame && command == RESET && !controls.clean_requested) {
-				/* Rebuild actual X11 frame using known sleep history. */
+				/* Commit current X11 frame with known panel history. */
 				wire = CLEAN;
 				for (size_t i = 0; i < PIXELS; i++)
 					worker.frame->pixels[i] &= WHITE;
@@ -2592,7 +2463,6 @@ int main(int argc, char **argv)
 			acknowledge(command, worker.frame, frame, previous);
 			last_update = now_us();
 			queue_released = 0;
-			panel_rotation = capture_rotation;
 			if (!has_frame) {
 				FILE *ready = fopen(argv[2], "w");
 				if (!ready)
@@ -2614,10 +2484,23 @@ int main(int argc, char **argv)
 			if (!pending)
 				pending_since = 0;
 		}
-		if (lock_pending && captured && command == RESET && !screen_locked) {
+		if (lock_pending && captured && command == RESET && !capture_paused) {
 			lock_pending = 0;
-			int indicator_error = power_action("lock-indicator", "awake");
+			if (system_sleep == SLEEP_PREPARED) {
+				if (release_idle && !queue_released) {
+					if (submit(&worker, RELEASE_QUEUE)) {
+						sleep_reply(&sleep_fd, 0);
+						goto failed;
+					}
+					queue_released = 1;
+				}
+				capture_paused = 1;
+				sleep_reply(&sleep_fd, power_action("sleep-indicator", "sleep") ? 0 : 'P');
+				continue;
+			}
+			int indicator_error = 0;
 			if (system_sleep == SLEEP_RESUMING) {
+				indicator_error = power_action("sleep-indicator", "awake");
 				discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 				unsigned from = idle.sleeping_from, stages = idle.stages;
 				unsigned delay = read_idle_resume();
@@ -2656,7 +2539,7 @@ wait_input:
 				deadline = release_due;
 			}
 		}
-		if (((!screen_locked && !idle.blank) || lock_pending) && (dirty || !damage)) {
+		if ((!capture_paused || lock_pending) && (dirty || !damage)) {
 			uint64_t capture_due = next_capture > layout_until ? next_capture : layout_until;
 			if (capture_due < deadline) deadline = capture_due;
 		}
@@ -2670,7 +2553,7 @@ wait_input:
 		if (controls.custom_buttons && !controls.fallback) {
 			uint64_t keys_due = binding_deadline(&controls);
 			if (keys_due < deadline) deadline = keys_due;
-		} else if (!screen_locked && controls.menu_due && controls.menu_due < deadline) {
+		} else if (!capture_paused && controls.menu_due && controls.menu_due < deadline) {
 			deadline = controls.menu_due;
 		}
 		if (power_pressed.deadline && power_pressed.deadline < deadline)
