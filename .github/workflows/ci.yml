@@ -55,7 +55,7 @@ jobs:
           sh -n tests/probe-smoke.sh
           sh -n scripts/inspect-live.sh
           sh -n scripts/pb626-network.sh
-          for f in boot/pb626-native-desktop boot/native/pb626-usb display/pb626-{desktop,xsession}; do sh -n "$f"; done
+          for f in boot/pb626-native-desktop boot/native/pb626-usb display/pb626-{desktop,xsession,session-event,kaarne-session,kaarne-session-event}; do sh -n "$f"; done
           bash -n scripts/build-debian-rootfs.sh
           bash -n scripts/build-debian-base.sh
           # Retired build/install entry points must not reappear or be referenced.
