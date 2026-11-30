@@ -21,7 +21,13 @@ ttk::style theme use clam
 ttk::style configure TNotebook -background white -borderwidth 0
 ttk::style configure TNotebook.Tab -padding {12 14} -font {{Liberation Sans} 14 bold} -foreground black -background #eeeeee -borderwidth 0
 ttk::style map TNotebook.Tab -background {selected black active #eeeeee} -foreground {selected white}
-wm title . "PocketBook Settings"
+# One shared implementation, three entry points. The renderer utility is
+# independent of the active desktop and does not initialize unrelated tabs.
+set settingsMode [expr {[llength $argv] == 1 && [lindex $argv 0] in {--display-only --board-only} ? [lindex $argv 0] : "legacy"}]
+set displayOnly [expr {$settingsMode eq "--display-only"}]
+set boardOnly [expr {$settingsMode eq "--board-only"}]
+set windowTitle [expr {$displayOnly ? "E Ink display settings" : ($boardOnly ? "PocketBook device settings" : "PocketBook Settings")}]
+wm title . $windowTitle
 wm geometry . [expr {min(720, [winfo screenwidth .])}]x[expr {min(900, [winfo screenheight .]-60)}]
 
 proc section {parent name title {description ""}} {
@@ -622,6 +628,8 @@ set mixedQualified [file isfile /etc/pb626/mixed-waveform-qualified]
 if {!$mixedQualified} {set mixed 0}
 set level 50
 set lightState 0
+set idleTimer ""
+if {!$displayOnly} {
 set governor unknown
 set governors {}
 foreach p [glob -nocomplain /sys/devices/system/cpu/cpufreq/policy*] {
@@ -650,12 +658,13 @@ if {[catch {query idle-policy-status} value] || [llength $value] ni {6 11}} {
     set value {50 0 0 0 0 0}
 }
 idlePolicyLoad $value
+}
 
 frame .header -background white
 canvas .header.icon -width 44 -height 44 -background white -borderwidth 0 -highlightthickness 0
 gear .header.icon
 frame .header.text -background white
-label .header.text.title -text "Settings" -font {{Liberation Sans} 24 bold} -anchor w
+label .header.text.title -text $windowTitle -font {{Liberation Sans} 24 bold} -anchor w
 label .header.text.subtitle -text "PocketBook 626 Plus" -font {{Liberation Sans} 12} -anchor w
 pack .header.text.title .header.text.subtitle -fill x
 pack .header.icon -side left -padx {0 10}
@@ -681,7 +690,10 @@ proc tabWidth {canvas item width} {
     wrapLabels $canvas.body $width
     tabRegion $canvas
 }
-foreach {tab title} {display Display keys Buttons net Network power Power system System} {
+set pages {display Display keys Buttons net Network power Power system System}
+if {$displayOnly} {set pages {display "E Ink"}}
+if {$boardOnly} {set pages {keys Buttons net USB power Power system System}}
+foreach {tab title} $pages {
     set page .tabs.$tab
     frame $page -background white
     canvas $page.canvas -background white -highlightthickness 0 -borderwidth 0 -yscrollcommand [list $page.vscroll set] -yscrollincrement 20
@@ -700,7 +712,9 @@ proc scrollPage {units} {
 }
 bind . <Button-4> {scrollPage -3}
 bind . <Button-5> {scrollPage 3}
+if {!$boardOnly} {
 set p .tabs.display.canvas.body
+if {!$displayOnly} {
 section $p light "Frontlight" "Brightness and power are saved independently."
 toggle $p.switch "Frontlight" lightState lightSwitch
 scale $p.brightness -from 1 -to 100 -orient horizontal -variable level -resolution 1 -length 500 \
@@ -709,6 +723,7 @@ pack $p.brightness -fill x -padx 16 -pady 8
 bind $p.brightness <ButtonPress-1> {scaleTap %W %x %y}
 bind $p.brightness <ButtonRelease-1> {after idle lightApply}
 foreach key {Left Right Up Down Home End} {bind $p.brightness <KeyRelease-$key> {after idle lightApply}}
+}
 section $p rendering "E Ink rendering" "Exact rendering is recommended for reading. Fast modes retain their factory transition limits."
 choose $p gray "Grayscale profile" gray {balanced ui photo legacy mono} {desktopApply display}
 choose $p fast "Fast waveform" fast {du auto a2 du4} {desktopApply display}
@@ -724,6 +739,7 @@ if {$mixedQualified} {
     label $p.mixednote -text "Mixed waveforms: awaiting panel qualification." -anchor w -justify left -wraplength 520
     pack $p.mixednote -fill x -padx 12 -pady 4
 }
+if {!$displayOnly} {
 section $p scaleui "Application scaling"
 choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
 section $p panels "Panels and window controls" "Tap an application tab to switch to it. Hold the tab to close the application."
@@ -734,6 +750,9 @@ choose $p tasksize "Application tab height (px)" taskbarSize {32 40 48 56 64 72}
 section $p appearance "Power-off appearance"
 button $p.offimage -text "Power-off image…" -command shutdownPicker
 pack $p.offimage -fill x -padx 12 -pady 4
+}
+}
+if {!$displayOnly} {
 set p .tabs.keys.canvas.body
 section $p basic "Physical buttons" "Choose short-press defaults or configure individual gestures below."
 choose $p arrows "Left / Right" buttons {arrows pages} {desktopApply keys}
@@ -752,6 +771,7 @@ pack $p.touchStatus -fill x -padx 16 -pady 4
 pack $p.touchCheck -fill x -padx 12 -pady 4
 
 set p .tabs.net.canvas.body
+if {!$boardOnly} {
 section $p wireless "Wireless network" "Turn Wi-Fi on and connect to a saved or new network."
 set networkText "Wireless status not yet checked."
 set wifiEnabled 0
@@ -768,6 +788,7 @@ button $p.on -text "Choose Wi-Fi network" -command wifi
 button $p.cli -text "Wi-Fi terminal" -command {if {[act wifi-on]} {networkStatus; term "Wi-Fi" iwctl}}
 button $p.dns -text "Network and DNS status" -command {term "Network status" sh -c {ip address; ip route; resolvectl status; read -r x}}
 foreach w {on cli dns} {pack $p.$w -fill x -padx 16 -pady 4}
+}
 section $p usbSection "USB connection" "Tethering shares Wi-Fi. MTP shares Books, Documents, Downloads and any mounted memory card."
 set usbMode Console
 set usbText ""
@@ -799,13 +820,22 @@ proc usbStatus {} {
     }
 }
 proc usbApply {} {
+    if {$::boardOnly && $::usbMode eq "Console" && ![catch {exec /usr/bin/systemctl is-active --quiet pb626-usb-tether.service}]} {
+        set ::feedback "Disable USB tethering in desktop network settings first."
+        usbStatus
+        return 0
+    }
     if {![act usb-mode $::usbMode]} {return 0}
     set ::usbText "Switching USB mode…"
     after cancel $::usbRefresh
     set ::usbRefresh [after 1000 usbStatus]
     return 1
 }
-choose $p usb "USB mode" usbMode {Console Tethering MTP} usbApply
+if {$boardOnly} {
+    choose $p usb "USB file transfer" usbMode {Console MTP} usbApply
+} else {
+    choose $p usb "USB mode" usbMode {Console Tethering MTP} usbApply
+}
 label $p.usbstatus -textvariable usbText -anchor w -justify left -wraplength 520
 pack $p.usbstatus -fill x -padx 16 -pady 4
 
@@ -839,12 +869,14 @@ toggle $p.network "Keep awake while a network link is active" idleNetwork {
 } else {
     section $p inactivity "Inactivity" "Managed by the desktop environment."
 }
+if {!$boardOnly} {
 section $p sleepNow "Sleep now" "USB power keeps the reader awake."
 frame $p.manual
 button $p.manual.normal -text "Sleep (s2idle)" -command {act sleep-now s2idle 0}
 button $p.manual.deep -text "Deep sleep" -command {act sleep-now deep 0}
 pack $p.manual.normal $p.manual.deep -side left -expand 1 -fill x -padx 3
 pack $p.manual -fill x -padx 13 -pady 4
+}
 section $p energy "Energy and performance"
 if {$ledMode ne "unavailable"} {
     choose $p led "Power indicator" ledMode {heartbeat on off} {act led $ledMode}
@@ -864,12 +896,21 @@ button $p.batteryRefresh -text "Refresh battery status" -command batterySummary
 pack $p.batteryRefresh -fill x -padx 12 -pady 4
 button $p.battery -text "Battery warning / shutdown…" -command batterySettings
 pack $p.battery -fill x -padx 12 -pady 4
+if {!$boardOnly} {
 section $p shutdownSection "Restart and shut down" "Save open documents before restarting."
 button $p.reboot -text "Restart reader" -command {power reboot}
 button $p.shutdown -text "Shut down" -command {power poweroff}
 pack $p.reboot $p.shutdown -fill x -padx 12 -pady 4
+}
 
 set p .tabs.system.canvas.body
+if {$boardOnly} {
+    section $p scaleui "Application scaling"
+    choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
+    section $p appearance "Power-off appearance"
+    button $p.offimage -text "Power-off image…" -command shutdownPicker
+    pack $p.offimage -fill x -padx 12 -pady 4
+}
 section $p storageSection "Storage"
 set storageText "SD status not yet checked."
 label $p.storageStatus -textvariable storageText -anchor w -justify left -wraplength 520
@@ -908,6 +949,7 @@ pack $p.admin $p.refresh -fill x -padx 12 -pady 4
 section $p diagnostics "System diagnostics" "A read-only snapshot. Refresh when needed."
 text $p.info -height 16 -wrap word -font {{Liberation Mono} 11} -background white -foreground black -state disabled -relief solid -borderwidth 1
 pack $p.info -fill x -padx 16 -pady 5
+}
 label .feedback -textvariable feedback -anchor w -justify left -wraplength 620
 proc closeSettings {} {
     if {$::idleTimer ne "" && ![saveIdlePolicy]} {return}
@@ -947,12 +989,12 @@ proc bindSwipe {w canvas} {
     foreach child [winfo children $w] {bindSwipe $child $canvas}
 }
 foreach page [.tabs tabs] {bindSwipe $page.canvas $page.canvas}
-lightRefresh
+if {!$displayOnly && !$boardOnly} {lightRefresh}
 # No expensive status subprocesses on initial display. Refresh on demand
 # or on first entering the System page.
 set statusLoaded 0
 bind .tabs <<NotebookTabChanged>> {
-    if {[.tabs select] eq ".tabs.net"} {networkStatus; usbStatus}
+    if {[.tabs select] eq ".tabs.net"} {if {!$::boardOnly} {networkStatus}; usbStatus}
     if {[.tabs select] eq ".tabs.power"} {batterySummary}
     if {[.tabs select] eq ".tabs.system" && !$::statusLoaded} {
         set ::statusLoaded 1

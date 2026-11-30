@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/pb626-control-center --board-only

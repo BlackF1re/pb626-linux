@@ -1,0 +1,27 @@
+#!/bin/sh
+# On-demand generic USB sharing contract; no resident process.
+set -eu
+[ "$#" -eq 1 ] || exit 2
+status() {
+    state=$(systemctl show -p ActiveState --value pb626-usb-tether.service) || { echo unknown; return; }
+    case "$state" in
+        active) echo on ;;
+        inactive) echo off ;;
+        activating|deactivating|reloading) echo pending ;;
+        *) echo unknown ;;
+    esac
+}
+case "$1" in
+    status) status ;;
+    on)
+        # MTP and USB sharing are mutually exclusive. Never silently
+        # interrupt an active file-transfer session.
+        mtp=$(systemctl show -p ActiveState --value pb626-usb-mtp.service)
+        [ "$mtp" = inactive ] || exit 1
+        /usr/bin/doas /usr/sbin/pb626-admin usb-tether-on
+        echo pending ;;
+    off)
+        /usr/bin/doas /usr/sbin/pb626-admin usb-tether-off
+        echo pending ;;
+    *) exit 2 ;;
+esac

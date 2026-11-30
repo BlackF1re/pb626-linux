@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=E Ink display settings
+Name[ru]=Настройки экрана E Ink
+Exec=pb626-display-settings
+TryExec=pb626-display-settings
+Icon=/usr/share/pixmaps/pb626-settings.xpm
+Categories=Settings;HardwareSettings;

@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Settings
+NotShowIn=Kaarne;
 Exec=pb626-control-center
 Icon=/usr/share/pixmaps/pb626-settings.xpm
 Categories=Settings;Utility;

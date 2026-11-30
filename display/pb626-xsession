@@ -87,7 +87,17 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     titlebar=no
     show_tabs=no
     export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
-    export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
+    # Keep the old complete settings UI for older builds. The dedicated
+    # display utility is a normal desktop application, not a shell plugin.
+    features=$(kaarne --features 2>/dev/null || :)
+    if printf '%s\n' "$features" | grep -Fxq display-settings-v1 &&
+       printf '%s\n' "$features" | grep -Fxq network-settings-v1; then
+        export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-device-settings
+        export KAARNE_NETWORK_COMMAND=/usr/libexec/pb626/network-chooser
+        export KAARNE_TETHER_COMMAND=/usr/libexec/pb626/tether-provider
+    else
+        export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
+    fi
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
     if [ "${PB626_SESSION_IDLE:-0}" = 1 ]; then unset KAARNE_EXTERNAL_IDLE; else export KAARNE_EXTERNAL_IDLE=1; fi
 else

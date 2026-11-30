@@ -33,6 +33,18 @@ if {[catch {source display/pb626-debian-settings; update} msg]} {
     puts stderr $::errorInfo
     exit 1
 }
+if {$::displayOnly} {
+    if {[.tabs tabs] ne ".tabs.display" || [winfo exists .tabs.display.canvas.body.brightness] ||
+        ![winfo exists .tabs.display.canvas.body.gray] || $::gray ne "photo"} {error "Renderer-only settings separation failed"}
+    desktopApply display
+    if {[lindex $::lastSave 0] ne "desktop-display"} {error "Renderer setting not saved"}
+    puts "Renderer-only settings OK"; destroy .; exit 0
+}
+if {$::boardOnly} {
+    if {[llength [.tabs tabs]] != 4 || [winfo exists .tabs.display] ||
+        [winfo exists .tabs.net.canvas.body.radio] || [winfo exists .tabs.power.canvas.body.manual]} {error "Duplicate board controls"}
+    puts "Board-only settings OK"; destroy .; exit 0
+}
 if {[llength [.tabs tabs]] != 5 || $::level != 37 || $::buttons ne "pages" || $::gray ne "photo"} {
     puts stderr "Settings UI state mismatch"
     exit 1
