@@ -80,7 +80,6 @@ sudo install -m 755 "$built/wm-install/usr/bin/matchbox-window-manager" \
   "$built/keyboard-install/usr/bin/matchbox-keyboard" \
   "$built/panel-install/usr/bin/matchbox-panel" \
   "$built/panel-install/usr/bin/mb-applet-battery" "$pkg/usr/libexec/pb626/bin/"
-sudo ln -s /usr/libexec/pb626/bin/matchbox-keyboard "$pkg/usr/bin/matchbox-keyboard"
 # Keep the exact patched client binaries in a private PATH; Debian owns its
 # normal Matchbox packages, data, libraries and unaffected applets.
 sudo cp -a boot/debian/rootfs/usr/. "$pkg/usr/"
@@ -115,6 +114,8 @@ sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps
 # Debian /bin/sh is dash; the existing X11 session uses wait -n.
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-xsession | sudo tee "$pkg/usr/bin/pb626-xsession" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-xsession"
+sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-matchbox-session | sudo tee "$pkg/usr/bin/pb626-matchbox-session" >/dev/null
+sudo chmod 755 "$pkg/usr/bin/pb626-matchbox-session"
 sudo install -D -m 644 display/xorg-debian.conf "$pkg/etc/pb626/xorg.conf"
 sudo install -D -m 644 display/matchbox/keyboard.desktop "$pkg/etc/pb626/keyboard.desktop"
 sudo install -D -m 644 display/matchbox/Xresources "$pkg/etc/X11/pb626.Xresources"
@@ -133,41 +134,59 @@ sudo install -m 644 display/native/*.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/matchbox/htop.desktop "$pkg/usr/share/applications/pb626-monitor.desktop"
 sudo tic -x -o "$pkg/etc/terminfo" display/matchbox/pb626-mono.terminfo
 
+# Optional packages use the same build revision but are not dependencies
+# of the hardware runtime. The stock image explicitly installs its profile.
+profile="$work/profile"
+ui="$work/renderer-ui"
+legacy_ui="$work/legacy-ui"
+move_payload() {
+    local target=$1 path
+    shift
+    for path in "$@"; do
+        sudo install -d "$target/$(dirname "$path")"
+        sudo mv "$pkg/$path" "$target/$path"
+    done
+}
+move_payload "$profile" \
+    usr/bin/pb626-matchbox-session usr/bin/pb626-taskbar usr/libexec/pb626/bin \
+    usr/libexec/pb626/desktop-keyboard etc/pb626/keyboard.desktop etc/X11/pb626.Xresources \
+    usr/share/pb626/matchbox-keyboard usr/share/themes/PB626 \
+    usr/share/themes/PB626-32 usr/share/themes/PB626-48 usr/share/themes/PB626-56 usr/share/themes/PB626-64 \
+    usr/share/applications/pb626-calculator.desktop usr/share/applications/pb626-editor.desktop \
+    usr/share/applications/pb626-files.desktop usr/share/applications/pb626-monitor.desktop
+move_payload "$ui" usr/bin/pb626-display-settings usr/share/pb626/settings-ui.tcl \
+    usr/share/pixmaps/pb626-settings.xpm usr/share/applications/pb626-display-settings.desktop
+move_payload "$legacy_ui" usr/bin/pb626-control-center usr/bin/pb626-open-document usr/bin/pb626-shutdown-picker \
+    usr/share/applications/pb626-control-center.desktop usr/share/applications/pb626-documents.desktop \
+    usr/share/applications/pb626-wifi.desktop
+
 # dpkg owns all project executables and units; hardware-specific config
 # is applied as local administrator policy below, not by overwriting
 # package-owned executables. The .deb is also emitted for local upgrades.
 sudo install -d "$pkg/DEBIAN"
-version="0.1+$(git rev-parse --short=12 HEAD)"
+version="0.2+$(git rev-parse --short=12 HEAD)"
 sudo tee "$pkg/DEBIAN/control" >/dev/null <<CONTROL
 Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, matchbox-window-manager, matchbox-desktop, matchbox-keyboard, matchbox-panel, matchbox-common, libmatchbox1, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, tk, python3-tk, python3-pil.imagetk, mupdf, xterm, htop, mc, nedit, x11-apps, iwd, iwgtk, rfkill, xidle, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
-Description: PocketBook 626 native E Ink desktop and hardware integration
- Includes the scanout worker, X11 bridge, patched Matchbox clients and
- board-specific systemd services. Uses the paired PB626 kernel and DTB.
+Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, iwd, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
+Description: PocketBook 626 hardware runtime and X11 scanout
+ Includes the scanout worker, X11 bridge and board-specific systemd services.
+ Uses the paired PB626 kernel and DTB; does not require a desktop environment.
 CONTROL
-# Divert just the distribution executable; retain package data and upgrades.
-sudo tee "$pkg/DEBIAN/preinst" >/dev/null <<'PREINST'
-#!/bin/sh
-set -e
-case "$1" in install|upgrade)
-    dpkg-divert --package pb626-runtime --add --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
-    ;;
-esac
-PREINST
-sudo tee "$pkg/DEBIAN/postrm" >/dev/null <<'POSTRM'
-#!/bin/sh
-set -e
-case "$1" in remove|purge|abort-install)
-    dpkg-divert --package pb626-runtime --remove --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
-    ;;
-esac
-POSTRM
 sudo tee "$pkg/DEBIAN/postinst" >/dev/null <<'POSTINST'
 #!/bin/sh
 set -e
+# Upgrade from the monolithic package: restore Debian's stock keyboard.
+# The optional Matchbox profile uses only its private PATH.
+if [ "$1" = configure ] &&
+   [ "$(dpkg-divert --listpackage /usr/bin/matchbox-keyboard)" = pb626-runtime ]; then
+    if [ "$(readlink /usr/bin/matchbox-keyboard || :)" = /usr/libexec/pb626/bin/matchbox-keyboard ]; then
+        rm /usr/bin/matchbox-keyboard
+    fi
+    dpkg-divert --package pb626-runtime --remove --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
+fi
 if [ "$1" = configure ] && id reader >/dev/null 2>&1; then
     home=/home/reader
     config=$home/.config
@@ -178,7 +197,7 @@ if [ "$1" = configure ] && id reader >/dev/null 2>&1; then
     fi
 fi
 POSTINST
-sudo chmod 755 "$pkg/DEBIAN/preinst" "$pkg/DEBIAN/postrm" "$pkg/DEBIAN/postinst"
+sudo chmod 755 "$pkg/DEBIAN/postinst"
 (cd "$pkg" && sudo find etc -type f -printf '/%p\n' | LC_ALL=C sort) | sudo tee "$pkg/DEBIAN/conffiles" >/dev/null
 sudo install -d "$pkg/usr/share/doc/pb626-runtime"
 sudo install -m 644 LICENSE "$pkg/usr/share/doc/pb626-runtime/copyright"
@@ -188,9 +207,35 @@ sudo install -m 644 LICENSE "$pkg/usr/share/doc/pb626-runtime/copyright"
     sudo tee "$pkg/DEBIAN/md5sums" >/dev/null
 test -s "$pkg/DEBIAN/md5sums"
 sudo dpkg-deb --root-owner-group --build "$pkg" "$work/pb626-runtime.deb"
-sudo install -m 644 "$work/pb626-runtime.deb" "$root/tmp/pb626-runtime.deb"
-in_root dpkg -i /tmp/pb626-runtime.deb
-sudo rm "$root/tmp/pb626-runtime.deb"
+build_optional() {
+    local staging=$1 name=$2 depends=$3 description=$4
+    sudo install -d "$staging/DEBIAN" "$staging/usr/share/doc/$name"
+    sudo install -m 644 LICENSE "$staging/usr/share/doc/$name/copyright"
+    sudo tee "$staging/DEBIAN/control" >/dev/null <<CONTROL
+Package: $name
+Version: $version
+Architecture: armhf
+Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
+Depends: $depends
+Replaces: pb626-runtime (<< 0.2)
+Description: $description
+CONTROL
+    if [ -d "$staging/etc" ]; then
+        (cd "$staging" && sudo find etc -type f -printf '/%p\n' | LC_ALL=C sort) | sudo tee "$staging/DEBIAN/conffiles" >/dev/null
+    fi
+    (cd "$staging" && sudo find usr -type f -print0 | LC_ALL=C sort -z | sudo xargs -0 -r md5sum) |
+        sudo tee "$staging/DEBIAN/md5sums" >/dev/null
+    sudo dpkg-deb --root-owner-group --build "$staging" "$work/$name.deb"
+}
+build_optional "$ui" pb626-display-settings "pb626-runtime (= $version), tk" "PocketBook E Ink renderer settings"
+build_optional "$legacy_ui" pb626-legacy-settings "pb626-display-settings (= $version), python3-tk, python3-pil.imagetk, mupdf, xterm, mc, iwgtk" "PocketBook transitional settings and device tools"
+build_optional "$profile" pb626-matchbox "pb626-runtime (= $version), pb626-legacy-settings (= $version), matchbox-window-manager, matchbox-desktop, matchbox-keyboard, matchbox-panel, matchbox-common, libmatchbox1, htop, nedit, x11-apps, xidle" "Optional PocketBook Matchbox desktop profile"
+packages=(pb626-runtime pb626-display-settings pb626-legacy-settings pb626-matchbox)
+for name in "${packages[@]}"; do
+    sudo install -m 644 "$work/$name.deb" "$root/tmp/$name.deb"
+done
+in_root dpkg -i /tmp/pb626-runtime.deb /tmp/pb626-display-settings.deb /tmp/pb626-legacy-settings.deb /tmp/pb626-matchbox.deb
+for name in "${packages[@]}"; do sudo rm "$root/tmp/$name.deb"; done
 
 # Merge /usr correctly: don't extract a lib/ directory over Debian's
 # /lib symlink. Modules are kept paired with this raw boot image.
@@ -264,7 +309,9 @@ test "$(sudo stat -c '%a:%u:%g' "$root/usr/bin/doas")" = 4755:0:0
 # metadata rather than accidentally resolving host paths.
 in_root /bin/bash -euo pipefail -c '
   test "$(dpkg --print-architecture)" = armhf
-  dpkg -s pb626-runtime | grep -qx "Status: install ok installed"
+  for package in pb626-runtime pb626-display-settings pb626-legacy-settings pb626-matchbox; do
+    dpkg -s "$package" | grep -qx "Status: install ok installed"
+  done
   audit=$(dpkg --audit)
   test -z "$audit" || { printf "%s\n" "$audit" >&2; exit 1; }
   test -s /var/lib/dpkg/info/pb626-runtime.md5sums
@@ -310,7 +357,10 @@ in_root /bin/bash -euo pipefail -c '
   test -x /usr/sbin/dnsmasq
   /usr/sbin/dnsmasq --test --conf-file=/dev/null --bind-interfaces --interface=pb626usb0 --except-interface=lo --listen-address=192.168.77.1 --dhcp-range=192.168.77.10,192.168.77.50,255.255.255.0,1h --dhcp-authoritative --no-resolv --server=127.0.0.53 --no-hosts --leasefile-ro --pid-file=
   command -v hwclock
-  test "$(readlink /usr/bin/matchbox-keyboard)" = /usr/libexec/pb626/bin/matchbox-keyboard
+  test -x /usr/libexec/pb626/bin/matchbox-keyboard
+  test -z "$(dpkg-divert --listpackage /usr/bin/matchbox-keyboard)"
+  test "$(dpkg-query -S /usr/bin/pb626-display-settings | cut -d: -f1)" = pb626-display-settings
+  test "$(dpkg-query -S /usr/bin/pb626-matchbox-session | cut -d: -f1)" = pb626-matchbox
   sh -n /usr/libexec/pb626-usb-tether
   sh -n /usr/libexec/pb626-usb-mtp
   test -x /usr/bin/umtprd
@@ -359,7 +409,7 @@ done
 test "$(ctl is-enabled tmp.mount || :)" = masked
 test ! -e "$root/usr/bin/qemu-arm-static"
 sudo install -m 644 tests/check-control-center.tcl "$root/tmp/pb626-check-tk.tcl"
-in_root tclsh /tmp/pb626-check-tk.tcl /usr/bin/pb626-control-center /usr/bin/pb626-open-document
+in_root tclsh /tmp/pb626-check-tk.tcl /usr/bin/pb626-control-center /usr/bin/pb626-open-document /usr/bin/pb626-display-settings /usr/share/pb626/settings-ui.tcl
 sudo rm "$root/tmp/pb626-check-tk.tcl"
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
@@ -368,7 +418,9 @@ mkdir -p "$out"
 in_root dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > "$out/DEBIAN-PACKAGES.txt"
 sudo tar --numeric-owner -C "$root" -czf "$out/pb626-native-rootfs.tar.gz" .
 bash "$repo/scripts/build-direct-image.sh" "$root" "$out"
-sudo install -m 644 "$work/pb626-runtime.deb" "$out/pb626-runtime_armhf.deb"
+for name in "${packages[@]}"; do
+    sudo install -m 644 "$work/$name.deb" "$out/${name}_armhf.deb"
+done
 cp "$kernel/pb626-megi-zImage" "$out/pb626-native-zImage"
 cp "$kernel/"{pb626-elan-emmc-native.dtb,KERNELRELEASE,KERNEL-SOURCE.txt,pb626-megi.config} "$out/"
 /usr/bin/python3 boot/debian/charge-initramfs.py "$built/pb626-charge-init" "$built/pb626-charge-epd" \

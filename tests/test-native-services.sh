@@ -66,7 +66,7 @@ grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # the client and consequently terminate the xinit-managed session.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
-grep -Fq 'PB626_DESKTOP' display/pb626-xsession
+grep -Fq 'PB626_DESKTOP' display/pb626-matchbox-session
 grep -Fq 'PB626_SESSION_EXEC' display/pb626-xsession
 # Exercise the alternative session path without starting X or touching devices.
 tmp_session=$(mktemp -d)
@@ -82,26 +82,26 @@ if PATH="$tmp_session:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 \
     sh display/pb626-xsession; then
     echo "Unexpected session outside allowed directories" >&2; exit 1
 fi
-grep -Eq '^[[:space:]]*supervise_client matchbox-desktop --mode desktop &$' display/pb626-xsession
+grep -Eq '^[[:space:]]*supervise_client matchbox-desktop --mode desktop &$' display/pb626-matchbox-session
 # A broken X client must not terminate the X session; only X server loss or the legacy local renderer is fatal.
-grep -Fxq 'export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-xsession
-grep -Fxq 'supervise_client matchbox-keyboard --daemon &' display/pb626-xsession
-grep -Fxq 'wm_theme=PB626' display/pb626-xsession
-grep -Fxq '        titlebar=no' display/pb626-xsession
-grep -Fxq 'supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &' display/pb626-xsession
-grep -Fxq 'if [ -n "$screen" ]; then' display/pb626-xsession
-grep -Fxq '    xprop -root -spy _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 &' display/pb626-xsession
-grep -Fxq '    wait "$watcher" || :' display/pb626-xsession
-if grep -Fq 'while xset q' display/pb626-xsession; then
+grep -Fxq 'export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-matchbox-session
+grep -Fxq 'supervise_client matchbox-keyboard --daemon &' display/pb626-matchbox-session
+grep -Fxq 'wm_theme=PB626' display/pb626-matchbox-session
+grep -Fxq '        titlebar=no' display/pb626-matchbox-session
+grep -Fxq 'supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &' display/pb626-matchbox-session
+grep -Fxq 'if [ -n "$screen" ]; then' display/pb626-matchbox-session
+grep -Fxq '    xprop -root -spy _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 &' display/pb626-matchbox-session
+grep -Fxq '    wait "$watcher" || :' display/pb626-matchbox-session
+if grep -Fq 'while xset q' display/pb626-matchbox-session; then
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
-if grep -q '^wait -n ' display/pb626-xsession; then
+if grep -q '^wait -n ' display/pb626-matchbox-session; then
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
-grep -Fq 'while :; do' display/pb626-xsession
-if grep -Fq 'restart budget exhausted' display/pb626-xsession; then
+grep -Fq 'while :; do' display/pb626-matchbox-session
+if grep -Fq 'restart budget exhausted' display/pb626-matchbox-session; then
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
@@ -139,4 +139,9 @@ done
 grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.service' scripts/build-debian-rootfs.sh
 grep -Fq 'for unit in iwd.service ssh.socket nftables.service' scripts/build-debian-rootfs.sh
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
+grep -Fq 'build_optional "$profile" pb626-matchbox' scripts/build-debian-rootfs.sh
+grep -Fq 'build_optional "$ui" pb626-display-settings' scripts/build-debian-rootfs.sh
+if sed -n '/^Package: pb626-runtime$/,/^CONTROL$/p' scripts/build-debian-rootfs.sh | grep -Eq '^Depends:.*matchbox'; then
+    echo "Hardware runtime must not depend on Matchbox" >&2; exit 1
+fi
 echo "Native service contracts passed"

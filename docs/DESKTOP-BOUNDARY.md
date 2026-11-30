@@ -12,6 +12,16 @@ It edits renderer preferences through the validated admin command.
 Changes still require a session restart. No Kaarne or new daemon required.
 The legacy control center links to it instead of duplicating renderer controls.
 
-Remaining migration: split Matchbox packages from hardware runtime; remove
+The stock rootfs now explicitly installs four independently owned packages:
+- pb626-runtime: hardware, X11 scanout, services and generic session dispatcher.
+- pb626-display-settings: renderer GUI and shared on-demand Tk controls.
+- pb626-legacy-settings: transitional device settings and tools.
+- pb626-matchbox: optional patched clients, session and themes.
+The runtime has no Matchbox package dependencies. Select a replacement session
+before removing the default profile. Patched Matchbox clients use a private PATH;
+the upgrade postinst restores the former keyboard diversion. Fresh and upgrade
+images require device qualification before release.
+
+Remaining migration: remove
 Matchbox-specific input actions from renderer; migrate universal settings
 into desktop UIs backed by standard interfaces; qualify sleep on hardware.

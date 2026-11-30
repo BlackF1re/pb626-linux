@@ -1,0 +1,143 @@
+#!/bin/sh
+set -eu
+# Native Debian ships patched clients in a package-owned private directory.
+if [ -d /usr/libexec/pb626/bin ]; then
+    export PATH="/usr/libexec/pb626/bin:$PATH"
+fi
+# GTK4 software rendering on the unaccelerated Xorg session.
+export GSK_RENDERER=cairo
+# The private keyboard uses the PB626-owned flat XML layout.
+export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml
+if [ -z "${DISPLAY:-}" ]; then
+    echo 'PB626: DISPLAY is unset; launch this session through pb626-desktop/xinit.' >&2
+    exit 1
+fi
+if ! xset q >/dev/null 2>&1; then
+    echo "PB626: cannot connect to X server '$DISPLAY'; check Xorg and XAUTHORITY." >&2
+    exit 1
+fi
+xset s off
+xset -dpms 2>/dev/null || :
+xsetroot -solid white
+# Publish defaults to the X server, not just this process's environment.
+# xinit brings xrdb as a dependency. -nocpp avoids requiring a compiler.
+export NO_COLOR=1 CLICOLOR=0
+if ! xrdb -nocpp -merge /etc/X11/pb626.Xresources; then
+    echo 'PB626: xrdb failed; using session resource file' >&2
+    export XENVIRONMENT=/etc/X11/pb626.Xresources
+fi
+if [ -f /etc/debian_version ]; then
+    case ${PB626_UI_DPI:-auto} in
+        96|120|144|168|192|216)
+            printf 'Xft.dpi: %s\n' "$PB626_UI_DPI" | xrdb -nocpp -merge || :
+            ;;
+    esac
+fi
+# Supervise every X client independently. Client failures must not terminate
+# xinit; only loss of X itself (or a manually launched renderer) ends the
+# session and lets the outer desktop service recover it.
+supervise_client() (
+    child=
+    trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; fi; exit 0' HUP INT TERM
+    failures=0
+    while :; do
+        started=$(date +%s)
+        "$@" &
+        child=$!
+        wait "$child" || :
+        child=
+        ended=$(date +%s)
+        if [ "$((ended - started))" -ge 60 ]; then
+            failures=0
+        else
+            failures=$((failures + 1))
+        fi
+        delay=2
+        if [ "$failures" -ge 3 ]; then
+            # Avoid a tight crash loop, but keep trying indefinitely.
+            delay=30
+            failures=0
+        fi
+        echo "PB626: $1 exited; retrying in ${delay}s" >&2
+        sleep "$delay"
+    done
+)
+panel_size=48
+wm_theme=PB626
+titlebar=yes
+show_tabs=no
+if [ -f /etc/debian_version ]; then
+    case ${PB626_PANEL_SIZE:-48} in
+        32|40|48|56|64|72) panel_size=${PB626_PANEL_SIZE:-48} ;;
+    esac
+    case ${PB626_TITLEBAR_SIZE:-40} in
+        32|48|56|64)
+            if [ -r "/usr/share/themes/PB626-$PB626_TITLEBAR_SIZE/matchbox/theme.xml" ]; then
+                wm_theme=PB626-$PB626_TITLEBAR_SIZE
+            fi
+            ;;
+    esac
+    if [ "${PB626_TASKBAR:-0}" = 1 ] && command -v pb626-taskbar >/dev/null; then
+        show_tabs=yes
+        titlebar=no
+    fi
+fi
+desktop_choice=${PB626_DESKTOP:-matchbox}
+if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
+    titlebar=no
+    show_tabs=no
+    export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
+    export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
+else
+    desktop_choice=matchbox
+fi
+supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &
+wm=$!
+panel=
+if [ "$desktop_choice" = matchbox ] && command -v matchbox-panel >/dev/null; then
+    supervise_client matchbox-panel --orientation south --size "$panel_size" --bgcolor white --no-session \
+        --default-apps 'mb-applet-menu-launcher,mb-applet-launcher --desktop /etc/pb626/keyboard.desktop,mb-applet-battery,mb-applet-clock' &
+    panel=$!
+fi
+taskbar=
+if [ "$show_tabs" = yes ]; then
+    supervise_client pb626-taskbar &
+    taskbar=$!
+fi
+supervise_client matchbox-keyboard --daemon &
+keyboard=$!
+screen=
+if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then
+    pb626-x11-epd "$1" "$2" &
+    screen=$!
+fi
+if [ "$desktop_choice" = kaarne ]; then
+    if [ -x /usr/libexec/kaarne/desktop ]; then
+        XDG_CURRENT_DESKTOP=Kaarne /usr/libexec/kaarne/desktop autostart &
+    fi
+    supervise_client kaarne &
+else
+    supervise_client matchbox-desktop --mode desktop &
+fi
+desktop=$!
+watcher=
+trap 'kill "$wm" "$keyboard" "$desktop" ${panel:+"$panel"} ${taskbar:+"$taskbar"} ${screen:+"$screen"} ${watcher:+"$watcher"} 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT TERM
+if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then
+    : > "${PB626_EPD_SESSION_STARTED:?}"
+fi
+if [ -n "$screen" ]; then
+    # A manually launched local renderer is session-critical.
+    wait "$screen"
+else
+    # Debian's renderer is supervised by pb626-desktop.service. Keep the X
+    # session alive independently of all clients; only loss of X itself ends it.
+    # xprop keeps an X connection open and blocks for root property events.
+    # X server disconnect terminates it; no recurring process or timer.
+    xprop -root -spy _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 &
+    watcher=$!
+    wait "$watcher" || :
+    watcher=
+    echo 'PB626: X server connection lost; ending session for systemd recovery.' >&2
+    exit 1
+fi

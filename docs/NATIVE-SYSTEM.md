@@ -1,8 +1,9 @@
 # Native Debian system
 
 Debian 13 trixie armhf minbase, systemd 257/udev/D-Bus, cgroup v2.
-APT/dpkg own packages; pb626-runtime owns board helpers, renderer,
-settings and patched Matchbox clients. Native USB ACM requires login.
+APT/dpkg own packages; pb626-runtime owns board helpers and renderer.
+The default image explicitly installs optional pb626-matchbox,
+pb626-display-settings and pb626-legacy-settings packages. See [desktop boundary](DESKTOP-BOUNDARY.md). Native USB ACM requires login.
 The graphical session runs as unprivileged reader; narrow doas helper
 controls board state. No stock firmware binaries are distributed.
 
