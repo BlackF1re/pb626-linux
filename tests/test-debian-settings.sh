@@ -216,8 +216,9 @@ done
 test "$(admin power-key-status)" = lock
 admin power-key ignore
 test "$(admin power-key-status)" = ignore
-if admin power-key suspend; then exit 1; fi
-if admin suspend-idle; then exit 1; fi
+# Suspend no longer requires a qualification marker.
+admin power-key suspend
+test "$(admin power-key-status)" = suspend
 admin power-key lock
 admin led heartbeat
 admin light-on

@@ -695,6 +695,9 @@ wifi-on)
 usb-tether-on|usb-tether-off)
     [ "$#" -eq 1 ] || exit 2
     if [ "$1" = usb-tether-on ]; then
+        # Enforce the mutual exclusion at the privileged boundary too.
+        mode=$(systemctl show -p ActiveState --value pb626-usb-mtp.service) || exit 1
+        [ "$mode" = inactive ] || { echo "Disable USB file transfer before enabling tethering." >&2; exit 1; }
         exec systemctl --no-block start pb626-usb-tether.service
     else
         exec systemctl --no-block stop pb626-usb-tether.service

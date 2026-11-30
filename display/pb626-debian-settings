@@ -813,7 +813,8 @@ proc usbStatus {} {
             failed {lappend failed $label}
         }
     }
-    set ::usbMode $mode
+    # A board-only picker controls MTP, not the sharing mode.
+    set ::usbMode [expr {$::boardOnly && $mode eq "Tethering" ? "Console" : $mode}]
     set ::usbText "Connected mode: $mode"
     if {$mode eq "Console" && [llength $failed]} {
         set ::usbText "Could not start [join $failed { or }]. USB console is available."
