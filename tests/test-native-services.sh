@@ -68,7 +68,7 @@ grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
 grep -Eq '^[[:space:]]*supervise_client matchbox-desktop --mode desktop &$' display/pb626-xsession
 # A broken X client must not terminate the X session.
-grep -Fxq 'export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-xsession
+grep -Eq '^[[:space:]]*export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml$' display/pb626-xsession
 grep -Eq '^[[:space:]]*supervise_client matchbox-keyboard --daemon &$' display/pb626-xsession
 grep -Fxq 'wm_theme=PB626' display/pb626-xsession
 grep -Fxq '        titlebar=no' display/pb626-xsession
@@ -138,3 +138,11 @@ test ! -e display/pb626-sleep.h
 # Power button gestures belong to the DE; renderer validates physical taps only.
 if grep -Eq 'read_power_policy|power_gesture\(|POWER_(LOCK|S2IDLE|DEEP|OFF|LIGHT)' display/pb626-x11-epd.c; then exit 1; fi
 grep -Fq 'power_action_args("session-event", "power-tap"' display/pb626-x11-epd.c
+
+# The hardware package must not require a specific DE or the settings GUI.
+deps=$(sed -n '/^Depends: libc6,/p' scripts/build-debian-rootfs.sh)
+test -n "$deps"
+if printf '%s\n' "$deps" | grep -Eq 'matchbox|iwgtk|xidle|, tk,'; then exit 1; fi
+grep -Fq 'build_addon "$settings_pkg" pb626-settings' scripts/build-debian-rootfs.sh
+grep -Fq 'build_addon "$matchbox_pkg" pb626-matchbox' scripts/build-debian-rootfs.sh
+test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop

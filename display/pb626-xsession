@@ -7,7 +7,9 @@ fi
 # GTK4 software rendering on the unaccelerated Xorg session.
 export GSK_RENDERER=cairo
 # The private keyboard uses the PB626-owned flat XML layout.
-export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml
+if [ -r /usr/share/pb626/matchbox-keyboard/keyboard-us.xml ]; then
+    export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml
+fi
 if [ -z "${DISPLAY:-}" ]; then
     echo 'PB626: DISPLAY is unset; launch this session through pb626-desktop/xinit.' >&2
     exit 1
@@ -84,7 +86,9 @@ if [ -f /etc/debian_version ]; then
 fi
 desktop_choice=${PB626_DESKTOP:-matchbox}
 if [ "$desktop_choice" = kaarne ] && command -v kaarne-session >/dev/null; then
-    export KAARNE_WM=/usr/libexec/pb626/kaarne-wm
+    if [ -z "${KAARNE_WM:-}" ] && [ -x /usr/libexec/pb626/kaarne-wm ]; then
+        export KAARNE_WM=/usr/libexec/pb626/kaarne-wm
+    fi
     show_tabs=no
     export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
     # Only hardware settings remain in the board applications.
@@ -123,7 +127,10 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne-session >/dev/null; then
     else
         unset KAARNE_POWER_KEY_CONTROL
     fi
-    export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
+    if [ -x /usr/libexec/pb626/desktop-keyboard ]; then
+        export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
+    fi
+    if [ ! -x /usr/bin/pb626-device-settings ]; then unset KAARNE_SETTINGS_COMMAND; fi
     unset KAARNE_EXTERNAL_IDLE
 else
     desktop_choice=matchbox
