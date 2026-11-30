@@ -15,7 +15,7 @@ diff --git a/drivers/input/touchscreen/ektf2227.c b/drivers/input/touchscreen/ek
 new file mode 100644
 --- /dev/null
 +++ b/drivers/input/touchscreen/ektf2227.c
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,340 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* ELAN eKTF2227, the eight-byte protocol used by PocketBook Touch Lux 3. */
 +#include <linux/delay.h>
@@ -25,6 +25,7 @@ new file mode 100644
 +#include <linux/input/mt.h>
 +#include <linux/interrupt.h>
 +#include <linux/module.h>
++#include <linux/mutex.h>
 +#include <linux/pm.h>
 +#include <linux/slab.h>
 +#include <linux/regulator/consumer.h>
@@ -37,6 +38,8 @@ new file mode 100644
 +	struct gpio_desc *reset;
 +	struct regulator *vcc;
 +	bool powered, irq_enabled;
++	bool wanted, suspended;
++	struct mutex lock;
 +	int x, y;
 +};
 +
@@ -166,6 +169,8 @@ new file mode 100644
 +	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
 +	if (!ts)
 +		return -ENOMEM;
++	mutex_init(&ts->lock);
++	ts->wanted = true;
 +	mode = devm_gpiod_get_array(dev, "mode", GPIOD_OUT_LOW);
 +	if (IS_ERR(mode))
 +		return dev_err_probe(dev, PTR_ERR(mode), "could not select the touch power path\n");
@@ -227,10 +232,8 @@ new file mode 100644
 +	return ret;
 +}
 +
-+static int ektf2227_suspend(struct device *dev)
++static int ektf2227_stop(struct i2c_client *client, struct ektf2227 *ts)
 +{
-+	struct i2c_client *client = to_i2c_client(dev);
-+	struct ektf2227 *ts = i2c_get_clientdata(client);
 +	int slot, ret;
 +
 +	if (ts->irq_enabled) {
@@ -254,11 +257,81 @@ new file mode 100644
 +	return 0;
 +}
 +
++/* Keep the evdev node registered; never unbind the I2C device. Serialize
++ * the user preference with system suspend/resume. The IRQ thread does not
++ * take this lock, so disable_irq() can safely drain it. */
++static ssize_t touch_enabled_show(struct device *dev,
++				  struct device_attribute *attr, char *buf)
++{
++	struct ektf2227 *ts = dev_get_drvdata(dev);
++	bool enabled;
++
++	mutex_lock(&ts->lock);
++	enabled = ts->wanted && ts->powered && ts->irq_enabled;
++	mutex_unlock(&ts->lock);
++	return sysfs_emit(buf, "%u\n", enabled);
++}
++
++static ssize_t touch_enabled_store(struct device *dev,
++				   struct device_attribute *attr,
++				   const char *buf, size_t count)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct ektf2227 *ts = i2c_get_clientdata(client);
++	bool enable;
++	int ret;
++
++	ret = kstrtobool(buf, &enable);
++	if (ret)
++		return ret;
++	mutex_lock(&ts->lock);
++	if (ts->suspended) {
++		ret = -EBUSY;
++	} else if (enable) {
++		ret = ts->powered && ts->irq_enabled ? 0 : ektf2227_recover(client, ts);
++		if (!ret)
++			ts->wanted = true;
++	} else {
++		ret = ektf2227_stop(client, ts);
++		if (!ret)
++			ts->wanted = false;
++	}
++	mutex_unlock(&ts->lock);
++	return ret ? ret : count;
++}
++static DEVICE_ATTR_RW(touch_enabled);
++static struct attribute *ektf2227_attrs[] = {
++	&dev_attr_touch_enabled.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(ektf2227);
++
++static int ektf2227_suspend(struct device *dev)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct ektf2227 *ts = i2c_get_clientdata(client);
++	int ret;
++
++	mutex_lock(&ts->lock);
++	ret = ektf2227_stop(client, ts);
++	if (!ret)
++		ts->suspended = true;
++	mutex_unlock(&ts->lock);
++	return ret;
++}
++
 +static int ektf2227_resume(struct device *dev)
 +{
 +	struct i2c_client *client = to_i2c_client(dev);
++	struct ektf2227 *ts = i2c_get_clientdata(client);
++	int ret = 0;
 +
-+	return ektf2227_recover(client, i2c_get_clientdata(client));
++	mutex_lock(&ts->lock);
++	if (ts->wanted)
++		ret = ektf2227_recover(client, ts);
++	ts->suspended = false;
++	mutex_unlock(&ts->lock);
++	return ret;
 +}
 +
 +static DEFINE_SIMPLE_DEV_PM_OPS(ektf2227_pm_ops, ektf2227_suspend,
@@ -276,6 +349,7 @@ new file mode 100644
 +		.name = "ektf2227",
 +		.of_match_table = ektf2227_match,
 +		.pm = pm_sleep_ptr(&ektf2227_pm_ops),
++		.dev_groups = ektf2227_groups,
 +	},
 +};
 +module_i2c_driver(ektf2227_driver);

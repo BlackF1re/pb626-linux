@@ -156,3 +156,11 @@ grep -Fxq 'sleep_mode=2' display/reader-desktop.conf
 grep -Fxq 'XTerm*faceSize: 16' display/reader.Xresources
 sh -n display/pb626-connectivity
 grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/buttons.conf"' scripts/build-debian-rootfs.sh
+
+# Touch power: keep the evdev node while cutting the regulator.
+grep -Fq 'static DEVICE_ATTR_RW(touch_enabled);' patches/ektf2227-pocketbook-touch.patch
+grep -Fq 'if (ts->wanted)' patches/ektf2227-pocketbook-touch.patch
+grep -Fq 'regulator_disable(ts->vcc)' patches/ektf2227-pocketbook-touch.patch
+grep -Fq '/sys/bus/i2c/drivers/ektf2227/*/touch_enabled' boot/debian/pb626-device-ctl
+grep -Fq 'KAARNE_TOUCH_POWER_STATE=' display/pb626-kaarne-session
+sh -n boot/debian/pb626-device-ctl display/pb626-desktop-platform display/pb626-kaarne-session

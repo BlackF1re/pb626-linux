@@ -223,7 +223,31 @@ read_battery() {
         if [ -z "$extra" ] && valid_battery "$a" "$b"; then warning=$a critical=$b; fi
     fi
 }
+# Only the bound ELAN driver exposes this attribute. Never accept
+# a caller-supplied device path or change other input devices.
+touch_control() {
+    touch_attr=
+    for candidate in /sys/bus/i2c/drivers/ektf2227/*/touch_enabled; do
+        [ -r "$candidate" ] && [ -w "$candidate" ] || continue
+        [ -z "$touch_attr" ] || return 1
+        touch_attr=$candidate
+    done
+    [ -n "$touch_attr" ] || { echo "Touch power control unavailable" >&2; return 1; }
+    case "$(cat "$touch_attr")" in 0|1) ;; *) return 1 ;; esac
+}
 case "${1:-}" in
+touch-toggle)
+    [ "$#" -eq 1 ] || exit 2
+    lock_state
+    touch_control
+    case "$(cat "$touch_attr")" in
+        1) next=0 ;;
+        0) next=1 ;;
+        *) exit 1 ;;
+    esac
+    printf '%s\n' "$next" >"$touch_attr"
+    [ "$(cat "$touch_attr")" = "$next" ]
+    ;;
 frontlight|light-level|light-on|light-off|light-toggle)
     if [ "$1" = frontlight ]; then
         [ "$#" -eq 2 ] && valid_percent "$2" || exit 2
