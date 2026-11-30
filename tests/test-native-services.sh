@@ -163,4 +163,24 @@ grep -Fq 'if (ts->wanted)' patches/ektf2227-pocketbook-touch.patch
 grep -Fq 'regulator_disable(ts->vcc)' patches/ektf2227-pocketbook-touch.patch
 grep -Fq '/sys/bus/i2c/drivers/ektf2227/*/touch_enabled' boot/debian/pb626-device-ctl
 grep -Fq 'KAARNE_TOUCH_POWER_STATE=' display/pb626-kaarne-session
-sh -n boot/debian/pb626-device-ctl display/pb626-desktop-platform display/pb626-kaarne-session
+for script in boot/debian/pb626-device-ctl display/pb626-desktop-platform display/pb626-kaarne-session; do sh -n "$script"; done
+
+# Exercise the actual privileged dispatcher on a private mock sysfs.
+mkdir -p "$fixture/touch-driver/0-0010"
+printf '1\n' > "$fixture/touch-driver/0-0010/touch_enabled"
+sed -e "s|^state=/var/lib/pb626$|state=$fixture/touch-state|" \
+    -e "s|/sys/bus/i2c/drivers/ektf2227|$fixture/touch-driver|g" \
+    boot/debian/pb626-device-ctl > "$fixture/touch-ctl"
+sh "$fixture/touch-ctl" touch-toggle
+test "$(cat "$fixture/touch-driver/0-0010/touch_enabled")" = 0
+sh "$fixture/touch-ctl" touch-toggle
+test "$(cat "$fixture/touch-driver/0-0010/touch_enabled")" = 1
+if sh "$fixture/touch-ctl" touch-toggle /dev/null; then exit 1; fi
+mkdir -p "$fixture/touch-driver/0-0011"
+printf '1\n' > "$fixture/touch-driver/0-0011/touch_enabled"
+if sh "$fixture/touch-ctl" touch-toggle; then exit 1; fi
+test "$(cat "$fixture/touch-driver/0-0010/touch_enabled")" = 1
+test "$(cat "$fixture/touch-driver/0-0011/touch_enabled")" = 1
+rm -rf "$fixture/touch-driver"
+if sh "$fixture/touch-ctl" touch-toggle; then exit 1; fi
+echo 'Touch power provider: toggle, argument validation, ambiguous and absent device OK'
