@@ -22,6 +22,10 @@ before removing the default profile. Patched Matchbox clients use a private PATH
 the upgrade postinst restores the former keyboard diversion. Fresh and upgrade
 images require device qualification before release.
 
-Remaining migration: remove
-Matchbox-specific input actions from renderer; migrate universal settings
+An explicitly selected session disables the Matchbox-specific keyboard focus
+protocol and F12 grab. Default Home produces a standard Home event, not a
+Matchbox keyboard toggle; old private keyboard/recent-apps bindings are ignored
+in this mode. Configure standard key bindings for your DE.
+
+Remaining migration: extract compatibility input code into its own module; migrate universal settings
 into desktop UIs backed by standard interfaces; qualify sleep on hardware.

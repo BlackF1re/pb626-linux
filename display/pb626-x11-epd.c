@@ -366,12 +366,13 @@ struct controls {
 	int custom_buttons;
 	struct button_binding bindings[BUTTON_KEYS];
 	int fallback, vertical, pointer_visible, clean_requested, keyboard_changed;
-	int page_keys, home_key, menu_escape;
+	int page_keys, home_key, menu_escape, generic_session;
 	uint64_t menu_pressed, menu_due, hold_us;
 };
 
 static void keyboard_command(Display *display, Window root, Atom command, long operation)
 {
+	if (command == None) return;
 	XEvent event = { .xclient = {
 		.type = ClientMessage, .window = root, .message_type = command,
 		.format = 32, .data.l = { operation },
@@ -439,7 +440,7 @@ static void default_button_bindings(struct controls *controls)
 	const char *actions[BUTTON_KEYS][BUTTON_GESTURES] = {
 		{controls->page_keys ? "Page_Up" : "Left", "none", "none"},
 		{controls->page_keys ? "Page_Down" : "Right", "none", "none"},
-		{controls->home_key ? "Home" : "keyboard", "recent-apps", "none"},
+		{controls->home_key || controls->generic_session ? "Home" : "keyboard", controls->generic_session ? "none" : "recent-apps", "none"},
 		{controls->menu_escape ? "Escape" : "Menu", "refresh", "none"},
 	};
 	for (int i = 0; i < BUTTON_KEYS; i++)
@@ -494,9 +495,11 @@ static int dispatch_binding(Display *d, Window root, Atom keyboard,
 		return 1;
 	}
 	if (!strcmp(action, "keyboard")) {
+		if (controls->generic_session) return 0;
 		keyboard_command(d, root, keyboard, KEYBOARD_TOGGLE);
 		controls->keyboard_changed = 1;
 	} else if (!strcmp(action, "recent-apps")) {
+		if (controls->generic_session) return 0;
 		/* Debian Matchbox's stock kbdconfig binds Alt+space to taskmenu.
 		 * Reuse the WM's live application list without a resident helper. */
 		KeyCode alt = XKeysymToKeycode(d, XK_Alt_L);
@@ -2088,10 +2091,13 @@ int main(int argc, char **argv)
 	int randr = XRRQueryExtension(display, &randr_event, &randr_error);
 	if (randr)
 		XRRSelectInput(display, root, RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask | RROutputChangeNotifyMask);
-	/* Matchbox excludes the input toolbar and panel from this property. */
-	Atom active = XInternAtom(display, "_MB_CURRENT_APP_WINDOW", False);
-	Atom keyboard = XInternAtom(display, "_MB_IM_INVOKER_COMMAND", False);
-	KeyCode toggle = XKeysymToKeycode(display, XK_F12);
+	/* Only the bundled compatibility profile uses Matchbox's private
+	 * keyboard protocol. An external DE owns focus and keyboard policy. */
+	const char *session_exec = getenv("PB626_SESSION_EXEC");
+	int generic_session = session_exec && *session_exec;
+	Atom active = generic_session ? None : XInternAtom(display, "_MB_CURRENT_APP_WINDOW", False);
+	Atom keyboard = generic_session ? None : XInternAtom(display, "_MB_IM_INVOKER_COMMAND", False);
+	KeyCode toggle = generic_session ? 0 : XKeysymToKeycode(display, XK_F12);
 	if (toggle)
 		XGrabKey(display, toggle, AnyModifier, root, False, GrabModeAsync, GrabModeAsync);
 	int damage_event, damage_error;
@@ -2107,7 +2113,8 @@ int main(int argc, char **argv)
 	struct controls controls = {
 		.fallback = getenv("PB626_POINTER_FALLBACK") != NULL,
 		.page_keys = keys && !strcmp(keys, "pages"),
-		.home_key = home && !strcmp(home, "home"),
+		.home_key = generic_session || (home && !strcmp(home, "home")),
+		.generic_session = generic_session,
 		.menu_escape = menu && !strcmp(menu, "escape"),
 		.hold_us = button_hold_us(getenv("PB626_BUTTON_HOLD_MS")),
 	};
@@ -2250,7 +2257,8 @@ int main(int argc, char **argv)
 			}
 		}
 		if (focus_changed && !screen_locked) {
-			keyboard_focus(display, root, active, keyboard, &previous_window, &controls);
+			if (!generic_session)
+				keyboard_focus(display, root, active, keyboard, &previous_window, &controls);
 			focus_changed = 0;
 		}
 		int reset_idle = 0;
