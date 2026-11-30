@@ -152,7 +152,7 @@ done
 # is applied as local administrator policy below, not by overwriting
 # package-owned executables. The .deb is also emitted for local upgrades.
 sudo install -d "$pkg/DEBIAN"
-version="0.1+$(git rev-parse --short=12 HEAD)"
+version="0.2+$(git rev-parse --short=12 HEAD)"
 sudo tee "$pkg/DEBIAN/control" >/dev/null <<CONTROL
 Package: pb626-runtime
 Version: $version
@@ -169,6 +169,9 @@ set -e
 # Previous runtime releases diverted the stock keyboard. New releases use
 # only the optional add-on's private PATH and restore the original executable.
 if [ "$1" = configure ] && [ "$(dpkg-divert --listpackage /usr/bin/matchbox-keyboard)" = pb626-runtime ]; then
+    if [ "$(readlink /usr/bin/matchbox-keyboard || :)" = /usr/libexec/pb626/bin/matchbox-keyboard ]; then
+        rm /usr/bin/matchbox-keyboard
+    fi
     dpkg-divert --package pb626-runtime --remove --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
 fi
 if [ "$1" = configure ] && id reader >/dev/null 2>&1; then
@@ -201,7 +204,7 @@ Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
 Depends: pb626-runtime (= $version), $depends
-Replaces: pb626-runtime, pb626-matchbox
+Replaces: pb626-runtime (<< 0.2), pb626-matchbox
 Description: $description
 ADDON
     if [ -d "$dir/etc" ]; then
@@ -429,6 +432,7 @@ for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$out/${package}_armhf.deb"
 done
 sudo install -m 644 "$work/kaarne.deb" "$out/kaarne_armhf.deb"
+printf '%s\n' "$kaarne_rev" > "$out/KAARNE-REVISION"
 cp "$kernel/pb626-megi-zImage" "$out/pb626-native-zImage"
 cp "$kernel/"{pb626-elan-emmc-native.dtb,KERNELRELEASE,KERNEL-SOURCE.txt,pb626-megi.config} "$out/"
 /usr/bin/python3 boot/debian/charge-initramfs.py "$built/pb626-charge-init" "$built/pb626-charge-epd" \
@@ -455,5 +459,5 @@ installer["validate_native_pair"](personalized, (out / "pb626-native-zImage").re
 PY
 git rev-parse HEAD > "$out/BUILD-COMMIT"
 cp "$out/BUILD-COMMIT" "$out/CONTENT-BUILD-COMMIT"
-(cd "$out" && sha256sum pb626-* KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)
+(cd "$out" && sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)
 echo "Debian 13 armhf rootfs (on eMMC): $(sudo du -sm "$root" | cut -f1) MiB"

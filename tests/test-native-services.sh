@@ -127,6 +127,21 @@ grep -Fq 'build_addon "$settings_pkg" pb626-settings' scripts/build-debian-rootf
 grep -Fq 'build_addon "$matchbox_pkg" pb626-x11-clients' scripts/build-debian-rootfs.sh
 grep -Fq 'in_root dpkg -i /tmp/kaarne.deb' scripts/build-debian-rootfs.sh
 grep -Eq '^[0-9a-f]{40}$' scripts/kaarne-revision
+grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' scripts/build-debian-rootfs.sh
+grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' .github/workflows/megi-fel.yml
+# Run the actual session dispatcher with a fixture substituted only for the
+# administrator's session path. No X server or device is touched.
+fixture=$(mktemp -d)
+trap 'rm -rf "$fixture"' EXIT
+printf '%s\n' '#!/bin/sh' 'exit 0' >"$fixture/xset"
+printf '%s\n' '#!/bin/sh' 'test -f "$PB626_EPD_SESSION_STARTED" && printf "%s\n" ok > "$TEST_SESSION_RESULT"' >"$fixture/session"
+chmod +x "$fixture/xset" "$fixture/session"
+sed "s|^session=/etc/pb626/session$|session=$fixture/session|" display/pb626-xsession >"$fixture/dispatcher"
+PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" TEST_SESSION_RESULT="$fixture/result" sh "$fixture/dispatcher"
+test "$(cat "$fixture/result")" = ok
+test -f "$fixture/ready"
+rm -f "$fixture/session"
+if PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" sh "$fixture/dispatcher"; then exit 1; fi
 test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop
 
 # Hardware bridge forwards raw edges; it cannot choose user actions.

@@ -400,8 +400,10 @@ jobs:
           test -s debian-dist/pb626-rootfs.bmap.json
           test -s debian-dist/pb626-bt0-menu.raw
           test -s debian-dist/CONTENT-BUILD-COMMIT
+          test -s debian-dist/kaarne_armhf.deb
+          cmp scripts/kaarne-revision debian-dist/KAARNE-REVISION
           git rev-parse HEAD > debian-dist/BUILD-COMMIT
-          (cd debian-dist && sha256sum pb626-* KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)
+          (cd debian-dist && sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-native-debian13-armhf

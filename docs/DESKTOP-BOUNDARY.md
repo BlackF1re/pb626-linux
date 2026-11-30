@@ -29,3 +29,5 @@ The generic X session dispatcher and board-to-session event dispatcher contain n
 Use `scripts/kaarne-revision` to select the newest qualified release commit. The builder verifies its SHA and package identity/architecture, not a hard-coded release filename. This keeps image builds reproducible even as independent Kaarne releases change.
 
 Obsolete Matchbox Desktop/Panel launcher metadata, the PB626 taskbar and its test, the panel patch and combined panel smoke test are removed. Only the window-manager theme and keyboard integration remain active, together with generic application launchers.
+
+Firmware artifacts record `KAARNE-REVISION`; the SHA256 manifest covers the independent Kaarne package and the revision pin. Runtime package version 0.2 marks the split package layout. The legacy keyboard diversion is removed only if owned by pb626-runtime; its old symlink is removed only if it points to the exact former private executable.

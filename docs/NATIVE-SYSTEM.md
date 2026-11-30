@@ -1,8 +1,9 @@
 # Native Debian system
 
 Debian 13 trixie armhf minbase, systemd 257/udev/D-Bus, cgroup v2.
-APT/dpkg own packages; pb626-runtime owns board helpers, renderer,
-settings and patched Matchbox clients. Native USB ACM requires login.
+APT/dpkg own packages; pb626-runtime owns board helpers and renderer.
+The stock image explicitly installs Kaarne, pb626-settings and pb626-x11-clients.
+See [desktop boundary](DESKTOP-BOUNDARY.md). Native USB ACM requires login.
 The graphical session runs as unprivileged reader; narrow doas helper
 controls board state. No stock firmware binaries are distributed.
 
@@ -12,7 +13,7 @@ controls board state. No stock firmware binaries are distributed.
   APT Recommends/Suggests and automatic update timers are disabled;
   apply security updates manually. Do not bypass dpkg dependencies.
 - Settings > Network enables iwd, with DHCP/routes and systemd-resolved.
-  Use iwctl, iwgtk, resolvectl status and journalctl -u iwd; do not run
+  Use Kaarne Wi-Fi settings, iwctl, resolvectl status and journalctl -u iwd; do not run
   another network manager alongside iwd. [USB sharing](USB-TETHERING.md)
   is optional. OpenSSH starts automatically in normal boot (not charger
   mode), generating unique missing host keys before starting. Password
@@ -33,9 +34,9 @@ controls board state. No stock firmware binaries are distributed.
 
 ## Desktop and controls
 
-Settings covers display (brightness/on-off, DPI, panel/titlebar, gray
-profile and waveforms), short/long button actions, Wi-Fi, power, time,
-hostname and system status. Saved brightness and LED state survive
+Kaarne owns brightness, DPI, panels, button actions, Wi-Fi, power, time,
+hostname and system status. The standalone pb626-display-settings edits gray
+profiles and waveforms; pb626-device-settings exposes board-only controls. Saved brightness and LED state survive
 desktop restart. CPU governor is selected from the actual available
 governors; do not add clocks or voltages. Desktop changes require restart.
 Default visual is RGB565 depth 16; set PB626_XORG_DEPTH=24 in a systemd
@@ -43,9 +44,8 @@ service drop-in if needed. GTK/X11 high contrast is advisory; keep all
 16 physical gray levels. Matchbox uses a single keyboard per X server.
 See [renderer](EINK.md) and [reliability](RELIABILITY.md).
 
-Default short power-key press is a convenience lock, not authentication.
-It preserves the last acknowledged image and uses the factory-style
-sleep artwork when available. Long PMIC emergency hold is unchanged.
+Kaarne owns the power-key gesture policy and sleep artwork. Authentication
+is provided by XSecureLock when enabled; a visual-only sleep cover is not authentication. Long PMIC emergency hold is unchanged.
 Manual and idle system sleep are gated; see [suspend](SUSPEND.md).
 Settings > Power configures low battery warning (10% default) and
 critical shutdown (3% default). [Charge-only boot](CHARGING.md) is opt-in.

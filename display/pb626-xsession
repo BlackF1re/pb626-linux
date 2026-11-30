@@ -9,7 +9,7 @@ if ! xset q >/dev/null 2>&1; then echo "PB626: cannot connect to X server '$DISP
 xset s off
 xset -dpms 2>/dev/null || :
 export NO_COLOR=1 CLICOLOR=0
- # Session policy is selected by the image or administrator, not the renderer.
+# Session policy is selected by the image or administrator, not the renderer.
 session=/etc/pb626/session
 [ -x "$session" ] || { echo 'Graphical session missing' >&2; exit 1; }
 screen=
