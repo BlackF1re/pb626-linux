@@ -367,6 +367,20 @@ platform suspend-idle deep
 admin system-sleep-prepare
 test "$(cat "$tmp/mem_sleep")" = deep
 admin system-sleep-finish
+# A desktop-requested automatic shutdown retains the board's safety gate.
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+printf '1\n' >"$tmp/power_supply/usb/online"
+if platform poweroff-idle; then exit 1; fi
+test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+printf '0\n' >"$tmp/power_supply/usb/online"
+printf 'up\n' >"$tmp/net/wlan0/operstate"
+if platform poweroff-idle; then exit 1; fi
+test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+printf 'down\n' >"$tmp/net/wlan0/operstate"
+if platform poweroff-idle extra; then exit 1; fi
+platform poweroff-idle
+grep -Fxq -- '--no-block --check-inhibitors=yes poweroff' "$PB626_TEST_SYSTEMCTL_LOG"
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 # Exercise the actual critical-battery transaction without the host's
 # power supplies or PID 1. No shutdown on a single sample or a charger.
 printf 'Battery\n' >"$tmp/power_supply/battery/type"
