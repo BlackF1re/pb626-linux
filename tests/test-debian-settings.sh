@@ -194,51 +194,21 @@ if admin led on; then echo "Wi-Fi LED was incorrectly selected as the power LED"
 mv "$tmp/leds/led-missing" "$tmp/leds/led"
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/brightness")" = 1
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/trigger")" = none
-admin desktop-settings pages keyboard escape photo 16 0
-admin desktop-status | grep -qx PB626_BUTTONS=pages
+admin desktop-display photo 16 du srgb 1.0 0 0
 admin desktop-status | grep -qx PB626_EPD_GRAY_PROFILE=photo
 admin desktop-status | grep -qx PB626_EPD_FAST_MODE=du
-admin desktop-settings pages keyboard escape mono 16 0 auto
-admin desktop-status | grep -qx PB626_EPD_GRAY_PROFILE=mono
-admin desktop-status | grep -qx PB626_EPD_FAST_MODE=auto
 admin desktop-display photo 24 auto cie-lstar 1.2 0 0
-admin desktop-buttons arrows home menu
 admin desktop-status | grep -qx PB626_EPD_GAMMA=1.2
 admin desktop-status | grep -qx PB626_EPD_TONE=cie-lstar
-admin desktop-status | grep -qx PB626_BUTTONS=arrows
 admin desktop-status | grep -qx PB626_XORG_DEPTH=24
 if admin desktop-display photo 24 auto srgb 1.0 0 1; then exit 1; fi
 touch "$tmp/mixed-qualified"
 admin desktop-display photo 24 auto srgb 1.0 0 1
 if admin desktop-display photo 24 auto srgb 1.0 1 1; then exit 1; fi
 if admin desktop-display photo 24 auto srgb 9.0 0 0; then exit 1; fi
-admin desktop-settings pages keyboard escape mono 16 0 auto
 admin desktop-status | grep -qx PB626_EPD_MIXED=1
-if admin desktop-idle 0; then exit 1; fi
-admin desktop-taskbar 1 56
-admin desktop-status | grep -qx PB626_TASKBAR=1
-admin desktop-status | grep -qx PB626_TASKBAR_SIZE=56
-if admin desktop-taskbar 2 56; then exit 1; fi
-if admin desktop-taskbar 1 99; then exit 1; fi
-admin desktop-appearance 56 48
-admin desktop-status | grep -qx PB626_PANEL_SIZE=56
-admin desktop-status | grep -qx PB626_TITLEBAR_SIZE=48
-if admin desktop-appearance 0 48; then exit 1; fi
-if admin desktop-appearance 56 99; then exit 1; fi
-admin desktop-dpi 144
-admin desktop-status | grep -qx PB626_UI_DPI=144
-if admin desktop-dpi 0; then exit 1; fi
-if admin desktop-dpi '144; bad'; then exit 1; fi
-admin desktop-hold 750
-admin desktop-status | grep -qx PB626_TASKBAR=1
-admin desktop-status | grep -qx PB626_TASKBAR_SIZE=56
-admin desktop-status | grep -qx PB626_PANEL_SIZE=56
-admin desktop-status | grep -qx PB626_TITLEBAR_SIZE=48
-admin desktop-status | grep -qx PB626_BUTTON_HOLD_MS=750
-admin desktop-status | grep -qx PB626_UI_DPI=144
-admin desktop-status | grep -qx PB626_EPD_MIXED=1
-for value in 0 299 3000 0500 bad; do
-    if admin desktop-hold "$value"; then exit 1; fi
+for legacy in 'desktop-settings pages keyboard escape mono 16 0 auto' 'desktop-buttons arrows home menu' 'desktop-idle 0' 'desktop-taskbar 1 56' 'desktop-appearance 56 48' 'desktop-dpi 144' 'desktop-hold 750' 'button-bindings-status' 'button-bindings-reset'; do
+    if admin $legacy; then echo "Removed policy accepted: $legacy" >&2; exit 1; fi
 done
 for args in 'frontlight -1' 'frontlight 101' 'frontlight 01' \
     'frontlight 1+2' 'light-on extra' 'light-level 0' 'governor bad' 'power-key bad' 'led bad' 'hostname -bad' 'ntp bad' \
@@ -272,14 +242,8 @@ touch "$tmp/backlight/panel/brightness"
 admin sleep-indicator awake
 test ! -e "$tmp/indicator"
 if admin power-key suspend; then exit 1; fi
-if admin desktop-settings arrows home menu balanced 24 30; then exit 1; fi
-admin desktop-settings arrows home menu balanced 24 0
-test "$(admin button-bindings-status)" = 'Left none none Right none none Home recent-apps none Menu refresh none'
-admin button-bindings Page_Up none F1 Page_Down none F2 keyboard recent-apps none Escape refresh light-toggle
-test "$(admin button-bindings-status)" = 'Page_Up none F1 Page_Down none F2 keyboard recent-apps none Escape refresh light-toggle'
-if admin button-bindings Left none none Right none none Home none none Menu refresh 'sh -c bad'; then exit 1; fi
-admin button-bindings-reset
-test "$(admin button-bindings-status)" = 'Left none none Right none none Home recent-apps none Menu refresh none'
+admin desktop-display balanced 24 du srgb 1.0 0 0
+if admin button-bindings Page_Up none F1 Page_Down none F2 keyboard recent-apps none Escape refresh light-toggle; then exit 1; fi
 test "$(admin battery-status)" = '10 3'
 admin battery-settings 15 4
 test "$(admin battery-status)" = '15 4'

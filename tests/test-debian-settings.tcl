@@ -5,22 +5,15 @@ proc exec {args} {
     if {[lindex $args 0] eq "/usr/bin/doas"} {
         switch [lindex $args 2] {
             desktop-status {return "PB626_BUTTONS=pages\nPB626_EPD_GRAY_PROFILE=photo\nPB626_EPD_TONE=cie-lstar\nPB626_EPD_GAMMA=1.2\nPB626_UI_DPI=144\nPB626_PANEL_SIZE=56\nPB626_TITLEBAR_SIZE=48\nPB626_TASKBAR=1\nPB626_TASKBAR_SIZE=56"}
-            desktop-display - desktop-buttons - desktop-idle - desktop-hold - desktop-dpi - desktop-appearance - desktop-taskbar {
+            desktop-display {
                 set ::lastSave [lrange $args 2 end-1]
                 return ""
             }
-            light-status {return "1 37"}
-            power-gestures-status {return "deep light 450"}
-            idle-policy-status {return "40 2 0 10 0 120 2 6 10 30 120"}
-            idle-network-status {return "1"}
             power-gestures - idle-policy - idle-network - light-level {
                 set ::lastSave [lrange $args 2 end-1]
                 return ""
             }
             led-status {return "on"}
-            button-bindings-status {return "Left none none Right none none Home recent-apps none Menu refresh none"}
-            battery-status {return "10 3"}
-            sd-status {return "No external SD card detected"}
             default {error "unexpected privileged operation"}
         }
     }

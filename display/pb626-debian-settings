@@ -199,24 +199,6 @@ proc renderToggle {variable other} {
         set alternative $old
     }
 }
-proc scaleTap {widget x y} {
-    if {[$widget identify $x $y] ne "slider"} {$widget set [$widget get $x $y]}
-}
-proc lightRefresh {} {
-    global level lightState
-    if {![catch {query light-status} result]} {
-        lassign $result lightState level
-    }
-}
-proc lightApply {} {
-    global level
-    act light-level $level
-    lightRefresh
-}
-proc lightSwitch {} {
-    act [expr {$::lightState ? "light-on" : "light-off"}]
-    lightRefresh
-}
 proc serviceEnabled {unit} {
     return [expr {![catch {exec /usr/bin/systemctl is-enabled --quiet $unit}]}]
 }
@@ -243,58 +225,6 @@ proc touchStatus {} {
     } else {
         set ::touchText [touchCapability $data]
     }
-}
-proc bindingsSelect {} {
-    set key [lsearch -exact {Left Right Home Menu} $::bindingKey]
-    if {$key < 0} {return}
-    foreach {gesture offset} {short 0 long 1 double 2} {
-        set i [expr {3*$key+$offset}]
-        .bindings.$gesture.select configure -textvariable ::bindAction($i)
-        set select .bindings.$gesture.select
-        $select configure -command [list choiceDialog $select [.bindings.$gesture.label cget -text] \
-            ::bindAction($i) $::bindingActions ""]
-    }
-}
-proc bindingsSave {} {
-    set values {}
-    for {set i 0} {$i < 12} {incr i} {lappend values $::bindAction($i)}
-    if {[act button-bindings {*}$values]} {
-        destroy .bindings
-        set ::restartNeeded 1
-        set ::feedback "Bindings saved. Restart desktop to apply."
-    }
-}
-proc buttonSettings {} {
-    if {[winfo exists .bindings]} {raise .bindings; return}
-    if {[catch {query button-bindings-status} data] || [llength $data] != 12} {return}
-    set ::bindingActions {none Left Right Up Down Page_Up Page_Down Home End Escape Return BackSpace Tab space Menu F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 keyboard refresh light-toggle recent-apps}
-    for {set i 0} {$i < 12} {incr i} {set ::bindAction($i) [lindex $data $i]}
-    set ::bindingKey Left
-    toplevel .bindings
-    wm title .bindings "Physical button bindings"
-    wm transient .bindings .
-    label .bindings.note -text "Choose a button, then set each gesture. Double-click delays the single press only when assigned." -anchor w -justify left -wraplength 450
-    pack .bindings.note -fill x -padx 16 -pady 8
-    choose .bindings key "Physical button" bindingKey {Left Right Home Menu} bindingsSelect
-    foreach {gesture caption index} {short "Short press" 0 long "Long press" 1 double "Double press" 2} {
-        choose .bindings $gesture $caption ::bindAction($index) $::bindingActions
-    }
-    button .bindings.save -text "Save all bindings" -command bindingsSave
-    button .bindings.reset -text "Restore defaults" -command {
-        if {[tk_messageBox -parent .bindings -type yesno -message "Restore default bindings for all four buttons?"] eq "yes" &&
-            [act button-bindings-reset]} {
-            destroy .bindings
-            set ::restartNeeded 1
-            set ::feedback "Defaults restored. Restart desktop to apply."
-        }
-    }
-    button .bindings.cancel -text "Cancel" -command {destroy .bindings}
-    pack .bindings.save .bindings.reset .bindings.cancel -fill x -padx 16 -pady 4
-    bindingsSelect
-}
-proc setBindingKey {key} {
-    set ::bindingKey $key
-    bindingsSelect
 }
 proc updateStatus {} {
     set data ""
@@ -328,7 +258,7 @@ proc updateStatus {} {
     .tabs.system.canvas.body.info configure -state disabled -height [expr {max(12, $lines)}]
 }
 proc desktopApply {section} {
-    global buttons home menu gray depth fast tone gamma preview mixed holdMs feedback restartNeeded
+    global gray depth fast tone gamma preview mixed feedback restartNeeded
     switch -- $section {
         display {
             if {$preview && $mixed} {
@@ -350,10 +280,6 @@ proc desktopRestart {} {
         act restart-desktop
     }
 }
-set buttons arrows
-set holdMs 1000
-set home keyboard
-set menu menu
 set gray balanced
 set fast du
 set depth 16
@@ -367,10 +293,6 @@ if {![catch {query desktop-status} data]} {
     foreach line [split $data "\n"] {
         if {![regexp {^([A-Z0-9_]+)=([a-z0-9.-]+)$} $line -> key value]} {continue}
         switch -- $key {
-            PB626_BUTTONS {set buttons $value}
-            PB626_BUTTON_HOLD_MS {if {$value in {300 500 750 1000 1500 2000}} {set holdMs $value}}
-            PB626_HOME_KEY {set home $value}
-            PB626_MENU_KEY {set menu $value}
             PB626_EPD_GRAY_PROFILE {set gray $value}
             PB626_EPD_FAST_MODE {set fast $value}
             PB626_XORG_DEPTH {set depth $value}
@@ -383,8 +305,6 @@ if {![catch {query desktop-status} data]} {
 }
 set mixedQualified [file isfile /etc/pb626/mixed-waveform-qualified]
 if {!$mixedQualified} {set mixed 0}
-set level 50
-set lightState 0
 if {!$displayOnly} {
 set ledMode unavailable
 if {![catch {query led-status} value]} {set ledMode $value}

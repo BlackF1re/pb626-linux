@@ -760,8 +760,6 @@ int main(void)
 	assert(binding_index(KEY_LEFT) == 0 && binding_index(KEY_RIGHT) == 1);
 	assert(binding_index(KEY_HOME) == 2 && binding_index(KEY_MENU) == 3);
 	assert(binding_index(KEY_POWER) == -1);
-	assert(valid_button_action("Page_Up") && valid_button_action("light-toggle"));
-	assert(!valid_button_action("sh -c anything") && !valid_button_action("F13"));
 
 	static struct shared_frame frame;
 	static uint8_t desired[PACKED_PIXELS], panel[PACKED_PIXELS];

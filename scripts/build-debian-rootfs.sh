@@ -228,7 +228,7 @@ git -C "$work/kaarne" checkout -q --detach FETCH_HEAD
 test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
-in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; sh scripts/package.sh armhf strip'
+in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/test-buttons; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 sudo install -m 644 "$build/tmp/kaarne/dist/kaarne_0.2.0_armhf.deb" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
