@@ -1,6 +1,26 @@
 #!/bin/sh
 set -eu
-case "$1" in
-    frontlight|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
+# Short-lived adapter; hardware operations remain in pb626-admin.
+case "${1:-}" in
+    capabilities)
+        for light in /sys/class/backlight/*; do
+            [ -r "$light/max_brightness" ] && [ -r "$light/brightness" ] || continue
+            echo light-level
+            [ ! -r "$light/bl_power" ] || echo light-switch
+            break
+        done
+        # Kernel support alone does not establish reliable suspend/resume.
+        if [ -f /etc/pb626/suspend-qualified ] && [ -r /sys/power/mem_sleep ] &&
+           grep -qw s2idle /sys/power/mem_sleep; then
+            echo suspend
+        fi
+        ;;
+    suspend)
+        [ "$#" -eq 1 ] && [ -f /etc/pb626/suspend-qualified ] &&
+            grep -qw s2idle /sys/power/mem_sleep || exit 1
+        exec /usr/bin/doas /usr/sbin/pb626-admin sleep-now s2idle 0
+        ;;
+    frontlight|light-level|light-on|light-off|wifi-on|wifi-off|reboot|poweroff)
+        exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
     *) exit 2 ;;
 esac
