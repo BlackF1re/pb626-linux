@@ -99,6 +99,14 @@ fi
 touch "$XAUTHORITY"
 cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 xauth add :0 MIT-MAGIC-COOKIE-1 "$cookie"
+# Explicit ownership handoff: keep legacy stages until their DE equivalents
+# are ready. Only one idle-policy engine may run in a session.
+unset PB626_SESSION_IDLE
+if [ "${PB626_IDLE_OWNER:-renderer}" = desktop ] &&
+   [ "${PB626_DESKTOP:-matchbox}" = kaarne ] && command -v kaarne >/dev/null &&
+   kaarne --features | grep -Fxq idle-suspend-v1; then
+    export PB626_SESSION_IDLE=1
+fi
 client=/usr/bin/pb626-xsession
 if [ -f /proc/device-tree/chosen/pb626,emmc-root ]; then
     chgrp reader "$work" "$XAUTHORITY"

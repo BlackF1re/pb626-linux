@@ -163,6 +163,7 @@ struct idle_state {
 
 static struct idle_policy read_idle_policy(void)
 {
+	if (getenv("PB626_SESSION_IDLE")) return (struct idle_policy){0};
 	struct idle_policy policy = { .dim = 50 };
 	FILE *file = fopen("/var/lib/pb626/idle-policy", "r");
 	if (!file) {

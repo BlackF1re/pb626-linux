@@ -89,6 +89,7 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
     export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
+    if [ "${PB626_SESSION_IDLE:-0}" = 1 ]; then unset KAARNE_EXTERNAL_IDLE; else export KAARNE_EXTERNAL_IDLE=1; fi
 else
     desktop_choice=matchbox
 fi

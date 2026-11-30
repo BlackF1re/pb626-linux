@@ -814,6 +814,7 @@ section $p sleepSection "Power button"
 choose $p powerkey "Single press" powerSingle {lock s2idle deep poweroff} powerGesturesSave
 choose $p doublekey "Double press" powerDouble {light lock s2idle deep poweroff} powerGesturesSave
 choose $p doublewindow "Double-press window (ms)" powerWindow {200 250 300 350 400 450 500 600 750} powerGesturesSave
+if {![info exists ::env(PB626_SESSION_IDLE)]} {
 section $p inactivity "Inactivity" "Enabled stages run in order. Set each time in minutes since the last touch or key press."
 foreach {key title} {dim "Dim frontlight" blank "Blank screen" s2idle "Sleep (s2idle)" deep "Deep sleep" off "Shut down"} {
     idleStage $p $key $title
@@ -834,6 +835,9 @@ foreach {key title} {dim "Dim frontlight" blank "Blank screen" s2idle "Sleep (s2
 }
 toggle $p.network "Keep awake while a network link is active" idleNetwork {
     saveToggle idleNetwork {act idle-network $::idleNetwork}
+}
+} else {
+    section $p inactivity "Inactivity" "Managed by the desktop environment."
 }
 section $p sleepNow "Sleep now" "USB power keeps the reader awake."
 frame $p.manual

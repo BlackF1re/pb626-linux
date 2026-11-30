@@ -183,3 +183,9 @@ grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.service' scr
 grep -Fq 'for unit in iwd.service ssh.socket nftables.service' scripts/build-debian-rootfs.sh
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
 echo "Native service contracts passed"
+
+# Idle policy handoff must be explicit and mutually exclusive.
+grep -Fq 'kaarne --features | grep -Fxq idle-suspend-v1' display/pb626-desktop
+grep -Fq 'export PB626_SESSION_IDLE=1' display/pb626-desktop
+grep -Fq 'getenv("PB626_SESSION_IDLE")' display/pb626-x11-epd.c
+grep -Fq 'export KAARNE_EXTERNAL_IDLE=1' display/pb626-xsession
