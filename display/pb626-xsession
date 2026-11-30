@@ -82,10 +82,20 @@ if [ -f /etc/debian_version ]; then
         titlebar=no
     fi
 fi
+desktop_choice=${PB626_DESKTOP:-matchbox}
+if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
+    titlebar=no
+    show_tabs=no
+    export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
+    export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
+    export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
+else
+    desktop_choice=matchbox
+fi
 supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &
 wm=$!
 panel=
-if command -v matchbox-panel >/dev/null; then
+if [ "$desktop_choice" = matchbox ] && command -v matchbox-panel >/dev/null; then
     supervise_client matchbox-panel --orientation south --size "$panel_size" --bgcolor white --no-session \
         --default-apps 'mb-applet-menu-launcher,mb-applet-launcher --desktop /etc/pb626/keyboard.desktop,mb-applet-battery,mb-applet-clock' &
     panel=$!
@@ -102,7 +112,14 @@ if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then
     pb626-x11-epd "$1" "$2" &
     screen=$!
 fi
-supervise_client matchbox-desktop --mode desktop &
+if [ "$desktop_choice" = kaarne ]; then
+    if [ -x /usr/libexec/kaarne/desktop ]; then
+        XDG_CURRENT_DESKTOP=Kaarne /usr/libexec/kaarne/desktop autostart &
+    fi
+    supervise_client kaarne &
+else
+    supervise_client matchbox-desktop --mode desktop &
+fi
 desktop=$!
 watcher=
 trap 'kill "$wm" "$keyboard" "$desktop" ${panel:+"$panel"} ${taskbar:+"$taskbar"} ${screen:+"$screen"} ${watcher:+"$watcher"} 2>/dev/null || true' EXIT

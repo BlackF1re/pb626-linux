@@ -97,6 +97,8 @@ in_build env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-reco
   libmatchbox-dev libstartup-notification0-dev libcairo2-dev \
   xserver-xorg-dev xutils-dev libpciaccess-dev xvfb
 
+in_build env DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends matchbox-window-manager=1.2.2+git20200512-2
+
 # Save numeric owners, hardlinks, ACLs and xattrs in a host-owned archive.
 # No project code, kernel, credentials or machine identity enters the cache.
 for d in "$root" "$build"; do

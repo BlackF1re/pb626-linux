@@ -64,6 +64,7 @@ else
         xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so \
         xserver-xorg-video-dummy-0.4.0/debian/copyright \
         xserver-xorg-video-dummy-0.4.0/COPYING \
+        wm-install/usr/bin/matchbox-window-manager \
         keyboard-install/usr/bin/matchbox-keyboard \
         panel-install/usr/bin/matchbox-panel panel-install/usr/bin/mb-applet-battery
     sudo chown "$(id -u):$(id -g)" "$compiled_cache/compiled.tar.gz"
@@ -75,7 +76,8 @@ sudo install -D -m 755 "$built/pb626-charge" "$pkg/usr/libexec/pb626-charge"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so" "$pkg/usr/lib/pb626/xorg/drivers/dummy_drv.so"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/debian/copyright" "$pkg/usr/share/doc/pb626-runtime/xorg-dummy-copyright"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/COPYING" "$pkg/usr/share/doc/pb626-runtime/xorg-dummy-COPYING"
-sudo install -m 755 "$built/keyboard-install/usr/bin/matchbox-keyboard" \
+sudo install -m 755 "$built/wm-install/usr/bin/matchbox-window-manager" \
+  "$built/keyboard-install/usr/bin/matchbox-keyboard" \
   "$built/panel-install/usr/bin/matchbox-panel" \
   "$built/panel-install/usr/bin/mb-applet-battery" "$pkg/usr/libexec/pb626/bin/"
 sudo ln -s /usr/libexec/pb626/bin/matchbox-keyboard "$pkg/usr/bin/matchbox-keyboard"
@@ -105,6 +107,8 @@ sudo install -m 755 display/pb626-open-document display/pb626-shutdown-picker "$
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-desktop | sudo tee "$pkg/usr/bin/pb626-desktop" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
 sudo install -m 755 display/pb626-debian-settings "$pkg/usr/bin/pb626-control-center"
+sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
+sudo install -D -m 755 display/pb626-desktop-keyboard "$pkg/usr/libexec/pb626/desktop-keyboard"
 sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps/pb626-settings.xpm"
 # Debian /bin/sh is dash; the existing X11 session uses wait -n.
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-xsession | sudo tee "$pkg/usr/bin/pb626-xsession" >/dev/null
@@ -159,7 +163,20 @@ case "$1" in remove|purge|abort-install)
     ;;
 esac
 POSTRM
-sudo chmod 755 "$pkg/DEBIAN/preinst" "$pkg/DEBIAN/postrm"
+sudo tee "$pkg/DEBIAN/postinst" >/dev/null <<'POSTINST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && id reader >/dev/null 2>&1; then
+    home=/home/reader
+    config=$home/.config
+    if [ -d "$home" ] && [ ! -L "$home" ] && [ -d "$config" ] && [ ! -L "$config" ] &&
+       [ "$(stat -c %u "$home")" = "$(id -u reader)" ] &&
+       [ "$(stat -c %u "$config")" = 0 ]; then
+        chown --no-dereference reader:reader "$config"
+    fi
+fi
+POSTINST
+sudo chmod 755 "$pkg/DEBIAN/preinst" "$pkg/DEBIAN/postrm" "$pkg/DEBIAN/postinst"
 (cd "$pkg" && sudo find etc -type f -printf '/%p\n' | LC_ALL=C sort) | sudo tee "$pkg/DEBIAN/conffiles" >/dev/null
 sudo install -d "$pkg/usr/share/doc/pb626-runtime"
 sudo install -m 644 LICENSE "$pkg/usr/share/doc/pb626-runtime/copyright"
@@ -208,6 +225,7 @@ in_root useradd -m -u 1000 -U -G netdev -s /bin/bash reader
 in_root passwd -l reader
 in_root passwd -l root
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/"{Books,Documents,Downloads}
+sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config"
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config/"gtk-{3,4}.0
 sudo install -m 644 -o 1000 -g 1000 display/gtk.css "$root/home/reader/.config/gtk-3.0/gtk.css"
 sudo install -m 644 -o 1000 -g 1000 display/gtk4.css "$root/home/reader/.config/gtk-4.0/gtk.css"
@@ -261,6 +279,8 @@ in_root /bin/bash -euo pipefail -c '
     test "$(stat -c "%u:%g" "$css")" = 1000:1000
   done
   test "$(runuser -u reader -- id -u)" = 1000
+  test "$(stat -c %u:%g /home/reader/.config)" = 1000:1000
+  runuser -u reader -- test -w /home/reader/.config
   awk -F: '\''($1=="root" || $1=="reader") && $2 ~ /^[!*]/ {n++} END {exit n!=2}'\'' /etc/shadow
   test "$(/usr/bin/pb626-epd --protocol)" = pb626-epd-shm-5
   test -s /usr/share/pb626/matchbox-keyboard/keyboard-us.xml

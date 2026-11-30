@@ -11,7 +11,7 @@ sudo install -d "$build/tmp/pb626-build"
 sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-sleep.h,pb626-ddx-fb.h,pb626-x11-epd.c,pb626-taskbar.c,test-pb626-taskbar.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
 sudo cp -a "$kernel/uapi" "$build/tmp/pb626-build/uapi"
 sudo install -m 644 boot/debian/pb626-charge.c display/keyboard-us.xml display/test-matchbox-clients.sh display/prepare-keyboard-singleton.py "$build/tmp/pb626-build/"
-sudo install -m 644 display/{matchbox-keyboard-eink.patch,matchbox-panel-power-supply.patch,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
+sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,matchbox-keyboard-eink.patch,matchbox-panel-power-supply.patch,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
 
 fetch_source() {
     local name=$1 rev=$2 src="$work/src-$1"
@@ -88,6 +88,17 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   test -s src/.libs/dummy_drv.so
   strip --strip-unneeded src/.libs/dummy_drv.so
   cd ..
+  # Keep Debian's exact Matchbox configuration, changing window classification only.
+  apt-get source --only-source matchbox-window-manager=1.2.2+git20200512-2
+  cd matchbox-window-manager-1.2.2+git20200512
+  python3 ../prepare-matchbox-wm.py src/wm.c
+  dpkg-buildpackage -b -us -uc
+  cd ..
+  dpkg-deb -x matchbox-window-manager_1.2.2+git20200512-2_armhf.deb wm-install
+  test -x wm-install/usr/bin/matchbox-window-manager
+  native_cc -O2 test-matchbox-wm.c -o test-matchbox-wm -lX11
+  xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" ./test-matchbox-wm "$PWD/wm-install/usr/bin/matchbox-window-manager"
+
   # Keep distribution hardening for private clients as well as native C tools.
   export CPPFLAGS="${cppflags[*]}"
   export CFLAGS="${cflags[*]} -O2 -std=gnu17"
