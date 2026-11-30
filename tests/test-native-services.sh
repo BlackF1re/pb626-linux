@@ -66,7 +66,8 @@ grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # the client and consequently terminate the xinit-managed session.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
-grep -Eq '^[[:space:]]*supervise_client matchbox-desktop --mode desktop & X client must not terminate the X session; only X server loss or the legacy local renderer is fatal.
+grep -Eq '^[[:space:]]*supervise_client matchbox-desktop --mode desktop &$' display/pb626-xsession
+# A broken X client must not terminate the X session.
 grep -Fxq 'export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-xsession
 grep -Fxq 'supervise_client matchbox-keyboard --daemon &' display/pb626-xsession
 grep -Fxq 'wm_theme=PB626' display/pb626-xsession

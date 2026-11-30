@@ -876,8 +876,8 @@ pack $p.manual.normal $p.manual.deep -side left -expand 1 -fill x -padx 3
 pack $p.manual -fill x -padx 13 -pady 4
 } else {
     section $p deepSleep "Advanced sleep" "Deep sleep remains available here until the desktop supports selecting the sleep mode."
-    button $p.deep -text "Deep sleep" -command {act sleep-now deep 0}
-    pack $p.deep -fill x -padx 12 -pady 4
+    button $p.manualDeep -text "Deep sleep" -command {act sleep-now deep 0}
+    pack $p.manualDeep -fill x -padx 12 -pady 4
 }
 section $p energy "Energy and performance"
 if {$ledMode ne "unavailable"} {
