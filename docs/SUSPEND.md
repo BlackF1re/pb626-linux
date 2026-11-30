@@ -4,16 +4,17 @@
 
 Working idle uses ARM WFI, tickless HZ=100, CPUFreq and runtime device PM.
 The board has no qualified deeper cpuidle states. s2idle freezes tasks
-and suspends devices without a SoC power cycle; systemd selects deep,
+and suspends devices without a SoC power cycle; deep
 which cuts SoC rails via AXP209 and retains DRAM. Hibernation and hybrid
 sleep are disabled. The default short power-key convenience lock is
 not authentication or system suspend.
 
-Keep /etc/pb626/suspend-qualified absent until physical acceptance.
-Settings, optional xidle (5–60 minutes) and the power key respect logind
-inhibitors. Idle-only requests require confirmed discharge and no active
-or unknown non-loopback network link. Direct systemctl suspend requires
-the marker and running desktop via pb626-sleep.service. Raw writes to
+The owner has confirmed s2idle and deep operation on the target reader.
+The obsolete suspend-qualified marker is no longer used. Settings and the
+power key respect logind inhibitors. Idle-only requests require confirmed
+discharge and, by default, no active or unknown non-loopback network link.
+Direct systemctl suspend requires a running desktop via pb626-sleep.service;
+without an explicit mode request the current implementation selects s2idle. Raw writes to
 /sys/power/state bypass the userspace transaction and are lab-only.
 
 ## Transaction
@@ -37,7 +38,8 @@ pads and restores DRAM without destructive sizing. The exact linked
 cpu_resume address is paired at build time. Watchdogs bound failures.
 See [ABI and diagnostic codes](../BT0-uncaged/RESUME.md) and
 [factory evidence](FACTORY-SUSPEND.md). Previous RTC-based tests rebooted
-instead of resuming; the replacement is not yet physically qualified.
+instead of resuming; the replacement has subsequently passed retained-memory
+and boot-ID checks (see PB626_FULL_QUALIFICATION.md and the owner's acceptance).
 
 ## Wi-Fi, USB and wake
 

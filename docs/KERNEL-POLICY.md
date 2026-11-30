@@ -8,7 +8,7 @@ Unknown or disabled options may disappear from the resolved Kconfig; the
 negative checks reject both y and m. This is a shared kernel for native
 Debian and RAM recovery; the board DTB controls hardware binding.
 SUN5I_PM and ARM_CPU_SUSPEND are required; the paired installer includes
-resume-capable BT0. Physical qualification still gates system suspend.
+resume-capable BT0. Physical acceptance is documented separately; system suspend no longer uses a qualification marker.
 
 ## Hardware
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
 case "$1" in
-    frontlight|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
+    frontlight|light-level|light-on|light-off|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
     *) exit 2 ;;
 esac

@@ -52,4 +52,4 @@ eMMC integrity, peripheral recovery, rail/current measurements,
 watchdog recovery and independent Menu/FEL recovery. Factory evidence
 establishes ZQ byte order, pads and rail mask, not every MCR/DLL/clock
 operation on our modified firmware. Host and SRAM model tests cannot
-certify electrical retention. Keep suspend-qualified absent.
+certify electrical retention. The obsolete suspend-qualified marker is no longer used.

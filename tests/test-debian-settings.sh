@@ -77,7 +77,6 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
     -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
-    -e "s|/etc/pb626/suspend-qualified|$tmp/qualified|g" \
     -e "s|/etc/pb626/mixed-waveform-qualified|$tmp/mixed-qualified|g" \
     -e "s|/sys/class/block|$tmp/block|g" \
     -e "s|/media/sdcard|$tmp/media/sdcard|g" \
@@ -250,7 +249,6 @@ rmdir "$tmp/backlight/panel/brightness"
 touch "$tmp/backlight/panel/brightness"
 admin lock-indicator awake
 test ! -e "$tmp/indicator"
-touch "$tmp/qualified"
 admin power-key suspend
 test "$(admin power-key-status)" = suspend
 admin desktop-settings arrows home menu balanced 24 30

@@ -13,7 +13,7 @@ Default: read-only inventory and battery/idle snapshots.
 --bench: SHA256 and 32 MiB direct MMC reads (no writes).
 --panel: INIT, DU, A2, DU4, GL16, GC16; root, stopped desktop required.
 --input: operator exercises one /dev/input/eventN; evtest required.
---suspend: qualified s2idle only; wake manually. May disconnect SSH.
+--suspend: s2idle only; wake manually. May disconnect SSH.
 --trace-suspend: same test plus isolated kernel PM trace, if available.
 No option enables a qualification marker or changes firmware.
 EOF
@@ -266,8 +266,8 @@ if [ -n "$input" ]; then
 fi
 if [ -n "$host" ]; then section 'network latency'; run timeout 20 ping -c 5 -W 2 "$host"; fi
 if [ "$suspend" = 1 ]; then
-    section 'qualified s2idle (manual wake; use local/USB console)'
-    if [ "$(id -u)" = 0 ] && [ -f /etc/pb626/suspend-qualified ] && grep -q '\[s2idle\]' /sys/power/mem_sleep && { [ ! -e /sys/power/pm_test ] || grep -q '\[none\]' /sys/power/pm_test; }; then
+    section 's2idle (manual wake; use local/USB console)'
+    if [ "$(id -u)" = 0 ] && grep -q '\[s2idle\]' /sys/power/mem_sleep && { [ ! -e /sys/power/pm_test ] || grep -q '\[none\]' /sys/power/pm_test; }; then
         [ "$trace_suspend" = 0 ] || trace_begin
         before=$(cat /sys/power/suspend_stats/success 2>/dev/null || echo unknown)
         start=$(clock)
@@ -286,7 +286,7 @@ if [ "$suspend" = 1 ]; then
         else echo 'status=error suspend request rejected'; fi
         trace_end
         run timeout 15 journalctl -b -u systemd-suspend.service -o short-monotonic --no-pager -n 40
-    else echo 'status=blocked requires root, qualified s2idle and pm_test none'; fi
+    else echo 'status=blocked requires root, s2idle and pm_test none'; fi
 fi
 snapshot after
 section 'end of report'
