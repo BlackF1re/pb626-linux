@@ -271,8 +271,7 @@ rmdir "$tmp/backlight/panel/brightness"
 touch "$tmp/backlight/panel/brightness"
 admin sleep-indicator awake
 test ! -e "$tmp/indicator"
-admin power-key suspend
-test "$(admin power-key-status)" = suspend
+if admin power-key suspend; then exit 1; fi
 if admin desktop-settings arrows home menu balanced 24 30; then exit 1; fi
 admin desktop-settings arrows home menu balanced 24 0
 test "$(admin button-bindings-status)" = 'Left none none Right none none Home recent-apps none Menu refresh none'
