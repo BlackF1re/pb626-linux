@@ -21,3 +21,5 @@ are not consulted by the renderer for DE decisions. RTC continuation and
 physical reader testing remain unqualified; do not infer wake support from
 successful compilation. New image packaging and upgrade must be tested
 separately from unit tests.
+
+The validated device-control command is `pb626-device-ctl`. Authorization remains with the narrow doas rule and validated subcommands; it is not a general root shell.

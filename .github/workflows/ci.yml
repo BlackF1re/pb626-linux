@@ -101,7 +101,7 @@ jobs:
           sh -n boot/recovery/init
           gcc -O2 -Wall -Wextra -Werror boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
           /tmp/test-pb626-charge --self-test
-          sh -n boot/debian/pb626-admin
+          sh -n boot/debian/pb626-device-ctl
           sh -n boot/debian/pb626-usb-tether
           sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb

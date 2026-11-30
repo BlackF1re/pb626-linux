@@ -88,9 +88,9 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/dev/mmcblk|$tmp/dev/mmcblk|g" \
     -e "s|/dev/%s|$tmp/dev/%s|g" \
     -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
-    boot/debian/pb626-admin >"$tmp/admin"
+    boot/debian/pb626-device-ctl >"$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
-sed "s|/usr/bin/doas /usr/sbin/pb626-admin|sh $tmp/admin|g" display/pb626-desktop-platform >"$tmp/platform"
+sed "s|/usr/bin/doas /usr/sbin/pb626-device-ctl|sh $tmp/admin|g" display/pb626-desktop-platform >"$tmp/platform"
 platform() { sh "$tmp/platform" "$@"; }
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi

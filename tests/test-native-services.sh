@@ -16,7 +16,7 @@ for contract in 'After=pb626-desktop.service' 'Before=sleep.target systemd-suspe
     grep -Fxq "$contract" "$sleep_unit"
 done
 sleep_conf=boot/debian/rootfs/etc/systemd/sleep.conf.d/60-pb626.conf
-grep -Fxq 'ExecStartPre=/usr/sbin/pb626-admin system-sleep-prepare' boot/debian/rootfs/usr/lib/systemd/system/systemd-suspend.service.d/pb626.conf
+grep -Fxq 'ExecStartPre=/usr/sbin/pb626-device-ctl system-sleep-prepare' boot/debian/rootfs/usr/lib/systemd/system/systemd-suspend.service.d/pb626.conf
 for contract in 'MemorySleepMode=' 'SuspendState=mem' \
     'AllowHibernation=no' 'AllowHybridSleep=no' 'AllowSuspendThenHibernate=no'; do
     grep -Fxq "$contract" "$sleep_conf"
@@ -82,8 +82,8 @@ if grep -Fq '    border: 2px solid' display/gtk.css; then
     exit 1
 fi
 # The physical PE8 power LED is the DTS node named "led"; ignore USB LEDs.
-grep -Fq 'led=/sys/class/leds/led' boot/debian/pb626-admin
-if grep -Fq 'for led in /sys/class/leds/*' boot/debian/pb626-admin; then
+grep -Fq 'led=/sys/class/leds/led' boot/debian/pb626-device-ctl
+if grep -Fq 'for led in /sys/class/leds/*' boot/debian/pb626-device-ctl; then
     echo "Unexpected broad LED access" >&2
     exit 1
 fi
