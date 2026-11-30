@@ -1,0 +1,25 @@
+#!/bin/sh
+# Optional short-lived check on the associated Wi-Fi interface. No scan,
+# redirects, credentials, cookies, resident process or device changes.
+set -eu
+[ "$#" -eq 1 ] || exit 2
+iface=$1
+case "$iface" in ''|*[!a-zA-Z0-9_.:-]*) exit 2 ;; esac
+[ -d "/sys/class/net/$iface" ] || exit 2
+[ "$(cat "/sys/class/net/$iface/type")" = 1 ] || { echo unknown; exit 0; }
+if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/kaarne/disable-connectivity-check" ]; then echo unknown; exit 0; fi
+signal=$(timeout 1 iw dev "$iface" link 2>/dev/null | awk '/^[[:space:]]*signal: -[0-9]+ dBm/{print $2; exit}')
+# The conventional Debian connectivity endpoint; never follow a portal.
+state=limited
+if response=$(curl --interface "$iface" --noproxy '*' --connect-timeout 2 --max-time 3 --max-filesize 4096 --silent --write-out '\n%{http_code}' http://network-test.debian.org/nm 2>/dev/null); then
+    code=${response##*
+}
+    body=${response%
+*}
+    case "$code" in
+        200) case "$body" in 'NetworkManager is online'*) state=full ;; *) state=portal ;; esac ;;
+        30[12378]) state=portal ;;
+    esac
+fi
+printf '%s\n' "$state"
+case "$signal" in -[0-9]*) printf '%s\n' "$signal" ;; esac

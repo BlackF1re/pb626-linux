@@ -1,0 +1,4 @@
+! Reader-sized terminal, independent of the Kaarne UI font scale.
+XTerm*faceName: DejaVu Sans Mono
+XTerm*faceSize: 16
+XTerm*cursorBlink: false

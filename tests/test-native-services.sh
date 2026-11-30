@@ -148,3 +148,11 @@ test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop
 if grep -Eq 'dispatch_binding|default_button_bindings|load_button_bindings|keyboard_focus\(|XTestFake' display/pb626-x11-epd.c; then exit 1; fi
 grep -Fq '_LINUX_DESKTOP_BUTTON' display/pb626-x11-epd.c
 grep -Fq '_LINUX_EINK_REQUEST' display/pb626-x11-epd.c
+
+# New installations seed user-owned policy without altering Kaarne's generic defaults.
+grep -Fxq '500 350 Left none none Right none none desktop-home recent-apps none applications refresh light-toggle' display/reader-buttons.conf
+grep -Fxq 'sleep poweroff 350' display/reader-power-button.conf
+grep -Fxq 'sleep_mode=2' display/reader-desktop.conf
+grep -Fxq 'XTerm*faceSize: 16' display/reader.Xresources
+sh -n display/pb626-connectivity
+grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/buttons.conf"' scripts/build-debian-rootfs.sh

@@ -244,6 +244,8 @@ sudo rm "$root/tmp/kaarne.deb"
 # Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
 sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"
 sudo install -D -m 755 display/pb626-kaarne-session-event "$root/etc/pb626/session-event"
+sudo install -D -m 755 display/pb626-connectivity "$root/etc/pb626/connectivity"
+sudo install -D -m 644 display/reader.Xresources "$root/etc/pb626/reader.Xresources"
 # Cached bases from older builds must not carry the old desktop forward.
 for obsolete in matchbox-desktop matchbox-panel iwgtk xidle pb626-matchbox; do
     if in_root dpkg-query -W -f='${db:Status-Status}' "$obsolete" 2>/dev/null | grep -qx installed; then
@@ -283,6 +285,10 @@ in_root passwd -l reader
 in_root passwd -l root
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/"{Books,Documents,Downloads}
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config"
+sudo install -d -m 700 -o 1000 -g 1000 "$root/home/reader/.config/kaarne"
+sudo install -m 600 -o 1000 -g 1000 display/reader-desktop.conf "$root/home/reader/.config/kaarne/desktop.conf"
+sudo install -m 600 -o 1000 -g 1000 display/reader-buttons.conf "$root/home/reader/.config/kaarne/buttons.conf"
+sudo install -m 600 -o 1000 -g 1000 display/reader-power-button.conf "$root/home/reader/.config/kaarne/power-button.conf"
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config/"gtk-{3,4}.0
 sudo install -m 644 -o 1000 -g 1000 display/gtk.css "$root/home/reader/.config/gtk-3.0/gtk.css"
 sudo install -m 644 -o 1000 -g 1000 display/gtk4.css "$root/home/reader/.config/gtk-4.0/gtk.css"
