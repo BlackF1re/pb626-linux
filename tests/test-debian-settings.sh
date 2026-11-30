@@ -77,6 +77,7 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/sys/class/backlight|$tmp/backlight|g" \
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
+    -e "s|/run/pb626-light-dim|$tmp/light-dim|g" \
     -e "s|/run/pb626-lock-indicator|$tmp/indicator|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
@@ -132,6 +133,23 @@ admin frontlight 37
 test "$(admin light-status)" = '1 37'
 test "$(cat "$tmp/backlight/panel/brightness")" = 37
 test "$(cat "$tmp/backlight/panel/bl_power")" = 0
+# The desktop's transient stage never overwrites the saved preference.
+platform light-dim 50
+test -e "$tmp/light-dim"
+test "$(admin light-status)" = '1 37'
+test "$(cat "$tmp/backlight/panel/brightness")" = 19
+platform light-undim
+test ! -e "$tmp/light-dim"
+test "$(cat "$tmp/backlight/panel/brightness")" = 37
+platform light-dim 100
+test "$(cat "$tmp/backlight/panel/bl_power")" = 4
+platform light-undim
+test "$(cat "$tmp/backlight/panel/bl_power")" = 0
+platform light-dim 25
+admin light-level 37
+test ! -e "$tmp/light-dim"
+platform light-undim
+test "$(cat "$tmp/backlight/panel/brightness")" = 37
 admin light-off
 test "$(admin light-status)" = '0 37'
 test "$(cat "$tmp/backlight/panel/bl_power")" = 4

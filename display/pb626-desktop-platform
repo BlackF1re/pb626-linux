@@ -9,6 +9,6 @@ case "$1" in
                exec /usr/bin/doas /usr/sbin/pb626-admin "$op" "$2" 0 ;;
             *) exit 2 ;;
         esac ;;
-    frontlight|light-level|light-on|light-off|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
+    frontlight|light-level|light-on|light-off|light-dim|light-undim|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
     *) exit 2 ;;
 esac

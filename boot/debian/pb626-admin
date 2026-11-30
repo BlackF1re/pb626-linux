@@ -258,16 +258,23 @@ frontlight|light-level|light-on|light-off|light-toggle)
     esac
     apply_light
     atomic_save frontlight "$enabled $level"
+    rm -f /run/pb626-light-dim
     ;;
 light-status)
     [ "$#" -eq 1 ] || exit 2
     read_light
     printf '%s %s\n' "$enabled" "$level"
     ;;
-idle-light)
+idle-light|light-dim)
     [ "$#" -eq 2 ] && valid_percent "$2" || exit 2
     lock_state
     read_light
+    if [ "$1" = light-dim ]; then
+        # Only dim a known, enabled user preference. An override is volatile
+        # and recoverable after a killed helper or crashed desktop.
+        [ -r "$state/frontlight" ] && [ "$enabled" = 1 ] || exit 0
+        : >/run/pb626-light-dim
+    fi
     if [ "$2" -eq 100 ]; then
         enabled=0
     else
@@ -277,13 +284,22 @@ idle-light)
     [ ! -e /run/pb626-lock-indicator ] || enabled=0
     apply_light
     ;;
+light-undim)
+    [ "$#" -eq 1 ] || exit 2
+    lock_state
+    [ -e /run/pb626-light-dim ] || exit 0
+    read_light
+    [ ! -e /run/pb626-lock-indicator ] || enabled=0
+    apply_light
+    rm -f /run/pb626-light-dim
+    ;;
 restore-board|restore-light)
     [ "$#" -eq 1 ] || exit 2
     lock_state
     # First boot has no saved preference: leave the kernel's safe default.
     if [ -r "$state/frontlight" ]; then
         read_light
-        apply_light || echo "Frontlight restore failed" >&2
+        if apply_light; then rm -f /run/pb626-light-dim; else echo "Frontlight restore failed" >&2; fi
     fi
     if [ "$1" = restore-board ]; then
         restore_cpu_policy
