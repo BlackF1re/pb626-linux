@@ -247,7 +247,8 @@ anchor = '\timage_entry();'
 if s.count(anchor) != 1:
     raise SystemExit("Unknown native SPL image handoff")
 s = s.replace("#include <spl.h>", "#include <spl.h>\n#include <i2c.h>", 1)
-spl.write_text(s.replace(anchor, r'''	if (spl_image->os == IH_OS_LINUX && spl_image->entry_point == 0x40008000) {
+spl.write_text(s.replace(anchor, r'''	/* pack-kernel.py wraps the native entry as U-Boot firmware. */
+	if (spl_image->os == IH_OS_U_BOOT && spl_image->entry_point == 0x40008000) {
 		u8 source, cache;
 
 		/* AXP209 input status: external startup and live ACIN or VBUS.

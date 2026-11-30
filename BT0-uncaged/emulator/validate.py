@@ -246,6 +246,50 @@ def config_number(path, key):
             return int(line.split("=",1)[1],0)
     raise AssertionError("missing "+key)
 
+def charge_cases(image, sym):
+    """Exercise the compiled raw-image handoff with AXP209 reads stubbed."""
+    magic = 0x50424348
+    handoff = sym["jump_to_image_no_args"]
+    i2c = sym["i2c_read"]
+    native = 0x40008000
+    # The native legacy header produced by pack-kernel.py uses IH_OS_U_BOOT.
+    uboot, linux = 17, 5
+    for name, os, entry, status, cache, fail, charge in (
+        ("usb", uboot, native, 0x21, 0, None, True),
+        ("acin", uboot, native, 0x81, 0, None, True),
+        ("button-with-usb", uboot, native, 0x20, 0, None, False),
+        ("source-disconnected", uboot, native, 0x01, 0, None, False),
+        ("warm-reboot", uboot, native, 0x21, 0x62, None, False),
+        ("status-read-error", uboot, native, 0x21, 0, 0, False),
+        ("cache-read-error", uboot, native, 0x21, 0, 4, False),
+        ("other-os", linux, native, 0x21, 0, None, False),
+        ("other-entry", uboot, native + 4, 0x21, 0, None, False),
+    ):
+        board = Board(image)
+        board.uc.mem_map(native, 0x1000)
+        info = 0x7600
+        # SPL ARM layout: name pointer, OS byte + padding, load, entry.
+        board.uc.mem_write(info, struct.pack("<IB3xII", 0, os, native - 64, entry))
+        board.uc.mem_write(i2c & ~1, b"\x70\x47" if i2c & 1 else b"\x1e\xff\x2f\xe1")
+
+        def read_pmic(uc, pc, size, data):
+            chip, reg, alen, ptr = [uc.reg_read(r) for r in
+                                   (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)]
+            length = struct.unpack("<I", uc.mem_read(uc.reg_read(UC_ARM_REG_SP), 4))[0]
+            require(chip == 0x34 and alen == length == 1 and reg in (0, 4),
+                    name + ": unexpected charger PMIC read")
+            if reg != fail:
+                uc.mem_write(ptr, bytes([cache if reg == 4 else status]))
+            uc.reg_write(UC_ARM_REG_R0, int(reg == fail))
+
+        board.uc.hook_add(UC_HOOK_CODE, read_pmic, begin=i2c & ~1, end=i2c & ~1)
+        board.uc.reg_write(UC_ARM_REG_R0, info)
+        board.run(handoff, {entry: "native-entry"}, budget=100000)
+        args = tuple(board.uc.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1))
+        require((args == (magic, magic ^ 0xffffffff)) == charge, name + ": charge handoff")
+    return "passed: cold USB/ACIN, power key, warm reboot, I2C errors and other images"
+
+
 def resume_cases(image, sym, paired_addr):
     """Run the compiled SPL consumer with a byte-cache model at the I2C API.
     Stop at DRAM clock setup: no claim about electrical retention or TWI.
@@ -355,6 +399,7 @@ def candidate(directory, deep, baseline):
     result["led"] = led_cases(image, sym)
     if deep:
         result["resume_record"] = resume_cases(image, sym, int((prefix/"cpu-resume-phys.txt").read_text(), 0))
+        result["charge_handoff"] = charge_cases(image, sym)
     result["full_boot_probe"] = Board(image,[63]*5).run(0,{0x40008000:"kernel-entry"},probe=True)
     return result
 
