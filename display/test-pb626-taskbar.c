@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
+#include <X11/Xutil.h>
 #include <X11/extensions/XTest.h>
 #include <assert.h>
 #include <signal.h>
@@ -68,6 +69,7 @@ int main(int argc, char **argv)
     XChangeProperty(d, c, type, XA_ATOM, 32, PropModeReplace, (unsigned char *)&dock, 1);
     Window ws[] = {a, b, c};
     XChangeProperty(d, root, list, XA_WINDOW, 32, PropModeReplace, (unsigned char *)ws, 3);
+    XChangeProperty(d, root, activate, XA_WINDOW, 32, PropModeReplace, (unsigned char *)&a, 1);
     XStoreName(d, a, "Editor");
     XStoreName(d, b, "Reader");
     XSelectInput(d, root, SubstructureNotifyMask);
@@ -82,17 +84,23 @@ int main(int argc, char **argv)
     }
     atexit(cleanup);
     /* Wait for the actual panel to map (including under armhf emulation). */
-    int mapped = 0;
-    for (int i = 0; i < 200 && !mapped; i++) {
+    Window panel = None;
+    for (int i = 0; i < 200 && panel == None; i++) {
         while (XPending(d)) {
             XEvent e;
             XNextEvent(d, &e);
-            if (e.type == MapNotify) mapped = 1;
+            if (e.type == MapNotify) panel = e.xmap.window;
         }
-        if (!mapped) sleep_ms(10);
+        if (panel == None) sleep_ms(10);
     }
-    assert(mapped);
+    assert(panel != None);
     sleep_ms(200);
+    XImage *edge = XGetImage(d, panel, 0, 47, 760, 1, AllPlanes, ZPixmap);
+    assert(edge);
+    int screen = DefaultScreen(d);
+    assert(XGetPixel(edge, 100, 0) == WhitePixel(d, screen));
+    assert(XGetPixel(edge, 600, 0) == BlackPixel(d, screen));
+    XDestroyImage(edge);
     press(d, 100, 20); sleep_ms(80); release(d);
     assert(get_request(d, activate, a, 100));
     press(d, 600, 20);

@@ -726,11 +726,11 @@ if {$mixedQualified} {
 }
 section $p scaleui "Application scaling"
 choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
-section $p panels "Panels and window controls"
+section $p panels "Panels and window controls" "Tap an application tab to switch to it. Hold the tab to close the application."
 choose $p panelsize "Bottom panel height (px)" panelSize {32 40 48 56 64 72} {desktopApply appearance}
-choose $p titlesize "Window title bar height (px)" titlebarSize {32 40 48 56 64} {desktopApply appearance}
+choose $p titlesize "Dialog and standalone title bar height (px)" titlebarSize {32 40 48 56 64} {desktopApply appearance}
 toggle $p.taskenable "Show running application tabs" taskbarEnabled {saveToggle taskbarEnabled {desktopApply taskbar}}
-choose $p tasksize "Top panel height (px)" taskbarSize {32 40 48 56 64 72} {desktopApply taskbar}
+choose $p tasksize "Application tab height (px)" taskbarSize {32 40 48 56 64 72} {desktopApply taskbar}
 section $p appearance "Power-off appearance"
 button $p.offimage -text "Power-off image…" -command shutdownPicker
 pack $p.offimage -fill x -padx 12 -pady 4

@@ -71,7 +71,8 @@ grep -Fxq 'supervise_client matchbox-desktop --mode desktop &' display/pb626-xse
 grep -Fxq 'export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-xsession
 grep -Fxq 'supervise_client matchbox-keyboard --daemon &' display/pb626-xsession
 grep -Fxq 'wm_theme=PB626' display/pb626-xsession
-grep -Fxq 'supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar yes &' display/pb626-xsession
+grep -Fxq '        titlebar=no' display/pb626-xsession
+grep -Fxq 'supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &' display/pb626-xsession
 grep -Fxq 'if [ -n "$screen" ]; then' display/pb626-xsession
 grep -Fxq '    xprop -root -spy _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 &' display/pb626-xsession
 grep -Fxq '    wait "$watcher" || :' display/pb626-xsession

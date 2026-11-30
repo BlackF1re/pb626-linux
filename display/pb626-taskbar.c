@@ -18,6 +18,7 @@ struct taskbar {
     Window root, win, active, clients[MAX_CLIENTS], pressed;
     Atom list, active_atom, type, normal, state, skip, close, strut, partial, title, utf8;
     GC gc;
+    Pixmap canvas;
     XFontSet font;
     unsigned long black, white;
     int width, height, count, page, start_x, start_y, more_pressed;
@@ -140,17 +141,19 @@ static void refresh(struct taskbar *t)
 static void draw(struct taskbar *t)
 {
     XSetForeground(t->d, t->gc, t->white);
-    XFillRectangle(t->d, t->win, t->gc, 0, 0, t->width, t->height);
+    XFillRectangle(t->d, t->canvas, t->gc, 0, 0, t->width, t->height);
+    XSetForeground(t->d, t->gc, t->black);
     int n = tiles(t);
+    if (n > 0)
+        XDrawLine(t->d, t->canvas, t->gc, 0, 0, t->width - 1, 0);
     for (int i = 0; i < n; i++) {
         int x = i * t->width / n, end = (i + 1) * t->width / n;
         int index = t->page * page_size(t) + i;
         int more = t->count > page_size(t) && i == n - 1;
         int active = !more && t->clients[index] == t->active;
-        XSetForeground(t->d, t->gc, t->black);
-        if (active) XFillRectangle(t->d, t->win, t->gc, x, 0, end - x, t->height);
-        else XDrawRectangle(t->d, t->win, t->gc, x, 0, end - x - 1, t->height - 1);
-        XSetForeground(t->d, t->gc, active ? t->white : t->black);
+        XDrawLine(t->d, t->canvas, t->gc, x, 0, x, t->height - 1);
+        if (!active)
+            XDrawLine(t->d, t->canvas, t->gc, x, t->height - 1, end - 1, t->height - 1);
         unsigned long len = 0;
         unsigned char *name = more ? NULL : property(t, t->clients[index], t->title, t->utf8, 8, &len);
         char *legacy = NULL;
@@ -159,17 +162,21 @@ static void draw(struct taskbar *t)
         if (!len || more) len = strlen(label);
         XRectangle clip = {(short)(x + 5), 1, (unsigned short)(end - x - 10), (unsigned short)(t->height - 2)};
         XSetClipRectangles(t->d, t->gc, 0, 0, &clip, 1, Unsorted);
+        int text_width = t->font ? Xutf8TextEscapement(t->font, label, (int)len) : (int)len * 6;
+        int inset = (end - x - text_width) / 2;
+        int text_x = x + (inset > 5 ? inset : 5);
         if (t->font) {
             XFontSetExtents *ext = XExtentsOfFontSet(t->font);
             int baseline = (t->height - ext->max_logical_extent.height) / 2 - ext->max_logical_extent.y;
-            Xutf8DrawString(t->d, t->win, t->font, t->gc, x + 5, baseline, label, (int)len);
-        } else XDrawString(t->d, t->win, t->gc, x + 5, t->height / 2 + 5, label, (int)len);
+            Xutf8DrawString(t->d, t->canvas, t->font, t->gc, text_x, baseline, label, (int)len);
+        } else XDrawString(t->d, t->canvas, t->gc, text_x, t->height / 2 + 5, label, (int)len);
         XSetClipMask(t->d, t->gc, None);
         if (name) XFree(name);
         if (legacy) XFree(legacy);
     }
-    XSetForeground(t->d, t->gc, t->black);
-    XDrawLine(t->d, t->win, t->gc, 0, t->height - 1, t->width - 1, t->height - 1);
+    if (n > 0)
+        XDrawLine(t->d, t->canvas, t->gc, t->width - 1, 0, t->width - 1, t->height - 1);
+    XCopyArea(t->d, t->canvas, t->win, t->gc, 0, 0, t->width, t->height, 0, 0);
     XFlush(t->d);
 }
 
@@ -224,7 +231,10 @@ int main(void)
     t.width = DisplayWidth(t.d, s);
     t.white = WhitePixel(t.d, s); t.black = BlackPixel(t.d, s);
     t.win = XCreateSimpleWindow(t.d, t.root, 0, 0, t.width, t.height, 0, t.black, t.white);
-    t.gc = XCreateGC(t.d, t.win, 0, NULL);
+    XGCValues gc_values = {.graphics_exposures = False};
+    t.gc = XCreateGC(t.d, t.win, GCGraphicsExposures, &gc_values);
+    int depth = DefaultDepth(t.d, s);
+    t.canvas = XCreatePixmap(t.d, t.win, t.width, t.height, depth);
     char **missing, *def;
     int missing_count;
     t.font = XCreateFontSet(t.d, "-*-*-bold-r-normal--20-*-*-*-*-*-*-*,fixed", &missing, &missing_count, &def);
@@ -267,6 +277,8 @@ int main(void)
             } else if (e.type == ConfigureNotify && e.xconfigure.window == t.root && e.xconfigure.width != t.width) {
                 t.width = e.xconfigure.width; t.page = 0; cancel_press(&t);
                 XMoveResizeWindow(t.d, t.win, 0, 0, t.width, t.height);
+                XFreePixmap(t.d, t.canvas);
+                t.canvas = XCreatePixmap(t.d, t.win, t.width, t.height, depth);
                 reserve(&t); redraw = 1;
             } else if (e.type == ButtonPress && e.xbutton.button == Button1) {
                 cancel_press(&t);

@@ -64,6 +64,8 @@ supervise_client() (
 )
 panel_size=48
 wm_theme=PB626
+titlebar=yes
+show_tabs=no
 if [ -f /etc/debian_version ]; then
     case ${PB626_PANEL_SIZE:-48} in
         32|40|48|56|64|72) panel_size=${PB626_PANEL_SIZE:-48} ;;
@@ -75,8 +77,12 @@ if [ -f /etc/debian_version ]; then
             fi
             ;;
     esac
+    if [ "${PB626_TASKBAR:-0}" = 1 ] && command -v pb626-taskbar >/dev/null; then
+        show_tabs=yes
+        titlebar=no
+    fi
 fi
-supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar yes &
+supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &
 wm=$!
 panel=
 if command -v matchbox-panel >/dev/null; then
@@ -85,7 +91,7 @@ if command -v matchbox-panel >/dev/null; then
     panel=$!
 fi
 taskbar=
-if [ -f /etc/debian_version ] && [ "${PB626_TASKBAR:-0}" = 1 ] && command -v pb626-taskbar >/dev/null; then
+if [ "$show_tabs" = yes ]; then
     supervise_client pb626-taskbar &
     taskbar=$!
 fi
