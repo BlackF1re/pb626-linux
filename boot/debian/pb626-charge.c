@@ -213,6 +213,24 @@ static void rect(int x, int y, int w, int h, uint8_t color)
         memset(image + row * W + x, color, (size_t)w);
 }
 
+static void rounded_rect(int x, int y, int width, int height, int radius,
+                         int filled, uint8_t shade);
+
+/* Kaarne battery proportions (69x28 body, 6x13 terminal, 5px inset)
+ * scaled by nine, without X11, fonts or a dependency on the DE. */
+enum { BAT_X = 50, BAT_Y = 342, BAT_W = 621, BAT_H = 252,
+       BAT_IN_X = BAT_X + 45, BAT_IN_Y = BAT_Y + 45,
+       BAT_IN_W = 531, BAT_IN_H = 162 };
+static void charge_battery(int percent)
+{
+    rounded_rect(BAT_X + 603, BAT_Y + 63, 54, 117, 27, 54, 0);
+    rounded_rect(BAT_X, BAT_Y, BAT_W, BAT_H, 72, BAT_W, 0);
+    rounded_rect(BAT_X + 27, BAT_Y + 27, BAT_W - 54, BAT_H - 54,
+                 45, BAT_W - 54, 255);
+    int filled = percent < 0 ? 0 : BAT_IN_W * percent / 100;
+    rounded_rect(BAT_IN_X, BAT_IN_Y, BAT_IN_W, BAT_IN_H, 27, filled, 0);
+}
+
 /* Seven-segment digits, no font library or X server required. */
 static void digit(int x, int y, int n)
 {
@@ -228,11 +246,7 @@ static void digit(int x, int y, int n)
 static void battery_image(int percent)
 {
     memset(image, 255, sizeof(image));
-    rect(85, 280, 540, 300, 0);
-    rect(103, 298, 504, 264, 255);
-    rect(625, 375, 48, 110, 0);
-    if (percent >= 0)
-        rect(113, 308, 484 * percent / 100, 244, 0);
+    charge_battery(percent);
     int digits = percent == 100 ? 3 : percent >= 10 || percent < 0 ? 2 : 1;
     int width = digits * 92 + 86;
     int x = (W - width) / 2;
@@ -507,10 +521,7 @@ static void rounded_rect(int x, int y, int width, int height, int radius,
 static void early_image(int level, bool full)
 {
     memset(image, 255, sizeof(image));
-    rounded_rect(628, 379, 37, 106, 13, 37, 0);
-    rounded_rect(93, 294, 544, 276, 39, 544, 0);
-    rounded_rect(110, 311, 510, 242, 24, 510, 255);
-    rounded_rect(115, 316, 500, 232, 20, level > 0 ? level * 5 : 0, 0);
+    charge_battery(full ? 100 : level);
     char label[5];
     if (full)
         strcpy(label, "FULL");
@@ -776,18 +787,20 @@ static void self_test(void)
     assert(!choose_charger(true, false, "unknown"));
     for (int n = -1; n <= 100; n++) {
         battery_image(n);
-        assert(image[0] == 255 && image[280 * W + 85] == 0);
+        assert(image[0] == 255 && image[BAT_Y * W + BAT_X + BAT_W / 2] == 0);
         unsigned int black = 0;
-        for (int x = 113; x < 597; x++)
-            black += image[400 * W + x] == 0;
-        assert(black == (unsigned int)(n < 0 ? 0 : 484 * n / 100));
+        for (int x = BAT_IN_X; x < BAT_IN_X + BAT_IN_W; x++)
+            black += image[(BAT_IN_Y + BAT_IN_H / 2) * W + x] == 0;
+        assert(black == (unsigned int)(n < 0 ? 0 : BAT_IN_W * n / 100));
         for (size_t i = 0; i < sizeof(image); i++)
             assert(image[i] == 0 || image[i] == 255);
         early_image(n, false);
         black = 0;
-        for (int x = 115; x < 615; x++)
-            black += image[430 * W + x] == 0;
-        assert(black == (unsigned int)(n < 0 ? 0 : 5 * n));
+        for (int x = BAT_IN_X; x < BAT_IN_X + BAT_IN_W; x++)
+            black += image[(BAT_IN_Y + BAT_IN_H / 2) * W + x] == 0;
+        assert(black == (unsigned int)(n < 0 ? 0 : BAT_IN_W * n / 100));
+        for (size_t i = 0; i < sizeof(image); i++)
+            assert(image[i] == 0 || image[i] == 255);
     }
     glyph_masks[strchr(glyph_chars, 'F') - glyph_chars][1] = 0x80;
     glyph_masks[strchr(glyph_chars, 'F') - glyph_chars][0] = 60;

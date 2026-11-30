@@ -74,3 +74,5 @@ drivers. Kernel device discovery can still load the Wi-Fi driver even
 though the iwd/desktop user session is not started. Physical standby
 current, regulator behavior and boot on cable insertion remain hardware
 tests, not consequences of the systemd target graph alone.
+
+Both early and Debian charge paths use the same 9× Kaarne battery body and terminal proportions. The bitmap stays binary and fills from left to right for each integer percent, with no X11 or Kaarne dependency.
