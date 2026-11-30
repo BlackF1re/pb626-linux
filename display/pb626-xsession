@@ -26,7 +26,7 @@ if ! xrdb -nocpp -merge /etc/X11/pb626.Xresources; then
     echo 'PB626: xrdb failed; using session resource file' >&2
     export XENVIRONMENT=/etc/X11/pb626.Xresources
 fi
-if [ -f /etc/debian_version ]; then
+if [ -f /etc/debian_version ] && [ "${PB626_DESKTOP:-matchbox}" != kaarne ]; then
     case ${PB626_UI_DPI:-auto} in
         96|120|144|168|192|216)
             printf 'Xft.dpi: %s\n' "$PB626_UI_DPI" | xrdb -nocpp -merge || :
@@ -87,8 +87,7 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     titlebar=no
     show_tabs=no
     export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
-    # Keep the old complete settings UI for older builds. The dedicated
-    # display utility is a normal desktop application, not a shell plugin.
+    # Only hardware settings remain in the board applications.
     features=$(kaarne --features 2>/dev/null || :)
     if printf '%s\n' "$features" | grep -Fxq display-settings-v1 &&
        printf '%s\n' "$features" | grep -Fxq network-settings-v1; then
@@ -97,7 +96,7 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
         unset KAARNE_NETWORK_COMMAND
         export KAARNE_TETHER_COMMAND=/usr/libexec/pb626/tether-provider
     else
-        export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
+        export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-device-settings
     fi
     if printf '%s\n' "$features" | grep -Fxq sleep-mode-v1; then
         export KAARNE_SLEEP_MODE_CONTROL=1
@@ -116,6 +115,7 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     fi
     if printf '%s\n' "$features" | grep -Fxq system-settings-v1; then
         export KAARNE_SYSTEM_SETTINGS_CONTROL=1
+        export KAARNE_BATTERY_POLICY_CONTROL=1
         export KAARNE_STORAGE_COMMAND=/usr/libexec/pb626/storage-provider
     fi
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
@@ -147,6 +147,7 @@ if [ "$desktop_choice" = kaarne ]; then
     if [ -x /usr/libexec/kaarne/desktop ]; then
         XDG_CURRENT_DESKTOP=Kaarne /usr/libexec/kaarne/desktop autostart &
     fi
+    if command -v kaarne-system-settings >/dev/null; then kaarne-system-settings --apply-dpi || :; fi
     if command -v kaarne-session-event >/dev/null; then kaarne-session-event startup || exit 1; fi
     supervise_client kaarne &
 else

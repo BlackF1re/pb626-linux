@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/bin/pb626-control-center --display-only
+exec /usr/libexec/pb626/settings --display-only

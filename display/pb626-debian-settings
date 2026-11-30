@@ -21,9 +21,12 @@ ttk::style theme use clam
 ttk::style configure TNotebook -background white -borderwidth 0
 ttk::style configure TNotebook.Tab -padding {12 14} -font {{Liberation Sans} 14 bold} -foreground black -background #eeeeee -borderwidth 0
 ttk::style map TNotebook.Tab -background {selected black active #eeeeee} -foreground {selected white}
-# One shared implementation, three entry points. The renderer utility is
-# independent of the active desktop and does not initialize unrelated tabs.
-set settingsMode [expr {[llength $argv] == 1 && [lindex $argv 0] in {--display-only --board-only} ? [lindex $argv 0] : "legacy"}]
+# Only hardware settings are exposed; the DE owns all generic preferences.
+if {[llength $argv] != 1 || [lindex $argv 0] ni {--display-only --board-only}} {
+    puts stderr "Use pb626-display-settings or pb626-device-settings"
+    exit 2
+}
+set settingsMode [lindex $argv 0]
 set displayOnly [expr {$settingsMode eq "--display-only"}]
 set boardOnly [expr {$settingsMode eq "--board-only"}]
 set windowTitle [expr {$displayOnly ? "E Ink display settings" : ($boardOnly ? "PocketBook device settings" : "PocketBook Settings")}]
@@ -293,49 +296,6 @@ proc setBindingKey {key} {
     set ::bindingKey $key
     bindingsSelect
 }
-proc batterySummary {} {
-    set value "Battery telemetry unavailable."
-    foreach p [glob -nocomplain /sys/class/power_supply/*] {
-        if {[readfile $p/type] ne "Battery"} {continue}
-        set capacity [readfile $p/capacity]
-        set status [readfile $p/status]
-        if {[string is integer -strict $capacity] && $capacity >= 0 && $capacity <= 100} {
-            set value "$capacity% — $status"
-        }
-        break
-    }
-    set ::batteryText $value
-}
-proc batterySettings {} {
-    if {[winfo exists .battery]} {raise .battery; return}
-    if {[catch {query battery-status} result]} {return}
-    lassign $result ::batteryWarn ::batteryCritical
-    toplevel .battery
-    wm title .battery "Battery policy"
-    label .battery.note -text "Warning and shutdown while discharging only.\nShutdown requires two confirmed low samples." -justify left
-    pack .battery.note -pady 8
-    set warnings {}
-    for {set i 5} {$i <= 30} {incr i} {lappend warnings $i}
-    choose .battery warn "Warn at (%)" batteryWarn $warnings
-    choose .battery critical "Shut down at (%)" batteryCritical {2 3 4 5 6 7 8 9 10}
-    set ::batteryMessage "Warning must be higher than shutdown."
-    label .battery.message -textvariable ::batteryMessage -anchor w -justify left -wraplength 420
-    button .battery.save -text "Save battery policy" -command {
-        if {$::batteryWarn <= $::batteryCritical} {
-            set ::batteryMessage "Choose a warning threshold above shutdown."
-        } elseif {[act battery-settings $::batteryWarn $::batteryCritical]} {
-            destroy .battery
-            set ::feedback "Battery policy saved."
-        }
-    }
-    button .battery.cancel -text "Cancel" -command {destroy .battery}
-    pack .battery.message .battery.save .battery.cancel -fill x -padx 12 -pady 4
-}
-proc power {action} {
-    if {[tk_messageBox -type yesno -icon question -message "Really $action the reader?"] eq "yes"} {
-        act $action
-    }
-}
 proc updateStatus {} {
     set data ""
     foreach p [glob -nocomplain /sys/class/power_supply/*] {
@@ -368,7 +328,7 @@ proc updateStatus {} {
     .tabs.system.canvas.body.info configure -state disabled -height [expr {max(12, $lines)}]
 }
 proc desktopApply {section} {
-    global buttons home menu gray depth fast tone gamma preview mixed holdMs uiDpi panelSize titlebarSize taskbarEnabled taskbarSize feedback restartNeeded
+    global buttons home menu gray depth fast tone gamma preview mixed holdMs feedback restartNeeded
     switch -- $section {
         display {
             if {$preview && $mixed} {
@@ -379,9 +339,6 @@ proc desktopApply {section} {
         }
         keys {set ok [act desktop-buttons $buttons $home $menu]}
         hold {set ok [act desktop-hold $holdMs]}
-        dpi {set ok [act desktop-dpi $uiDpi]}
-        appearance {set ok [act desktop-appearance $panelSize $titlebarSize]}
-        taskbar {set ok [act desktop-taskbar $taskbarEnabled $taskbarSize]}
         default {error "Unknown settings section"}
     }
     if {$ok} {
@@ -400,11 +357,6 @@ proc desktopRestart {} {
 }
 set buttons arrows
 set holdMs 1000
-set uiDpi auto
-set panelSize 48
-set titlebarSize 40
-set taskbarEnabled 0
-set taskbarSize 48
 set home keyboard
 set menu menu
 set gray balanced
@@ -421,11 +373,6 @@ if {![catch {query desktop-status} data]} {
         if {![regexp {^([A-Z0-9_]+)=([a-z0-9.-]+)$} $line -> key value]} {continue}
         switch -- $key {
             PB626_BUTTONS {set buttons $value}
-            PB626_TASKBAR {if {$value in {0 1}} {set taskbarEnabled $value}}
-            PB626_TASKBAR_SIZE {if {$value in {32 40 48 56 64 72}} {set taskbarSize $value}}
-            PB626_PANEL_SIZE {if {$value in {32 40 48 56 64 72}} {set panelSize $value}}
-            PB626_TITLEBAR_SIZE {if {$value in {32 40 48 56 64}} {set titlebarSize $value}}
-            PB626_UI_DPI {if {$value in {auto 96 120 144 168 192 216}} {set uiDpi $value}}
             PB626_BUTTON_HOLD_MS {if {$value in {300 500 750 1000 1500 2000}} {set holdMs $value}}
             PB626_HOME_KEY {set home $value}
             PB626_MENU_KEY {set menu $value}
@@ -486,9 +433,8 @@ proc tabWidth {canvas item width} {
     wrapLabels $canvas.body $width
     tabRegion $canvas
 }
-set pages {display Display keys Buttons net Network power Power system System}
+set pages {keys Buttons net USB power Power system System}
 if {$displayOnly} {set pages {display "E Ink"}}
-if {$boardOnly} {set pages {keys Buttons net USB power Power system System}}
 foreach {tab title} $pages {
     set page .tabs.$tab
     frame $page -background white
@@ -510,16 +456,6 @@ bind . <Button-4> {scrollPage -3}
 bind . <Button-5> {scrollPage 3}
 if {!$boardOnly} {
 set p .tabs.display.canvas.body
-if {!$displayOnly} {
-section $p light "Frontlight" "Brightness and power are saved independently."
-toggle $p.switch "Frontlight" lightState lightSwitch
-scale $p.brightness -from 1 -to 100 -orient horizontal -variable level -resolution 1 -length 500 \
-    -label "Brightness (%)" -width 36 -troughcolor #aaaaaa
-pack $p.brightness -fill x -padx 16 -pady 8
-bind $p.brightness <ButtonPress-1> {scaleTap %W %x %y}
-bind $p.brightness <ButtonRelease-1> {after idle lightApply}
-foreach key {Left Right Up Down Home End} {bind $p.brightness <KeyRelease-$key> {after idle lightApply}}
-}
 section $p rendering "E Ink rendering" "Exact rendering is recommended for reading. Fast modes retain their factory transition limits."
 choose $p gray "Grayscale profile" gray {balanced ui photo legacy mono} {desktopApply display}
 choose $p fast "Fast waveform" fast {du auto a2 du4} {desktopApply display}
@@ -534,15 +470,6 @@ if {$mixedQualified} {
 } else {
     label $p.mixednote -text "Mixed waveforms: awaiting panel qualification." -anchor w -justify left -wraplength 520
     pack $p.mixednote -fill x -padx 12 -pady 4
-}
-if {!$displayOnly} {
-section $p scaleui "Application scaling"
-choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
-section $p panels "Panels and window controls" "Tap an application tab to switch to it. Hold the tab to close the application."
-choose $p panelsize "Bottom panel height (px)" panelSize {32 40 48 56 64 72} {desktopApply appearance}
-choose $p titlesize "Dialog and standalone title bar height (px)" titlebarSize {32 40 48 56 64} {desktopApply appearance}
-toggle $p.taskenable "Show running application tabs" taskbarEnabled {saveToggle taskbarEnabled {desktopApply taskbar}}
-choose $p tasksize "Application tab height (px)" taskbarSize {32 40 48 56 64 72} {desktopApply taskbar}
 }
 }
 if {!$displayOnly} {
@@ -612,41 +539,9 @@ section $p sleepSection "Power button"
 choose $p powerkey "Single press" powerSingle {lock s2idle deep poweroff} powerGesturesSave
 choose $p doublekey "Double press" powerDouble {light lock s2idle deep poweroff} powerGesturesSave
 choose $p doublewindow "Double-press window (ms)" powerWindow {200 250 300 350 400 450 500 600 750} powerGesturesSave
-if {!$boardOnly} {
-section $p sleepNow "Sleep now" "USB power keeps the reader awake."
-frame $p.manual
-button $p.manual.normal -text "Sleep (s2idle)" -command {act sleep-now s2idle 0}
-button $p.manual.deep -text "Deep sleep" -command {act sleep-now deep 0}
-pack $p.manual.normal $p.manual.deep -side left -expand 1 -fill x -padx 3
-pack $p.manual -fill x -padx 13 -pady 4
-} elseif {![info exists ::env(KAARNE_SLEEP_MODE_CONTROL)] || $::env(KAARNE_SLEEP_MODE_CONTROL) ne "1"} {
-    section $p deepSleep "Advanced sleep" "Deep sleep remains available here until the desktop supports selecting the sleep mode."
-    button $p.manualDeep -text "Deep sleep" -command {act sleep-now deep 0}
-    pack $p.manualDeep -fill x -padx 12 -pady 4
-}
-section $p energy "Energy and performance"
+section $p energy "Power indicator"
 if {$ledMode ne "unavailable"} {
     choose $p led "Power indicator" ledMode {heartbeat on off} {act led $ledMode}
-}
-section $p batterySection "Battery protection"
-set batteryText "Battery status not yet checked."
-label $p.batteryStatus -textvariable batteryText -anchor w -justify left
-pack $p.batteryStatus -fill x -padx 16 -pady 4
-button $p.batteryRefresh -text "Refresh battery status" -command batterySummary
-pack $p.batteryRefresh -fill x -padx 12 -pady 4
-button $p.battery -text "Battery warning / shutdown…" -command batterySettings
-pack $p.battery -fill x -padx 12 -pady 4
-if {!$boardOnly} {
-section $p shutdownSection "Restart and shut down" "Save open documents before restarting."
-button $p.reboot -text "Restart reader" -command {power reboot}
-button $p.shutdown -text "Shut down" -command {power poweroff}
-pack $p.reboot $p.shutdown -fill x -padx 12 -pady 4
-}
-
-set p .tabs.system.canvas.body
-if {$boardOnly} {
-    section $p scaleui "Application scaling"
-    choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
 }
 section $p administration "Administration"
 set sshEnabled 0
@@ -696,13 +591,11 @@ proc bindSwipe {w canvas} {
     foreach child [winfo children $w] {bindSwipe $child $canvas}
 }
 foreach page [.tabs tabs] {bindSwipe $page.canvas $page.canvas}
-if {!$displayOnly && !$boardOnly} {lightRefresh}
 # No expensive status subprocesses on initial display. Refresh on demand
 # or on first entering the System page.
 set statusLoaded 0
 bind .tabs <<NotebookTabChanged>> {
     if {[.tabs select] eq ".tabs.net"} {usbStatus}
-    if {[.tabs select] eq ".tabs.power"} {batterySummary}
     if {[.tabs select] eq ".tabs.system" && !$::statusLoaded} {
         set ::statusLoaded 1
         after idle {set ::sshEnabled [serviceEnabled ssh.service];  updateStatus}

@@ -107,7 +107,7 @@ sudo install -m 755 display/pb626-open-document "$pkg/usr/bin/"
 sudo install -D -m 755 display/pb626-session-event "$pkg/usr/libexec/pb626/session-event"
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-desktop | sudo tee "$pkg/usr/bin/pb626-desktop" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
-sudo install -m 755 display/pb626-debian-settings "$pkg/usr/bin/pb626-control-center"
+sudo install -D -m 755 display/pb626-debian-settings "$pkg/usr/libexec/pb626/settings"
 sudo install -m 755 display/pb626-display-settings "$pkg/usr/bin/pb626-display-settings"
 sudo install -m 755 display/pb626-device-settings "$pkg/usr/bin/pb626-device-settings"
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
@@ -146,7 +146,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, matchbox-window-manager, matchbox-desktop, matchbox-keyboard, matchbox-panel, matchbox-common, libmatchbox1, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, tk, python3-tk, python3-pil.imagetk, mupdf, xterm, htop, mc, nedit, x11-apps, iwd, iwgtk, rfkill, xidle, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
+Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, matchbox-window-manager, matchbox-desktop, matchbox-keyboard, matchbox-panel, matchbox-common, libmatchbox1, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, tk, python3-tk, python3-pil.imagetk, mupdf, xterm, htop, mc, nedit, x11-apps, iwd, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
 Description: PocketBook 626 native E Ink desktop and hardware integration
  Includes the scanout worker, X11 bridge, patched Matchbox clients and
  board-specific systemd services. Uses the paired PB626 kernel and DTB.
@@ -243,7 +243,7 @@ ctl set-default pb626-boot.target
 ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-final-frame.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
   systemd-resolved.service systemd-timesyncd.service ssh.service
 # iwd starts on demand; user can enable it persistently from Settings.
-# D-Bus activation is permitted for the normal iwgtk/iwctl clients.
+# D-Bus activation is permitted for the normal iwd clients.
 for unit in iwd.service ssh.socket nftables.service \
   apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer e2scrub_reap.service \
   systemd-networkd.service \
@@ -332,7 +332,7 @@ in_root /bin/bash -euo pipefail -c '
   done
   rm /tmp/pb626-ldd
   test -x /usr/lib/xorg/Xorg || test -x /usr/bin/Xorg
-  for exe in iwgtk iwctl systemctl systemd-run wish mupdf xterm matchbox-desktop xrestop xidle xinput; do command -v "$exe"; done
+  for exe in iwctl systemctl systemd-run wish mupdf xterm matchbox-desktop xrestop xinput; do command -v "$exe"; done
   for unexpected in apk gcc; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
@@ -362,7 +362,7 @@ done
 test "$(ctl is-enabled tmp.mount || :)" = masked
 test ! -e "$root/usr/bin/qemu-arm-static"
 sudo install -m 644 tests/check-control-center.tcl "$root/tmp/pb626-check-tk.tcl"
-in_root tclsh /tmp/pb626-check-tk.tcl /usr/bin/pb626-control-center /usr/bin/pb626-open-document
+in_root tclsh /tmp/pb626-check-tk.tcl /usr/libexec/pb626/settings /usr/bin/pb626-open-document
 sudo rm "$root/tmp/pb626-check-tk.tcl"
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
