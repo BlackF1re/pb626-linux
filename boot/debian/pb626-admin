@@ -265,16 +265,13 @@ light-status)
     read_light
     printf '%s %s\n' "$enabled" "$level"
     ;;
-idle-light|light-dim)
+light-dim)
     [ "$#" -eq 2 ] && valid_percent "$2" || exit 2
     lock_state
     read_light
-    if [ "$1" = light-dim ]; then
-        # Only dim a known, enabled user preference. An override is volatile
-        # and recoverable after a killed helper or crashed desktop.
-        [ -r "$state/frontlight" ] && [ "$enabled" = 1 ] || exit 0
-        : >/run/pb626-light-dim
-    fi
+    # Only dim a known, enabled user preference. An override is volatile.
+    [ -r "$state/frontlight" ] && [ "$enabled" = 1 ] || exit 0
+    : >/run/pb626-light-dim
     if [ "$2" -eq 100 ]; then
         enabled=0
     else
@@ -345,8 +342,7 @@ storage-mount|storage-unmount)
     if [ "$1" = storage-mount ]; then
         exec "$0" sd-mount "$device"
     else
-        [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard 2>/dev/null || :)" = "$device" ] || exit 1
-        exec "$0" sd-unmount
+        exec "$0" sd-unmount "$device"
     fi
     ;;
 sd-status)
@@ -358,7 +354,7 @@ sd-status)
 sd-mount|sd-unmount|sd-autounmount)
     case "$1:$#" in
         sd-mount:1|sd-unmount:1) ;;
-        sd-mount:2|sd-autounmount:2)
+        sd-mount:2|sd-unmount:2|sd-autounmount:2)
             case "$2" in
                 /dev/mmcblk[0-9]|/dev/mmcblk[0-9][0-9]|/dev/mmcblk[0-9]p1|/dev/mmcblk[0-9][0-9]p1) ;;
                 *) exit 2 ;;
@@ -370,6 +366,10 @@ sd-mount|sd-unmount|sd-autounmount)
     [ ! -L /media/sdcard ] || exit 1
     case "$1" in
     sd-unmount)
+        if [ "$#" -eq 2 ]; then
+            [ "$(sd_device)" = "$2" ] || exit 1
+            [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard 2>/dev/null || :)" = "$2" ] || exit 1
+        fi
         if mountpoint -q /run/pb626-usb-mtp/sdcard; then
             systemctl stop pb626-usb-mtp.service
         fi
@@ -430,9 +430,10 @@ desktop-settings)
     fast_mode=${8-du}
     case "$fast_mode" in du|auto|a2|du4) ;; *) exit 2 ;; esac
     lock_state
-    desktop_patch 'PB626_BUTTONS PB626_HOME_KEY PB626_MENU_KEY PB626_EPD_GRAY_PROFILE PB626_XORG_DEPTH PB626_IDLE_MINUTES PB626_EPD_FAST_MODE' \
+    [ "$7" = 0 ] || { echo "Inactivity preferences belong to the desktop." >&2; exit 2; }
+    desktop_patch 'PB626_BUTTONS PB626_HOME_KEY PB626_MENU_KEY PB626_EPD_GRAY_PROFILE PB626_XORG_DEPTH PB626_EPD_FAST_MODE' \
         "PB626_BUTTONS=$2" "PB626_HOME_KEY=$3" "PB626_MENU_KEY=$4" "PB626_EPD_GRAY_PROFILE=$5" \
-        "PB626_XORG_DEPTH=$6" "PB626_IDLE_MINUTES=$7" "PB626_EPD_FAST_MODE=$fast_mode"
+        "PB626_XORG_DEPTH=$6" "PB626_EPD_FAST_MODE=$fast_mode"
     ;;
 desktop-display)
     [ "$#" -eq 8 ] && valid_desktop arrows keyboard menu "$2" "$3" 0 || exit 2
@@ -478,11 +479,6 @@ desktop-hold)
     lock_state
     desktop_patch 'PB626_BUTTON_HOLD_MS' "PB626_BUTTON_HOLD_MS=$2"
     ;;
-desktop-idle)
-    [ "$#" -eq 2 ] && valid_desktop arrows keyboard menu balanced 16 "$2" || exit 2
-    lock_state
-    desktop_patch 'PB626_IDLE_MINUTES' "PB626_IDLE_MINUTES=$2"
-    ;;
 timezone)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in ''|-*|*[!a-zA-Z0-9_+/-]*) exit 2 ;; esac
@@ -520,26 +516,6 @@ power-gestures-status)
     case "$single" in suspend) single=deep ;; lock|s2idle|deep|poweroff) ;; *) single=lock ;; esac
     printf '%s %s %s\n' "$single" "${double:-light}" "${interval:-350}"
     ;;
-idle-policy)
-    { [ "$#" -eq 7 ] || [ "$#" -eq 12 ]; } && valid_level "$2" || exit 2
-    percent=$2
-    shift 2
-    previous=0
-    index=0
-    for minutes do
-        index=$((index + 1))
-        valid_timer "$minutes" || exit 2
-        if [ "$index" -gt 5 ]; then
-            [ "$minutes" -gt 0 ] || exit 2
-            continue
-        fi
-        [ "$minutes" -gt 0 ] || continue
-        [ "$minutes" -gt "$previous" ] || { echo "Enabled stages must have increasing times." >&2; exit 2; }
-        previous=$minutes
-    done
-    lock_state
-    atomic_save idle-policy "$percent $*"
-    ;;
 idle-network)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in 0|1) ;; *) exit 2 ;; esac
@@ -549,19 +525,6 @@ idle-network)
 idle-network-status)
     [ "$#" -eq 1 ] || exit 2
     if [ -r "$state/idle-network" ]; then cat "$state/idle-network"; else echo 1; fi
-    ;;
-idle-policy-status)
-    [ "$#" -eq 1 ] || exit 2
-    if [ -r "$state/idle-policy" ]; then
-        cat "$state/idle-policy"
-    else
-        old=0
-        if [ -r "$state/desktop.conf" ]; then
-            old=$(sed -n 's/^PB626_IDLE_MINUTES=//p' "$state/desktop.conf" | tail -n 1)
-        fi
-        case "$old" in 5|10|15|30|60) ;; *) old=0 ;; esac
-        printf '50 0 0 0 %s 0\n' "$old"
-    fi
     ;;
 power-key)
     [ "$#" -eq 2 ] || exit 2

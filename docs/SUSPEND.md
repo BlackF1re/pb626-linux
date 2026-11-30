@@ -75,3 +75,5 @@ manual migration. Without a DE policy provider no automatic idle actions
 occur. RTC alarm wake remains unsupported; no automatic escalation is
 advertised. External power gestures and sleep requests use the session
 event adapter; without a visual provider the current frame is retained.
+
+Legacy inactivity files are preserved but no longer writable through the old idle-policy/desktop-idle commands. Set timers in the active desktop. The privileged idle-network safeguard still controls whether an idle suspend/shutdown request is permitted.

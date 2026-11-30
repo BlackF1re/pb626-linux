@@ -368,7 +368,7 @@ proc updateStatus {} {
     .tabs.system.canvas.body.info configure -state disabled -height [expr {max(12, $lines)}]
 }
 proc desktopApply {section} {
-    global buttons home menu gray depth idle fast tone gamma preview mixed holdMs uiDpi panelSize titlebarSize taskbarEnabled taskbarSize feedback restartNeeded
+    global buttons home menu gray depth fast tone gamma preview mixed holdMs uiDpi panelSize titlebarSize taskbarEnabled taskbarSize feedback restartNeeded
     switch -- $section {
         display {
             if {$preview && $mixed} {
@@ -378,7 +378,6 @@ proc desktopApply {section} {
             set ok [act desktop-display $gray $depth $fast $tone $gamma $preview $mixed]
         }
         keys {set ok [act desktop-buttons $buttons $home $menu]}
-        idle {set ok [act desktop-idle $idle]}
         hold {set ok [act desktop-hold $holdMs]}
         dpi {set ok [act desktop-dpi $uiDpi]}
         appearance {set ok [act desktop-appearance $panelSize $titlebarSize]}
@@ -411,7 +410,6 @@ set menu menu
 set gray balanced
 set fast du
 set depth 16
-set idle 0
 set tone srgb
 set gamma 1.0
 set preview 0
@@ -434,7 +432,6 @@ if {![catch {query desktop-status} data]} {
             PB626_EPD_GRAY_PROFILE {set gray $value}
             PB626_EPD_FAST_MODE {set fast $value}
             PB626_XORG_DEPTH {set depth $value}
-            PB626_IDLE_MINUTES {set idle $value}
             PB626_EPD_TONE {set tone $value}
             PB626_EPD_GAMMA {set gamma $value}
             PB626_EPD_APPROX_PREVIEW {if {$value in {0 1}} {set preview $value}}

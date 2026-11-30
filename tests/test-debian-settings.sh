@@ -214,7 +214,7 @@ if admin desktop-display photo 24 auto srgb 1.0 1 1; then exit 1; fi
 if admin desktop-display photo 24 auto srgb 9.0 0 0; then exit 1; fi
 admin desktop-settings pages keyboard escape mono 16 0 auto
 admin desktop-status | grep -qx PB626_EPD_MIXED=1
-admin desktop-idle 0
+if admin desktop-idle 0; then exit 1; fi
 admin desktop-taskbar 1 56
 admin desktop-status | grep -qx PB626_TASKBAR=1
 admin desktop-status | grep -qx PB626_TASKBAR_SIZE=56
@@ -280,8 +280,8 @@ admin sleep-indicator awake
 test ! -e "$tmp/indicator"
 admin power-key suspend
 test "$(admin power-key-status)" = suspend
-admin desktop-settings arrows home menu balanced 24 30
-admin desktop-status | grep -qx PB626_IDLE_MINUTES=30
+if admin desktop-settings arrows home menu balanced 24 30; then exit 1; fi
+admin desktop-settings arrows home menu balanced 24 0
 test "$(admin button-bindings-status)" = 'Left none none Right none none Home recent-apps none Menu refresh none'
 admin button-bindings Page_Up none F1 Page_Down none F2 keyboard recent-apps none Escape refresh light-toggle
 test "$(admin button-bindings-status)" = 'Page_Up none F1 Page_Down none F2 keyboard recent-apps none Escape refresh light-toggle'
@@ -335,9 +335,10 @@ printf 'down\n' >"$tmp/net/wlan0/operstate"
 admin power-gestures s2idle light 500
 test "$(admin power-gestures-status)" = 's2idle light 500'
 if admin power-gestures light lock 500; then exit 1; fi
-admin idle-policy 35 2 0 8 12 20 2 4 8 12 20
-test "$(admin idle-policy-status)" = '35 2 0 8 12 20 2 4 8 12 20'
-if admin idle-policy 35 2 0 8 7 20; then exit 1; fi
+# Removed policy commands must not silently save unused preferences.
+if admin idle-policy 35 2 0 8 12 20 2 4 8 12 20; then exit 1; fi
+if admin idle-policy-status; then exit 1; fi
+if admin idle-light 50; then exit 1; fi
 printf '100.00 0.00\n' >"$tmp/uptime"
 if platform suspend invalid; then exit 1; fi
 if platform suspend deep extra; then exit 1; fi
