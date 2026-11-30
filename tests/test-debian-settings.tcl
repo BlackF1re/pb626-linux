@@ -44,17 +44,7 @@ if {$::displayOnly} {
     foreach widget {.tabs.net.canvas.body.radio .tabs.power.canvas.body.manual .tabs.power.canvas.body.manualDeep .tabs.power.canvas.body.reboot .tabs.power.canvas.body.battery .tabs.power.canvas.body.cpu .tabs.power.canvas.body.inactivity .tabs.system.canvas.body.dpi .tabs.system.canvas.body.storage .tabs.system.canvas.body.timeSection .tabs.system.canvas.body.offimage} {
         if {[winfo exists $widget]} {error "Duplicated DE-owned setting: $widget"}
     }
-    if {$::buttons ne "pages"} {error "Physical button settings not restored"}
-    set ::holdMs 750
-    desktopApply hold
-    if {$::lastSave ne {desktop-hold 750}} {error "Hold duration not saved"}
-    buttonSettings
-    setBindingKey Right
-    if {[.bindings.short.select cget -textvariable] ne "::bindAction(3)"} {error "Wrong gesture target"}
-    set ::bindAction(3) Page_Down
-    setBindingKey Left
-    if {$::bindAction(0) ne "Left" || $::bindAction(3) ne "Page_Down"} {error "Gesture state lost"}
-    destroy .bindings
+    if {[winfo exists .tabs.keys.canvas.body.bindings] || [winfo exists .tabs.keys.canvas.body.hold]} {error "DE-owned button controls duplicated"}
     set cap [touchCapability "Touch mode: dependent\nMax number of touches: 5\nTouch mode: direct\nMax number of touches: 2"]
     if {![string match {*2 simultaneous contacts*} $cap]} {error "Direct touch count wrong"}
 }

@@ -7,7 +7,6 @@
 #include <X11/extensions/Xdamage.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/XShm.h>
-#include <X11/extensions/XTest.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/sync.h>
 #include <errno.h>
@@ -38,11 +37,10 @@
 #include <arm_neon.h>
 #endif
 
-enum { MENU_HOLD_US = 1000000, LAYOUT_QUIET_US = 180000, QUIET_US = 300000,
+enum { LAYOUT_QUIET_US = 180000, QUIET_US = 300000,
        MAX_PENDING_US = 850000, CAPTURE_COALESCE_US = 24000, WINDOW_COALESCE_US = 64000,
        CLEAN_QUIET_US = 1200000, LARGE_CLEAN_QUIET_US = 5000000,
        LARGE_CLEAN_PIXELS = PIXELS / 16, CLEAN_AFTER = 15, MAX_REGIONS = 8 };
-enum { KEYBOARD_SHOW = 1, KEYBOARD_HIDE, KEYBOARD_TOGGLE };
 
 /* Freeze scanout only after the final pre-suspend frame was acknowledged. */
 static int capture_paused;
@@ -167,126 +165,9 @@ static void discard_power_edges(int fd, struct power_input *state)
 	state->pressed = 0;
 }
 
-enum { BUTTON_KEYS = 4, BUTTON_GESTURES = 3, DOUBLE_US = 350000 };
-enum gesture { SHORT_PRESS, LONG_PRESS, DOUBLE_PRESS };
-struct button_binding {
-	char action[BUTTON_GESTURES][24];
-	uint64_t pressed, deadline, hold_due;
-	int down, second, pending, long_fired;
-};
-
-struct controls {
-	int custom_buttons;
-	struct button_binding bindings[BUTTON_KEYS];
-	int fallback, vertical, pointer_visible, clean_requested, keyboard_changed;
-	int page_keys, home_key, menu_escape;
-	uint64_t menu_pressed, menu_due, hold_us;
-};
-
-static void keyboard_command(Display *display, Window root, Atom command, long operation)
-{
-	XEvent event = { .xclient = {
-		.type = ClientMessage, .window = root, .message_type = command,
-		.format = 32, .data.l = { operation },
-	} };
-	XSendEvent(display, root, False, SubstructureNotifyMask, &event);
-}
-
-static void keyboard_focus(Display *display, Window root, Atom active, Atom command,
-			   Window *previous, struct controls *controls)
-{
-	Atom type;
-	int format;
-	unsigned long count, after;
-	unsigned char *value = NULL;
-	if (XGetWindowProperty(display, root, active, 0, 1, False, XA_WINDOW,
-			       &type, &format, &count, &after, &value) != Success)
-		return;
-	Window window = count && type == XA_WINDOW ? *(Window *)value : None;
-	if (value)
-		XFree(value);
-	if (window == *previous)
-		return;
-	*previous = window;
-
-	XClassHint hint = { 0 };
-	if (window != None)
-		XGetClassHint(display, window, &hint);
-	const char *class = hint.res_class ? hint.res_class : "";
-	int typing = !strcasecmp(class, "XTerm") || !strcasecmp(class, "NEdit");
-	if (hint.res_name && !strcmp(hint.res_name, "pb626-monitor"))
-		typing = 0;
-	keyboard_command(display, root, command, typing ? KEYBOARD_SHOW : KEYBOARD_HIDE);
-	controls->keyboard_changed = 1;
-	if (hint.res_name)
-		XFree(hint.res_name);
-	if (hint.res_class)
-		XFree(hint.res_class);
-}
-
-static int handle_x_error(Display *display, XErrorEvent *event)
-{
-	if (event->error_code != BadWindow) {
-		char message[128];
-		XGetErrorText(display, event->error_code, message, sizeof(message));
-		fprintf(stderr, "pb626-x11-epd: %s\n", message);
-	}
-	return 0;
-}
-
-static int valid_button_action(const char *name)
-{
-	static const char *const allowed[] = {
-		"none", "Left", "Right", "Up", "Down", "Page_Up", "Page_Down",
-		"Home", "End", "Escape", "Return", "BackSpace", "Tab", "space", "Menu",
-		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
-		"keyboard", "refresh", "light-toggle", "recent-apps",
-	};
-	for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++)
-		if (!strcmp(name, allowed[i])) return 1;
-	return 0;
-}
-
-static void default_button_bindings(struct controls *controls)
-{
-	const char *actions[BUTTON_KEYS][BUTTON_GESTURES] = {
-		{controls->page_keys ? "Page_Up" : "Left", "none", "none"},
-		{controls->page_keys ? "Page_Down" : "Right", "none", "none"},
-		{controls->home_key ? "Home" : "keyboard", "recent-apps", "none"},
-		{controls->menu_escape ? "Escape" : "Menu", "refresh", "none"},
-	};
-	for (int i = 0; i < BUTTON_KEYS; i++)
-		for (int j = 0; j < BUTTON_GESTURES; j++)
-			snprintf(controls->bindings[i].action[j],
-				 sizeof(controls->bindings[i].action[j]), "%s", actions[i][j]);
-}
-
-static int load_button_bindings(struct controls *controls)
-{
-	FILE *f = fopen("/var/lib/pb626/button-bindings", "r");
-	if (!f) return 0;
-	int valid = 1;
-	for (int i = 0; i < BUTTON_KEYS; i++)
-		for (int j = 0; j < BUTTON_GESTURES; j++) {
-			char *a = controls->bindings[i].action[j];
-			if (fscanf(f, "%23s", a) != 1 || !valid_button_action(a))
-				valid = 0;
-		}
-	char extra[2];
-	if (fscanf(f, "%1s", extra) != EOF) valid = 0;
-	fclose(f);
-	if (!valid) fprintf(stderr, "pb626: invalid button bindings; using legacy defaults\n");
-	return valid;
-}
-
-static uint64_t button_hold_us(const char *value)
-{
-	static const char *const allowed[] = { "300", "500", "750", "1000", "1500", "2000" };
-	for (size_t i = 0; value && i < sizeof(allowed) / sizeof(allowed[0]); i++)
-		if (!strcmp(value, allowed[i])) return (uint64_t)atoi(value) * 1000;
-	return MENU_HOLD_US;
-}
-
+/* Input transport, not user policy. The DE receives normalized raw edges.
+ * The display request protocol concerns physical refresh and cursor scanout. */
+struct controls { int vertical, pointer_visible, clean_requested; };
 static int binding_index(unsigned int key)
 {
 	switch (key) {
@@ -297,243 +178,35 @@ static int binding_index(unsigned int key)
 	default: return -1;
 	}
 }
-
-static int dispatch_binding(Display *d, Window root, Atom keyboard,
-			    struct controls *controls, const char *action)
+static void button_message(Display *d, Window root, Atom type, int key, int edge)
 {
-	if (!strcmp(action, "none")) return 0;
-	if (!strcmp(action, "refresh")) {
-		controls->clean_requested = 1;
-		return 1;
-	}
-	if (!strcmp(action, "keyboard")) {
-		keyboard_command(d, root, keyboard, KEYBOARD_TOGGLE);
-		controls->keyboard_changed = 1;
-	} else if (!strcmp(action, "recent-apps")) {
-		/* Debian Matchbox's stock kbdconfig binds Alt+space to taskmenu.
-		 * Reuse the WM's live application list without a resident helper. */
-		KeyCode alt = XKeysymToKeycode(d, XK_Alt_L);
-		KeyCode space = XKeysymToKeycode(d, XK_space);
-		if (alt && space) {
-			char keys[32];
-			XQueryKeymap(d, keys);
-			int alt_down = ((unsigned char)keys[alt / 8] >> (alt % 8)) & 1;
-			if (!alt_down) XTestFakeKeyEvent(d, alt, True, CurrentTime);
-			XTestFakeKeyEvent(d, space, True, CurrentTime);
-			XTestFakeKeyEvent(d, space, False, CurrentTime);
-			if (!alt_down) XTestFakeKeyEvent(d, alt, False, CurrentTime);
-		}
-	} else if (!strcmp(action, "light-toggle")) {
-		(void)power_action("light-toggle", NULL);
-	} else {
-		KeyCode key = XKeysymToKeycode(d, XStringToKeysym(action));
-		if (key) {
-			XTestFakeKeyEvent(d, key, True, CurrentTime);
-			XTestFakeKeyEvent(d, key, False, CurrentTime);
-		}
-	}
-	XFlush(d);
-	return 0;
+	XEvent e = { .xclient = { .type = ClientMessage, .window = root,
+		.message_type = type, .format = 32, .data.l = {key, edge} } };
+	XSendEvent(d, root, False, StructureNotifyMask, &e);
 }
-
-/* No click delay unless a double action is configured. Durations use
- * the original evdev timestamps; expiry uses the bridge's monotonic clock.
- * A key with only a short action retains ordinary key-repeat behaviour. */
-static int binding_event(Display *d, Window root, Atom keyboard,
-			 struct controls *controls, struct button_binding *b,
-			 const struct input_event *e)
+static void handle_buttons(Display *d, Window root, Atom type, int fd, int *dropped)
 {
-	uint64_t now = now_us();
-	uint64_t stamp = (uint64_t)e->input_event_sec * 1000000 + e->input_event_usec;
-	int changed = 0, has_long = strcmp(b->action[LONG_PRESS], "none") != 0;
-	int has_double = strcmp(b->action[DOUBLE_PRESS], "none") != 0;
-	if (e->value == 1 && !b->down && b->pending && now >= b->deadline) {
-		changed |= dispatch_binding(d, root, keyboard, controls, b->action[SHORT_PRESS]);
-		b->pending = 0;
-	}
-	if (!has_long && !has_double) {
-		if (e->value == 1 || (e->value == 2 &&
-		    XStringToKeysym(b->action[SHORT_PRESS]) != NoSymbol))
-			changed |= dispatch_binding(d, root, keyboard, controls, b->action[SHORT_PRESS]);
-		return changed;
-	}
-	if (e->value == 1) {
-		if (!b->down) {
-			b->down = 1;
-			b->pressed = stamp;
-			b->second = b->pending;
-			b->long_fired = 0;
-			b->hold_due = has_long ? now + controls->hold_us : 0;
-		}
-	} else if (e->value == 0 && b->down) {
-		b->down = 0;
-		b->hold_due = 0;
-		if (b->long_fired) {
-			/* The action already ran while the key was held. */
-			b->long_fired = 0;
-		} else if (has_long && stamp >= b->pressed && stamp - b->pressed >= controls->hold_us) {
-			if (b->second)
-				changed |= dispatch_binding(d, root, keyboard, controls, b->action[SHORT_PRESS]);
-			b->pending = 0;
-			changed |= dispatch_binding(d, root, keyboard, controls, b->action[LONG_PRESS]);
-		} else if (has_double && b->second) {
-			b->pending = 0;
-			changed |= dispatch_binding(d, root, keyboard, controls, b->action[DOUBLE_PRESS]);
-		} else if (has_double) {
-			b->pending = 1;
-			b->deadline = now + DOUBLE_US;
-		} else {
-			changed |= dispatch_binding(d, root, keyboard, controls, b->action[SHORT_PRESS]);
-		}
-		b->second = 0;
-	}
-	return changed;
-}
-
-static int flush_bindings(Display *d, Window root, Atom keyboard,
-			  struct controls *controls, uint64_t now)
-{
-	int changed = 0;
-	for (int i = 0; i < BUTTON_KEYS; i++) {
-		struct button_binding *b = &controls->bindings[i];
-		if (capture_paused) {
-			b->down = b->pending = b->second = b->long_fired = 0;
-			b->hold_due = 0;
-		} else if (b->down && b->hold_due && now >= b->hold_due) {
-			if (b->second)
-				changed |= dispatch_binding(d, root, keyboard, controls, b->action[SHORT_PRESS]);
-			b->pending = b->second = 0;
-			b->hold_due = 0;
-			b->long_fired = 1;
-			changed |= dispatch_binding(d, root, keyboard, controls, b->action[LONG_PRESS]);
-		} else if (b->pending && !b->down && now >= b->deadline) {
-			b->pending = 0;
-			changed |= dispatch_binding(d, root, keyboard, controls, b->action[SHORT_PRESS]);
+	struct input_event e;
+	while (read(fd, &e, sizeof(e)) == (ssize_t)sizeof(e)) {
+		if (e.type == EV_SYN && e.code == SYN_DROPPED) {
+			*dropped = 1;
+			button_message(d, root, type, -1, 0);
+		} else if (*dropped) {
+			if (e.type == EV_SYN && e.code == SYN_REPORT) *dropped = 0;
+		} else if (!capture_paused && e.type == EV_KEY && e.value >= 0 && e.value <= 2) {
+			int key = binding_index(e.code);
+			if (key >= 0) button_message(d, root, type, key, e.value);
 		}
 	}
-	return changed;
 }
-static uint64_t binding_deadline(const struct controls *controls)
+static int handle_x_error(Display *display, XErrorEvent *event)
 {
-	uint64_t deadline = UINT64_MAX;
-	if (capture_paused) return deadline;
-	for (int i = 0; i < BUTTON_KEYS; i++) {
-		const struct button_binding *b = &controls->bindings[i];
-		if (b->down && b->hold_due && b->hold_due < deadline) deadline = b->hold_due;
-		if (b->pending && !b->down && b->deadline < deadline) deadline = b->deadline;
-	}
-	return deadline;
-}
-
-/* Legacy Menu (including hardware pointer fallback) uses the same
- * monotonic timer, without changing its short-press semantics. */
-static int flush_menu(struct controls *controls, uint64_t now)
-{
-	if (capture_paused) {
-		controls->menu_pressed = controls->menu_due = 0;
-	} else if (controls->menu_due && now >= controls->menu_due) {
-		controls->menu_pressed = controls->menu_due = 0;
-		controls->clean_requested = 1;
-		return 1;
+	if (event->error_code != BadWindow) {
+		char message[128];
+		XGetErrorText(display, event->error_code, message, sizeof(message));
+		fprintf(stderr, "pb626-x11-epd: %s\n", message);
 	}
 	return 0;
-}
-
-static void cancel_button_gestures(struct controls *controls)
-{
-	controls->menu_pressed = controls->menu_due = 0;
-	for (int i = 0; i < BUTTON_KEYS; i++) {
-		struct button_binding *b = &controls->bindings[i];
-		b->down = b->pending = b->second = b->long_fired = 0;
-		b->hold_due = 0;
-	}
-}
-
-static int handle_buttons(Display *display, Window root, Atom keyboard, int fd,
-			  struct controls *controls)
-{
-	int changed = 0;
-	struct input_event event;
-	while (read(fd, &event, sizeof(event)) == (ssize_t)sizeof(event)) {
-		if (event.type != EV_KEY || capture_paused)
-			continue;
-		/* A physical key is activity even when it only sends a client message. */
-		if (event.value)
-			XResetScreenSaver(display);
-		if (controls->custom_buttons && !controls->fallback) {
-			int i = binding_index(event.code);
-			if (i >= 0)
-				changed |= binding_event(display, root, keyboard, controls, &controls->bindings[i], &event);
-			continue;
-		}
-		if (event.code == KEY_MENU) {
-			uint64_t now = (uint64_t)event.input_event_sec * 1000000 +
-				       event.input_event_usec;
-			if (event.value == 1 && !controls->menu_due) {
-				controls->menu_pressed = now;
-				controls->menu_due = now_us() + controls->hold_us;
-			} else if (event.value == 0 && controls->menu_due) {
-				if (now >= controls->menu_pressed && now - controls->menu_pressed >= controls->hold_us) {
-					controls->clean_requested = 1;
-					changed = 1;
-				} else if (controls->fallback && controls->pointer_visible) {
-					XTestFakeButtonEvent(display, 1, True, CurrentTime);
-					XTestFakeButtonEvent(display, 1, False, CurrentTime);
-				} else {
-					KeyCode menu = XKeysymToKeycode(display, controls->menu_escape ? XK_Escape : XK_Menu);
-					if (menu) {
-						XTestFakeKeyEvent(display, menu, True, CurrentTime);
-						XTestFakeKeyEvent(display, menu, False, CurrentTime);
-					}
-				}
-				controls->menu_pressed = controls->menu_due = 0;
-			}
-			continue;
-		}
-		switch (event.code) {
-		case KEY_HOME:
-			if (event.value == 1) {
-				if (controls->fallback)
-					controls->vertical = !controls->vertical;
-				else if (controls->home_key) {
-					KeyCode home = XKeysymToKeycode(display, XK_Home);
-					if (home) {
-						XTestFakeKeyEvent(display, home, True, CurrentTime);
-						XTestFakeKeyEvent(display, home, False, CurrentTime);
-					}
-				} else {
-					keyboard_command(display, root, keyboard, KEYBOARD_TOGGLE);
-					controls->keyboard_changed = 1;
-				}
-				changed |= controls->pointer_visible;
-			}
-			break;
-		case KEY_LEFT:
-		case KEY_RIGHT: {
-			if (!event.value)
-				break;
-			if (!controls->fallback) {
-				KeyCode arrow = XKeysymToKeycode(display,
-					controls->page_keys ? (event.code == KEY_LEFT ? XK_Page_Up : XK_Page_Down) :
-					(event.code == KEY_LEFT ? XK_Left : XK_Right));
-				if (arrow) {
-					XTestFakeKeyEvent(display, arrow, True, CurrentTime);
-					XTestFakeKeyEvent(display, arrow, False, CurrentTime);
-				}
-				break;
-			}
-			int step = event.value == 1 ? 12 : 28;
-			if (event.code == KEY_LEFT)
-				step = -step;
-			XTestFakeRelativeMotionEvent(display, controls->vertical ? 0 : step,
-						     controls->vertical ? step : 0, CurrentTime);
-			controls->pointer_visible = 1;
-			changed = 1;
-			break;
-		}
-		}
-	}
-	return changed;
 }
 
 struct rect {
@@ -1866,35 +1539,16 @@ int main(int argc, char **argv)
 	int randr = XRRQueryExtension(display, &randr_event, &randr_error);
 	if (randr)
 		XRRSelectInput(display, root, RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask | RROutputChangeNotifyMask);
-	/* Matchbox excludes the input toolbar and panel from this property. */
-	Atom active = XInternAtom(display, "_MB_CURRENT_APP_WINDOW", False);
-	Atom keyboard = XInternAtom(display, "_MB_IM_INVOKER_COMMAND", False);
-	KeyCode toggle = XKeysymToKeycode(display, XK_F12);
-	if (toggle)
-		XGrabKey(display, toggle, AnyModifier, root, False, GrabModeAsync, GrabModeAsync);
+	Atom buttons = XInternAtom(display, "_LINUX_DESKTOP_BUTTON", False);
+	Atom display_request = XInternAtom(display, "_LINUX_EINK_REQUEST", False);
 	int damage_event, damage_error;
 	int fixes_event, fixes_error;
 	Damage damage = XDamageQueryExtension(display, &damage_event, &damage_error) &&
 			XFixesQueryExtension(display, &fixes_event, &fixes_error) ?
 			XDamageCreate(display, root, XDamageReportNonEmpty) : None;
 	XserverRegion region = damage ? XFixesCreateRegion(display, NULL, 0) : None;
-	Window previous_window = None;
-	const char *keys = getenv("PB626_BUTTONS");
-	const char *home = getenv("PB626_HOME_KEY");
-	const char *menu = getenv("PB626_MENU_KEY");
-	struct controls controls = {
-		.fallback = getenv("PB626_POINTER_FALLBACK") != NULL,
-		.page_keys = keys && !strcmp(keys, "pages"),
-		.home_key = home && !strcmp(home, "home"),
-		.menu_escape = menu && !strcmp(menu, "escape"),
-		.hold_us = button_hold_us(getenv("PB626_BUTTON_HOLD_MS")),
-	};
-	controls.custom_buttons = load_button_bindings(&controls);
-	if (!controls.custom_buttons && !controls.fallback &&
-	    getenv("PB626_SYSTEM_SLEEP")) {
-		default_button_bindings(&controls);
-		controls.custom_buttons = 1;
-	}
+	struct controls controls = {0};
+	int button_dropped[8] = {0};
 	struct pollfd sources[8] = {{ .fd = ConnectionNumber(display), .events = POLLIN }};
 	nfds_t source_count = 1;
 	const char *devices = getenv("PB626_BUTTON_DEVICES");
@@ -1973,7 +1627,7 @@ int main(int argc, char **argv)
 	uint64_t last_update = now_us();
 	int queue_released = 0;
 	unsigned int failures = 0;
-	int dirty = 1, focus_changed = 1, has_frame = 0, pending = 0;
+	int dirty = 1, has_frame = 0, pending = 0;
 	unsigned int cleanup_count = 0;
 	uint64_t last_damage = 0, pending_since = 0, next_capture = 0, layout_until = 0;
 	uint64_t damage_seen = 0;
@@ -2007,16 +1661,15 @@ int main(int argc, char **argv)
 				if (randr && event.type == randr_event + RRScreenChangeNotify)
 					XRRUpdateConfiguration(&event);
 				geometry_changed = 1;
-			} else if (event.type == PropertyNotify && event.xproperty.atom == active)
-				focus_changed = 1;
-			else if (!capture_paused && event.type == KeyPress && event.xkey.keycode == toggle) {
-				keyboard_command(display, root, keyboard, KEYBOARD_TOGGLE);
-				controls.keyboard_changed = 1;
+			} else if (!capture_paused && event.type == ClientMessage &&
+				   event.xclient.message_type == display_request && event.xclient.format == 32) {
+				if (event.xclient.data.l[0] == 1) controls.clean_requested = 1;
+				else if (event.xclient.data.l[0] == 2) {
+					controls.pointer_visible = event.xclient.data.l[1] == 1 || event.xclient.data.l[1] == 2;
+					controls.vertical = event.xclient.data.l[1] == 2;
+					dirty = 1;
+				}
 			}
-		}
-		if (focus_changed && !capture_paused) {
-			keyboard_focus(display, root, active, keyboard, &previous_window, &controls);
-			focus_changed = 0;
 		}
 		if (sleep_index && sources[sleep_index].fd >= 0) {
 			uint8_t request = 0;
@@ -2031,7 +1684,7 @@ int main(int argc, char **argv)
 					/* Session owns visual/input state; wait for scanout ACK. */
 					system_sleep = SLEEP_PREPARED;
 					discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
-					cancel_button_gestures(&controls);
+					button_message(display, root, buttons, -1, 0);
 					lock_pending = dirty = 1;
 					next_capture = layout_until = 0;
 					sleep_fd = client;
@@ -2042,7 +1695,6 @@ int main(int argc, char **argv)
 						(void)power_action("session-event", "wake");
 						XResetScreenSaver(display);
 						discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
-						focus_changed = 1;
 						lock_pending = dirty = 1;
 						geometry_changed = 1;
 						next_capture = layout_until = 0;
@@ -2062,14 +1714,9 @@ int main(int argc, char **argv)
 				(void)power_action_args("session-event", "power-tap", presses == 1 ? "1" : "2");
 			}
 		}
-		int pointer_changed = 0;
 		for (nfds_t i = 1; i < source_count; i++)
 			if (i != power_index && i != sleep_index && sources[i].fd >= 0)
-				pointer_changed |= handle_buttons(display, root, keyboard, sources[i].fd, &controls);
-		if (controls.custom_buttons && !controls.fallback)
-			pointer_changed |= flush_bindings(display, root, keyboard, &controls, now_us());
-		else
-			pointer_changed |= flush_menu(&controls, now_us());
+				handle_buttons(display, root, buttons, sources[i].fd, &button_dropped[i]);
 		if (!capture_paused && geometry_changed) {
 			enum pb_rotation old = capture_rotation;
 			int old_x = offset, old_y = capture_y_offset;
@@ -2084,15 +1731,6 @@ int main(int argc, char **argv)
 			geometry_changed = 0;
 		}
 		uint64_t now = now_us();
-		if (controls.keyboard_changed) {
-			XFlush(display);
-			layout_until = now + LAYOUT_QUIET_US;
-			controls.keyboard_changed = 0;
-		}
-		if (pointer_changed) {
-			/* Retain the old cursor rectangle across the layout debounce. */
-			dirty = 1;
-		}
 		/* Force a fresh grab on a manual reset, including after a failed update. */
 		if (!has_frame || controls.clean_requested)
 			dirty = 1;
@@ -2300,12 +1938,6 @@ wait_input:
 			if (settle < deadline)
 				deadline = settle;
 		}
-		if (controls.custom_buttons && !controls.fallback) {
-			uint64_t keys_due = binding_deadline(&controls);
-			if (keys_due < deadline) deadline = keys_due;
-		} else if (!capture_paused && controls.menu_due && controls.menu_due < deadline) {
-			deadline = controls.menu_due;
-		}
 		XFlush(display);
 		if (XPending(display))
 			continue;
@@ -2322,7 +1954,7 @@ wait_input:
 		for (nfds_t i = 1; i < source_count; i++) {
 			if (sources[i].revents & disconnected) {
 				if (i != power_index && i != sleep_index)
-					cancel_button_gestures(&controls);
+					button_message(display, root, buttons, -1, 0);
 				close(sources[i].fd);
 				sources[i].fd = -1;
 			}

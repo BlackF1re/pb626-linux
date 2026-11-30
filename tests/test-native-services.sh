@@ -146,3 +146,8 @@ if printf '%s\n' "$deps" | grep -Eq 'matchbox|iwgtk|xidle|, tk,'; then exit 1; f
 grep -Fq 'build_addon "$settings_pkg" pb626-settings' scripts/build-debian-rootfs.sh
 grep -Fq 'build_addon "$matchbox_pkg" pb626-matchbox' scripts/build-debian-rootfs.sh
 test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop
+
+# Hardware bridge forwards raw edges; it cannot choose user actions.
+if grep -Eq 'dispatch_binding|default_button_bindings|load_button_bindings|keyboard_focus\(|XTestFake' display/pb626-x11-epd.c; then exit 1; fi
+grep -Fq '_LINUX_DESKTOP_BUTTON' display/pb626-x11-epd.c
+grep -Fq '_LINUX_EINK_REQUEST' display/pb626-x11-epd.c
