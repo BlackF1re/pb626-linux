@@ -103,9 +103,27 @@ xauth add :0 MIT-MAGIC-COOKIE-1 "$cookie"
 # are ready. Only one idle-policy engine may run in a session.
 unset PB626_SESSION_IDLE
 if [ "${PB626_IDLE_OWNER:-renderer}" = desktop ] &&
-   [ "${PB626_DESKTOP:-matchbox}" = kaarne ] && command -v kaarne >/dev/null &&
-   kaarne --features | grep -Fxq idle-suspend-v1; then
-    export PB626_SESSION_IDLE=1
+   [ "${PB626_DESKTOP:-matchbox}" = kaarne ] && command -v kaarne >/dev/null; then
+    features=$(kaarne --features 2>/dev/null || :)
+    supported=yes
+    for feature in idle-suspend-v1 sleep-mode-v1 idle-dim-v1 idle-blank-v1 idle-poweroff-v1; do
+        if ! printf '%s\n' "$features" | grep -Fxq "$feature"; then supported=no; break; fi
+    done
+    if [ "$supported" = yes ] && policy=$(/usr/sbin/pb626-admin idle-policy-status); then
+        # A single awake-time sleep stage is representable. Never discard
+        # an existing RTC-dependent transition when selecting the desktop.
+        if printf '%s\n' "$policy" | awk '
+            NR != 1 || (NF != 6 && NF != 11) { bad=1; next }
+            { for(i=1;i<=6;i++) if($i !~ /^[0-9]+$/ || $i>999) bad=1
+              if(($4>0 && $5>0) || (($4>0 || $5>0) && $6>0)) bad=1; seen=1 }
+            END { exit (bad || !seen) }'; then
+            export PB626_SESSION_IDLE=1
+        else
+            echo 'PB626: keeping renderer inactivity policy; saved stages require RTC continuation or are invalid.' >&2
+        fi
+    else
+        echo 'PB626: keeping renderer inactivity policy; desktop capabilities or saved policy unavailable.' >&2
+    fi
 fi
 client=/usr/bin/pb626-xsession
 if [ -f /proc/device-tree/chosen/pb626,emmc-root ]; then

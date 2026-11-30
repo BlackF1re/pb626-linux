@@ -126,7 +126,17 @@ grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
 echo "Native service contracts passed"
 
 # Idle policy handoff must be explicit and mutually exclusive.
-grep -Fq 'kaarne --features | grep -Fxq idle-suspend-v1' display/pb626-desktop
+grep -Fq 'features=$(kaarne --features 2>/dev/null || :)' display/pb626-desktop
+grep -Fq 'for feature in idle-suspend-v1 sleep-mode-v1 idle-dim-v1 idle-blank-v1 idle-poweroff-v1' display/pb626-desktop
+# Run the actual handoff policy predicate without booting a reader or Xorg.
+# Extract the single-quoted AWK program by its stable first and final rules.
+policy_check=$(sed -n '/NR != 1 || (NF != 6 && NF != 11)/,/END { exit (bad || !seen) }/p' display/pb626-desktop | sed "s/'; then$//")
+test -n "$policy_check"
+printf '%s\n' '50 2 4 0 10 0' | awk "$policy_check"
+printf '%s\n' '50 2 4 0 0 20 2 4 8 10 20' | awk "$policy_check"
+if printf '%s\n' '50 2 4 8 10 0' | awk "$policy_check"; then exit 1; fi
+if printf '%s\n' '50 2 4 0 10 20' | awk "$policy_check"; then exit 1; fi
+if printf '%s\n' '50 2 x 0 10 0' | awk "$policy_check"; then exit 1; fi
 grep -Fq 'export PB626_SESSION_IDLE=1' display/pb626-desktop
 grep -Fq 'getenv("PB626_SESSION_IDLE")' display/pb626-x11-epd.c
 grep -Fq 'export KAARNE_EXTERNAL_IDLE=1' display/pb626-xsession

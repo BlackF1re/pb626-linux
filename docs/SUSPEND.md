@@ -67,12 +67,17 @@ CI cannot certify retention or analog DRAM training.
 ## Desktop policy handoff
 
 The renderer remains the default inactivity-policy owner during migration.
-For a Kaarne build advertising idle-suspend-v1, the administrator can set
-PB626_IDLE_OWNER=desktop in a systemd drop-in for pb626-desktop.service
-([Service], Environment=PB626_IDLE_OWNER=desktop). The session passes the
-handoff to the renderer and Kaarne; the renderer then does not execute its
-legacy inactivity stages. The Kaarne timeout must be configured explicitly.
-Do not enable the handoff if legacy automatic dim, blank, deep escalation,
-or shutdown stages are still needed. Normal sleep IPC, hardware power-key
+For a Kaarne build advertising all five inactivity features (idle-suspend-v1,
+sleep-mode-v1, idle-dim-v1, idle-blank-v1 and idle-poweroff-v1), the administrator
+can explicitly set PB626_IDLE_OWNER=desktop in a systemd drop-in for
+pb626-desktop.service ([Service], Environment=PB626_IDLE_OWNER=desktop).
+The handoff is refused if the saved legacy policy requires RTC continuation
+(two enabled sleep stages or shutdown after sleep), is malformed, or the
+shell lacks any feature. The session passes the handoff to the renderer and
+Kaarne; the renderer then does not execute its legacy inactivity stages.
+The Kaarne timeouts must be configured explicitly; old preferences are not
+overwritten or silently converted. This remains an experimental handoff:
+test the interaction between blank input grabs, hardware power gestures and
+external system suspend before using it on a physical reader. Normal sleep IPC, hardware power-key
 handling, battery protection, USB checks and logind inhibitors remain.
 No daemon is installed. Matchbox retains the native policy.
