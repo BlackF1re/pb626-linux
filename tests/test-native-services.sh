@@ -69,10 +69,12 @@ grep -Fq 'cannot connect to X server' display/pb626-xsession
 grep -Eq '^[[:space:]]*supervise_client matchbox-desktop --mode desktop &$' display/pb626-xsession
 # A broken X client must not terminate the X session.
 grep -Fxq 'export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml' display/pb626-xsession
-grep -Fxq 'supervise_client matchbox-keyboard --daemon &' display/pb626-xsession
+grep -Eq '^[[:space:]]*supervise_client matchbox-keyboard --daemon &$' display/pb626-xsession
 grep -Fxq 'wm_theme=PB626' display/pb626-xsession
 grep -Fxq '        titlebar=no' display/pb626-xsession
-grep -Fxq 'supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &' display/pb626-xsession
+grep -Eq '^[[:space:]]*supervise_client matchbox-window-manager -theme "\$wm_theme" -use_titlebar "\$titlebar" &$' display/pb626-xsession
+grep -Fq 'supervise_client kaarne-session &' display/pb626-xsession
+if grep -Eq 'supervise_client kaarne &$|kaarne-session-event startup|/usr/libexec/kaarne/desktop autostart' display/pb626-xsession; then exit 1; fi
 grep -Fxq 'if [ -n "$screen" ]; then' display/pb626-xsession
 grep -Fxq '    xprop -root -spy _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 &' display/pb626-xsession
 grep -Fxq '    wait "$watcher" || :' display/pb626-xsession

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Optional board-tuned WM adapter selected by the DE session.
+exec matchbox-window-manager -theme PB626 -use_titlebar no

@@ -543,6 +543,7 @@ section $p energy "Power indicator"
 if {$ledMode ne "unavailable"} {
     choose $p led "Power indicator" ledMode {heartbeat on off} {act led $ledMode}
 }
+set p .tabs.system.canvas.body
 section $p administration "Administration"
 set sshEnabled 0
 toggle $p.ssh "Allow SSH connections" sshEnabled {saveToggle sshEnabled {act ssh-access $::sshEnabled}}
