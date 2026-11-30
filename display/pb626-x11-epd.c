@@ -95,11 +95,11 @@ static int power_action_args(const char *action, const char *arg, const char *ex
 		return -1;
 	if (!pid) {
 		if (extra)
-			execl("/usr/sbin/pb626-admin", "pb626-admin", action, arg, extra, (char *)NULL);
+			execl("/usr/sbin/pb626-device-ctl", "pb626-device-ctl", action, arg, extra, (char *)NULL);
 		else if (arg)
-			execl("/usr/sbin/pb626-admin", "pb626-admin", action, arg, (char *)NULL);
+			execl("/usr/sbin/pb626-device-ctl", "pb626-device-ctl", action, arg, (char *)NULL);
 		else
-			execl("/usr/sbin/pb626-admin", "pb626-admin", action, (char *)NULL);
+			execl("/usr/sbin/pb626-device-ctl", "pb626-device-ctl", action, (char *)NULL);
 		_exit(127);
 	}
 	int status;

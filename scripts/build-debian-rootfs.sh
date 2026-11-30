@@ -80,7 +80,7 @@ sudo install -m 755 "$built/wm-install/usr/bin/matchbox-window-manager" \
 # Keep the exact patched client binaries in a private PATH; Debian owns its
 # normal Matchbox packages, data, libraries and unaffected applets.
 sudo cp -a boot/debian/rootfs/usr/. "$pkg/usr/"
-sudo install -D -m 755 boot/debian/pb626-admin "$pkg/usr/sbin/pb626-admin"
+sudo install -D -m 755 boot/debian/pb626-device-ctl "$pkg/usr/sbin/pb626-device-ctl"
 sudo install -D -m 755 boot/debian/pb626-user-session "$pkg/usr/libexec/pb626-user-session"
 sudo install -D -m 755 boot/pb626-native-desktop "$pkg/usr/sbin/pb626-native-desktop"
 sudo install -D -m 755 boot/native/pb626-usb "$pkg/usr/libexec/pb626-usb"
@@ -366,7 +366,7 @@ in_root /bin/bash -euo pipefail -c '
   test -x /usr/bin/umtprd
   test "$(readlink /etc/systemd/system/umtp-responder.service)" = /dev/null
   bash -n /usr/bin/pb626-xsession
-  sh -n /usr/sbin/pb626-admin
+  sh -n /usr/sbin/pb626-device-ctl
   sh -n /usr/sbin/pb626-diagnostics
   /usr/sbin/pb626-diag-clock resolution
   for exe in /usr/bin/pb626-epd /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
