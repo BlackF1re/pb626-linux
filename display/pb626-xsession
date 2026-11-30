@@ -116,6 +116,7 @@ if [ "$desktop_choice" = kaarne ]; then
     if [ -x /usr/libexec/kaarne/desktop ]; then
         XDG_CURRENT_DESKTOP=Kaarne /usr/libexec/kaarne/desktop autostart &
     fi
+    if command -v kaarne-session-event >/dev/null; then kaarne-session-event startup || exit 1; fi
     supervise_client kaarne &
 else
     supervise_client matchbox-desktop --mode desktop &

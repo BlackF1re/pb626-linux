@@ -4,7 +4,7 @@ ConditionPathExists=/run/pb626-charge-mode
 Requires=pb626-boot-select.service
 Wants=dev-video0.device
 After=pb626-boot-select.service dev-video0.device
-Before=pb626-desktop.service pb626-poweroff-screen.service
+Before=pb626-desktop.service pb626-final-frame.service
 OnFailure=pb626-charge-fallback.service
 
 [Service]

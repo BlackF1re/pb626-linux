@@ -353,11 +353,6 @@ proc batterySettings {} {
     button .battery.cancel -text "Cancel" -command {destroy .battery}
     pack .battery.message .battery.save .battery.cancel -fill x -padx 12 -pady 4
 }
-proc shutdownPicker {} {
-    if {[catch {exec /usr/bin/pb626-shutdown-picker &} err]} {
-        tk_messageBox -icon error -message $err
-    }
-}
 proc power {action} {
     if {[tk_messageBox -type yesno -icon question -message "Really $action the reader?"] eq "yes"} {
         act $action
@@ -731,9 +726,6 @@ choose $p panelsize "Bottom panel height (px)" panelSize {32 40 48 56 64 72} {de
 choose $p titlesize "Dialog and standalone title bar height (px)" titlebarSize {32 40 48 56 64} {desktopApply appearance}
 toggle $p.taskenable "Show running application tabs" taskbarEnabled {saveToggle taskbarEnabled {desktopApply taskbar}}
 choose $p tasksize "Application tab height (px)" taskbarSize {32 40 48 56 64 72} {desktopApply taskbar}
-section $p appearance "Power-off appearance"
-button $p.offimage -text "Power-off image…" -command shutdownPicker
-pack $p.offimage -fill x -padx 12 -pady 4
 set p .tabs.keys.canvas.body
 section $p basic "Physical buttons" "Choose short-press defaults or configure individual gestures below."
 choose $p arrows "Left / Right" buttons {arrows pages} {desktopApply keys}
@@ -815,7 +807,7 @@ choose $p powerkey "Single press" powerSingle {lock s2idle deep poweroff} powerG
 choose $p doublekey "Double press" powerDouble {light lock s2idle deep poweroff} powerGesturesSave
 choose $p doublewindow "Double-press window (ms)" powerWindow {200 250 300 350 400 450 500 600 750} powerGesturesSave
 section $p inactivity "Inactivity" "Enabled stages run in order. Set each time in minutes since the last touch or key press."
-foreach {key title} {dim "Dim frontlight" blank "Blank screen" s2idle "Sleep (s2idle)" deep "Deep sleep" off "Shut down"} {
+foreach {key title} {dim "Dim frontlight" blank "Session idle lock" s2idle "Sleep (s2idle)" deep "Deep sleep" off "Shut down"} {
     idleStage $p $key $title
     if {$key eq "dim"} {
         frame $p.dimLevel

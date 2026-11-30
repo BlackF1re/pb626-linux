@@ -1,5 +1,5 @@
 [Unit]
-Description=Prepare PocketBook E Ink sleep image and restore desktop on resume
+Description=Synchronize session frame before suspend and restore scanout on resume
 After=pb626-desktop.service
 Requisite=pb626-desktop.service
 Before=sleep.target systemd-suspend.service
