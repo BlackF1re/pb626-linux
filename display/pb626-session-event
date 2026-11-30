@@ -11,8 +11,7 @@ esac
 handler=
 if [ -x /etc/pb626/session-event ]; then
     handler=/etc/pb626/session-event
-elif grep -Fxq PB626_DESKTOP=kaarne /var/lib/pb626/desktop.conf 2>/dev/null &&
-     [ -x /usr/bin/kaarne-session-event ]; then
+elif [ -x /usr/bin/kaarne-session-event ]; then
     handler=/usr/bin/kaarne-session-event
 fi
 if [ -z "$handler" ]; then

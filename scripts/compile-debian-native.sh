@@ -8,10 +8,10 @@ work=$(realpath "${3:?scratch directory}")
 cd "$repo"
 in_build() { sudo chroot "$build" "$@"; }
 sudo install -d "$build/tmp/pb626-build"
-sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-rotation.h,pb626-ddx-fb.h,pb626-x11-epd.c,pb626-taskbar.c,test-pb626-taskbar.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
+sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-rotation.h,pb626-ddx-fb.h,pb626-x11-epd.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
 sudo cp -a "$kernel/uapi" "$build/tmp/pb626-build/uapi"
-sudo install -m 644 boot/debian/pb626-charge.c display/keyboard-us.xml display/test-matchbox-clients.sh display/prepare-keyboard-singleton.py "$build/tmp/pb626-build/"
-sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,matchbox-keyboard-eink.patch,matchbox-panel-power-supply.patch,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
+sudo install -m 644 boot/debian/pb626-charge.c display/keyboard-us.xml display/prepare-keyboard-singleton.py "$build/tmp/pb626-build/"
+sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,matchbox-keyboard-eink.patch,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
 
 fetch_source() {
     local name=$1 rev=$2 src="$work/src-$1"
@@ -23,7 +23,6 @@ fetch_source() {
     git -C "$src" archive HEAD | sudo tar -xf - -C "$build/tmp/pb626-build/$name"
 }
 fetch_source matchbox-keyboard 630d89068dc0a1e9199306d405cb32f892dfa4d3
-fetch_source matchbox-panel 886605280c1032f76e382f68f9a1d2e57012f4db
 
 in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bash -euc '
   cd /tmp/pb626-build
@@ -59,10 +58,6 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   native_cc -mfpu=neon -O2 test-pb626-x11-epd.c -o test-pb626-x11-epd -lX11 -lXext -lXtst -lXdamage -lXfixes -lXrandr -lm
   ./test-pb626-epd
   ./test-pb626-x11-epd
-  native_cc -Os pb626-taskbar.c -o pb626-taskbar -lX11
-  native_cc -O2 test-pb626-taskbar.c -o test-pb626-taskbar -lX11 -lXtst
-  xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" ./test-pb626-taskbar ./pb626-taskbar
-  strip pb626-taskbar
   # Charger-only UI spends most of its lifetime waiting for events.
   native_cc -Os -ffunction-sections -fdata-sections -Wl,--gc-sections pb626-charge.c -o pb626-charge
   ./pb626-charge --self-test
@@ -73,7 +68,7 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   strip pb626-charge
   test "$(./pb626-epd --protocol)" = pb626-epd-shm-5
   strip pb626-epd pb626-x11-epd
-  for binary in pb626-epd pb626-x11-epd pb626-charge pb626-taskbar; do
+  for binary in pb626-epd pb626-x11-epd pb626-charge; do
     check_native_elf "$binary"
   done
   # Build against the actual target Xorg module ABI. The vendor package is
@@ -110,74 +105,16 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   ./configure --prefix=/usr --sysconfdir=/etc --disable-shared --enable-static
   make -j2
   make install DESTDIR=/tmp/pb626-build/keyboard-install
-  cd ../matchbox-panel
-  patch -l -p1 < ../matchbox-panel-power-supply.patch
-  autoreconf -fi
-  # Old Matchbox relies on libmatchbox transitive X11 dependencies.
-  LIBS="$(pkg-config --libs x11 xext xrender xft)" \
-    ./configure --prefix=/usr --sysconfdir=/etc --enable-linux-power-supply
-  make -j2
-  make install DESTDIR=/tmp/pb626-build/panel-install
-  strip /tmp/pb626-build/keyboard-install/usr/bin/matchbox-keyboard \
-        /tmp/pb626-build/panel-install/usr/bin/matchbox-panel \
-        /tmp/pb626-build/panel-install/usr/bin/mb-applet-battery
-
-  # Test the actual ARM clients in a private virtual X server. Xvfb and
-  # the test layout live only in the disposable compiler chroot.
+  strip /tmp/pb626-build/keyboard-install/usr/bin/matchbox-keyboard
+  # Patched keyboard remains an optional input component; no old panel.
   cd /tmp/pb626-build
-  xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" sh ./test-matchbox-clients.sh \
-    "$PWD/keyboard-install/usr/bin" "$PWD/panel-install/usr/bin" "$PWD/keyboard-us.xml"
-
-  # The production client smoke test above is mandatory. Size experiments
-  # do not feed the release cache or firmware; run them only on request.
-  if [ "$PB626_AUDIT_MATCHBOX" != 1 ]; then
-    exit 0
-  fi
-
-  # Compare size-oriented builds of the pinned clients without replacing
-  # the installed release artifacts. A failed candidate is not selected.
-  compare_client() (
-    component=$1
-    shift
-    cd "/tmp/pb626-build/$component"
-    case "$component" in
-      matchbox-keyboard) release=keyboard-install ;;
-      matchbox-panel) release=panel-install ;;
-    esac
-    candidate="/tmp/pb626-build/audit-$component"
-    echo "Matchbox size audit: $component"
-    # Same hardening and ABI as the release, changing only optimization.
-    compact_cflags="${cflags[*]} -Os -std=gnu17 -ffunction-sections -fdata-sections"
-    compact_ldflags="${ldflags[*]} -Wl,-z,max-page-size=4096,--gc-sections"
-    if make clean && make -j2 CFLAGS="$compact_cflags" LDFLAGS="$compact_ldflags" &&
-       make install CFLAGS="$compact_cflags" LDFLAGS="$compact_ldflags" DESTDIR="$candidate"; then
-      for binary in "$@"; do
-        base="/tmp/pb626-build/$release/usr/bin/$binary"
-        alt="$candidate/usr/bin/$binary"
-        if [ -s "$alt" ] && strip "$alt"; then
-          echo "Baseline and candidate for $binary:"
-          size "$base" "$alt"
-          stat -c "%s %n" "$base" "$alt"
-          readelf -h -A "$alt"
-        else
-          echo "Candidate artifact missing: $binary"
-        fi
-      done
-    else
-      echo "Compact candidate failed for $component; retaining release"
-    fi
-  )
-  compare_client matchbox-keyboard matchbox-keyboard
-  compare_client matchbox-panel matchbox-panel mb-applet-battery
-  if [ -x /tmp/pb626-build/audit-matchbox-keyboard/usr/bin/matchbox-keyboard ] &&
-     [ -x /tmp/pb626-build/audit-matchbox-panel/usr/bin/matchbox-panel ] &&
-     [ -x /tmp/pb626-build/audit-matchbox-panel/usr/bin/mb-applet-battery ]; then
-    if xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" sh /tmp/pb626-build/test-matchbox-clients.sh \
-      /tmp/pb626-build/audit-matchbox-keyboard/usr/bin /tmp/pb626-build/audit-matchbox-panel/usr/bin \
-      /tmp/pb626-build/keyboard-us.xml; then
-      echo "Compact Matchbox candidates passed ARM X11 smoke tests"
-    else
-      echo "Compact Matchbox candidate smoke failed; retaining release"
-    fi
-  fi
+  xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" sh -eu -c "
+    export MB_KBD_CONFIG=/tmp/pb626-build/keyboard-us.xml
+    /tmp/pb626-build/keyboard-install/usr/bin/matchbox-keyboard --daemon &
+    pid=\$!
+    sleep 1
+    kill -0 \"\$pid\"
+    kill \"\$pid\"
+    wait \"\$pid\" || :
+  "
 '

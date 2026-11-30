@@ -62,35 +62,12 @@ done
 grep -Fxq 'ConditionPathExists=/run/pb626-charge-mode' "$unitdir/pb626-charge.service"
 grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-final-frame.service"
 grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
-# Debian's packaged Matchbox Desktop 2.x uses --mode; legacy flags terminate
-# the client and consequently terminate the xinit-managed session.
+# The board launches a complete DE session, never an alternative desktop.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
-grep -Eq '^[[:space:]]*supervise_client matchbox-desktop --mode desktop &$' display/pb626-xsession
-# A broken X client must not terminate the X session.
-grep -Eq '^[[:space:]]*export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml$' display/pb626-xsession
-grep -Eq '^[[:space:]]*supervise_client matchbox-keyboard --daemon &$' display/pb626-xsession
-grep -Fxq 'wm_theme=PB626' display/pb626-xsession
-grep -Fxq '        titlebar=no' display/pb626-xsession
-grep -Eq '^[[:space:]]*supervise_client matchbox-window-manager -theme "\$wm_theme" -use_titlebar "\$titlebar" &$' display/pb626-xsession
-grep -Fq 'supervise_client kaarne-session &' display/pb626-xsession
-if grep -Eq 'supervise_client kaarne &$|kaarne-session-event startup|/usr/libexec/kaarne/desktop autostart' display/pb626-xsession; then exit 1; fi
-grep -Fxq 'if [ -n "$screen" ]; then' display/pb626-xsession
-grep -Fxq '    xprop -root -spy _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 &' display/pb626-xsession
-grep -Fxq '    wait "$watcher" || :' display/pb626-xsession
-if grep -Fq 'while xset q' display/pb626-xsession; then
-    echo "Unexpected forbidden match in $0" >&2
-    exit 1
-fi
-if grep -q '^wait -n ' display/pb626-xsession; then
-    echo "Unexpected forbidden match in $0" >&2
-    exit 1
-fi
-grep -Fq 'while :; do' display/pb626-xsession
-if grep -Fq 'restart budget exhausted' display/pb626-xsession; then
-    echo "Unexpected forbidden match in $0" >&2
-    exit 1
-fi
+grep -Fq 'session=/usr/bin/kaarne-session' display/pb626-xsession
+grep -Fq 'KAARNE_PHYSICAL_BUTTONS=1' display/pb626-xsession
+if grep -Eq 'matchbox-desktop|matchbox-panel|pb626-taskbar|supervise_client' display/pb626-xsession; then exit 1; fi
 grep -Fq 'display/keyboard-us.xml' scripts/build-debian-rootfs.sh
 python3 tests/test-matchbox-keyboard-layout.py
 # The launcher uses a non-layout-affecting monochrome focus outline.
@@ -144,7 +121,9 @@ deps=$(sed -n '/^Depends: libc6,/p' scripts/build-debian-rootfs.sh)
 test -n "$deps"
 if printf '%s\n' "$deps" | grep -Eq 'matchbox|iwgtk|xidle|, tk,'; then exit 1; fi
 grep -Fq 'build_addon "$settings_pkg" pb626-settings' scripts/build-debian-rootfs.sh
-grep -Fq 'build_addon "$matchbox_pkg" pb626-matchbox' scripts/build-debian-rootfs.sh
+grep -Fq 'build_addon "$matchbox_pkg" pb626-x11-clients' scripts/build-debian-rootfs.sh
+grep -Fq 'in_root dpkg -i /tmp/kaarne.deb' scripts/build-debian-rootfs.sh
+grep -Eq '^[0-9a-f]{40}$' scripts/kaarne-revision
 test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop
 
 # Hardware bridge forwards raw edges; it cannot choose user actions.

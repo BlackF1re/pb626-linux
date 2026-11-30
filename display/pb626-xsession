@@ -1,187 +1,36 @@
 #!/bin/sh
+# Hardware session adapter; the installed DE owns its graphical clients.
 set -eu
-# Native Debian ships patched clients in a package-owned private directory.
-if [ -d /usr/libexec/pb626/bin ]; then
-    export PATH="/usr/libexec/pb626/bin:$PATH"
-fi
-# GTK4 software rendering on the unaccelerated Xorg session.
+if [ -d /usr/libexec/pb626/bin ]; then export PATH="/usr/libexec/pb626/bin:$PATH"; fi
 export GSK_RENDERER=cairo
-# The private keyboard uses the PB626-owned flat XML layout.
-if [ -r /usr/share/pb626/matchbox-keyboard/keyboard-us.xml ]; then
-    export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml
-fi
+if [ -r /usr/share/pb626/matchbox-keyboard/keyboard-us.xml ]; then export MB_KBD_CONFIG=/usr/share/pb626/matchbox-keyboard/keyboard-us.xml; fi
 if [ -z "${DISPLAY:-}" ]; then
-    echo 'PB626: DISPLAY is unset; launch this session through pb626-desktop/xinit.' >&2
-    exit 1
+    echo 'PB626: DISPLAY is unset; launch this session through pb626-desktop/xinit.' >&2; exit 1
 fi
-if ! xset q >/dev/null 2>&1; then
-    echo "PB626: cannot connect to X server '$DISPLAY'; check Xorg and XAUTHORITY." >&2
-    exit 1
-fi
+if ! xset q >/dev/null 2>&1; then echo "PB626: cannot connect to X server '$DISPLAY'" >&2; exit 1; fi
 xset s off
 xset -dpms 2>/dev/null || :
-xsetroot -solid white
-# Publish defaults to the X server, not just this process's environment.
-# xinit brings xrdb as a dependency. -nocpp avoids requiring a compiler.
 export NO_COLOR=1 CLICOLOR=0
-if ! xrdb -nocpp -merge /etc/X11/pb626.Xresources; then
-    echo 'PB626: xrdb failed; using session resource file' >&2
-    export XENVIRONMENT=/etc/X11/pb626.Xresources
-fi
-if [ -f /etc/debian_version ] && [ "${PB626_DESKTOP:-matchbox}" != kaarne ]; then
-    case ${PB626_UI_DPI:-auto} in
-        96|120|144|168|192|216)
-            printf 'Xft.dpi: %s\n' "$PB626_UI_DPI" | xrdb -nocpp -merge || :
-            ;;
-    esac
-fi
-# Supervise every X client independently. Client failures must not terminate
-# xinit; only loss of X itself (or a manually launched renderer) ends the
-# session and lets the outer desktop service recover it.
-supervise_client() (
-    child=
-    trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; fi; exit 0' HUP INT TERM
-    failures=0
-    while :; do
-        started=$(date +%s)
-        "$@" &
-        child=$!
-        wait "$child" || :
-        child=
-        ended=$(date +%s)
-        if [ "$((ended - started))" -ge 60 ]; then
-            failures=0
-        else
-            failures=$((failures + 1))
-        fi
-        delay=2
-        if [ "$failures" -ge 3 ]; then
-            # Avoid a tight crash loop, but keep trying indefinitely.
-            delay=30
-            failures=0
-        fi
-        echo "PB626: $1 exited; retrying in ${delay}s" >&2
-        sleep "$delay"
-    done
-)
-panel_size=48
-wm_theme=PB626
-titlebar=yes
-show_tabs=no
-if [ -f /etc/debian_version ]; then
-    case ${PB626_PANEL_SIZE:-48} in
-        32|40|48|56|64|72) panel_size=${PB626_PANEL_SIZE:-48} ;;
-    esac
-    case ${PB626_TITLEBAR_SIZE:-40} in
-        32|48|56|64)
-            if [ -r "/usr/share/themes/PB626-$PB626_TITLEBAR_SIZE/matchbox/theme.xml" ]; then
-                wm_theme=PB626-$PB626_TITLEBAR_SIZE
-            fi
-            ;;
-    esac
-    if [ "${PB626_TASKBAR:-0}" = 1 ] && command -v pb626-taskbar >/dev/null; then
-        show_tabs=yes
-        titlebar=no
-    fi
-fi
-desktop_choice=${PB626_DESKTOP:-matchbox}
-if [ "$desktop_choice" = kaarne ] && command -v kaarne-session >/dev/null; then
-    if [ -z "${KAARNE_WM:-}" ] && [ -x /usr/libexec/pb626/kaarne-wm ]; then
-        export KAARNE_WM=/usr/libexec/pb626/kaarne-wm
-    fi
-    show_tabs=no
-    export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
-    # Only hardware settings remain in the board applications.
-    features=$(kaarne --features 2>/dev/null || :)
-    if printf '%s\n' "$features" | grep -Fxq display-settings-v1 &&
-       printf '%s\n' "$features" | grep -Fxq network-settings-v1; then
-        export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-device-settings
-        # Network UI belongs to the installed desktop. Kaarne discovers iwd.
-        unset KAARNE_NETWORK_COMMAND
-        export KAARNE_TETHER_COMMAND=/usr/libexec/pb626/tether-provider
-    else
-        export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-device-settings
-    fi
-    if printf '%s\n' "$features" | grep -Fxq sleep-mode-v1; then
-        export KAARNE_SLEEP_MODE_CONTROL=1
-    else
-        unset KAARNE_SLEEP_MODE_CONTROL
-    fi
-    if printf '%s\n' "$features" | grep -Fxq idle-dim-v1; then
-        export KAARNE_IDLE_LIGHT_CONTROL=1
-    else
-        unset KAARNE_IDLE_LIGHT_CONTROL
-    fi
-    if printf '%s\n' "$features" | grep -Fxq idle-poweroff-v1; then
-        export KAARNE_IDLE_POWEROFF_CONTROL=1
-    else
-        unset KAARNE_IDLE_POWEROFF_CONTROL
-    fi
-    if printf '%s\n' "$features" | grep -Fxq system-settings-v1; then
-        export KAARNE_SYSTEM_SETTINGS_CONTROL=1
-        export KAARNE_BATTERY_POLICY_CONTROL=1
-        export KAARNE_STORAGE_COMMAND=/usr/libexec/pb626/storage-provider
-    fi
-    if printf '%s\n' "$features" | grep -Fxq power-key-v1; then
-        export KAARNE_POWER_KEY_CONTROL=1
-    else
-        unset KAARNE_POWER_KEY_CONTROL
-    fi
-    if [ -x /usr/libexec/pb626/desktop-keyboard ]; then
-        export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
-    fi
-    if [ ! -x /usr/bin/pb626-device-settings ]; then unset KAARNE_SETTINGS_COMMAND; fi
-    unset KAARNE_EXTERNAL_IDLE
-else
-    desktop_choice=matchbox
-fi
-wm= keyboard=
-if [ "$desktop_choice" = matchbox ]; then
-    supervise_client matchbox-window-manager -theme "$wm_theme" -use_titlebar "$titlebar" &
-    wm=$!
-    supervise_client matchbox-keyboard --daemon &
-    keyboard=$!
-fi
-panel=
-if [ "$desktop_choice" = matchbox ] && command -v matchbox-panel >/dev/null; then
-    supervise_client matchbox-panel --orientation south --size "$panel_size" --bgcolor white --no-session \
-        --default-apps 'mb-applet-menu-launcher,mb-applet-launcher --desktop /etc/pb626/keyboard.desktop,mb-applet-battery,mb-applet-clock' &
-    panel=$!
-fi
-taskbar=
-if [ "$show_tabs" = yes ]; then
-    supervise_client pb626-taskbar &
-    taskbar=$!
-fi
+export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
+export KAARNE_TETHER_COMMAND=/usr/libexec/pb626/tether-provider
+export KAARNE_STORAGE_COMMAND=/usr/libexec/pb626/storage-provider
+export KAARNE_SLEEP_MODE_CONTROL=1 KAARNE_IDLE_LIGHT_CONTROL=1 KAARNE_IDLE_POWEROFF_CONTROL=1
+export KAARNE_SYSTEM_SETTINGS_CONTROL=1 KAARNE_BATTERY_POLICY_CONTROL=1
+export KAARNE_POWER_KEY_CONTROL=1 KAARNE_PHYSICAL_BUTTONS=1
+if [ -n "${PB626_POINTER_FALLBACK:-}" ]; then export KAARNE_POINTER_FALLBACK=1; fi
+if [ -x /usr/libexec/pb626/kaarne-wm ]; then export KAARNE_WM=/usr/libexec/pb626/kaarne-wm; fi
+if [ -x /usr/libexec/pb626/desktop-keyboard ]; then export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard; fi
+if [ -x /usr/bin/pb626-device-settings ]; then export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-device-settings; fi
+unset KAARNE_EXTERNAL_IDLE KAARNE_NETWORK_COMMAND
+# The stock image installs Kaarne. An administrator may supply a different
+# complete session via an executable, without changing the renderer.
+session=/usr/bin/kaarne-session
+if [ -x /etc/pb626/session ]; then session=/etc/pb626/session; fi
+[ -x "$session" ] || { echo 'Graphical session missing' >&2; exit 1; }
 screen=
-if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then
-    pb626-x11-epd "$1" "$2" &
-    screen=$!
-fi
-if [ "$desktop_choice" = kaarne ]; then
-    supervise_client kaarne-session &
-else
-    supervise_client matchbox-desktop --mode desktop &
-fi
-desktop=$!
-watcher=
-trap 'kill ${wm:+"$wm"} ${keyboard:+"$keyboard"} "$desktop" ${panel:+"$panel"} ${taskbar:+"$taskbar"} ${screen:+"$screen"} ${watcher:+"$watcher"} 2>/dev/null || true' EXIT
+if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then pb626-x11-epd "$1" "$2" & screen=$!; fi
+"$session" & desktop=$!
+trap 'kill "$desktop" ${screen:+"$screen"} 2>/dev/null || :' EXIT
 trap 'exit 1' HUP INT TERM
-if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then
-    : > "${PB626_EPD_SESSION_STARTED:?}"
-fi
-if [ -n "$screen" ]; then
-    # A manually launched local renderer is session-critical.
-    wait "$screen"
-else
-    # Debian's renderer is supervised by pb626-desktop.service. Keep the X
-    # session alive independently of all clients; only loss of X itself ends it.
-    # xprop keeps an X connection open and blocks for root property events.
-    # X server disconnect terminates it; no recurring process or timer.
-    xprop -root -spy _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 &
-    watcher=$!
-    wait "$watcher" || :
-    watcher=
-    echo 'PB626: X server connection lost; ending session for systemd recovery.' >&2
-    exit 1
-fi
+if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then : > "${PB626_EPD_SESSION_STARTED:?}"; fi
+wait "$desktop"

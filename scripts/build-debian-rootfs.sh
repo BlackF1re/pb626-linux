@@ -60,26 +60,23 @@ else
     bash scripts/compile-debian-native.sh "$build" "$kernel" "$work"
     mkdir -p "$compiled_cache"
     sudo tar --numeric-owner -C "$build/tmp/pb626-build" -czf "$compiled_cache/compiled.tar.gz" \
-        pb626-epd pb626-x11-epd pb626-charge pb626-charge-init pb626-charge-epd pb626-taskbar \
+        pb626-epd pb626-x11-epd pb626-charge pb626-charge-init pb626-charge-epd \
         xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so \
         xserver-xorg-video-dummy-0.4.0/debian/copyright \
         xserver-xorg-video-dummy-0.4.0/COPYING \
         wm-install/usr/bin/matchbox-window-manager \
-        keyboard-install/usr/bin/matchbox-keyboard \
-        panel-install/usr/bin/matchbox-panel panel-install/usr/bin/mb-applet-battery
+        keyboard-install/usr/bin/matchbox-keyboard
     sudo chown "$(id -u):$(id -g)" "$compiled_cache/compiled.tar.gz"
     (cd "$compiled_cache" && sha256sum compiled.tar.gz >SHA256SUMS)
 fi
 built="$build/tmp/pb626-build"
-sudo install -m 755 "$built"/{pb626-epd,pb626-x11-epd,pb626-taskbar} "$pkg/usr/bin/"
+sudo install -m 755 "$built"/{pb626-epd,pb626-x11-epd} "$pkg/usr/bin/"
 sudo install -D -m 755 "$built/pb626-charge" "$pkg/usr/libexec/pb626-charge"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so" "$pkg/usr/lib/pb626/xorg/drivers/dummy_drv.so"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/debian/copyright" "$pkg/usr/share/doc/pb626-runtime/xorg-dummy-copyright"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/COPYING" "$pkg/usr/share/doc/pb626-runtime/xorg-dummy-COPYING"
 sudo install -m 755 "$built/wm-install/usr/bin/matchbox-window-manager" \
-  "$built/keyboard-install/usr/bin/matchbox-keyboard" \
-  "$built/panel-install/usr/bin/matchbox-panel" \
-  "$built/panel-install/usr/bin/mb-applet-battery" "$pkg/usr/libexec/pb626/bin/"
+  "$built/keyboard-install/usr/bin/matchbox-keyboard" "$pkg/usr/libexec/pb626/bin/"
 # Keep the exact patched client binaries in a private PATH; Debian owns its
 # normal Matchbox packages, data, libraries and unaffected applets.
 sudo cp -a boot/debian/rootfs/usr/. "$pkg/usr/"
@@ -119,18 +116,11 @@ sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-xsession | sudo tee "$pkg/usr/bin/pb626-xsession" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-xsession"
 sudo install -D -m 644 display/xorg-debian.conf "$pkg/etc/pb626/xorg.conf"
-sudo install -D -m 644 display/matchbox/keyboard.desktop "$pkg/etc/pb626/keyboard.desktop"
-sudo install -D -m 644 display/matchbox/Xresources "$pkg/etc/X11/pb626.Xresources"
 sudo install -D -m 644 display/keyboard-us.xml "$pkg/usr/share/pb626/matchbox-keyboard/keyboard-us.xml"
 sudo install -D -m 644 display/eink-fonts.conf "$pkg/etc/fonts/conf.d/99-pb626-eink.conf"
 sudo install -D -m 644 display/no-color.sh "$pkg/etc/profile.d/pb626-no-color.sh"
 sudo install -d "$pkg/usr/share/themes/PB626/matchbox" "$pkg/usr/share/applications"
 sudo install -m 644 display/matchbox/PB626/* "$pkg/usr/share/themes/PB626/matchbox/"
-python3 scripts/build-matchbox-themes.py "$work/themes"
-for height in 32 48 56 64; do
-    sudo install -d "$pkg/usr/share/themes/PB626-$height/matchbox"
-    sudo install -m 644 "$work/themes/PB626-$height/matchbox/"* "$pkg/usr/share/themes/PB626-$height/matchbox/"
-done
 sudo install -m 644 display/matchbox/{pb626-calculator,pb626-editor,pb626-files}.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/native/*.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/matchbox/htop.desktop "$pkg/usr/share/applications/pb626-monitor.desktop"
@@ -150,8 +140,8 @@ for rel in usr/bin/pb626-display-settings usr/bin/pb626-device-settings \
     usr/share/applications/pb626-display-settings.desktop usr/share/applications/pb626-device-settings.desktop; do
     move_payload "$settings_pkg" "$rel"
 done
-for rel in usr/bin/pb626-taskbar usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm \
-    usr/libexec/pb626/desktop-keyboard usr/share/pb626/matchbox-keyboard etc/pb626/keyboard.desktop; do
+for rel in usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm \
+    usr/libexec/pb626/desktop-keyboard usr/share/pb626/matchbox-keyboard; do
     move_payload "$matchbox_pkg" "$rel"
 done
 for theme in "$pkg"/usr/share/themes/PB626*; do
@@ -211,7 +201,7 @@ Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
 Depends: pb626-runtime (= $version), $depends
-Replaces: pb626-runtime
+Replaces: pb626-runtime, pb626-matchbox
 Description: $description
 ADDON
     if [ -d "$dir/etc" ]; then
@@ -221,12 +211,34 @@ ADDON
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
 build_addon "$settings_pkg" pb626-settings "tk, xterm" "PocketBook hardware settings applications"
-build_addon "$matchbox_pkg" pb626-matchbox "matchbox-window-manager, matchbox-desktop, matchbox-keyboard, matchbox-panel, matchbox-common, libmatchbox1, libx11-6" "Optional reader-tuned Matchbox session and keyboard"
-for package in pb626-runtime pb626-settings pb626-matchbox; do
+build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-keyboard, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager and keyboard"
+for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$root/tmp/$package.deb"
 done
-in_root dpkg -i /tmp/pb626-runtime.deb /tmp/pb626-settings.deb /tmp/pb626-matchbox.deb
-sudo rm "$root/tmp/"{pb626-runtime,pb626-settings,pb626-matchbox}.deb
+in_root dpkg -i /tmp/pb626-runtime.deb /tmp/pb626-settings.deb /tmp/pb626-x11-clients.deb
+sudo rm "$root/tmp/"{pb626-runtime,pb626-settings,pb626-x11-clients}.deb
+
+# Build the exact tested DE revision from its independent source repository.
+# The pin is included in the native-content cache key.
+kaarne_rev=$(cat "$repo/scripts/kaarne-revision")
+[[ "$kaarne_rev" =~ ^[0-9a-f]{40}$ ]]
+git init -q "$work/kaarne"
+git -C "$work/kaarne" fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$kaarne_rev"
+git -C "$work/kaarne" checkout -q --detach FETCH_HEAD
+test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
+sudo install -d "$build/tmp/kaarne"
+git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
+in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; sh scripts/package.sh armhf strip'
+sudo install -m 644 "$build/tmp/kaarne/dist/kaarne_0.2.0_armhf.deb" "$work/kaarne.deb"
+sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
+in_root dpkg -i /tmp/kaarne.deb
+sudo rm "$root/tmp/kaarne.deb"
+# Cached bases from older builds must not carry the old desktop forward.
+for obsolete in matchbox-desktop matchbox-panel iwgtk xidle pb626-matchbox; do
+    if in_root dpkg-query -W -f='${db:Status-Status}' "$obsolete" 2>/dev/null | grep -qx installed; then
+        in_root dpkg --purge "$obsolete"
+    fi
+done
 
 # Merge /usr correctly: don't extract a lib/ directory over Debian's
 # /lib symlink. Modules are kept paired with this raw boot image.
@@ -249,10 +261,6 @@ sudo install -m 644 boot/native/fstab "$root/etc/fstab"
 sudo install -m 600 boot/native/sshd_config "$root/etc/ssh/sshd_config"
 sudo install -D -m 644 display/gtkrc "$root/etc/gtk-2.0/gtkrc"
 for v in 3 4; do sudo install -D -m 644 display/gtk-settings.ini "$root/etc/gtk-$v.0/settings.ini"; done
-# Preserve the current launcher organization where the stock package has
-# different defaults. These are local settings, not executable replacements.
-sudo install -d "$root/etc/matchbox/vfolders"
-sudo install -m 644 display/matchbox/{Root.order,*.directory} "$root/etc/matchbox/vfolders/"
 printf 'pb626\n' | sudo tee "$root/etc/hostname" >/dev/null
 printf '127.0.0.1 localhost pb626\n::1 localhost\n' | sudo tee "$root/etc/hosts" >/dev/null
 printf 'pb626-native-debian13-armhf-v1\n' | sudo tee "$root/etc/pb626-image-id" >/dev/null
@@ -300,7 +308,7 @@ test "$(sudo stat -c '%a:%u:%g' "$root/usr/bin/doas")" = 4755:0:0
 # metadata rather than accidentally resolving host paths.
 in_root /bin/bash -euo pipefail -c '
   test "$(dpkg --print-architecture)" = armhf
-  for package in pb626-runtime pb626-settings pb626-matchbox; do
+  for package in pb626-runtime pb626-settings pb626-x11-clients kaarne; do
     dpkg -s "$package" | grep -qx "Status: install ok installed"
     test -z "$(dpkg --verify "$package")"
   done
@@ -361,7 +369,7 @@ in_root /bin/bash -euo pipefail -c '
   sh -n /usr/sbin/pb626-admin
   sh -n /usr/sbin/pb626-diagnostics
   /usr/sbin/pb626-diag-clock resolution
-  for exe in /usr/bin/pb626-epd /usr/bin/pb626-x11-epd /usr/bin/pb626-taskbar /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
+  for exe in /usr/bin/pb626-epd /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
     ldd "$exe" > /tmp/pb626-ldd
     cat /tmp/pb626-ldd
     if grep -q "not found" /tmp/pb626-ldd; then
@@ -371,8 +379,8 @@ in_root /bin/bash -euo pipefail -c '
   done
   rm /tmp/pb626-ldd
   test -x /usr/lib/xorg/Xorg || test -x /usr/bin/Xorg
-  for exe in iwctl systemctl systemd-run wish mupdf xterm matchbox-desktop xrestop xinput; do command -v "$exe"; done
-  for unexpected in apk gcc; do
+  for exe in iwctl systemctl systemd-run wish mupdf xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
+  for unexpected in apk gcc matchbox-desktop matchbox-panel pb626-taskbar iwgtk xidle; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
       exit 1
@@ -409,9 +417,10 @@ mkdir -p "$out"
 in_root dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > "$out/DEBIAN-PACKAGES.txt"
 sudo tar --numeric-owner -C "$root" -czf "$out/pb626-native-rootfs.tar.gz" .
 bash "$repo/scripts/build-direct-image.sh" "$root" "$out"
-for package in pb626-runtime pb626-settings pb626-matchbox; do
+for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$out/${package}_armhf.deb"
 done
+sudo install -m 644 "$work/kaarne.deb" "$out/kaarne_armhf.deb"
 cp "$kernel/pb626-megi-zImage" "$out/pb626-native-zImage"
 cp "$kernel/"{pb626-elan-emmc-native.dtb,KERNELRELEASE,KERNEL-SOURCE.txt,pb626-megi.config} "$out/"
 /usr/bin/python3 boot/debian/charge-initramfs.py "$built/pb626-charge-init" "$built/pb626-charge-epd" \
