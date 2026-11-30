@@ -88,7 +88,7 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   test -s src/.libs/dummy_drv.so
   strip --strip-unneeded src/.libs/dummy_drv.so
   cd ..
-  # Keep Debian's exact Matchbox configuration, changing window classification only.
+  # Keep the Debian Matchbox configuration, changing window classification only.
   apt-get source --only-source matchbox-window-manager=1.2.2+git20200512-2
   cd matchbox-window-manager-1.2.2+git20200512
   python3 ../prepare-matchbox-wm.py src/wm.c
