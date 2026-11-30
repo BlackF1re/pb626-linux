@@ -374,14 +374,7 @@ printf '124.00 0.00\n' >"$tmp/uptime"
 admin battery-check
 grep -Fxq -- '--no-block poweroff' "$PB626_TEST_SYSTEMCTL_LOG"
 
-test "$(admin shutdown-image-status)" = white
-if printf bad | admin shutdown-image-save; then exit 1; fi
-test "$(admin shutdown-image-status)" = white
-head -c 776192 /dev/zero | admin shutdown-image-save
-test "$(admin shutdown-image-status)" = custom
-test "$(wc -c <"$tmp/state/shutdown.pgm")" -eq 776208
-if head -c 776193 /dev/zero | admin shutdown-image-save; then exit 1; fi
-test "$(wc -c <"$tmp/state/shutdown.pgm")" -eq 776208
-admin shutdown-image-clear
-test "$(admin shutdown-image-status)" = white
-echo "Debian frontlight persistence, native settings, battery policy and image validation passed"
+# Session appearance is no longer part of the privileged board interface.
+if admin shutdown-image-status; then exit 1; fi
+if admin shutdown-image-save; then exit 1; fi
+echo "Debian frontlight persistence, native settings and battery policy passed"

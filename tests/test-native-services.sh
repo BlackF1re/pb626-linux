@@ -48,7 +48,7 @@ grep -Fq -- 'patch --fuzz=0 -p1 < ../xorg-dummy-pb626-shared.patch' scripts/comp
 grep -Fq 'Wants=pb626-board.service dev-input-pb626_touch.device' "$unitdir/pb626-desktop.service"
 grep -Fxq 'JobTimeoutSec=5s' "$unitdir/dev-input-pb626_touch.device.d/60-pb626.conf"
 grep -Fq 'ENV{SYSTEMD_ALIAS}+="/dev/input/pb626_touch"' boot/debian/rootfs/usr/lib/udev/rules.d/73-pb626-touch.rules
-if grep -q '^ExecStartPost=/bin/sleep' "$unitdir/pb626-poweroff-screen.service"; then
+if grep -q '^ExecStartPost=/bin/sleep' "$unitdir/pb626-final-frame.service"; then
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
@@ -60,7 +60,7 @@ for unit in pb626-board.service pb626-desktop.service pb626-battery.service pb62
     grep -Fxq 'ConditionPathExists=/run/pb626-normal-boot' "$unitdir/$unit"
 done
 grep -Fxq 'ConditionPathExists=/run/pb626-charge-mode' "$unitdir/pb626-charge.service"
-grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-poweroff-screen.service"
+grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-final-frame.service"
 grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # Debian's packaged Matchbox Desktop 2.x uses --mode; legacy flags terminate
 # the client and consequently terminate the xinit-managed session.
