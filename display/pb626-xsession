@@ -98,6 +98,11 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     else
         export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
     fi
+    if printf '%s\n' "$features" | grep -Fxq sleep-mode-v1; then
+        export KAARNE_SLEEP_MODE_CONTROL=1
+    else
+        unset KAARNE_SLEEP_MODE_CONTROL
+    fi
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
     if [ "${PB626_SESSION_IDLE:-0}" = 1 ]; then unset KAARNE_EXTERNAL_IDLE; else export KAARNE_EXTERNAL_IDLE=1; fi
 else

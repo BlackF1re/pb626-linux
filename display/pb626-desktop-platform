@@ -1,6 +1,14 @@
 #!/bin/sh
 set -eu
 case "$1" in
-    frontlight|light-level|light-on|light-off|wifi-on|wifi-off|reboot|poweroff|suspend|suspend-idle) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
+    suspend|suspend-idle)
+        case "$#" in
+            1) exec /usr/bin/doas /usr/sbin/pb626-admin "$1" ;;
+            2) case "$2" in s2idle|deep) ;; *) exit 2 ;; esac
+               if [ "$1" = suspend ]; then op=sleep-now; else op=sleep-idle; fi
+               exec /usr/bin/doas /usr/sbin/pb626-admin "$op" "$2" 0 ;;
+            *) exit 2 ;;
+        esac ;;
+    frontlight|light-level|light-on|light-off|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
     *) exit 2 ;;
 esac

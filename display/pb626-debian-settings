@@ -875,7 +875,7 @@ button $p.manual.normal -text "Sleep (s2idle)" -command {act sleep-now s2idle 0}
 button $p.manual.deep -text "Deep sleep" -command {act sleep-now deep 0}
 pack $p.manual.normal $p.manual.deep -side left -expand 1 -fill x -padx 3
 pack $p.manual -fill x -padx 13 -pady 4
-} else {
+} elseif {![info exists ::env(KAARNE_SLEEP_MODE_CONTROL)] || $::env(KAARNE_SLEEP_MODE_CONTROL) ne "1"} {
     section $p deepSleep "Advanced sleep" "Deep sleep remains available here until the desktop supports selecting the sleep mode."
     button $p.manualDeep -text "Deep sleep" -command {act sleep-now deep 0}
     pack $p.manualDeep -fill x -padx 12 -pady 4

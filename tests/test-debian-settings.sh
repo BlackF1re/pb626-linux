@@ -89,6 +89,8 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
     boot/debian/pb626-admin >"$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
+sed "s|/usr/bin/doas /usr/sbin/pb626-admin|sh $tmp/admin|g" display/pb626-desktop-platform >"$tmp/platform"
+platform() { sh "$tmp/platform" "$@"; }
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test ! -e "$tmp/mounted"
@@ -326,7 +328,9 @@ admin idle-policy 35 2 0 8 12 20 2 4 8 12 20
 test "$(admin idle-policy-status)" = '35 2 0 8 12 20 2 4 8 12 20'
 if admin idle-policy 35 2 0 8 7 20; then exit 1; fi
 printf '100.00 0.00\n' >"$tmp/uptime"
-admin sleep-now deep 0
+if platform suspend invalid; then exit 1; fi
+if platform suspend deep extra; then exit 1; fi
+platform suspend deep
 grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
 admin system-sleep-prepare
 test "$(cat "$tmp/mem_sleep")" = deep
@@ -337,9 +341,13 @@ if admin system-sleep-prepare; then exit 1; fi
 admin system-sleep-finish
 if admin sleep-now deep 0; then exit 1; fi
 printf '0\n' >"$tmp/power_supply/usb/present"
-admin sleep-now s2idle 0
+platform suspend s2idle
 admin system-sleep-prepare
 test "$(cat "$tmp/mem_sleep")" = s2idle
+admin system-sleep-finish
+platform suspend-idle deep
+admin system-sleep-prepare
+test "$(cat "$tmp/mem_sleep")" = deep
 admin system-sleep-finish
 # Exercise the actual critical-battery transaction without the host's
 # power supplies or PID 1. No shutdown on a single sample or a charger.

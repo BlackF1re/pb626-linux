@@ -31,4 +31,4 @@ storage mounting, hostname, CPU policy where supported, and network selection
 UI (currently the existing on-demand chooser). Keep legacy controls until
 their replacements are complete and physically tested.
 
-Until Kaarne can select the Linux memory-sleep mode, the device app keeps an explicit deep-sleep action. The USB file-transfer toggle uses separate MTP-only start/stop operations, so turning off file transfer does not stop tethering.
+Kaarne builds advertising sleep-mode-v1 receive KAARNE_SLEEP_MODE_CONTROL=1. The shell discovers the supported Linux mem_sleep modes and requests the selected mode through the adapter. The adapter maps explicit requests to the existing sleep-now/sleep-idle transaction, retaining USB checks, inhibitor checks and scanout preparation. The board-only settings app hides the redundant manual deep-sleep action only with the negotiated feature; the complete rescue UI retains both actions. This does not change the default mode of systemctl suspend or the legacy renderer's staged policy. The USB file-transfer toggle uses separate MTP-only start/stop operations, so turning off file transfer does not stop tethering.
