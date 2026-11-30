@@ -112,6 +112,7 @@ sudo install -m 755 display/pb626-display-settings "$pkg/usr/bin/pb626-display-s
 sudo install -m 755 display/pb626-device-settings "$pkg/usr/bin/pb626-device-settings"
 sudo install -D -m 755 display/pb626-network-chooser "$pkg/usr/libexec/pb626/network-chooser"
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
+sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/storage-provider"
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
 sudo install -D -m 755 display/pb626-desktop-keyboard "$pkg/usr/libexec/pb626/desktop-keyboard"
 sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps/pb626-settings.xpm"

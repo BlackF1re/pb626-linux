@@ -113,6 +113,10 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     else
         unset KAARNE_IDLE_POWEROFF_CONTROL
     fi
+    if printf '%s\n' "$features" | grep -Fxq system-settings-v1; then
+        export KAARNE_SYSTEM_SETTINGS_CONTROL=1
+        export KAARNE_STORAGE_COMMAND=/usr/libexec/pb626/storage-provider
+    fi
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
     unset KAARNE_EXTERNAL_IDLE
 else

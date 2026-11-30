@@ -11,8 +11,7 @@ is retained; no board-generated substitute image is selected.
 
 The independent pb626-display-settings application configures only E Ink
 profiles, waveforms, depth, tone and gamma. pb626-device-settings retains
-physical button configuration, board maintenance and universal settings
-that still need migration. The legacy control centre no longer offers
+physical button configuration, board maintenance and battery safety settings. The legacy control centre no longer offers
 inactivity or power-off appearance, even for Matchbox. Old preference
 files are preserved but are no longer used by the renderer.
 
@@ -22,5 +21,6 @@ automatic shutdown). No new resident daemon is required. The existing
 system-level battery safeguard and suspend inhibitors stay in the OS.
 RTC alarm wake is not supported; awake-time idle stages cannot replace
 RTC-dependent escalation. The new session lock and suspend path still
-requires physical testing. CPU, storage and time controls remain to be
-migrated; Wi-Fi network selection currently uses iwgtk.
+requires physical testing. Wi-Fi network selection currently uses iwgtk.
+
+CPU governor, hostname, clock/NTP/timezone and removable storage now belong to the Kaarne on-demand settings application. The PB626 UI no longer offers those settings or Wi-Fi selection; the system adapter authorizes only the requested existing administrative operations. Storage uses a JSON list of the board's validated removable card and narrowly scoped mount/unmount operations. The board never accepts a generic arbitrary mount request. Other desktops may use standard Linux tools or implement these adapters. Kaarne's native Wi-Fi chooser remains to be completed; iwgtk is currently launched by the DE.

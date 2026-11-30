@@ -331,9 +331,6 @@ proc batterySummary {} {
     }
     set ::batteryText $value
 }
-proc storageSummary {} {
-    if {![catch {query sd-status} result]} {set ::storageText $result}
-}
 proc batterySettings {} {
     if {[winfo exists .battery]} {raise .battery; return}
     if {[catch {query battery-status} result]} {return}
@@ -422,155 +419,6 @@ proc desktopApply {section} {
 proc powerGesturesSave {} {
     act power-gestures $::powerSingle $::powerDouble $::powerWindow
 }
-proc idlePolicyLoad {values} {
-    lassign $values ::dimPercent
-    foreach {i key fallback} {1 dim 2 2 blank 5 3 s2idle 10 4 deep 30 5 off 120} {
-        set value [lindex $values $i]
-        set remembered [lindex $values [expr {$i+5}]]
-        set ::idleEnabled($key) [expr {$value > 0}]
-        set ::idleMinutes($key) [expr {$remembered ne "" && $remembered > 0 ? $remembered : ($value > 0 ? $value : $fallback)}]
-    }
-    set ::idleSaved $values
-}
-proc saveIdlePolicy {} {
-    if {$::idleTimer ne ""} {after cancel $::idleTimer; set ::idleTimer ""}
-    set thresholds {}
-    set times {}
-    foreach key {dim blank s2idle deep off} {
-        set value $::idleMinutes($key)
-        if {![regexp {^[1-9][0-9]{0,2}$} $value]} {
-            set ::feedback "Enter an inactivity time from 1 to 999 minutes."
-            return 0
-        }
-        lappend times $value
-        lappend thresholds [expr {$::idleEnabled($key) ? $value : 0}]
-    }
-    set values [list $::dimPercent {*}$thresholds {*}$times]
-    if {$values eq $::idleSaved} {return 1}
-    if {[act idle-policy {*}$values]} {
-        set ::idleSaved $values
-        set ::feedback "Inactivity settings saved."
-        return 1
-    }
-    return 0
-}
-proc applyIdleToggle {key} {
-    if {![saveIdlePolicy]} {set ::idleEnabled($key) [expr {!$::idleEnabled($key)}]}
-}
-proc queueIdlePolicy {} {
-    if {$::idleTimer ne ""} {after cancel $::idleTimer}
-    set ::idleTimer [after 800 saveIdlePolicy]
-}
-proc adjustMinutes {key amount} {
-    set old $::idleMinutes($key)
-    if {![regexp {^[1-9][0-9]{0,2}$} $old]} {set old 1}
-    set ::idleMinutes($key) [expr {min(999,max(1,$old+$amount))}]
-    queueIdlePolicy
-}
-proc idleStage {parent key caption} {
-    set row $parent.$key
-    frame $row
-    checkbutton $row.enabled -text $caption -variable ::idleEnabled($key) -anchor w \
-        -command [list applyIdleToggle $key] -padx 8 -pady 12
-    button $row.minus -text "−" -width 2 -padx 5 -command [list adjustMinutes $key -1]
-    entry $row.minutes -textvariable ::idleMinutes($key) -width 3 -justify center \
-        -relief solid -borderwidth 1 -validate key -validatecommand {regexp {^[0-9]{0,3}$} %P}
-    button $row.plus -text "+" -width 2 -padx 5 -command [list adjustMinutes $key 1]
-    label $row.unit -text "min"
-    bind $row.minutes <KeyRelease> {queueIdlePolicy}
-    bind $row.minutes <Return> {saveIdlePolicy}
-    pack $row.unit $row.plus $row.minutes $row.minus -side right -padx 2
-    pack $row.enabled -side left -fill x -expand 1
-    pack $row -fill x -padx 16 -pady 2
-}
-proc timeSummary {} {
-    set stamp [clock format [clock seconds] -format "%Y-%m-%d %H:%M"]
-    set zone [readfile /etc/timezone]
-    if {$zone eq "" && ![catch {exec /usr/bin/timeout -k 1s 3s timedatectl show -p Timezone --value} result]} {
-        set zone [string trim $result]
-    }
-    set ntpState unknown
-    if {![catch {exec /usr/bin/timeout -k 1s 3s timedatectl show -p NTP --value} result]} {
-        if {$result eq "yes"} {set ntpState on}
-        if {$result eq "no"} {set ntpState off}
-    }
-    set ::ntpEnabled [expr {$ntpState eq "on"}]
-    set ::timeText "$stamp   $zone"
-}
-proc manualTime {} {
-    if {[winfo exists .manualtime]} {raise .manualtime; return}
-    set ::manualDate [clock format [clock seconds] -format "%Y-%m-%d"]
-    set ::manualClock [clock format [clock seconds] -format "%H:%M:%S"]
-    toplevel .manualtime
-    wm title .manualtime "Set date and time"
-    wm transient .manualtime .
-    label .manualtime.note -text "Turn automatic time off before setting the clock manually." -anchor w -justify left -wraplength 450
-    label .manualtime.dlabel -text "Date (YYYY-MM-DD)" -anchor w
-    entry .manualtime.date -textvariable ::manualDate
-    label .manualtime.tlabel -text "Local time (HH:MM:SS)" -anchor w
-    entry .manualtime.time -textvariable ::manualClock
-    button .manualtime.save -text "Save date and time" -command {
-        if {[act manual-time $::manualDate $::manualClock]} {
-            destroy .manualtime
-            timeSummary
-            set ::feedback "Date and time saved."
-        }
-    }
-    button .manualtime.cancel -text "Cancel" -command {destroy .manualtime}
-    pack .manualtime.note .manualtime.dlabel .manualtime.date .manualtime.tlabel .manualtime.time .manualtime.save .manualtime.cancel -fill x -padx 16 -pady 4
-}
-proc timezoneFilter {} {
-    if {![winfo exists .timezone.list]} {return}
-    .timezone.list delete 0 end
-    foreach z $::zones {
-        if {[string first [string tolower $::zoneFilter] [string tolower $z]] >= 0} {
-            .timezone.list insert end $z
-        }
-    }
-    if {[.timezone.list size] > [.timezone.list cget -height]} {
-        pack .timezone.results.scroll -side right -fill y -before .timezone.list
-    } else {
-        pack forget .timezone.results.scroll
-    }
-}
-proc timezoneSave {} {
-    set chosen [.timezone.list curselection]
-    if {![llength $chosen]} {set ::zoneMessage "Select a time zone first."; return}
-    set z [.timezone.list get [lindex $chosen 0]]
-    if {[act timezone $z]} {
-        destroy .timezone
-        set ::feedback "Time zone saved: $z"
-        timeSummary
-    }
-}
-proc timezoneDialog {} {
-    if {[winfo exists .timezone]} {raise .timezone; return}
-    if {[catch {exec /usr/bin/timeout -k 1s 5s timedatectl list-timezones} result]} {
-        set ::feedback "Cannot read available time zones."
-        return
-    }
-    set ::zones [split [string trim $result] "\n"]
-    set ::zoneFilter ""
-    set ::zoneMessage "Select the local time zone."
-    toplevel .timezone
-    wm title .timezone "Time zone"
-    label .timezone.h -text "Find your time zone" -anchor w -font {{Liberation Sans} 18 bold}
-    entry .timezone.search -textvariable ::zoneFilter
-    bind .timezone.search <KeyRelease> {timezoneFilter}
-    frame .timezone.results
-    listbox .timezone.list -height 8 -exportselection 0 -yscrollcommand {.timezone.results.scroll set}
-    # Keep the list a child of the dialog for simple testable bindings.
-    scrollbar .timezone.results.scroll -width 32 -command {.timezone.list yview}
-    pack .timezone.list -in .timezone.results -side left -fill both -expand 1
-    label .timezone.message -textvariable ::zoneMessage -anchor w
-    button .timezone.save -text "Save time zone" -command timezoneSave
-    button .timezone.cancel -text "Cancel" -command {destroy .timezone}
-    pack .timezone.h .timezone.search -fill x -padx 12 -pady 5
-    pack .timezone.results -fill both -expand 1 -padx 12 -pady 5
-    pack .timezone.message .timezone.save .timezone.cancel -fill x -padx 12 -pady 4
-    timezoneFilter
-    focus .timezone.search
-}
 proc desktopRestart {} {
     if {[tk_messageBox -type yesno -icon question -message "Close all graphical applications and restart the desktop?"] eq "yes"} {
         act restart-desktop
@@ -623,20 +471,7 @@ set mixedQualified [file isfile /etc/pb626/mixed-waveform-qualified]
 if {!$mixedQualified} {set mixed 0}
 set level 50
 set lightState 0
-set idleTimer ""
 if {!$displayOnly} {
-set governor unknown
-set governors {}
-foreach p [glob -nocomplain /sys/devices/system/cpu/cpufreq/policy*] {
-    set governor [readfile $p/scaling_governor]
-    set cpuMin [readfile $p/scaling_min_freq]
-    set cpuMax [readfile $p/scaling_max_freq]
-    set governors {}
-    foreach g [readfile $p/scaling_available_governors] {
-        if {$g in {ondemand conservative powersave performance schedutil}} {lappend governors $g}
-    }
-    break
-}
 set ledMode unavailable
 if {![catch {query led-status} value]} {set ledMode $value}
 set host [info hostname]
@@ -646,13 +481,7 @@ set powerWindow 350
 if {![catch {query power-gestures-status} value] && [llength $value] == 3} {
     lassign $value powerSingle powerDouble powerWindow
 }
-set idleTimer ""
-set idleNetwork 1
-if {![catch {query idle-network-status} value] && $value in {0 1}} {set idleNetwork $value}
-if {[catch {query idle-policy-status} value] || [llength $value] ni {6 11}} {
-    set value {50 0 0 0 0 0}
-}
-idlePolicyLoad $value
+
 }
 
 frame .header -background white
@@ -763,24 +592,6 @@ pack $p.touchStatus -fill x -padx 16 -pady 4
 pack $p.touchCheck -fill x -padx 12 -pady 4
 
 set p .tabs.net.canvas.body
-if {!$boardOnly} {
-section $p wireless "Wireless network" "Turn Wi-Fi on and connect to a saved or new network."
-set networkText "Wireless status not yet checked."
-set wifiEnabled 0
-proc wifiSwitch {} {
-    saveToggle wifiEnabled {act [expr {$::wifiEnabled ? "wifi-on" : "wifi-off"}]}
-    networkStatus
-}
-toggle $p.radio "Wi-Fi" wifiEnabled wifiSwitch
-label $p.status -textvariable networkText -anchor w -justify left -wraplength 520
-pack $p.status -fill x -padx 16 -pady 5
-button $p.refresh -text "Refresh connection status" -command networkStatus
-pack $p.refresh -fill x -padx 12 -pady 4
-button $p.on -text "Choose Wi-Fi network" -command wifi
-button $p.cli -text "Wi-Fi terminal" -command {if {[act wifi-on]} {networkStatus; term "Wi-Fi" iwctl}}
-button $p.dns -text "Network and DNS status" -command {term "Network status" sh -c {ip address; ip route; resolvectl status; read -r x}}
-foreach w {on cli dns} {pack $p.$w -fill x -padx 16 -pady 4}
-}
 section $p usbSection "USB connection" "Tethering shares Wi-Fi. MTP shares Books, Documents, Downloads and any mounted memory card."
 set usbMode Console
 set usbText ""
@@ -806,27 +617,21 @@ proc usbStatus {} {
         }
     }
     # A board-only picker controls MTP, not the sharing mode.
-    set ::usbMode [expr {$::boardOnly && $mode eq "Tethering" ? "Console" : $mode}]
+    set ::usbMode [expr {$mode eq "Tethering" ? "Console" : $mode}]
     set ::usbText "Connected mode: $mode"
     if {$mode eq "Console" && [llength $failed]} {
         set ::usbText "Could not start [join $failed { or }]. USB console is available."
     }
 }
 proc usbApply {} {
-    if {$::boardOnly} {
-        set op [expr {$::usbMode eq "MTP" ? "usb-mtp-on" : "usb-mtp-off"}]
-        if {![act $op]} {usbStatus; return 0}
-    } elseif {![act usb-mode $::usbMode]} {return 0}
+    set op [expr {$::usbMode eq "MTP" ? "usb-mtp-on" : "usb-mtp-off"}]
+    if {![act $op]} {usbStatus; return 0}
     set ::usbText "Switching USB mode…"
     after cancel $::usbRefresh
     set ::usbRefresh [after 1000 usbStatus]
     return 1
 }
-if {$boardOnly} {
-    choose $p usb "USB file transfer" usbMode {Console MTP} usbApply
-} else {
-    choose $p usb "USB mode" usbMode {Console Tethering MTP} usbApply
-}
+choose $p usb "USB file transfer" usbMode {Console MTP} usbApply
 label $p.usbstatus -textvariable usbText -anchor w -justify left -wraplength 520
 pack $p.usbstatus -fill x -padx 16 -pady 4
 
@@ -851,13 +656,6 @@ section $p energy "Energy and performance"
 if {$ledMode ne "unavailable"} {
     choose $p led "Power indicator" ledMode {heartbeat on off} {act led $ledMode}
 }
-if {[llength $governors]} {
-    choose $p cpu "CPU governor" governor $governors {act governor $governor}
-    if {[string is integer -strict $cpuMin] && [string is integer -strict $cpuMax]} {
-        label $p.cpufreq -text "Allowed range: [expr {$cpuMin / 1000}]–[expr {$cpuMax / 1000}] MHz"
-        pack $p.cpufreq -fill x -padx 16 -pady 2
-    }
-}
 section $p batterySection "Battery protection"
 set batteryText "Battery status not yet checked."
 label $p.batteryStatus -textvariable batteryText -anchor w -justify left
@@ -878,40 +676,11 @@ if {$boardOnly} {
     section $p scaleui "Application scaling"
     choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
 }
-section $p storageSection "Storage"
-set storageText "SD status not yet checked."
-label $p.storageStatus -textvariable storageText -anchor w -justify left -wraplength 520
-pack $p.storageStatus -fill x -padx 16 -pady 4
-frame $p.storage
-button $p.storage.mount -text "Mount SD and open files" -command {if {[act sd-mount]} {storageSummary; term "External SD" mc -b /media/sdcard}}
-button $p.storage.unmount -text "Eject SD safely" -command {if {[act sd-unmount]} {storageSummary; set feedback "SD card can be removed."}}
-button $p.storage.status -text "Refresh SD status" -command storageSummary
-pack $p.storage.mount $p.storage.unmount $p.storage.status -fill x -pady 3
-pack $p.storage -fill x -padx 12 -pady 4
-section $p identity "Device identity"
-frame $p.host
-label $p.host.label -text "Hostname" -anchor w
-entry $p.host.entry -textvariable host -width 18
-button $p.host.apply -text "Save hostname" -command {if {[act hostname $host]} {set feedback "Hostname saved."}}
-pack $p.host.label $p.host.entry $p.host.apply -fill x -pady 3
-pack $p.host -fill x -padx 16 -pady 4
-section $p timeSection "Date and time"
-set timeText "Time status not yet checked."
-set ntpEnabled 0
-label $p.clock -textvariable timeText -anchor w -justify left -wraplength 520
-pack $p.clock -fill x -padx 16 -pady 4
-toggle $p.ntp "Set time automatically" ntpEnabled {
-    saveToggle ntpEnabled {act ntp [expr {$::ntpEnabled ? "true" : "false"}]}
-    timeSummary
-}
-button $p.timezone -text "Choose time zone…" -command timezoneDialog
-button $p.manualtime -text "Set date and time…" -command manualTime
-pack $p.timezone $p.manualtime -fill x -padx 12 -pady 4
 section $p administration "Administration"
 set sshEnabled 0
 toggle $p.ssh "Allow SSH connections" sshEnabled {saveToggle sshEnabled {act ssh-access $::sshEnabled}}
 button $p.admin -text "Administrator terminal" -command {term "Administrator login" su -}
-button $p.refresh -text "Refresh system diagnostics" -command {timeSummary; updateStatus}
+button $p.refresh -text "Refresh system diagnostics" -command {updateStatus}
 pack $p.admin $p.refresh -fill x -padx 12 -pady 4
 section $p diagnostics "System diagnostics" "A read-only snapshot. Refresh when needed."
 text $p.info -height 16 -wrap word -font {{Liberation Mono} 11} -background white -foreground black -state disabled -relief solid -borderwidth 1
@@ -919,7 +688,6 @@ pack $p.info -fill x -padx 16 -pady 5
 }
 label .feedback -textvariable feedback -anchor w -justify left -wraplength 620
 proc closeSettings {} {
-    if {$::idleTimer ne "" && ![saveIdlePolicy]} {return}
     destroy .
 }
 frame .footer
@@ -961,10 +729,10 @@ if {!$displayOnly && !$boardOnly} {lightRefresh}
 # or on first entering the System page.
 set statusLoaded 0
 bind .tabs <<NotebookTabChanged>> {
-    if {[.tabs select] eq ".tabs.net"} {if {!$::boardOnly} {networkStatus}; usbStatus}
+    if {[.tabs select] eq ".tabs.net"} {usbStatus}
     if {[.tabs select] eq ".tabs.power"} {batterySummary}
     if {[.tabs select] eq ".tabs.system" && !$::statusLoaded} {
         set ::statusLoaded 1
-        after idle {set ::sshEnabled [serviceEnabled ssh.service]; storageSummary; timeSummary; updateStatus}
+        after idle {set ::sshEnabled [serviceEnabled ssh.service];  updateStatus}
     }
 }

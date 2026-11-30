@@ -328,6 +328,27 @@ led-status)
         echo unavailable
     fi
     ;;
+storage-list)
+    [ "$#" -eq 1 ] || exit 2
+    device=$(sd_device) || { echo '[]'; exit 0; }
+    case "$device" in /dev/mmcblk[0-9]|/dev/mmcblk[0-9][0-9]|/dev/mmcblk[0-9]p1|/dev/mmcblk[0-9][0-9]p1) ;; *) exit 2 ;; esac
+    if [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard 2>/dev/null || :)" = "$device" ]; then
+        printf '[{"path":"%s","label":"SD","size":"","mountpoints":["/media/sdcard"]}]\n' "$device"
+    else
+        printf '[{"path":"%s","label":"SD","size":"","mountpoints":[]}]\n' "$device"
+    fi
+    ;;
+storage-mount|storage-unmount)
+    [ "$#" -eq 2 ] || exit 2
+    device=$(sd_device) || exit 1
+    [ "$2" = "$device" ] || exit 1
+    if [ "$1" = storage-mount ]; then
+        exec "$0" sd-mount "$device"
+    else
+        [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard 2>/dev/null || :)" = "$device" ] || exit 1
+        exec "$0" sd-unmount
+    fi
+    ;;
 sd-status)
     [ "$#" -eq 1 ] || exit 2
     if mountpoint -q /media/sdcard; then echo mounted

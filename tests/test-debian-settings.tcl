@@ -43,6 +43,9 @@ if {$::displayOnly} {
 if {$::boardOnly} {
     if {[llength [.tabs tabs]] != 4 || [winfo exists .tabs.display] ||
         [winfo exists .tabs.net.canvas.body.radio] || [winfo exists .tabs.power.canvas.body.manual]} {error "Duplicate board controls"}
+    foreach widget {.tabs.power.canvas.body.cpu .tabs.power.canvas.body.inactivity .tabs.system.canvas.body.storage .tabs.system.canvas.body.timeSection .tabs.system.canvas.body.offimage} {
+        if {[winfo exists $widget]} {error "Duplicated DE-owned setting: $widget"}
+    }
     puts "Board-only settings OK"; destroy .; exit 0
 }
 if {[llength [.tabs tabs]] != 5 || $::level != 37 || $::buttons ne "pages" || $::gray ne "photo"} {
@@ -138,9 +141,6 @@ if {![winfo ismapped .picker.body.scroll] || [winfo height .picker] > [winfo vro
 }
 if {[lindex [.picker.body.list yview] 1] < 0.99} {error "Current choice is hidden"}
 destroy .picker
-if {$::idleEnabled(blank) || $::idleMinutes(blank) != 6} {error "Disabled stage lost its time"}
-.tabs.power.canvas.body.blank.enabled invoke
-if {$::lastSave ne {idle-policy 40 2 6 10 0 120 2 6 10 30 120}} {error "Idle stage did not autosave"}
 $canvas yview moveto 0.0
 swipeStart $canvas 380
 swipeMove $canvas 180
@@ -165,13 +165,5 @@ set ::batteryCritical 7
 .battery.save invoke
 if {![winfo exists .battery] || $::batteryMessage ne "Choose a warning threshold above shutdown."} {error "Invalid battery policy accepted"}
 destroy .battery
-storageSummary
-if {$::storageText ne "No external SD card detected"} {error "Storage status not shown"}
-timezoneDialog
-set ::zoneFilter Berlin
-timezoneFilter
-if {[.timezone.list size] != 1 || [.timezone.list get 0] ne "Europe/Berlin"} {error "Timezone filtering failed"}
-if {[winfo manager .timezone.results.scroll] ne ""} {error "Filtered time zones should fit without scrolling"}
-destroy .timezone
 destroy .
 exit 0

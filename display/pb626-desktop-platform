@@ -9,6 +9,13 @@ case "$1" in
                exec /usr/bin/doas /usr/sbin/pb626-admin "$op" "$2" 0 ;;
             *) exit 2 ;;
         esac ;;
+    governor|ntp|timezone|hostname)
+        [ "$#" -eq 2 ] || exit 2
+        exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;;
+    set-time)
+        [ "$#" -eq 2 ] || exit 2
+        case "$2" in ????-??-??\ ??:??:??) ;; *) exit 2 ;; esac
+        exec /usr/bin/doas /usr/sbin/pb626-admin manual-time "${2% *}" "${2#* }" ;;
     poweroff-idle)
         [ "$#" -eq 1 ] || exit 2
         exec /usr/bin/doas /usr/sbin/pb626-admin idle-poweroff ;;
