@@ -10,6 +10,7 @@ test ! -e "$out"
 work=$(mktemp -d)
 trap 'sudo rm -rf "$work"' EXIT
 cd "$repo"
+source board/megi/mmc0.sh
 # Cache the signed ARM BusyBox and scanner independently of kernel and
 # installer packaging. The workflow keys this by toolchain/inputs/epoch.
 payload=${3:-"$work/recovery-payload"}
@@ -89,22 +90,12 @@ cp "$dtb" "$windows_dtb"
 fdtput "$windows_dtb" /chosen pb626,windows-rndis
 fdtget "$windows_dtb" /chosen pb626,emmc-backup >/dev/null
 test "$(fdtget -t s "$windows_dtb" /soc/mmc@1c0f000 status)" = disabled
-# Keep the validated eMMC-only DTB untouched. The separate opt-in SD
-# profile uses the same conservative parameters as native SD experiments.
+# Keep the eMMC-only DTB intact and use the native SD parameters for the opt-in recovery profile.
 sd_dtb="$out/recovery/pb626-elan-emmc-sd-backup.dtb"
 cp "$dtb" "$sd_dtb"
-sd_node=/soc/mmc@1c0f000
-fdtput -t s "$sd_dtb" "$sd_node" status okay
-fdtput -t u "$sd_dtb" "$sd_node" max-frequency 12500000
-fdtput -t u "$sd_dtb" /regulator-mmc0 startup-delay-us 20000
-for prop in no-1-8-v disable-wp no-mmc no-sdio; do
-    fdtput "$sd_dtb" "$sd_node" "$prop"
-done
+enable_megi_sd "$sd_dtb"
 fdtput "$sd_dtb" /chosen pb626,sd-backup
 test "$(fdtget -t s "$sd_dtb" /soc/mmc@1c11000 status)" = okay
-test "$(fdtget -t u "$sd_dtb" "$sd_node" bus-width)" = 4
-fdtget "$sd_dtb" "$sd_node" cd-gpios >/dev/null
-fdtget "$sd_dtb" "$sd_node" vmmc-supply >/dev/null
 ram="$out/recovery/pb626-megi-initramfs.cpio.gz"
 (cd "$root" && sudo find . -print0 | sudo cpio --null -o --format=newc --quiet) | gzip -n -9 >"$ram"
 # Keep this deliberately small; FEL transfers every byte with readback.

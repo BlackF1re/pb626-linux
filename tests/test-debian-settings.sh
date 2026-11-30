@@ -32,6 +32,37 @@ MOCK
 chmod 755 "$tmp/bin/systemctl"
 export PB626_TEST_SYSTEMCTL_LOG="$tmp/systemctl.log"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
+mkdir -p "$tmp/block" "$tmp/dev" "$tmp/1c0f000.mmc/card" "$tmp/1c11000.mmc/card"
+printf 'SD\n' >"$tmp/1c0f000.mmc/card/type"
+printf 'MMC\n' >"$tmp/1c11000.mmc/card/type"
+mkdir "$tmp/block/mmcblk0" "$tmp/block/mmcblk0p1" "$tmp/block/mmcblk2"
+ln -s "$tmp/1c0f000.mmc/card" "$tmp/block/mmcblk0/device"
+ln -s "$tmp/1c11000.mmc/card" "$tmp/block/mmcblk2/device"
+touch "$tmp/dev/mmcblk0" "$tmp/dev/mmcblk0p1" "$tmp/dev/mmcblk2p1"
+export PB626_TEST_SD="$tmp"
+cat >"$tmp/bin/mount" <<'MOCK'
+#!/bin/sh
+test "$*" = "-t vfat -o nosuid,nodev,noexec,uid=1000,gid=1000,umask=022 $PB626_TEST_SD/dev/mmcblk0p1 $PB626_TEST_SD/media/sdcard" || exit 1
+printf '%s\n' "$5" >"$PB626_TEST_SD/mounted"
+MOCK
+cat >"$tmp/bin/umount" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >>"$PB626_TEST_SD/unmount.log"
+rm "$PB626_TEST_SD/mounted"
+MOCK
+cat >"$tmp/bin/mountpoint" <<'MOCK'
+#!/bin/sh
+test -f "$PB626_TEST_SD/mounted"
+MOCK
+cat >"$tmp/bin/findmnt" <<'MOCK'
+#!/bin/sh
+test -f "$PB626_TEST_SD/mounted" && cat "$PB626_TEST_SD/mounted"
+MOCK
+cat >"$tmp/bin/blkid" <<'MOCK'
+#!/bin/sh
+printf 'vfat\n'
+MOCK
+chmod 755 "$tmp/bin/"*
 sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
     -e "s|/sys/class/power_supply|$tmp/power_supply|g" \
     -e "s|/sys/class/net|$tmp/net|g" \
@@ -48,8 +79,30 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
     -e "s|/etc/pb626/suspend-qualified|$tmp/qualified|g" \
     -e "s|/etc/pb626/mixed-waveform-qualified|$tmp/mixed-qualified|g" \
+    -e "s|/sys/class/block|$tmp/block|g" \
+    -e "s|/media/sdcard|$tmp/media/sdcard|g" \
+    -e "s|/dev/mmcblk|$tmp/dev/mmcblk|g" \
+    -e "s|/dev/%s|$tmp/dev/%s|g" \
+    -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
     boot/debian/pb626-admin >"$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
+test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
+if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
+test ! -e "$tmp/mounted"
+admin sd-mount "$tmp/dev/mmcblk0p1"
+test "$(admin sd-status)" = mounted
+admin sd-autounmount "$tmp/dev/mmcblk2p1"
+test "$(admin sd-status)" = mounted
+admin sd-unmount
+test "$(cat "$tmp/unmount.log")" = "$tmp/media/sdcard"
+test ! -e "$tmp/mounted"
+admin sd-mount "$tmp/dev/mmcblk0p1"
+rmdir "$tmp/block/mmcblk0p1"
+admin sd-autounmount "$tmp/dev/mmcblk0p1"
+test "$(tail -n 1 "$tmp/unmount.log")" = "-l $tmp/media/sdcard"
+test ! -e "$tmp/mounted"
+rm "$tmp/block/mmcblk0/device"
+if admin sd-mount 2>/dev/null; then exit 1; fi
 admin usb-tether-on
 admin usb-tether-off
 grep -Fxq -- '--no-block start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"

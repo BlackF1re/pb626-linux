@@ -1,0 +1,2 @@
+# The persistent-storage rules have identified the filesystem by this point.
+ACTION=="add", SUBSYSTEM=="block", DEVPATH=="*/1c0f000.mmc/mmc_host/*", KERNEL=="mmcblk[0-9]|mmcblk[0-9][0-9]|mmcblk[0-9]p1|mmcblk[0-9][0-9]p1", ENV{ID_FS_TYPE}=="vfat|exfat|ext4", TAG+="systemd", ENV{SYSTEMD_WANTS}+="pb626-sd@%k.service"

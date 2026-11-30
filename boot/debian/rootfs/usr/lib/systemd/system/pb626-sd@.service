@@ -1,0 +1,13 @@
+[Unit]
+Description=Mount PocketBook memory card (%I)
+Requires=pb626-boot-select.service
+BindsTo=dev-%i.device
+After=pb626-boot-select.service dev-%i.device
+ConditionPathExists=/proc/device-tree/chosen/pb626,emmc-root
+ConditionPathExists=/run/pb626-normal-boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/pb626-admin sd-mount /dev/%I
+ExecStop=/usr/sbin/pb626-admin sd-autounmount /dev/%I

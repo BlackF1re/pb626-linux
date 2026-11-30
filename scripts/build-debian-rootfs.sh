@@ -15,10 +15,11 @@ build="$work/build"
 pkg="$work/pkg"
 keys="$work/keys"
 cd "$repo"
+source board/megi/mmc0.sh
 
 # Fail before the expensive foreign-architecture bootstrap if a host
 # tool needed to package the final boot image is missing.
-for tool in mmdebstrap clang ld.lld fdtget fdtput depmod tic git python3; do
+for tool in mmdebstrap clang ld.lld fdtget depmod tic git python3; do
     command -v "$tool" >/dev/null || { echo "Missing host tool: $tool" >&2; exit 1; }
 done
 
@@ -32,7 +33,7 @@ release=$(cat "$kernel/KERNELRELEASE")
 test -n "$release"
 fdtget "$kernel/pb626-elan-emmc-native.dtb" /chosen pb626,emmc-root >/dev/null
 test "$(fdtget -t s "$kernel/pb626-elan-emmc-native.dtb" /soc/mmc@1c11000 status)" = okay
-test "$(fdtget -t s "$kernel/pb626-elan-emmc-native.dtb" /soc/mmc@1c0f000 status)" = disabled
+check_megi_sd "$kernel/pb626-elan-emmc-native.dtb"
 
 # Reuse a validated independent Debian base, or build it for local use.
 base=${3:-"$work/debian-base"}
@@ -313,7 +314,7 @@ in_root /bin/bash -euo pipefail -c '
   # systemd version instead of the host version. No services are started.
   systemd-analyze --man=no --generators=no --recursive-errors=one verify \
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
-    pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service \
+    pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-sd@mmcblk0p1.service \
     pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
     pb626-battery-warning.service pb626-poweroff-screen.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
@@ -364,25 +365,6 @@ assert len(personalized) == len(raw) and slot not in personalized and waveform i
 installer["validate_native_pair"](personalized, (out / "pb626-native-zImage").read_bytes(),
                                   (out / "pb626-elan-emmc-native.dtb").read_bytes())
 PY
-# Optional native-only SD qualification image. Preserve the original DTB,
-# eMMC alias/root path and all independent FEL safety contracts.
-sd_dtb="$out/pb626-elan-emmc-native-sd.dtb"
-cp "$out/pb626-elan-emmc-native.dtb" "$sd_dtb"
-sd_node=/soc/mmc@1c0f000
-fdtput -t s "$sd_dtb" "$sd_node" status okay
-fdtput -t u "$sd_dtb" "$sd_node" max-frequency 12500000
-# Conservative, experimental power-settling interval, not a measured value.
-fdtput -t u "$sd_dtb" /regulator-mmc0 startup-delay-us 20000
-for prop in no-1-8-v disable-wp no-mmc no-sdio; do
-    fdtput "$sd_dtb" "$sd_node" "$prop"
-done
-test "$(fdtget -t u "$sd_dtb" "$sd_node" bus-width)" = 4
-test "$(fdtget -t u "$sd_dtb" "$sd_node" max-frequency)" = 12500000
-test "$(fdtget -t s "$sd_dtb" /soc/mmc@1c11000 status)" = okay
-fdtget "$sd_dtb" "$sd_node" cd-gpios >/dev/null
-fdtget "$sd_dtb" "$sd_node" vmmc-supply >/dev/null
-python3 BT0-uncaged/pack-kernel.py "$out/pb626-native-zImage" "$sd_dtb" \
-    "$out/pb626-raw-linux-sd.img" --initrd "$work/charge-initramfs" --charge-dtb "$kernel/pb626-elan-charge.dtb"
 git rev-parse HEAD > "$out/BUILD-COMMIT"
 cp "$out/BUILD-COMMIT" "$out/CONTENT-BUILD-COMMIT"
 (cd "$out" && sha256sum pb626-* KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)

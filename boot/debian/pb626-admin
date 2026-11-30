@@ -318,15 +318,37 @@ sd-status)
     elif device=$(sd_device); then printf 'Available: %s\n' "$device"
     else echo 'No external SD card detected'; fi
     ;;
-sd-mount|sd-unmount)
-    [ "$#" -eq 1 ] || exit 2
+sd-mount|sd-unmount|sd-autounmount)
+    case "$1:$#" in
+        sd-mount:1|sd-unmount:1) ;;
+        sd-mount:2|sd-autounmount:2)
+            case "$2" in
+                /dev/mmcblk[0-9]|/dev/mmcblk[0-9][0-9]|/dev/mmcblk[0-9]p1|/dev/mmcblk[0-9][0-9]p1) ;;
+                *) exit 2 ;;
+            esac
+            ;;
+        *) exit 2 ;;
+    esac
     lock_state
     [ ! -L /media/sdcard ] || exit 1
-    if [ "$1" = sd-unmount ]; then
+    case "$1" in
+    sd-unmount)
         if mountpoint -q /media/sdcard; then umount /media/sdcard; fi
-    else
-        mountpoint -q /media/sdcard && exit 0
+        ;;
+    sd-autounmount)
+        source=$(findmnt -n -o SOURCE --mountpoint /media/sdcard) || exit 0
+        [ "$source" = "$2" ] || exit 0
+        if [ -e "/sys/class/block/${2##*/}" ]; then
+            umount /media/sdcard
+        else
+            # On removal the card is already gone. Detach even if a reader is still open.
+            umount -l /media/sdcard
+        fi
+        ;;
+    sd-mount)
         device=$(sd_device) || { echo 'No external SD card detected' >&2; exit 1; }
+        [ "$device" = "${2:-$device}" ] || exit 1
+        mountpoint -q /media/sdcard && exit 0
         fs=$(blkid -p -s TYPE -o value "$device") || exit 1
         case "$fs" in
             vfat|exfat) opts=nosuid,nodev,noexec,uid=1000,gid=1000,umask=022 ;;
@@ -335,7 +357,8 @@ sd-mount|sd-unmount)
         esac
         mkdir -p /media/sdcard
         mount -t "$fs" -o "$opts" "$device" /media/sdcard
-    fi
+        ;;
+    esac
     ;;
 ntp)
     [ "$#" -eq 2 ] || exit 2

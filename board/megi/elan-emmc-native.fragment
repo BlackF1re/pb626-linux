@@ -1,5 +1,6 @@
 /* Compose AFTER elan, elan-display and elan-ektf2227.
- * Preserve the proven display/USB/touch wiring; allow the internal MMC only.
+ * Preserve the display/USB/touch wiring and the internal MMC boot path.
+ * The variant build enables external MMC only in the native DTB.
  */
 &mmc0 {
   status = "disabled";

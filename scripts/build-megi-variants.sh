@@ -8,6 +8,7 @@ fi
 linux=$(realpath "$1")
 out=$(realpath -m "$2")
 repo=$(realpath "$3")
+source "$repo/board/megi/mmc0.sh"
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf-
 # Megi Linux >=6.5 moves the board DTS under the allwinner directory.
 src="$linux/arch/arm/boot/dts/allwinner/sun5i-a13-pocketbook-touch-lux-3.dts"
@@ -46,6 +47,7 @@ for variant in elan-display elan-emmc-backup elan-emmc-native elan-charge; do
   make -C "$linux" -j2 "$target"
   cp "$linux/arch/arm/boot/dts/$target" "$out/pb626-$variant.dtb"
 done
+enable_megi_sd "$out/pb626-elan-emmc-native.dtb"
 for dtb in "$out"/pb626-*.dtb; do
   test "$(fdtget -t s "$dtb" '/memory@40000000' device_type)" = memory
   test "$(fdtget -t x "$dtb" '/memory@40000000' reg)" = "40000000 10000000"
@@ -70,7 +72,7 @@ for dtb in "$out"/pb626-*.dtb; do
       fdtget "$dtb" /chosen pb626,emmc-backup >/dev/null
       ;;
     pb626-elan-display.dtb) sd_status=disabled ;;
-    pb626-elan-emmc-native.dtb) emmc_status=okay; sd_status=disabled; fdtget "$dtb" /chosen pb626,emmc-root >/dev/null ;;
+    pb626-elan-emmc-native.dtb) emmc_status=okay; sd_status=okay; fdtget "$dtb" /chosen pb626,emmc-root >/dev/null ;;
     pb626-elan-charge.dtb)
       host_status=disabled
       usb_status=disabled
