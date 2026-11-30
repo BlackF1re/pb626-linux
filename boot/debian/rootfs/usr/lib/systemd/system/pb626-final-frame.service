@@ -8,7 +8,7 @@ Before=shutdown.target umount.target poweroff.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/sbin/pb626-admin final-frame
+ExecStart=/usr/sbin/pb626-device-ctl final-frame
 TimeoutStartSec=90s
 
 [Install]

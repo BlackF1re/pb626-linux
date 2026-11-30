@@ -4,9 +4,9 @@ set -eu
 case "${1:-}" in
     list)
         [ "$#" -eq 1 ] || exit 2
-        exec /usr/bin/doas /usr/sbin/pb626-admin storage-list ;;
+        exec /usr/bin/doas /usr/sbin/pb626-device-ctl storage-list ;;
     mount|unmount)
         [ "$#" -eq 2 ] || exit 2
-        exec /usr/bin/doas /usr/sbin/pb626-admin "storage-$1" "$2" ;;
+        exec /usr/bin/doas /usr/sbin/pb626-device-ctl "storage-$1" "$2" ;;
     *) exit 2 ;;
 esac

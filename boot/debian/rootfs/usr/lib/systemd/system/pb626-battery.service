@@ -8,7 +8,7 @@ After=pb626-board.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/sbin/pb626-admin battery-check
+ExecStart=/usr/sbin/pb626-device-ctl battery-check
 TimeoutStartSec=15s
 Nice=5
 TimerSlackNSec=500ms

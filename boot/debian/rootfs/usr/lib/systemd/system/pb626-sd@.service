@@ -9,5 +9,5 @@ ConditionPathExists=/run/pb626-normal-boot
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/pb626-admin sd-mount /dev/%I
-ExecStop=/usr/sbin/pb626-admin sd-autounmount /dev/%I
+ExecStart=/usr/sbin/pb626-device-ctl sd-mount /dev/%I
+ExecStop=/usr/sbin/pb626-device-ctl sd-autounmount /dev/%I

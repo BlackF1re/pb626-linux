@@ -12,7 +12,7 @@ Type=oneshot
 RemainAfterExit=yes
 StateDirectory=pb626
 StateDirectoryMode=0700
-ExecStart=/usr/sbin/pb626-admin restore-board
+ExecStart=/usr/sbin/pb626-device-ctl restore-board
 
 [Install]
 WantedBy=multi-user.target
