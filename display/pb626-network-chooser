@@ -1,4 +1,0 @@
-#!/bin/sh
-set -eu
-/usr/bin/doas /usr/sbin/pb626-admin wifi-on
-exec /usr/bin/iwgtk -N

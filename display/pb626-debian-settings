@@ -214,34 +214,9 @@ proc lightSwitch {} {
     act [expr {$::lightState ? "light-on" : "light-off"}]
     lightRefresh
 }
-proc networkStatus {} {
-    set ::wifiEnabled [serviceEnabled iwd.service]
-    set up 0
-    set networks {}
-    foreach p [glob -nocomplain /sys/class/net/*] {
-        if {![file isdirectory $p/wireless] && ![file exists $p/phy80211]} {continue}
-        set state [readfile $p/operstate]
-        if {$state eq "up"} {set up 1}
-        lappend networks "[file tail $p]: $state"
-    }
-    if {![llength $networks]} {
-        set ::networkText "No wireless interface detected."
-    } else {
-        set ::networkText "[expr {$up ? "Connected / link up" : "Not connected"}] — [join $networks {, }]"
-    }
-}
 proc serviceEnabled {unit} {
     return [expr {![catch {exec /usr/bin/systemctl is-enabled --quiet $unit}]}]
 }
-proc wifi {} {
-    if {[act wifi-on]} {
-        networkStatus
-        if {[catch {exec /usr/bin/iwgtk -N &} err]} {
-            tk_messageBox -icon error -message $err
-        }
-    }
-}
-# Read XI2 capabilities without opening evdev or grabbing touch events.
 proc touchCapability {data} {
     set direct 0
     set maximum 0

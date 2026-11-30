@@ -93,7 +93,8 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     if printf '%s\n' "$features" | grep -Fxq display-settings-v1 &&
        printf '%s\n' "$features" | grep -Fxq network-settings-v1; then
         export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-device-settings
-        export KAARNE_NETWORK_COMMAND=/usr/libexec/pb626/network-chooser
+        # Network UI belongs to the installed desktop. Kaarne discovers iwd.
+        unset KAARNE_NETWORK_COMMAND
         export KAARNE_TETHER_COMMAND=/usr/libexec/pb626/tether-provider
     else
         export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
