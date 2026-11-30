@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Bootloader','RestoreBootloader','RootfsOnly','KernelOnly','Backup','ResumeBackup','Restore','Preflight','Validate','Prepare','Recovery','RecoveryTest')][string]$Action,
+    [ValidateSet('Install','Bootloader','RestoreBootloader','RootfsOnly','KernelOnly','Backup','ResumeBackup','Restore','Preflight','Validate','Prepare','Recovery','RecoveryTest','NameUsbAdapter')][string]$Action,
     [ValidateSet('Auto','NCM','RNDIS')][string]$UsbProfile='Auto',
     [string]$DataDir,
     [string]$BackupDir,
@@ -71,7 +71,7 @@ function Verify-Kit {
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $digest) { throw "Kit hash mismatch: $name" }
     }
     Write-Progress -Activity 'Verify firmware package' -Completed
-    foreach ($name in @('PB626.ps1','windows-fel.py','install-direct.py','dump-network.py','host/python/python.exe','host/sunxi-fel.exe','host/fdtget.exe','host/openssl.exe','host/direct-entry.bin','native/BUILD-COMMIT','native/KERNELRELEASE','native/SHA256SUMS','native/raw-linux.img','native/pb626-rootfs.ext4.gz','native/pb626-rootfs.bmap.json','native/pb626-modules.sha256','native/pb626-bt0-menu.raw','recovery/BUILD-COMMIT','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','recovery/pb626-elan-emmc-backup.dtb','recovery/pb626-elan-emmc-windows-rndis.dtb',$candidate,'qualification/emulation.json','source/scripts/pb626_sleep_theme.py','source/BT0-uncaged/build.py','PROFILE')) {
+    foreach ($name in @('PB626.ps1','Set-PB626UsbName.ps1','windows-fel.py','install-direct.py','dump-network.py','host/python/python.exe','host/sunxi-fel.exe','host/fdtget.exe','host/openssl.exe','host/direct-entry.bin','native/BUILD-COMMIT','native/KERNELRELEASE','native/SHA256SUMS','native/raw-linux.img','native/pb626-rootfs.ext4.gz','native/pb626-rootfs.bmap.json','native/pb626-modules.sha256','native/pb626-bt0-menu.raw','recovery/BUILD-COMMIT','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','recovery/pb626-elan-emmc-backup.dtb','recovery/pb626-elan-emmc-windows-rndis.dtb',$candidate,'qualification/emulation.json','source/scripts/pb626_sleep_theme.py','source/BT0-uncaged/build.py','PROFILE')) {
         if (!$seen.ContainsKey($name)) { throw "Missing kit file: $name" }
     }
     $native=(Get-Content -Raw -LiteralPath (Join-Path $kit 'native/BUILD-COMMIT')).Trim()
@@ -179,6 +179,7 @@ Write-Host '========================================================' -Foregroun
 Write-Host "  Profile: $firmwareProfile | Data: $DataDir" -ForegroundColor Gray
 if (!$Action) {
     $menu=[ordered]@{'1'=@('Install','Install Debian, kernel and bootloader');'2'=@('Backup','Back up complete eMMC');'3'=@('Restore','Restore verified eMMC dump');'4'=@('Preflight','Read-only restore preflight');'5'=@('Recovery','Boot RAM recovery only');'6'=@('Validate','Verify package (offline)');'7'=@('Prepare','Prepare FEL inputs');'8'=@('ResumeBackup','Resume incomplete eMMC backup');'9'=@('RecoveryTest','Test recovery and read-only storage')}
+    $menu['10']=@('NameUsbAdapter','Name PocketBook USB network adapter')
     foreach ($key in $menu.Keys) {
         $color=if ($menu[$key][0] -in @('Install','Restore')) {'Yellow'} else {'Gray'}
         Write-Host ('  {0,2}   {1}' -f $key,$menu[$key][1]) -ForegroundColor $color
@@ -216,6 +217,11 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $child=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -ArgumentList $launch -Wait -PassThru
     $script:HandedOff=$true
     $script:ChildExit=$child.ExitCode
+    return
+}
+if ($Action -eq 'NameUsbAdapter') {
+    Verify-Kit
+    & (Join-Path $kit 'Set-PB626UsbName.ps1')
     return
 }
 $script:Mutex=[Threading.Mutex]::new($false,'Global\PB626-Windows-Flasher')

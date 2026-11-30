@@ -103,6 +103,7 @@ jobs:
           /tmp/test-pb626-charge --self-test
           sh -n boot/debian/pb626-admin
           sh -n boot/debian/pb626-usb-tether
+          sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb
           sh -n boot/native/pb626-usb-sleep
           sh -n boot/debian/pb626-user-session

@@ -1,0 +1,20 @@
+[Unit]
+Description=PocketBook USB file transfer (MTP)
+BindsTo=pb626-usb.service
+Conflicts=pb626-usb-tether.service
+After=pb626-usb.service pb626-usb-tether.service
+ConditionPathExists=/run/pb626-normal-boot
+
+[Service]
+Type=exec
+RuntimeDirectory=pb626-usb-mtp
+BindReadOnlyPaths=/usr:/run/pb626-usb-mtp/usr
+PrivateIPC=yes
+NoNewPrivileges=yes
+ExecStartPre=+/usr/libexec/pb626-usb-mtp prepare
+ExecStart=/usr/libexec/pb626-usb-mtp serve
+ExecStartPost=+/usr/libexec/pb626-usb-mtp connect
+ExecStop=+/usr/libexec/pb626-usb-mtp disconnect
+ExecStopPost=+/usr/libexec/pb626-usb-mtp cleanup
+TimeoutStartSec=25s
+TimeoutStopSec=20s

@@ -333,11 +333,17 @@ sd-mount|sd-unmount|sd-autounmount)
     [ ! -L /media/sdcard ] || exit 1
     case "$1" in
     sd-unmount)
+        if mountpoint -q /run/pb626-usb-mtp/sdcard; then
+            systemctl stop pb626-usb-mtp.service
+        fi
         if mountpoint -q /media/sdcard; then umount /media/sdcard; fi
         ;;
     sd-autounmount)
         source=$(findmnt -n -o SOURCE --mountpoint /media/sdcard) || exit 0
         [ "$source" = "$2" ] || exit 0
+        if mountpoint -q /run/pb626-usb-mtp/sdcard; then
+            systemctl stop pb626-usb-mtp.service
+        fi
         if [ -e "/sys/class/block/${2##*/}" ]; then
             umount /media/sdcard
         else
@@ -694,6 +700,15 @@ usb-tether-on|usb-tether-off)
     else
         exec systemctl --no-block stop pb626-usb-tether.service
     fi
+    ;;
+usb-mode)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in
+        Console) exec systemctl --no-block stop pb626-usb-mtp.service pb626-usb-tether.service ;;
+        Tethering) exec systemctl --no-block start pb626-usb-tether.service ;;
+        MTP) exec systemctl --no-block start pb626-usb-mtp.service ;;
+        *) exit 2 ;;
+    esac
     ;;
 wifi-off)
     [ "$#" -eq 1 ] || exit 2

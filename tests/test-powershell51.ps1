@@ -8,7 +8,8 @@ if ($PSVersionTable.PSVersion.Major -ne 5) {
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $winFlasher = Join-Path $repoRoot 'scripts\windows\PB626.ps1'
 $cmdFile = Join-Path $repoRoot 'scripts\windows\PB626.cmd'
-foreach ($path in @($winFlasher)) {
+$usbNameHelper = Join-Path $repoRoot 'scripts\windows\Set-PB626UsbName.ps1'
+foreach ($path in @($winFlasher, $usbNameHelper)) {
     $tokens = $null
     $parseErrors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile(

@@ -1,0 +1,72 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+state=/run/pb626-usb-mtp
+gadget=/usr/libexec/pb626-usb
+ready=/sys/kernel/config/usb_gadget/pb626/functions/ffs.mtp/ready
+
+case "${1:-}" in
+prepare)
+    name=$("$gadget" hostname)
+    uid=$(id -u reader)
+    gid=$(id -g reader)
+    "$gadget" mtp-prepare
+    mkdir "$state/usr" "$state/ffs" "$state/Books" "$state/Documents" \
+        "$state/Downloads" "$state/sdcard"
+    ln -s usr/lib "$state/lib"
+    mount -t functionfs -o "uid=$uid,gid=$gid,fmode=0600" mtp "$state/ffs"
+    cat >"$state/umtprd.conf" <<EOF
+loop_on_disconnect 1
+manufacturer "PocketBook"
+product "$name"
+serial "PB626MTP"
+interface "MTP"
+usb_class 0x06
+usb_subclass 0x01
+usb_protocol 0x01
+usb_functionfs_mode 0x01
+usb_dev_path "/ffs/ep0"
+usb_epin_path "/ffs/ep1"
+usb_epout_path "/ffs/ep2"
+usb_epint_path "/ffs/ep3"
+EOF
+    for folder in Books Documents Downloads; do
+        source="/home/reader/$folder"
+        [ -d "$source" ] && [ ! -L "$source" ] || continue
+        mount --bind "$source" "$state/$folder"
+        printf 'storage "/%s" "%s (internal)" "rw"\n' "$folder" "$folder" >>"$state/umtprd.conf"
+    done
+    if mountpoint -q /media/sdcard; then
+        mount --bind /media/sdcard "$state/sdcard"
+        printf 'storage "/sdcard" "Memory card" "rw"\n' >>"$state/umtprd.conf"
+    fi
+    ;;
+serve)
+    uid=$(id -u reader)
+    gid=$(id -g reader)
+    exec systemd-inhibit --what=sleep --mode=block --who=PB626 --why=USB-file-transfer \
+        chroot --userspec="$uid:$gid" --groups="$gid" "$state" /usr/bin/umtprd -conf /umtprd.conf
+    ;;
+connect)
+    for n in $(seq 1 50); do
+        if [ -r "$ready" ] && [ "$(cat "$ready")" = 1 ]; then exec "$gadget" mtp-on; fi
+        sleep 0.1
+    done
+    echo 'MTP responder did not initialise FunctionFS' >&2
+    exit 1
+    ;;
+disconnect)
+    "$gadget" mtp-off
+    ;;
+cleanup)
+    rc=0
+    "$gadget" mtp-off || rc=1
+    for name in ffs sdcard Downloads Documents Books; do
+        mountpoint -q "$state/$name" || continue
+        umount "$state/$name" || rc=1
+    done
+    "$gadget" mtp-release || rc=1
+    exit "$rc"
+    ;;
+*) exit 2 ;;
+esac

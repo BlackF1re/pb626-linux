@@ -88,6 +88,9 @@ sudo install -D -m 755 boot/pb626-native-desktop "$pkg/usr/sbin/pb626-native-des
 sudo install -D -m 755 boot/native/pb626-usb "$pkg/usr/libexec/pb626-usb"
 sudo install -D -m 755 boot/native/pb626-usb-sleep "$pkg/usr/lib/systemd/system-sleep/pb626-usb"
 sudo install -D -m 755 boot/debian/pb626-usb-tether "$pkg/usr/libexec/pb626-usb-tether"
+sudo install -D -m 755 boot/debian/pb626-usb-mtp "$pkg/usr/libexec/pb626-usb-mtp"
+sudo install -d "$pkg/etc/systemd/system"
+sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
 sudo install -D -m 755 diagnostics/pb626-diagnostics "$pkg/usr/sbin/pb626-diagnostics"
 sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/sbin/pb626-suspend-test"
@@ -134,7 +137,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, matchbox-window-manager, matchbox-desktop, matchbox-keyboard, matchbox-panel, matchbox-common, libmatchbox1, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, tk, python3-tk, python3-pil.imagetk, mupdf, xterm, htop, mc, nedit, x11-apps, iwd, iwgtk, rfkill, xidle, dnsmasq-base, nftables, iproute2, util-linux-extra
+Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, matchbox-window-manager, matchbox-desktop, matchbox-keyboard, matchbox-panel, matchbox-common, libmatchbox1, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, tk, python3-tk, python3-pil.imagetk, mupdf, xterm, htop, mc, nedit, x11-apps, iwd, iwgtk, rfkill, xidle, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
 Description: PocketBook 626 native E Ink desktop and hardware integration
  Includes the scanout worker, X11 bridge, patched Matchbox clients and
  board-specific systemd services. Uses the paired PB626 kernel and DTB.
@@ -287,6 +290,9 @@ in_root /bin/bash -euo pipefail -c '
   command -v hwclock
   test "$(readlink /usr/bin/matchbox-keyboard)" = /usr/libexec/pb626/bin/matchbox-keyboard
   sh -n /usr/libexec/pb626-usb-tether
+  sh -n /usr/libexec/pb626-usb-mtp
+  test -x /usr/bin/umtprd
+  test "$(readlink /etc/systemd/system/umtp-responder.service)" = /dev/null
   bash -n /usr/bin/pb626-xsession
   sh -n /usr/sbin/pb626-admin
   sh -n /usr/sbin/pb626-diagnostics
@@ -314,7 +320,7 @@ in_root /bin/bash -euo pipefail -c '
   # systemd version instead of the host version. No services are started.
   systemd-analyze --man=no --generators=no --recursive-errors=one verify \
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
-    pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-sd@mmcblk0p1.service \
+    pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-usb-mtp.service pb626-sd@mmcblk0p1.service \
     pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
     pb626-battery-warning.service pb626-poweroff-screen.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \

@@ -768,21 +768,46 @@ button $p.on -text "Choose Wi-Fi network" -command wifi
 button $p.cli -text "Wi-Fi terminal" -command {if {[act wifi-on]} {networkStatus; term "Wi-Fi" iwctl}}
 button $p.dns -text "Network and DNS status" -command {term "Network status" sh -c {ip address; ip route; resolvectl status; read -r x}}
 foreach w {on cli dns} {pack $p.$w -fill x -padx 16 -pady 4}
-section $p tether "USB tethering (IPv4)" "Connect Wi-Fi first. USB reconnects briefly; the cable peer receives an address automatically. Off by default."
-set tetherText "USB sharing not yet checked."
-set tetherEnabled 0
-label $p.tetherstatus -textvariable tetherText -anchor w -justify left -wraplength 520
-proc tetherStatus {} {
-    if {[catch {exec /usr/bin/systemctl show -p ActiveState --value pb626-usb-tether.service} state]} {set state unavailable}
-    set ::tetherText "USB sharing: $state"
-    set ::tetherEnabled [expr {$state in {active activating}}]
+section $p usbSection "USB connection" "Tethering shares Wi-Fi. MTP shares Books, Documents, Downloads and any mounted memory card."
+set usbMode Console
+set usbText ""
+set usbRefresh {}
+proc usbStatus {} {
+    after cancel $::usbRefresh
+    set ::usbRefresh {}
+    set mode Console
+    set failed {}
+    foreach {label service} {MTP pb626-usb-mtp Tethering pb626-usb-tether} {
+        if {[catch {exec /usr/bin/systemctl show -p ActiveState --value "${service}.service"} state]} {
+            set ::usbText "USB status unavailable"
+            return
+        }
+        switch $state {
+            activating - deactivating - reloading {
+                set ::usbText "Switching USB mode…"
+                set ::usbRefresh [after 1000 usbStatus]
+                return
+            }
+            active {set mode $label}
+            failed {lappend failed $label}
+        }
+    }
+    set ::usbMode $mode
+    set ::usbText "Connected mode: $mode"
+    if {$mode eq "Console" && [llength $failed]} {
+        set ::usbText "Could not start [join $failed { or }]. USB console is available."
+    }
 }
-toggle $p.tetherSwitch "Share Wi-Fi via USB" tetherEnabled {
-    saveToggle tetherEnabled {act [expr {$::tetherEnabled ? "usb-tether-on" : "usb-tether-off"}]}
-    after 2000 tetherStatus
+proc usbApply {} {
+    if {![act usb-mode $::usbMode]} {return 0}
+    set ::usbText "Switching USB mode…"
+    after cancel $::usbRefresh
+    set ::usbRefresh [after 1000 usbStatus]
+    return 1
 }
-button $p.tetherrefresh -text "Refresh USB sharing status" -command tetherStatus
-foreach w {tetherstatus tetherrefresh} {pack $p.$w -fill x -padx 16 -pady 4}
+choose $p usb "USB mode" usbMode {Console Tethering MTP} usbApply
+label $p.usbstatus -textvariable usbText -anchor w -justify left -wraplength 520
+pack $p.usbstatus -fill x -padx 16 -pady 4
 
 set p .tabs.power.canvas.body
 section $p sleepSection "Power button"
@@ -923,7 +948,7 @@ lightRefresh
 # or on first entering the System page.
 set statusLoaded 0
 bind .tabs <<NotebookTabChanged>> {
-    if {[.tabs select] eq ".tabs.net"} {networkStatus; tetherStatus}
+    if {[.tabs select] eq ".tabs.net"} {networkStatus; usbStatus}
     if {[.tabs select] eq ".tabs.power"} {batterySummary}
     if {[.tabs select] eq ".tabs.system" && !$::statusLoaded} {
         set ::statusLoaded 1
