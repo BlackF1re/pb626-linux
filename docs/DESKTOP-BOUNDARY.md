@@ -25,3 +25,5 @@ separately from unit tests.
 The validated device-control command is `pb626-device-ctl`. Authorization remains with the narrow doas rule and validated subcommands; it is not a general root shell.
 
 The generic X session dispatcher and board-to-session event dispatcher contain no Kaarne or Matchbox selection. The stock image installs `/etc/pb626/session` and `/etc/pb626/session-event` as local policy, pointing to the independent Kaarne entry points. Replace both for another DE; no Kaarne fallback is imposed on that session. Without an event handler, no session-specific lock/wake artwork or power-key gestures are provided.
+
+Use `scripts/kaarne-revision` to select the newest qualified release commit. The builder verifies its SHA and package identity/architecture, not a hard-coded release filename. This keeps image builds reproducible even as independent Kaarne releases change.

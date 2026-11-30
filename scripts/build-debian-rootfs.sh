@@ -229,7 +229,12 @@ test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/test-buttons; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
-sudo install -m 644 "$build/tmp/kaarne/dist/kaarne_0.2.0_armhf.deb" "$work/kaarne.deb"
+kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
+test "${#kaarne_debs[@]}" -eq 1
+test -f "${kaarne_debs[0]}"
+test "$(dpkg-deb -f "${kaarne_debs[0]}" Package)" = kaarne
+test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
+sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
 sudo rm "$root/tmp/kaarne.deb"
