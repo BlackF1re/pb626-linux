@@ -11,8 +11,6 @@ esac
 handler=
 if [ -x /etc/pb626/session-event ]; then
     handler=/etc/pb626/session-event
-elif [ -x /usr/bin/kaarne-session-event ]; then
-    handler=/usr/bin/kaarne-session-event
 fi
 if [ -z "$handler" ]; then
     case "$event" in sleep|wake|idle) exit 0 ;; *) exit 1 ;; esac

@@ -233,6 +233,9 @@ sudo install -m 644 "$build/tmp/kaarne/dist/kaarne_0.2.0_armhf.deb" "$work/kaarn
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
 sudo rm "$root/tmp/kaarne.deb"
+# Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
+sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"
+sudo install -D -m 755 display/pb626-kaarne-session-event "$root/etc/pb626/session-event"
 # Cached bases from older builds must not carry the old desktop forward.
 for obsolete in matchbox-desktop matchbox-panel iwgtk xidle pb626-matchbox; do
     if in_root dpkg-query -W -f='${db:Status-Status}' "$obsolete" 2>/dev/null | grep -qx installed; then

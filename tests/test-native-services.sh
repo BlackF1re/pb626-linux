@@ -65,8 +65,11 @@ grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # The board launches a complete DE session, never an alternative desktop.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
-grep -Fq 'session=/usr/bin/kaarne-session' display/pb626-xsession
-grep -Fq 'KAARNE_PHYSICAL_BUTTONS=1' display/pb626-xsession
+grep -Fq 'session=/etc/pb626/session' display/pb626-xsession
+grep -Fq 'KAARNE_PHYSICAL_BUTTONS=1' display/pb626-kaarne-session
+if grep -Eq 'KAARNE_|kaarne|matchbox' display/pb626-xsession display/pb626-session-event; then exit 1; fi
+grep -Fq 'display/pb626-kaarne-session "$root/etc/pb626/session"' scripts/build-debian-rootfs.sh
+grep -Fq 'display/pb626-kaarne-session-event "$root/etc/pb626/session-event"' scripts/build-debian-rootfs.sh
 if grep -Eq 'matchbox-desktop|matchbox-panel|pb626-taskbar|supervise_client' display/pb626-xsession; then exit 1; fi
 grep -Fq 'display/keyboard-us.xml' scripts/build-debian-rootfs.sh
 python3 tests/test-matchbox-keyboard-layout.py
@@ -108,7 +111,7 @@ echo "Native service contracts passed"
 if grep -Eq 'read_idle_policy|idle_suspend\(|sleep_compose|grab_lock\(' display/pb626-x11-epd.c; then exit 1; fi
 grep -Fq 'power_action("session-event", "sleep")' display/pb626-x11-epd.c
 grep -Fq 'power_action("session-event", "wake")' display/pb626-x11-epd.c
-grep -Fq 'unset KAARNE_EXTERNAL_IDLE' display/pb626-xsession
+grep -Fq 'unset KAARNE_EXTERNAL_IDLE' display/pb626-kaarne-session
 test ! -e display/pb626-shutdown-picker
 test ! -e display/pb626-sleep.h
 
