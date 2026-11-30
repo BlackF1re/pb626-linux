@@ -118,7 +118,7 @@ jobs:
           fi
           tail -n 5 /tmp/pb626-settings-test.log
           if ! command -v tclsh >/dev/null; then sudo apt-get update; sudo apt-get install -y --no-install-recommends tcl; fi
-          tclsh tests/check-control-center.tcl display/pb626-debian-settings display/pb626-open-document
+          tclsh tests/check-control-center.tcl display/pb626-debian-settings display/pb626-open-document display/pb626-display-settings display/pb626-settings-ui.tcl
           bash -n scripts/fel-boot.sh
           bash -n scripts/configure-megi-kernel.sh
           bash -n display/pb626-xsession
@@ -279,6 +279,7 @@ jobs:
           gcc -O2 -Wall -Wextra -Werror display/test-pb626-taskbar.c -o /tmp/test-pb626-taskbar -lX11 -lXtst
           xvfb-run -a -s '-screen 0 760x1024x16' /tmp/test-pb626-taskbar /tmp/pb626-taskbar
           xvfb-run -a -s '-screen 0 760x1024x16' wish tests/test-debian-settings.tcl
+          xvfb-run -a -s '-screen 0 760x1024x16' wish tests/test-display-settings.tcl
           xvfb-run -a -s '-screen 0 760x1024x16 -dpi 216' wish tests/test-debian-settings.tcl
 
   keyboard:

@@ -1,0 +1,149 @@
+#!/usr/bin/wish
+# On-demand renderer settings, independent of the desktop environment.
+set shared [file join [file dirname [info script]] pb626-settings-ui.tcl]
+if {![file isfile $shared]} {set shared /usr/share/pb626/settings-ui.tcl}
+source $shared
+wm title . "E Ink Display Settings"
+proc desktopApply {section} {
+    global gray depth fast tone gamma preview mixed feedback restartNeeded
+    if {$section ne "display" || ($preview && $mixed)} {return 0}
+    set ok [act desktop-display $gray $depth $fast $tone $gamma $preview $mixed]
+    if {$ok} {
+        set restartNeeded 1
+        set feedback "Saved. Restart desktop to apply."
+    }
+    return $ok
+}
+proc desktopRestart {} {
+    if {[tk_messageBox -type yesno -icon question -message "Close all graphical applications and restart the desktop?"] eq "yes"} {
+        act restart-desktop
+    }
+}
+set gray balanced
+set fast du
+set depth 16
+set tone srgb
+set gamma 1.0
+set preview 0
+set mixed 0
+set restartNeeded 0
+set feedback ""
+if {![catch {query desktop-status} data]} {
+    foreach line [split $data "\n"] {
+        if {![regexp {^([A-Z0-9_]+)=([a-z0-9.-]+)$} $line -> key value]} {continue}
+        switch -- $key {
+            PB626_EPD_GRAY_PROFILE {set gray $value}
+            PB626_EPD_FAST_MODE {set fast $value}
+            PB626_XORG_DEPTH {set depth $value}
+            PB626_EPD_TONE {set tone $value}
+            PB626_EPD_GAMMA {set gamma $value}
+            PB626_EPD_APPROX_PREVIEW {if {$value in {0 1}} {set preview $value}}
+            PB626_EPD_MIXED {if {$value in {0 1}} {set mixed $value}}
+        }
+    }
+}
+set mixedQualified [file isfile /etc/pb626/mixed-waveform-qualified]
+if {!$mixedQualified} {set mixed 0}
+frame .header -background white
+canvas .header.icon -width 44 -height 44 -background white -borderwidth 0 -highlightthickness 0
+gear .header.icon
+frame .header.text -background white
+label .header.text.title -text "E Ink display" -font {{Liberation Sans} 24 bold} -anchor w
+label .header.text.subtitle -text "PocketBook 626 Plus" -font {{Liberation Sans} 12} -anchor w
+pack .header.text.title .header.text.subtitle -fill x
+pack .header.icon -side left -padx {0 10}
+pack .header.text -side left -fill x -expand 1
+pack .header -fill x -padx 16 -pady {10 8}
+ttk::notebook .tabs
+# Fixed-size portrait layouts clip controls when the keyboard is visible
+# or the screen is rotated. Each page has an independent touch-sized
+# scrollbar; no animated/inertial redraws or periodic layout polling.
+proc tabRegion {canvas} {
+    $canvas configure -scrollregion [$canvas bbox all]
+}
+proc wrapLabels {parent width} {
+    foreach w [winfo children $parent] {
+        if {[winfo class $w] eq "Label" && [$w cget -wraplength] > 0} {
+            $w configure -wraplength [expr {max(120, $width-36)}]
+        }
+        if {[winfo class $w] eq "Frame"} {wrapLabels $w $width}
+    }
+}
+proc tabWidth {canvas item width} {
+    $canvas itemconfigure $item -width $width
+    wrapLabels $canvas.body $width
+    tabRegion $canvas
+}
+foreach {tab title} {display Rendering} {
+    set page .tabs.$tab
+    frame $page -background white
+    canvas $page.canvas -background white -highlightthickness 0 -borderwidth 0 -yscrollcommand [list $page.vscroll set] -yscrollincrement 20
+    scrollbar $page.vscroll -orient vertical -width 32 -background black -activebackground black -troughcolor white -command [list $page.canvas yview]
+    frame $page.canvas.body -background white
+    set item [$page.canvas create window 0 0 -window $page.canvas.body -anchor nw]
+    bind $page.canvas.body <Configure> [list tabRegion $page.canvas]
+    bind $page.canvas <Configure> [list tabWidth $page.canvas $item %w]
+    pack $page.vscroll -side right -fill y
+    pack $page.canvas -side left -fill both -expand 1
+    .tabs add $page -text $title
+}
+proc scrollPage {units} {
+    set page [.tabs select]
+    if {$page ne ""} {$page.canvas yview scroll $units units}
+}
+bind . <Button-4> {scrollPage -3}
+bind . <Button-5> {scrollPage 3}
+set p .tabs.display.canvas.body
+section $p rendering "E Ink rendering" "Exact rendering is recommended for reading. Fast modes retain their factory transition limits."
+choose $p gray "Grayscale profile" gray {balanced ui photo legacy mono} {desktopApply display}
+choose $p fast "Fast waveform" fast {du auto a2 du4} {desktopApply display}
+choose $p depth "Color depth" depth {16 24} {desktopApply display}
+label $p.note -text "Mono uses black and white only. Other profiles retain 16 gray levels.\nDisplay profile changes apply after restart." -anchor w -justify left -wraplength 560
+pack $p.note -fill x -padx 16 -pady 6
+choose $p tone "Tone curve" tone {srgb cie-lstar} {desktopApply display}
+choose $p gamma "Gamma" gamma {0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0} {desktopApply display}
+toggle $p.preview "Approximate motion preview" preview {renderToggle preview mixed}
+if {$mixedQualified} {
+    toggle $p.mixed "Simultaneous mixed waveforms" mixed {renderToggle mixed preview}
+} else {
+    label $p.mixednote -text "Mixed waveforms: awaiting panel qualification." -anchor w -justify left -wraplength 520
+    pack $p.mixednote -fill x -padx 12 -pady 4
+}
+label .feedback -textvariable feedback -anchor w -justify left -wraplength 620
+proc closeSettings {} {
+    destroy .
+}
+frame .footer
+button .footer.restart -text "Restart desktop" -command desktopRestart
+button .footer.close -text "Close settings" -command closeSettings
+wm protocol . WM_DELETE_WINDOW closeSettings
+pack .footer.restart .footer.close -side left -expand 1 -fill x -padx 3
+# Reserve the global actions and status before allocating the scrollable pages.
+pack .footer -side bottom -fill x -padx 9 -pady 8
+pack .feedback -side bottom -fill x -padx 16 -pady 4
+pack .tabs -fill both -expand 1 -padx 8 -pady 4
+# Drag on headings, explanatory text and empty page areas. Do not
+# intercept controls (brightness slider, menus, buttons, entries, scrollbar).
+proc swipeStart {canvas y} {
+    set ::swipeCanvas $canvas
+    set ::swipeY $y
+    set ::swipeStartY $y
+}
+proc swipeMove {canvas y} {
+    if {![info exists ::swipeCanvas] || $::swipeCanvas ne $canvas} {return}
+    set units [expr {int(($::swipeY - $y) / 20.0)}]
+    if {$units != 0} {
+        $canvas yview scroll $units units
+        set ::swipeY [expr {$::swipeY - 20*$units}]
+    }
+}
+proc swipeEnd {} {unset -nocomplain ::swipeCanvas ::swipeY ::swipeStartY}
+proc bindSwipe {w canvas} {
+    if {[winfo class $w] in {Frame Label Canvas}} {
+        bind $w <ButtonPress-1> [list swipeStart $canvas %Y]
+        bind $w <B1-Motion> [list swipeMove $canvas %Y]
+        if {[bind $w <ButtonRelease-1>] eq ""} {bind $w <ButtonRelease-1> swipeEnd}
+    }
+    foreach child [winfo children $w] {bindSwipe $child $canvas}
+}
+foreach page [.tabs tabs] {bindSwipe $page.canvas $page.canvas}

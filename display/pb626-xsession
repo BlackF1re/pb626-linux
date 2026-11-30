@@ -16,6 +16,16 @@ if ! xset q >/dev/null 2>&1; then
     echo "PB626: cannot connect to X server '$DISPLAY'; check Xorg and XAUTHORITY." >&2
     exit 1
 fi
+# Native Debian may select an arbitrary installed X11 session executable.
+if [ -n "${PB626_SESSION_EXEC:-}" ]; then
+    case "$PB626_SESSION_EXEC" in
+        /usr/bin/*|/usr/local/bin/*) ;;
+        *) echo 'PB626: session must be an absolute executable path' >&2; exit 2 ;;
+    esac
+    [ -x "$PB626_SESSION_EXEC" ] && [ -n "${PB626_EPD_BRIDGE_PID:-}" ] || exit 1
+    : > "${PB626_EPD_SESSION_STARTED:?}"
+    exec "$PB626_SESSION_EXEC"
+fi
 xset s off
 xset -dpms 2>/dev/null || :
 xsetroot -solid white
@@ -87,7 +97,6 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
     titlebar=no
     show_tabs=no
     export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
-    export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-control-center
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
 else
     desktop_choice=matchbox

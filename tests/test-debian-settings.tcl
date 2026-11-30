@@ -64,7 +64,7 @@ desktopApply hold
 if {$::lastSave ne {desktop-hold 750}} {error "Hold duration not saved"}
 desktopApply display
 if {[lindex $::lastSave 0] ne "desktop-display" || !$::restartNeeded} {error "Display save failed"}
-if {[.tabs.display.canvas.body.gray.label cget -anchor] ne "w"} {error "Setting label must align left"}
+if {![winfo exists .tabs.display.canvas.body.renderer]} {error "Renderer settings launcher missing"}
 if {![winfo exists .header.icon] || ![winfo exists .tabs.display.canvas.body.rendering]} {error "Settings visual hierarchy missing"}
 wm geometry . 640x480
 .tabs select .tabs.power
