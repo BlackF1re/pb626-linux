@@ -27,6 +27,10 @@ mkdir -p "$tmp/bin" "$tmp/power_supply/battery" "$tmp/power_supply/usb" "$tmp/ru
 cat >"$tmp/bin/systemctl" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PB626_TEST_SYSTEMCTL_LOG"
+case "$*" in
+    'show -p ActiveState --value pb626-usb-mtp.service') printf '%s\n' "${PB626_TEST_MTP_STATE:-inactive}" ;;
+    'show -p ActiveState --value pb626-usb-tether.service') printf '%s\n' "${PB626_TEST_TETHER_STATE:-inactive}" ;;
+esac
 exit 0
 MOCK
 chmod 755 "$tmp/bin/systemctl"
@@ -102,6 +106,17 @@ test "$(tail -n 1 "$tmp/unmount.log")" = "-l $tmp/media/sdcard"
 test ! -e "$tmp/mounted"
 rm "$tmp/block/mmcblk0/device"
 if admin sd-mount 2>/dev/null; then exit 1; fi
+PB626_TEST_MTP_STATE=active; export PB626_TEST_MTP_STATE
+if admin usb-tether-on; then echo "Interrupted active MTP" >&2; exit 1; fi
+if grep -Fxq -- '--no-block start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"; then exit 1; fi
+unset PB626_TEST_MTP_STATE
+PB626_TEST_TETHER_STATE=activating; export PB626_TEST_TETHER_STATE
+if admin usb-mtp-on; then echo "Interrupted tether transition" >&2; exit 1; fi
+unset PB626_TEST_TETHER_STATE
+admin usb-mtp-on
+admin usb-mtp-off
+grep -Fxq -- '--no-block start pb626-usb-mtp.service' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq -- '--no-block stop pb626-usb-mtp.service' "$PB626_TEST_SYSTEMCTL_LOG"
 admin usb-tether-on
 admin usb-tether-off
 grep -Fxq -- '--no-block start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"
