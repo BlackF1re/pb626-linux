@@ -457,8 +457,6 @@ static void test_x11_capture(void)
 		ddx_size = 0;
 	}
 	free(mapping);
-	assert(!grab_lock(display, root));
-	release_lock(display);
 	XShmDetach(display, &shm);
 	XSync(display, False);
 	shmdt(shm.shmaddr);
@@ -468,55 +466,22 @@ static void test_x11_capture(void)
 	puts("X11 strip capture matches full-frame reference in the server visual");
 }
 
-static void test_stock_sleep(void)
+static void test_rotation_mapping(void)
 {
-	static uint8_t input[PACKED_PIXELS], output[PIXELS], seen[PIXELS], bitmap[500000];
-	for (int r = PB_ROT_0; r <= PB_ROT_270; r++) {
-		enum pb_rotation rotation = r;
-		int w = logical_width(rotation), h = logical_height(rotation);
-		unsigned int stride = (w / 2 + 3) & ~3u;
-		size_t size = 8 + (stride + (w + 7) / 8) * (size_t)h;
-		memset(bitmap, 0, sizeof(bitmap));
-		unsigned int fields[] = {(unsigned int)w, (unsigned int)h, 0x8004, stride};
-		for (unsigned int i = 0; i < 4; i++) {
-			bitmap[2*i] = fields[i] & 255;
-			bitmap[2*i+1] = fields[i] >> 8;
-		}
-		memset(seen, 0, sizeof(seen));
-		for (int y = 0; y < h; y++)
-			for (int x = 0; x < w; x++) {
-				size_t i = panel_index(rotation, x, y);
-				assert(i < PIXELS && !seen[i]);
-				seen[i] = 1;
-			}
-		assert(sleep_bitmap_valid(bitmap, size, rotation));
-		assert(!sleep_bitmap_valid(bitmap, size - 1, rotation));
-		memset(input, 0xff, sizeof(input));
-		sleep_compose(input, output, bitmap, size, rotation);
-		for (size_t i = 0; i < PIXELS; i++) assert(output[i] == WHITE);
-		memset(input, 0, sizeof(input));
-		sleep_compose(input, output, bitmap, size, rotation);
-		/* Independent OpenCV reference on a black frame after DimArea:
-		 * white checkerboard sites: 240*(86*86+4*85*85)/65536
-		 * -> 133 -> level 8; other sites -> 107 -> level 6.
-		 * Reflect-101 preserves parity, including at the panel edges. */
-		for (int y = 0; y < h; y++)
-			for (int x = 0; x < w; x++)
-				assert(output[panel_index(rotation, x, y)] ==
-				       (((x + y) & 1) ? 6 : 8));
-		bitmap[8] = 0x2d;
-		bitmap[8 + stride * h] = 0xc0;
-		sleep_compose(input, output, bitmap, size, rotation);
-		assert(output[panel_index(rotation, 0, 0)] == 2);
-		assert(output[panel_index(rotation, 1, 0)] == 13);
-		assert(output[panel_index(rotation, 2, 0)] == 8);
-		assert(output[panel_index(rotation, 3, 0)] == 6);
-		sleep_compose(input, output, bitmap, size - 1, rotation);
-		assert(output[panel_index(rotation, 0, 0)] == 8);
-	}
-	assert(panel_index(PB_ROT_90, 0, 0) == WIDTH - 1);
-	assert(panel_index(PB_ROT_270, 0, 0) == (HEIGHT - 1) * WIDTH);
-	puts("Stock sleep filter, overlay mask and all four rotations passed");
+    static uint8_t seen[PIXELS];
+    for (int r = PB_ROT_0; r <= PB_ROT_270; r++) {
+        enum pb_rotation rotation = r;
+        int w = logical_width(rotation), h = logical_height(rotation);
+        memset(seen, 0, sizeof(seen));
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                size_t i = panel_index(rotation, x, y);
+                assert(i < PIXELS && !seen[i]); seen[i] = 1;
+            }
+    }
+    assert(panel_index(PB_ROT_90, 0, 0) == WIDTH - 1);
+    assert(panel_index(PB_ROT_270, 0, 0) == (HEIGHT - 1) * WIDTH);
+    puts("All four scanout rotations passed");
 }
 
 static void acknowledge_test(uint8_t command, struct shared_frame *frame,
@@ -786,7 +751,7 @@ int main(void)
 	assert(!may_retry_capture(1, 0, 0, 1));
 	test_gray();
 	test_contrast_row();
-	test_stock_sleep();
+	test_rotation_mapping();
 	test_optional_halo_filters();
 	test_exact_preview_policy();
 	test_mixed_cleanup_history();

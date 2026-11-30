@@ -78,7 +78,7 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
     -e "s|/run/pb626-light-dim|$tmp/light-dim|g" \
-    -e "s|/run/pb626-lock-indicator|$tmp/indicator|g" \
+    -e "s|/run/pb626-sleep-indicator|$tmp/indicator|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
     -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
@@ -257,33 +257,26 @@ test "$(admin power-key-status)" = suspend
 admin power-key lock
 admin led heartbeat
 admin light-on
-admin lock-indicator locked
-test "$(cat "$tmp/leds/led/trigger")" = timer
-test "$(cat "$tmp/backlight/panel/bl_power")" = 4
-test "$(admin light-status)" = '1 72'
-admin lock-indicator awake
-test "$(cat "$tmp/leds/led/trigger")" = heartbeat
-test "$(cat "$tmp/backlight/panel/bl_power")" = 0
-test ! -e "$tmp/indicator"
-admin lock-indicator sleep
+if admin sleep-indicator locked; then exit 1; fi
+admin sleep-indicator sleep
 test "$(cat "$tmp/leds/led/trigger")" = none
 test "$(cat "$tmp/leds/led/brightness")" = 0
 test "$(cat "$tmp/backlight/panel/bl_power")" = 4
 test "$(admin light-status)" = '1 72'
-admin lock-indicator awake
+admin sleep-indicator awake
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 test "$(cat "$tmp/backlight/panel/bl_power")" = 0
 test ! -e "$tmp/indicator"
 # A failed frontlight restoration must not skip restoring the LED.
-admin lock-indicator sleep
+admin sleep-indicator sleep
 rm "$tmp/backlight/panel/brightness"
 mkdir "$tmp/backlight/panel/brightness"
-if admin lock-indicator awake; then exit 1; fi
+if admin sleep-indicator awake; then exit 1; fi
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 test -e "$tmp/indicator"
 rmdir "$tmp/backlight/panel/brightness"
 touch "$tmp/backlight/panel/brightness"
-admin lock-indicator awake
+admin sleep-indicator awake
 test ! -e "$tmp/indicator"
 admin power-key suspend
 test "$(admin power-key-status)" = suspend
@@ -428,14 +421,7 @@ printf '124.00 0.00\n' >"$tmp/uptime"
 admin battery-check
 grep -Fxq -- '--no-block poweroff' "$PB626_TEST_SYSTEMCTL_LOG"
 
-test "$(admin shutdown-image-status)" = white
-if printf bad | admin shutdown-image-save; then exit 1; fi
-test "$(admin shutdown-image-status)" = white
-head -c 776192 /dev/zero | admin shutdown-image-save
-test "$(admin shutdown-image-status)" = custom
-test "$(wc -c <"$tmp/state/shutdown.pgm")" -eq 776208
-if head -c 776193 /dev/zero | admin shutdown-image-save; then exit 1; fi
-test "$(wc -c <"$tmp/state/shutdown.pgm")" -eq 776208
-admin shutdown-image-clear
-test "$(admin shutdown-image-status)" = white
-echo "Debian frontlight persistence, native settings, battery policy and image validation passed"
+# Session appearance is no longer part of the privileged board interface.
+if admin shutdown-image-status; then exit 1; fi
+if admin shutdown-image-save; then exit 1; fi
+echo "Debian frontlight persistence, native settings and battery policy passed"

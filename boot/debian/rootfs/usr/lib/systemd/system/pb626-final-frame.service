@@ -1,5 +1,5 @@
 [Unit]
-Description=Draw the persistent PocketBook power-off screen
+Description=Commit optional session-supplied final frame to persistent display
 DefaultDependencies=no
 ConditionPathExists=/proc/device-tree/chosen/pb626,emmc-root
 ConditionPathExists=/lib/firmware/pb626/default.wbf
@@ -8,10 +8,8 @@ Before=shutdown.target umount.target poweroff.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/sbin/pb626-admin poweroff-screen
-# The paired kernel parks the panel synchronously on renderer close and
-# again at device shutdown if needed; no arbitrary userspace rail delay.
-TimeoutStartSec=65s
+ExecStart=/usr/sbin/pb626-admin final-frame
+TimeoutStartSec=90s
 
 [Install]
 WantedBy=poweroff.target

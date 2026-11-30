@@ -8,7 +8,7 @@ work=$(realpath "${3:?scratch directory}")
 cd "$repo"
 in_build() { sudo chroot "$build" "$@"; }
 sudo install -d "$build/tmp/pb626-build"
-sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-sleep.h,pb626-ddx-fb.h,pb626-x11-epd.c,pb626-taskbar.c,test-pb626-taskbar.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
+sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-rotation.h,pb626-ddx-fb.h,pb626-x11-epd.c,pb626-taskbar.c,test-pb626-taskbar.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
 sudo cp -a "$kernel/uapi" "$build/tmp/pb626-build/uapi"
 sudo install -m 644 boot/debian/pb626-charge.c display/keyboard-us.xml display/test-matchbox-clients.sh display/prepare-keyboard-singleton.py "$build/tmp/pb626-build/"
 sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,matchbox-keyboard-eink.patch,matchbox-panel-power-supply.patch,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"

@@ -114,7 +114,7 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne >/dev/null; then
         unset KAARNE_IDLE_POWEROFF_CONTROL
     fi
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
-    if [ "${PB626_SESSION_IDLE:-0}" = 1 ]; then unset KAARNE_EXTERNAL_IDLE; else export KAARNE_EXTERNAL_IDLE=1; fi
+    unset KAARNE_EXTERNAL_IDLE
 else
     desktop_choice=matchbox
 fi
@@ -142,6 +142,7 @@ if [ "$desktop_choice" = kaarne ]; then
     if [ -x /usr/libexec/kaarne/desktop ]; then
         XDG_CURRENT_DESKTOP=Kaarne /usr/libexec/kaarne/desktop autostart &
     fi
+    if command -v kaarne-session-event >/dev/null; then kaarne-session-event startup || exit 1; fi
     supervise_client kaarne &
 else
     supervise_client matchbox-desktop --mode desktop &

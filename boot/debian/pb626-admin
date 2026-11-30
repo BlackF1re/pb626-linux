@@ -281,7 +281,7 @@ idle-light|light-dim)
         level=$(( (level * (100 - $2) + 50) / 100 ))
         [ "$level" -gt 0 ] || level=1
     fi
-    [ ! -e /run/pb626-lock-indicator ] || enabled=0
+    [ ! -e /run/pb626-sleep-indicator ] || enabled=0
     apply_light
     ;;
 light-undim)
@@ -289,7 +289,7 @@ light-undim)
     lock_state
     [ -e /run/pb626-light-dim ] || exit 0
     read_light
-    [ ! -e /run/pb626-lock-indicator ] || enabled=0
+    [ ! -e /run/pb626-sleep-indicator ] || enabled=0
     apply_light
     rm -f /run/pb626-light-dim
     ;;
@@ -555,28 +555,25 @@ power-key-status)
         if [ "$value" = s2idle ]; then echo suspend; else printf '%s\n' "$value"; fi
     else echo lock; fi
     ;;
-lock-indicator)
+session-event)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in toggle|sleep|wake|idle) ;; *) exit 2 ;; esac
+    exec /usr/libexec/pb626/session-event "$2"
+    ;;
+sleep-indicator)
     [ "$#" -eq 2 ] || exit 2
     lock_state
     case "$2" in
-    locked|sleep)
-        : > /run/pb626-lock-indicator
+    sleep)
+        : > /run/pb626-sleep-indicator
         for light in /sys/class/backlight/*; do
             [ -w "$light/bl_power" ] || continue
             printf '4\n' >"$light/bl_power"
         done
-        if led=$(led_path); then
-            if [ "$2" = sleep ]; then
-                apply_led off || exit 1
-            else
-                printf 'timer\n' >"$led/trigger"
-                printf '150\n' >"$led/delay_on"
-                printf '1800\n' >"$led/delay_off"
-            fi
-        fi
+        if led_path >/dev/null; then apply_led off || exit 1; fi
         ;;
     awake)
-        [ -f /run/pb626-lock-indicator ] || exit 0
+        [ -f /run/pb626-sleep-indicator ] || exit 0
         # Restore independent outputs even if one driver fails to resume.
         # Leave the marker on error so service teardown/recovery can retry.
         restore_error=0
@@ -590,7 +587,7 @@ lock-indicator)
         if [ -r "$state/led" ]; then read -r led_mode <"$state/led" || led_mode=heartbeat; fi
         if led_path >/dev/null; then apply_led "$led_mode" || restore_error=1; fi
         [ "$restore_error" = 0 ] || exit 1
-        rm -f /run/pb626-lock-indicator
+        rm -f /run/pb626-sleep-indicator
         ;;
     *) exit 2 ;;
     esac
@@ -830,42 +827,22 @@ battery-check)
         fi
     fi
     ;;
-shutdown-image-status)
+final-frame)
     [ "$#" -eq 1 ] || exit 2
-    if [ -f "$state/shutdown.pgm" ]; then echo custom; else echo white; fi
-    ;;
-shutdown-image-clear)
-    [ "$#" -eq 1 ] || exit 2
-    lock_state
-    rm -f "$state/shutdown.pgm"
-    ;;
-shutdown-image-save)
-    [ "$#" -eq 1 ] || exit 2
-    lock_state
-    # Only bounded raw grayscale samples from stdin, never a user-selected
-    # path or image decoder running as root. All bytes are valid PGM samples.
-    tmp=$(mktemp "$state/.shutdown.XXXXXX")
-    trap 'rm -f "$tmp"' EXIT HUP INT TERM
-    printf 'P5\n758 1024\n255\n' >"$tmp"
-    head -c 776193 >>"$tmp"
-    [ "$(wc -c <"$tmp")" -eq 776208 ] || exit 2
-    mv -f "$tmp" "$state/shutdown.pgm"
-    ;;
-poweroff-screen)
-    [ "$#" -eq 1 ] || exit 2
-    # The standalone worker owns the panel only after the desktop has stopped.
+    # The optional unprivileged session provider supplies a bounded PGM.
     if systemctl is-active --quiet pb626-desktop.service; then exit 1; fi
-    image="$state/shutdown.pgm"
-    if [ ! -f "$image" ]; then
-        image=$(mktemp /run/pb626-white.XXXXXX)
-        trap 'rm -f "$image"' EXIT HUP INT TERM
-        printf 'P5\n758 1024\n255\n' >"$image"
-        head -c 776192 /dev/zero | tr '\000' '\377' >>"$image"
-    fi
     for light in /sys/class/backlight/*; do
         [ ! -w "$light/bl_power" ] || printf '4\n' >"$light/bl_power" || :
     done
     apply_led off || :
+    image=$(mktemp /run/pb626-final.XXXXXX)
+    trap 'rm -f "$image"' EXIT HUP INT TERM
+    if ! (ulimit -f 2048; timeout 20 /usr/libexec/pb626/session-event final-frame 758 1024 >"$image"); then
+        echo 'No final frame supplied; retaining panel content' >&2
+        exit 0
+    fi
+    [ "$(wc -c <"$image")" -eq 776208 ] || exit 1
+    [ "$(head -c 16 "$image")" = "$(printf 'P5\n758 1024\n255\n')" ] || exit 1
     PB626_EPD_RENDER=indexed /usr/bin/pb626-epd /lib/firmware/pb626/default.wbf full "$image"
     ;;
 reboot|poweroff)

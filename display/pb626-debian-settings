@@ -359,11 +359,6 @@ proc batterySettings {} {
     button .battery.cancel -text "Cancel" -command {destroy .battery}
     pack .battery.message .battery.save .battery.cancel -fill x -padx 12 -pady 4
 }
-proc shutdownPicker {} {
-    if {[catch {exec /usr/bin/pb626-shutdown-picker &} err]} {
-        tk_messageBox -icon error -message $err
-    }
-}
 proc power {action} {
     if {[tk_messageBox -type yesno -icon question -message "Really $action the reader?"] eq "yes"} {
         act $action
@@ -747,9 +742,6 @@ choose $p panelsize "Bottom panel height (px)" panelSize {32 40 48 56 64 72} {de
 choose $p titlesize "Dialog and standalone title bar height (px)" titlebarSize {32 40 48 56 64} {desktopApply appearance}
 toggle $p.taskenable "Show running application tabs" taskbarEnabled {saveToggle taskbarEnabled {desktopApply taskbar}}
 choose $p tasksize "Application tab height (px)" taskbarSize {32 40 48 56 64 72} {desktopApply taskbar}
-section $p appearance "Power-off appearance"
-button $p.offimage -text "Power-off image…" -command shutdownPicker
-pack $p.offimage -fill x -padx 12 -pady 4
 }
 }
 if {!$displayOnly} {
@@ -843,31 +835,6 @@ section $p sleepSection "Power button"
 choose $p powerkey "Single press" powerSingle {lock s2idle deep poweroff} powerGesturesSave
 choose $p doublekey "Double press" powerDouble {light lock s2idle deep poweroff} powerGesturesSave
 choose $p doublewindow "Double-press window (ms)" powerWindow {200 250 300 350 400 450 500 600 750} powerGesturesSave
-if {![info exists ::env(PB626_SESSION_IDLE)]} {
-section $p inactivity "Inactivity" "Enabled stages run in order. Set each time in minutes since the last touch or key press."
-foreach {key title} {dim "Dim frontlight" blank "Blank screen" s2idle "Sleep (s2idle)" deep "Deep sleep" off "Shut down"} {
-    idleStage $p $key $title
-    if {$key eq "dim"} {
-        frame $p.dimLevel
-        label $p.dimLevel.value -textvariable dimPercent -width 3
-        label $p.dimLevel.label -text "Brightness reduction (%)" -anchor w
-        scale $p.dimLevel.scale -from 1 -to 100 -orient horizontal -showvalue 0 \
-            -variable dimPercent -width 26 -length 170
-        bind $p.dimLevel.scale <ButtonPress-1> {scaleTap %W %x %y}
-        bind $p.dimLevel.scale <ButtonRelease-1> {after idle queueIdlePolicy}
-        foreach arrow {Left Right Up Down Home End} {bind $p.dimLevel.scale <KeyRelease-$arrow> queueIdlePolicy}
-        pack $p.dimLevel.value -side right
-        pack $p.dimLevel.scale -side right -fill x -expand 1 -padx 8
-        pack $p.dimLevel.label -side left
-        pack $p.dimLevel -fill x -padx 22 -pady {0 6}
-    }
-}
-toggle $p.network "Keep awake while a network link is active" idleNetwork {
-    saveToggle idleNetwork {act idle-network $::idleNetwork}
-}
-} else {
-    section $p inactivity "Inactivity" "Managed by the desktop environment."
-}
 if {!$boardOnly} {
 section $p sleepNow "Sleep now" "USB power keeps the reader awake."
 frame $p.manual
@@ -910,9 +877,6 @@ set p .tabs.system.canvas.body
 if {$boardOnly} {
     section $p scaleui "Application scaling"
     choose $p dpi "Application DPI" uiDpi {auto 96 120 144 168 192 216} {desktopApply dpi}
-    section $p appearance "Power-off appearance"
-    button $p.offimage -text "Power-off image…" -command shutdownPicker
-    pack $p.offimage -fill x -padx 12 -pady 4
 }
 section $p storageSection "Storage"
 set storageText "SD status not yet checked."

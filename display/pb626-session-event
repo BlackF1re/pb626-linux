@@ -1,0 +1,19 @@
+#!/bin/sh
+# Board-to-session adapter. Never run the desktop's decoder or locker as root.
+set -eu
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+event=${1:?}; shift
+case "$event" in toggle|sleep|wake|idle|final-frame) ;; *) exit 2 ;; esac
+handler=
+if [ -x /etc/pb626/session-event ]; then
+    handler=/etc/pb626/session-event
+elif grep -Fxq PB626_DESKTOP=kaarne /var/lib/pb626/desktop.conf 2>/dev/null &&
+     [ -x /usr/bin/kaarne-session-event ]; then
+    handler=/usr/bin/kaarne-session-event
+fi
+if [ -z "$handler" ]; then
+    case "$event" in sleep|wake|idle) exit 0 ;; *) exit 1 ;; esac
+fi
+exec runuser -u reader -- env -i PATH=/usr/bin:/bin HOME=/home/reader USER=reader LOGNAME=reader \
+    DISPLAY=:0 XAUTHORITY=/run/pb626-desktop/Xauthority XDG_RUNTIME_DIR=/run/pb626-desktop/session \
+    "$handler" "$event" "$@"

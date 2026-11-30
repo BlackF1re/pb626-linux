@@ -103,7 +103,8 @@ in_build /tmp/pb626-diag-clock resolution
 sudo install -D -m 755 "$build/tmp/pb626-diag-clock" "$pkg/usr/sbin/pb626-diag-clock"
 sudo install -D -m 755 scripts/inspect-live.sh "$pkg/usr/sbin/inspect-pb626"
 sudo install -D -m 755 scripts/probe-device.sh "$pkg/usr/sbin/probe-pb626"
-sudo install -m 755 display/pb626-open-document display/pb626-shutdown-picker "$pkg/usr/bin/"
+sudo install -m 755 display/pb626-open-document "$pkg/usr/bin/"
+sudo install -D -m 755 display/pb626-session-event "$pkg/usr/libexec/pb626/session-event"
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-desktop | sudo tee "$pkg/usr/bin/pb626-desktop" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
 sudo install -m 755 display/pb626-debian-settings "$pkg/usr/bin/pb626-control-center"
@@ -239,7 +240,7 @@ sudo install -d "$root/var/log/journal"
 # Offline systemctl changes unit links, never runs a daemon in the chroot.
 ctl() { sudo systemctl --root="$root" "$@"; }
 ctl set-default pb626-boot.target
-ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-poweroff-screen.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
+ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-final-frame.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
   systemd-resolved.service systemd-timesyncd.service ssh.service
 # iwd starts on demand; user can enable it persistently from Settings.
 # D-Bus activation is permitted for the normal iwgtk/iwctl clients.
@@ -346,7 +347,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
     pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-usb-mtp.service pb626-sd@mmcblk0p1.service \
     pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
-    pb626-battery-warning.service pb626-poweroff-screen.service pb626-sleep.service pb626-suspend-test-recover.service \
+    pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
     serial-getty@ttyGS0.service ssh.service
   udevadm verify /usr/lib/udev/rules.d/7*-pb626-*.rules

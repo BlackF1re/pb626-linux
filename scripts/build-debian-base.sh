@@ -30,7 +30,7 @@ runtime=(
   xinit xauth x11-xserver-utils x11-utils xinput x11-apps x11-xkb-utils xkb-data xrestop
   xfonts-base xfonts-utils xbitmaps fonts-liberation xdotool xterm nedit
   matchbox-window-manager matchbox-desktop matchbox-keyboard matchbox-panel
-  matchbox-common libmatchbox1 tk python3-tk python3-pil.imagetk mupdf
+  matchbox-common libmatchbox1 tk python3-tk  mupdf
   libx11-6 libxext6 libxtst6 libxdamage1 libxfixes3 libxrandr2
 )
 includes=$(IFS=,; echo "${runtime[*]}")

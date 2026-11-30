@@ -570,7 +570,6 @@ def main():
     rev, raw, spl = checked_inputs(kit, args.spl)
     journal(args.journal,'preflight')
     print('Paired flashable firmware:', rev, flush=True)
-    theme_module = importlib.import_module('pb626_sleep_theme')
     mapped_list,expected_chunks=rootfs_map(kit/'native/pb626-rootfs.bmap.json',require_hashes=args.windows)
     mapped=set(mapped_list)
     r = EthernetRecovery(windows=args.windows)
@@ -659,9 +658,6 @@ def main():
             return
         print('Reading factory waveform, VCOM and sleep artwork over TCP...', flush=True)
         personal = {'default.wbf': waveform if waveform is not None else get_wbf(r)}
-        theme = r.request('theme')
-        require(len(theme)==770198, 'Unsupported stock theme size')
-        personal.update(theme_module.decode_theme(theme))
         require('CID='+cid in r.lines('probe'), 'CID changed')
         personal['password'] = hash_password(kit/'host/openssl.exe' if args.windows else None)
         description = 'Replace p1 (all files)' if args.rootfs_only else 'Replace p1 (all files) and kernel/DTB'

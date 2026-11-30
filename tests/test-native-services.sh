@@ -48,7 +48,7 @@ grep -Fq -- 'patch --fuzz=0 -p1 < ../xorg-dummy-pb626-shared.patch' scripts/comp
 grep -Fq 'Wants=pb626-board.service dev-input-pb626_touch.device' "$unitdir/pb626-desktop.service"
 grep -Fxq 'JobTimeoutSec=5s' "$unitdir/dev-input-pb626_touch.device.d/60-pb626.conf"
 grep -Fq 'ENV{SYSTEMD_ALIAS}+="/dev/input/pb626_touch"' boot/debian/rootfs/usr/lib/udev/rules.d/73-pb626-touch.rules
-if grep -q '^ExecStartPost=/bin/sleep' "$unitdir/pb626-poweroff-screen.service"; then
+if grep -q '^ExecStartPost=/bin/sleep' "$unitdir/pb626-final-frame.service"; then
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
@@ -60,7 +60,7 @@ for unit in pb626-board.service pb626-desktop.service pb626-battery.service pb62
     grep -Fxq 'ConditionPathExists=/run/pb626-normal-boot' "$unitdir/$unit"
 done
 grep -Fxq 'ConditionPathExists=/run/pb626-charge-mode' "$unitdir/pb626-charge.service"
-grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-poweroff-screen.service"
+grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-final-frame.service"
 grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # Debian's packaged Matchbox Desktop 2.x uses --mode; legacy flags terminate
 # the client and consequently terminate the xinit-managed session.
@@ -125,18 +125,10 @@ grep -Fq 'for unit in iwd.service ssh.socket nftables.service' scripts/build-deb
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
 echo "Native service contracts passed"
 
-# Idle policy handoff must be explicit and mutually exclusive.
-grep -Fq 'features=$(kaarne --features 2>/dev/null || :)' display/pb626-desktop
-grep -Fq 'for feature in idle-suspend-v1 sleep-mode-v1 idle-dim-v1 idle-blank-v1 idle-poweroff-v1' display/pb626-desktop
-# Run the actual handoff policy predicate without booting a reader or Xorg.
-# Extract the single-quoted AWK program by its stable first and final rules.
-policy_check=$(sed -n '/NR != 1 || (NF != 6 && NF != 11)/,/END { exit (bad || !seen) }/p' display/pb626-desktop | sed "s/'; then$//")
-test -n "$policy_check"
-printf '%s\n' '50 2 4 0 10 0' | awk "$policy_check"
-printf '%s\n' '50 2 4 0 0 20 2 4 8 10 20' | awk "$policy_check"
-if printf '%s\n' '50 2 4 8 10 0' | awk "$policy_check"; then exit 1; fi
-if printf '%s\n' '50 2 4 0 10 20' | awk "$policy_check"; then exit 1; fi
-if printf '%s\n' '50 2 x 0 10 0' | awk "$policy_check"; then exit 1; fi
-grep -Fq 'export PB626_SESSION_IDLE=1' display/pb626-desktop
-grep -Fq 'getenv("PB626_SESSION_IDLE")' display/pb626-x11-epd.c
-grep -Fq 'export KAARNE_EXTERNAL_IDLE=1' display/pb626-xsession
+# No desktop policy or sleep visuals in the renderer.
+if grep -Eq 'read_idle_policy|idle_suspend\(|sleep_compose|grab_lock\(' display/pb626-x11-epd.c; then exit 1; fi
+grep -Fq 'power_action("session-event", "sleep")' display/pb626-x11-epd.c
+grep -Fq 'power_action("session-event", "wake")' display/pb626-x11-epd.c
+grep -Fq 'unset KAARNE_EXTERNAL_IDLE' display/pb626-xsession
+test ! -e display/pb626-shutdown-picker
+test ! -e display/pb626-sleep.h

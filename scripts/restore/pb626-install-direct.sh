@@ -184,7 +184,7 @@ case "$operation" in
         ;;
     file)
         name=$1; offset=$2; bytes=$3; expected=$4
-        case "$name" in default.wbf|password|sleep-portrait.pb|sleep-landscape.pb) ;; *) fail "Invalid personalization file";; esac
+        case "$name" in default.wbf|password) ;; *) fail "Invalid personalization file";; esac
         number "$offset"; number "$bytes"
         test "$bytes" -le 1048576
         test $((offset+bytes)) -le 16777216
@@ -201,8 +201,6 @@ case "$operation" in
         ;;
     check-data|personalize)
         check_hash "$data_dir/default.wbf" bc3e0338e3b537dfb69470727cae0bbba3e10aa62f82cc1a47fd7737447cc05f
-        check_hash "$data_dir/sleep-portrait.pb" 5d29e88e4209e7740a4acf7b9a77eb6097df23a6c3bd896168e4788c715223d8
-        check_hash "$data_dir/sleep-landscape.pb" ac2519eeb2d46aef1e5c724ad8ace66174f4a7fb9432b5bb67ac798facad2d33
         password=$(cat "$data_dir/password")
         printf '%s\n' "$password" | grep -Eq '^\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$'
         if test "$operation" = check-data; then echo PB626_DATA_VERIFIED; exit 0; fi
@@ -219,7 +217,7 @@ case "$operation" in
         awk -F: -v p="$password" '$1=="root" && $2==p {n++} END {exit n!=1}' "$shadow"
         firmware=$mnt/lib/firmware/pb626
         mkdir -p "$firmware"
-        for name in default.wbf sleep-portrait.pb sleep-landscape.pb; do
+        for name in default.wbf; do
             cp "$data_dir/$name" "$firmware/$name"
             chmod 644 "$firmware/$name"
             hash=$(sha256sum "$data_dir/$name")

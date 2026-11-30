@@ -64,20 +64,14 @@ immediate/held-key wake, failure rollback and repeated cycles under
 memory pressure. See [hardware checklist](HARDWARE-QUALIFICATION.md).
 CI cannot certify retention or analog DRAM training.
 
-## Desktop policy handoff
+## Desktop-owned policy
 
-The renderer remains the default inactivity-policy owner during migration.
-For a Kaarne build advertising all five inactivity features (idle-suspend-v1,
-sleep-mode-v1, idle-dim-v1, idle-blank-v1 and idle-poweroff-v1), the administrator
-can explicitly set PB626_IDLE_OWNER=desktop in a systemd drop-in for
-pb626-desktop.service ([Service], Environment=PB626_IDLE_OWNER=desktop).
-The handoff is refused if the saved legacy policy requires RTC continuation
-(two enabled sleep stages or shutdown after sleep), is malformed, or the
-shell lacks any feature. The session passes the handoff to the renderer and
-Kaarne; the renderer then does not execute its legacy inactivity stages.
-The Kaarne timeouts must be configured explicitly; old preferences are not
-overwritten or silently converted. This remains an experimental handoff:
-test the interaction between blank input grabs, hardware power gestures and
-external system suspend before using it on a physical reader. Normal sleep IPC, hardware power-key
-handling, battery protection, USB checks and logind inhibitors remain.
-No daemon is installed. Matchbox retains the native policy.
+The renderer no longer reads inactivity preferences, polls IDLETIME or owns
+sleep presentation. The active desktop selects when to suspend, lock,
+dim, blank or power off. The board still enforces USB, battery, network
+and inhibitor constraints and synchronizes scanout before system suspend.
+Kaarne uses its own XDG configuration; old settings remain on disk for
+manual migration. Without a DE policy provider no automatic idle actions
+occur. RTC alarm wake remains unsupported; no automatic escalation is
+advertised. External power gestures and sleep requests use the session
+event adapter; without a visual provider the current frame is retained.

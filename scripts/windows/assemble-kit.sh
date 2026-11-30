@@ -63,7 +63,6 @@ if fdtget "$out/recovery/pb626-elan-emmc-backup.dtb" /chosen pb626,windows-rndis
 (cd "$out/recovery" && sha256sum BUILD-COMMIT *.dtb *.gz pb626-megi-zImage DEBIAN-BUSYBOX-COPYRIGHT >SHA256SUMS)
 cp scripts/windows/{PB626.ps1,PB626.cmd,Set-PB626UsbName.ps1,windows-fel.py} "$out/"
 cp scripts/installer/{install-direct.py,dump-network.py} "$out/"
-cp scripts/pb626_sleep_theme.py "$out/source/scripts/"
 cp BT0-uncaged/build.py "$out/source/BT0-uncaged/"
 cp docs/WINDOWS-FLASH.md "$out/README.md"
 cp LICENSE "$out/"
