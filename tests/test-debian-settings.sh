@@ -73,7 +73,7 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/sys/class/backlight|$tmp/backlight|g" \
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
-    -e "s|/run/pb626-lock-indicator|$tmp/indicator|g" \
+    -e "s|/run/pb626-sleep-indicator|$tmp/indicator|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
     -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
@@ -222,33 +222,26 @@ if admin suspend-idle; then exit 1; fi
 admin power-key lock
 admin led heartbeat
 admin light-on
-admin lock-indicator locked
-test "$(cat "$tmp/leds/led/trigger")" = timer
-test "$(cat "$tmp/backlight/panel/bl_power")" = 4
-test "$(admin light-status)" = '1 72'
-admin lock-indicator awake
-test "$(cat "$tmp/leds/led/trigger")" = heartbeat
-test "$(cat "$tmp/backlight/panel/bl_power")" = 0
-test ! -e "$tmp/indicator"
-admin lock-indicator sleep
+if admin sleep-indicator locked; then exit 1; fi
+admin sleep-indicator sleep
 test "$(cat "$tmp/leds/led/trigger")" = none
 test "$(cat "$tmp/leds/led/brightness")" = 0
 test "$(cat "$tmp/backlight/panel/bl_power")" = 4
 test "$(admin light-status)" = '1 72'
-admin lock-indicator awake
+admin sleep-indicator awake
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 test "$(cat "$tmp/backlight/panel/bl_power")" = 0
 test ! -e "$tmp/indicator"
 # A failed frontlight restoration must not skip restoring the LED.
-admin lock-indicator sleep
+admin sleep-indicator sleep
 rm "$tmp/backlight/panel/brightness"
 mkdir "$tmp/backlight/panel/brightness"
-if admin lock-indicator awake; then exit 1; fi
+if admin sleep-indicator awake; then exit 1; fi
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 test -e "$tmp/indicator"
 rmdir "$tmp/backlight/panel/brightness"
 touch "$tmp/backlight/panel/brightness"
-admin lock-indicator awake
+admin sleep-indicator awake
 test ! -e "$tmp/indicator"
 touch "$tmp/qualified"
 admin power-key suspend
