@@ -118,6 +118,11 @@ if [ "$desktop_choice" = kaarne ] && command -v kaarne-session >/dev/null; then
         export KAARNE_BATTERY_POLICY_CONTROL=1
         export KAARNE_STORAGE_COMMAND=/usr/libexec/pb626/storage-provider
     fi
+    if printf '%s\n' "$features" | grep -Fxq power-key-v1; then
+        export KAARNE_POWER_KEY_CONTROL=1
+    else
+        unset KAARNE_POWER_KEY_CONTROL
+    fi
     export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard
     unset KAARNE_EXTERNAL_IDLE
 else

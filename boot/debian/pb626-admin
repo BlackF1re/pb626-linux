@@ -499,23 +499,6 @@ restart-desktop)
     [ "$#" -eq 1 ] || exit 2
     exec systemctl --no-block restart pb626-desktop.service
     ;;
-power-gestures)
-    [ "$#" -eq 4 ] || exit 2
-    case "$2" in lock|s2idle|deep|poweroff) ;; *) exit 2 ;; esac
-    case "$3" in light|lock|s2idle|deep|poweroff) ;; *) exit 2 ;; esac
-    case "$4" in 200|250|300|350|400|450|500|600|750) ;; *) exit 2 ;; esac
-    lock_state
-    atomic_save power-key "$2 $3 $4"
-    ;;
-power-gestures-status)
-    [ "$#" -eq 1 ] || exit 2
-    single=lock double=light interval=350
-    if [ -r "$state/power-key" ]; then
-        read -r single double interval <"$state/power-key" || :
-    fi
-    case "$single" in suspend) single=deep ;; lock|s2idle|deep|poweroff) ;; *) single=lock ;; esac
-    printf '%s %s %s\n' "$single" "${double:-light}" "${interval:-350}"
-    ;;
 idle-network)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in 0|1) ;; *) exit 2 ;; esac
@@ -526,23 +509,17 @@ idle-network-status)
     [ "$#" -eq 1 ] || exit 2
     if [ -r "$state/idle-network" ]; then cat "$state/idle-network"; else echo 1; fi
     ;;
-power-key)
-    [ "$#" -eq 2 ] || exit 2
-    case "$2" in ignore|lock|poweroff|suspend|s2idle) ;; *) exit 2 ;; esac
-    lock_state
-    if [ "$2" = s2idle ]; then atomic_save power-key suspend; else atomic_save power-key "$2"; fi
-    ;;
-power-key-status)
-    [ "$#" -eq 1 ] || exit 2
-    if [ -r "$state/power-key" ]; then
-        read -r value unused <"$state/power-key"
-        if [ "$value" = s2idle ]; then echo suspend; else printf '%s\n' "$value"; fi
-    else echo lock; fi
-    ;;
 session-event)
-    [ "$#" -eq 2 ] || exit 2
-    case "$2" in toggle|sleep|wake|idle) ;; *) exit 2 ;; esac
-    exec /usr/libexec/pb626/session-event "$2"
+    case "${2:-}" in
+        power-tap)
+            [ "$#" -eq 3 ] || exit 2
+            case "$3" in 1|2) ;; *) exit 2 ;; esac
+            ;;
+        toggle|sleep|wake|idle) [ "$#" -eq 2 ] || exit 2 ;;
+        *) exit 2 ;;
+    esac
+    shift
+    exec /usr/libexec/pb626/session-event "$@"
     ;;
 sleep-indicator)
     [ "$#" -eq 2 ] || exit 2

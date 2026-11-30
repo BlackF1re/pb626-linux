@@ -347,9 +347,6 @@ proc desktopApply {section} {
     }
     return $ok
 }
-proc powerGesturesSave {} {
-    act power-gestures $::powerSingle $::powerDouble $::powerWindow
-}
 proc desktopRestart {} {
     if {[tk_messageBox -type yesno -icon question -message "Close all graphical applications and restart the desktop?"] eq "yes"} {
         act restart-desktop
@@ -394,12 +391,6 @@ if {!$displayOnly} {
 set ledMode unavailable
 if {![catch {query led-status} value]} {set ledMode $value}
 set host [info hostname]
-set powerSingle lock
-set powerDouble light
-set powerWindow 350
-if {![catch {query power-gestures-status} value] && [llength $value] == 3} {
-    lassign $value powerSingle powerDouble powerWindow
-}
 
 }
 
@@ -535,10 +526,6 @@ label $p.usbstatus -textvariable usbText -anchor w -justify left -wraplength 520
 pack $p.usbstatus -fill x -padx 16 -pady 4
 
 set p .tabs.power.canvas.body
-section $p sleepSection "Power button"
-choose $p powerkey "Single press" powerSingle {lock s2idle deep poweroff} powerGesturesSave
-choose $p doublekey "Double press" powerDouble {light lock s2idle deep poweroff} powerGesturesSave
-choose $p doublewindow "Double-press window (ms)" powerWindow {200 250 300 350 400 450 500 600 750} powerGesturesSave
 section $p energy "Power indicator"
 if {$ledMode ne "unavailable"} {
     choose $p led "Power indicator" ledMode {heartbeat on off} {act led $ledMode}

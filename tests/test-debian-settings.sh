@@ -248,13 +248,6 @@ for args in 'frontlight -1' 'frontlight 101' 'frontlight 01' \
     'manual-time 2026-02-01 25:00:00' 'timezone --help'; do
     if admin $args; then echo "Invalid command accepted: $args" >&2; exit 1; fi
 done
-test "$(admin power-key-status)" = lock
-admin power-key ignore
-test "$(admin power-key-status)" = ignore
-# Suspend no longer requires a qualification marker.
-admin power-key suspend
-test "$(admin power-key-status)" = suspend
-admin power-key lock
 admin led heartbeat
 admin light-on
 if admin sleep-indicator locked; then exit 1; fi
@@ -332,9 +325,12 @@ admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
 # The new controls preserve disabled stages and enforce the live VBUS gate.
-admin power-gestures s2idle light 500
-test "$(admin power-gestures-status)" = 's2idle light 500'
-if admin power-gestures light lock 500; then exit 1; fi
+if admin power-gestures s2idle light 500; then exit 1; fi
+if admin power-gestures-status; then exit 1; fi
+if admin power-key suspend; then exit 1; fi
+if admin power-key-status; then exit 1; fi
+if admin session-event power-tap 3; then exit 1; fi
+if admin session-event power-tap 1 extra; then exit 1; fi
 # Removed policy commands must not silently save unused preferences.
 if admin idle-policy 35 2 0 8 12 20 2 4 8 12 20; then exit 1; fi
 if admin idle-policy-status; then exit 1; fi

@@ -116,44 +116,11 @@ static int power_action(const char *action, const char *arg)
 	return power_action_args(action, arg, NULL);
 }
 
-enum power_action_kind { POWER_NONE, POWER_LOCK, POWER_S2IDLE, POWER_DEEP, POWER_OFF, POWER_LIGHT };
-struct power_policy { enum power_action_kind single, twice; unsigned interval; };
-
-static enum power_action_kind power_kind(const char *value)
-{
-	if (!strcmp(value, "s2idle")) return POWER_S2IDLE;
-	if (!strcmp(value, "deep") || !strcmp(value, "suspend")) return POWER_DEEP;
-	if (!strcmp(value, "ignore")) return POWER_NONE;
-	if (!strcmp(value, "poweroff")) return POWER_OFF;
-	if (!strcmp(value, "light")) return POWER_LIGHT;
-	return POWER_LOCK;
-}
-
-static struct power_policy read_power_policy(void)
-{
-	struct power_policy policy = { POWER_LOCK, POWER_LIGHT, 350000 };
-	char single[32], twice[32];
-	unsigned interval;
-	FILE *file = fopen("/var/lib/pb626/power-key", "r");
-	if (!file)
-		return policy;
-	int got = fscanf(file, "%31s %31s %u", single, twice, &interval);
-	fclose(file);
-	if (got >= 1)
-		policy.single = power_kind(single);
-	if (got == 3 && interval >= 200 && interval <= 750) {
-		policy.twice = power_kind(twice);
-		policy.interval = interval * 1000;
-	}
-	return policy;
-}
-
 /* A complete short press/release toggles. Repeats and orphan releases
  * cannot initiate a sleep operation. */
 struct power_input {
-	uint64_t pressed, release[2], first_tap, deadline;
+	uint64_t pressed;
 	int dropped;
-	struct power_policy policy;
 };
 enum sleep_phase { SLEEP_AWAKE, SLEEP_PREPARED, SLEEP_RESUMING };
 
@@ -165,7 +132,7 @@ static int power_press(int fd, struct power_input *state)
 		/* evdev requires discarding events up to the next SYN_REPORT
 		 * after overflow. Never act on an ambiguous power gesture. */
 		if (e.type == EV_SYN && e.code == SYN_DROPPED) {
-			state->pressed = state->deadline = 0;
+			state->pressed = 0;
 			state->dropped = 1;
 			count = 0;
 			continue;
@@ -182,8 +149,6 @@ static int power_press(int fd, struct power_input *state)
 			state->pressed = when ? when : 1;
 		else if (e.value == 0) {
 			if (state->pressed && when >= state->pressed && when - state->pressed < 1500000) {
-				if (count < 2)
-					state->release[count] = when;
 				count++;
 			}
 			state->pressed = 0;
@@ -199,30 +164,7 @@ static void discard_power_edges(int fd, struct power_input *state)
 {
 	if (fd >= 0)
 		(void)power_press(fd, state);
-	state->pressed = state->deadline = 0;
-}
-
-static enum power_action_kind power_gesture(struct power_input *input, int presses, uint64_t now)
-{
-	enum power_action_kind action = POWER_NONE;
-	for (int i = 0; i < presses && i < 2; i++) {
-		uint64_t tap = input->release[i];
-		if (input->deadline) {
-			if (tap >= input->first_tap && tap - input->first_tap <= input->policy.interval) {
-				input->deadline = 0;
-				return input->policy.twice;
-			}
-			action = input->policy.single;
-		}
-		input->policy = read_power_policy();
-		input->first_tap = tap;
-		input->deadline = now + input->policy.interval;
-	}
-	if (input->deadline && now >= input->deadline) {
-		input->deadline = 0;
-		action = input->policy.single;
-	}
-	return action;
+	state->pressed = 0;
 }
 
 enum { BUTTON_KEYS = 4, BUTTON_GESTURES = 3, DOUBLE_US = 350000 };
@@ -2115,22 +2057,9 @@ int main(int argc, char **argv)
 		}
 		if (power_index && sources[power_index].fd >= 0) {
 			int presses = power_press(sources[power_index].fd, &power_pressed);
-			if (!system_sleep && has_frame) {
-				enum power_action_kind policy = POWER_NONE;
-				policy = power_gesture(&power_pressed, presses, now_us());
-				if (policy == POWER_LOCK) {
-					(void)power_action("session-event", "toggle");
-				} else if (policy == POWER_LIGHT) {
-					(void)power_action("light-toggle", NULL);
-				} else if (policy == POWER_OFF) {
-					(void)power_action("poweroff", NULL);
-				} else if (policy == POWER_S2IDLE || policy == POWER_DEEP) {
-					/* systemd owns the suspend and scanout barrier. */
-					if (power_action_args("sleep-now", policy == POWER_DEEP ? "deep" : "s2idle", "0"))
-						fprintf(stderr, "pb626: system suspend request refused\n");
-				}
-				if (lock_pending)
-					next_capture = layout_until = 0;
+			if (!system_sleep && has_frame && presses > 0 && presses <= 2) {
+				/* Validated physical taps only: the DE decides the action. */
+				(void)power_action_args("session-event", "power-tap", presses == 1 ? "1" : "2");
 			}
 		}
 		int pointer_changed = 0;
@@ -2377,8 +2306,6 @@ wait_input:
 		} else if (!capture_paused && controls.menu_due && controls.menu_due < deadline) {
 			deadline = controls.menu_due;
 		}
-		if (power_pressed.deadline && power_pressed.deadline < deadline)
-			deadline = power_pressed.deadline;
 		XFlush(display);
 		if (XPending(display))
 			continue;

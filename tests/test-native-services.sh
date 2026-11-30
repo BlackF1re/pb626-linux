@@ -134,3 +134,7 @@ grep -Fq 'power_action("session-event", "wake")' display/pb626-x11-epd.c
 grep -Fq 'unset KAARNE_EXTERNAL_IDLE' display/pb626-xsession
 test ! -e display/pb626-shutdown-picker
 test ! -e display/pb626-sleep.h
+
+# Power button gestures belong to the DE; renderer validates physical taps only.
+if grep -Eq 'read_power_policy|power_gesture\(|POWER_(LOCK|S2IDLE|DEEP|OFF|LIGHT)' display/pb626-x11-epd.c; then exit 1; fi
+grep -Fq 'power_action_args("session-event", "power-tap"' display/pb626-x11-epd.c
