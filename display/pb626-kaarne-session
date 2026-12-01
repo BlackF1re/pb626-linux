@@ -9,6 +9,7 @@ export KAARNE_STORAGE_COMMAND=/usr/libexec/pb626/storage-provider
 export KAARNE_SLEEP_MODE_CONTROL=1 KAARNE_IDLE_LIGHT_CONTROL=1 KAARNE_IDLE_POWEROFF_CONTROL=1
 export KAARNE_SYSTEM_SETTINGS_CONTROL=1 KAARNE_BATTERY_POLICY_CONTROL=1
 export KAARNE_POWER_KEY_CONTROL=1 KAARNE_PHYSICAL_BUTTONS=1
+export KAARNE_POWEROFF_IMAGE=0
 # Advertise only a single bound, compatible controller.
 touch_control=
 for attr in /sys/bus/i2c/drivers/ektf2227/*/touch_enabled; do
@@ -19,7 +20,6 @@ done
 if [ -n "$touch_control" ]; then export KAARNE_TOUCH_POWER_STATE="$touch_control"; fi
 if [ -n "${PB626_POINTER_FALLBACK:-}" ]; then export KAARNE_POINTER_FALLBACK=1; fi
 if [ -x /usr/libexec/pb626/kaarne-wm ]; then export KAARNE_WM=/usr/libexec/pb626/kaarne-wm; fi
-if [ -x /usr/libexec/pb626/desktop-keyboard ]; then export KAARNE_KEYBOARD_COMMAND=/usr/libexec/pb626/desktop-keyboard; fi
 if [ -x /usr/bin/pb626-device-settings ]; then export KAARNE_SETTINGS_COMMAND=/usr/bin/pb626-device-settings; fi
 if [ -r /etc/pb626/reader.Xresources ]; then xrdb -nocpp -merge /etc/pb626/reader.Xresources; fi
 if [ -x /etc/pb626/connectivity ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/kaarne/disable-connectivity-check" ]; then

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Disk Usage
+Name[ru]=Использование диска
+Exec=xterm -name pb626-disk-usage -e ncdu -r -x
+Icon=drive-harddisk
+Categories=System;FileTools;

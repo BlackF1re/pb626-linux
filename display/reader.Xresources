@@ -2,3 +2,10 @@
 XTerm*faceName: DejaVu Sans Mono
 XTerm*faceSize: 16
 XTerm*cursorBlink: false
+XTerm*termName: pb626-mono
+XTerm*colorMode: false
+UXTerm*faceName: DejaVu Sans Mono
+UXTerm*faceSize: 16
+UXTerm*cursorBlink: false
+UXTerm*termName: pb626-mono
+UXTerm*colorMode: false

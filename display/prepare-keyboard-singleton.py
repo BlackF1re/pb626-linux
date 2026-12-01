@@ -6,9 +6,9 @@ import sys
 
 p = pathlib.Path(sys.argv[1]) / "src/matchbox-keyboard-ui.c"
 s = p.read_text()
-pattern = r"(?m)^([ \t]*ui->xwin_root\s*=\s*RootWindow\s*\(\s*ui->xdpy,\s*ui->xscreen\s*\);[^\S\n]*)$"
+pattern = r"(?m)^(mb_kbd_ui_realize\(MBKeyboardUI \*ui\)\n\{)$"
 if len(re.findall(pattern, s)) != 1:
-    raise SystemExit("Unknown Matchbox X root initialization")
+    raise SystemExit("Unknown Matchbox keyboard realization")
 addition = r"""
   /* The X server releases this selection when the client disconnects.
    * Serialize concurrent claims; no stale PID or filesystem lock. */
@@ -19,6 +19,16 @@ addition = r"""
     if (XGetSelectionOwner(ui->xdpy, singleton) != None)
       {
         XUngrabServer(ui->xdpy);
+        if (!ui->is_daemon && !ui->want_embedding)
+          {
+            XEvent event = {0};
+            event.xclient.type = ClientMessage;
+            event.xclient.window = ui->xwin_root;
+            event.xclient.message_type = XInternAtom(ui->xdpy, "_MB_IM_INVOKER_COMMAND", False);
+            event.xclient.format = 32;
+            event.xclient.data.l[0] = MBKeyboardRemoteToggle;
+            XSendEvent(ui->xdpy, ui->xwin_root, False, SubstructureNotifyMask, &event);
+          }
         XCloseDisplay(ui->xdpy);
         exit(0);
       }
