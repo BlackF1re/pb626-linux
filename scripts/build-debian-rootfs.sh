@@ -221,7 +221,7 @@ done
 in_root dpkg -i /tmp/pb626-runtime.deb /tmp/pb626-settings.deb /tmp/pb626-x11-clients.deb
 sudo rm "$root/tmp/"{pb626-runtime,pb626-settings,pb626-x11-clients}.deb
 
-# Build the exact tested DE revision from its independent source repository.
+# Build the pinned DE revision with the distro patch.
 # The pin is included in the native-content cache key.
 kaarne_rev=$(cat "$repo/scripts/kaarne-revision")
 [[ "$kaarne_rev" =~ ^[0-9a-f]{40}$ ]]
@@ -231,6 +231,7 @@ git -C "$work/kaarne" checkout -q --detach FETCH_HEAD
 test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
 in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/test-buttons; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
@@ -241,6 +242,7 @@ test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 # a mocked companion or an Openbox-only geometry model. The build chroot
 # is disposable; these test dependencies never enter the device image.
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
+in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" /tmp/kaarne/build/test-render
 in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"

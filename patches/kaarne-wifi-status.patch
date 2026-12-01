@@ -1,0 +1,201 @@
+diff --git a/Makefile b/Makefile
+index d4481b6..4029432 100644
+--- a/Makefile
++++ b/Makefile
+@@ -5,6 +5,8 @@ CFLAGS ?= -Os
+ CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext xtst)
+ CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections
+ UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext xtst)
++WIFI_FLAGS := $(shell $(PKG_CONFIG) --cflags libnl-genl-3.0)
++WIFI_LIBS := $(shell $(PKG_CONFIG) --libs libnl-genl-3.0)
+ DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
+ DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
+ LDFLAGS += -Wl,--gc-sections
+@@ -28,6 +30,7 @@ $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
+ 
+ $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h
+ $(BUILD)/shell.o: src/visual.h src/buttons.h
++$(BUILD)/shell.o: CPPFLAGS += $(WIFI_FLAGS)
+ $(BUILD)/visual.o: src/visual.h
+ $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
+ 
+@@ -35,7 +38,7 @@ $(BUILD)/libkaarne-ui.a: $(UI)
+ 	$(AR) rcs $@ $^
+ 
+ $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
+-	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
++	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) $(WIFI_LIBS) -o $@
+ 
+ $(BUILD)/desktop: src/desktop.c | $(BUILD)
+ 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
+diff --git a/scripts/package.sh b/scripts/package.sh
+index 940d20d..70e6b5a 100755
+--- a/scripts/package.sh
++++ b/scripts/package.sh
+@@ -14,7 +14,7 @@ Package: kaarne
+ Version: $version
+ Architecture: $arch
+ Maintainer: Kaarne Project <kaarne@users.noreply.github.com>
+-Depends: libc6, libcrypt1, libx11-6, libxext6, libxtst6, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core, python3-tk
++Depends: libc6, libcrypt1, libx11-6, libxext6, libxtst6, libxft2, libfontconfig1, libnl-3-200, libnl-genl-3-200, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core, python3-tk
+ Recommends: openbox | matchbox-window-manager, libgdk-pixbuf2.0-bin, matchbox-keyboard, xsecurelock, python3-pil.imagetk, brightnessctl, rfkill
+ Section: x11
+ Priority: optional
+diff --git a/src/shell.c b/src/shell.c
+index 0d4d3f9..6037d77 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -6,6 +6,9 @@
+ #include "visual.h"
+ #include <sys/socket.h>
+ #include <linux/netlink.h>
++#include <linux/rtnetlink.h>
++#include <netlink/genl/ctrl.h>
++#include <netlink/genl/genl.h>
+ #include <X11/Xatom.h>
+ #include <X11/Xutil.h>
+ #include <X11/keysym.h>
+@@ -286,10 +289,10 @@ static bool sample_battery(Shell *s){
+     s->battery_state=next;s->battery=next.status==BAT_FULL?100:next.percent;
+     return changed;
+ }
+-static int battery_watch(void){
+-    int fd=socket(AF_NETLINK,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,NETLINK_KOBJECT_UEVENT);
++static int netlink_watch(int protocol,unsigned groups){
++    int fd=socket(AF_NETLINK,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,protocol);
+     if(fd<0)return -1;
+-    struct sockaddr_nl addr={.nl_family=AF_NETLINK,.nl_groups=1};
++    struct sockaddr_nl addr={.nl_family=AF_NETLINK,.nl_groups=groups};
+     if(bind(fd,(struct sockaddr *)&addr,sizeof addr)<0){close(fd);return -1;}
+     return fd;
+ }
+@@ -310,7 +313,32 @@ static bool battery_event(int fd){
+     }
+     return changed;
+ }
+-static void sample(Shell *s){
++static struct nl_sock *wifi_mode_watch(void){
++    struct nl_sock *sock=nl_socket_alloc();
++    if(!sock)return NULL;
++    if(genl_connect(sock)==0){
++        int fd=nl_socket_get_fd(sock);
++        int group=genl_ctrl_resolve_grp(sock,"nl80211","config");
++        if(group>=0&&nl_socket_add_membership(sock,group)==0&&
++           fcntl(fd,F_SETFD,FD_CLOEXEC)==0&&nl_socket_set_nonblocking(sock)==0)return sock;
++    }
++    nl_socket_free(sock);
++    return NULL;
++}
++static bool wifi_event(int fd){
++    bool changed=false;
++    /* Drain kernel notifications in batches so bursts cannot starve X11. */
++    for(int i=0;i<64;i++){
++        char byte;struct sockaddr_nl addr={0};socklen_t len=sizeof addr;
++        ssize_t n=recvfrom(fd,&byte,sizeof byte,MSG_DONTWAIT,(struct sockaddr *)&addr,&len);
++        if(n<0){if(errno==ENOBUFS)changed=true;break;}
++        if(n>0&&addr.nl_pid==0)changed=true;
++    }
++    return changed;
++}
++static bool sample_wifi(Shell *s){
++    int previous_state=s->wifi,previous_monitor=s->wifi_monitor;
++    int previous_enabled=s->wifi_enabled,previous_connectivity=s->wifi_connectivity;
+     s->wifi_enabled=-1;
+     char base[768];snprintf(base,sizeof base,"%s/class/rfkill",sysfs_root());
+     DIR *rf=opendir(base);if(rf){struct dirent *e;while((e=readdir(rf))){
+@@ -319,8 +347,6 @@ static void sample(Shell *s){
+         FILE *f=fopen(path,"r");if(!f)continue;int iswifi=fgets(type,sizeof type,f)&&!strncmp(type,"wlan",4);fclose(f);
+         if(iswifi){snprintf(path,sizeof path,"%s/%s/soft",base,e->d_name);int soft=read_number(path,-1);if(soft>=0){snprintf(path,sizeof path,"%s/%s/hard",base,e->d_name);s->wifi_enabled=!soft&&read_number(path,0)==0;}break;}
+     }closedir(rf);}
+-    sample_battery(s);
+-    sample_backlight(s);
+     int previous_dbm=s->wifi_dbm;
+     char previous_iface[64];memcpy(previous_iface,s->wifi_interface,sizeof previous_iface);
+     s->wifi=-1;s->wifi_dbm=0;s->wifi_monitor=0;s->wifi_interface[0]=0;
+@@ -354,6 +380,14 @@ static void sample(Shell *s){
+         s->wifi_connectivity=0;connectivity_due=0;
+         if(s->job.kind==10)job_cancel(s);
+     }else if(!s->wifi_dbm)s->wifi_dbm=previous_dbm;
++    return s->wifi!=previous_state||s->wifi_monitor!=previous_monitor||
++        s->wifi_enabled!=previous_enabled||s->wifi_dbm!=previous_dbm||
++        s->wifi_connectivity!=previous_connectivity;
++}
++static void sample(Shell *s){
++    sample_battery(s);
++    sample_backlight(s);
++    sample_wifi(s);
+ }
+ static void resource_text(char *mem,size_t m,char *disk,size_t d){
+     memory_percent=disk_percent=-1;
+@@ -1482,9 +1516,9 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
+         if(!s->wifi_dbm)bars=0;
+         int state=s->wifi_monitor?3:s->wifi==1?(s->wifi_connectivity==2?2:0):1;
+         bool label=s->wifi_label_visible&&s->wifi==1&&s->wifi_dbm&&!s->wifi_monitor;
+-        int width=label?max(64,ku_text_width(&s->ui,KU_META,"-100 dBm")+8):64;
++        int width=max(64,ku_text_width(&s->ui,KU_META,"-100 dBm")+8);
+         right-=width;
+-        ku_wifi_status(&s->ui,(KuRect){right,label?0:11,width,40},bars,state);
++        ku_wifi_status(&s->ui,(KuRect){right,0,width,40},bars,state);
+         if(label){char signal[24];snprintf(signal,sizeof signal,"%d dBm",s->wifi_dbm);
+             ku_text(&s->ui,(KuRect){right,38,width,24},KU_META,KU_ACTION,signal,true);}
+         right-=8;
+@@ -2374,7 +2408,10 @@ int main(int argc,char **argv){
+     sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
+     if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
+     fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
+-    s->battery_state=(Battery){-1,BAT_UNKNOWN};battery_fd=battery_watch();
++    s->battery_state=(Battery){-1,BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
++    int link_fd=netlink_watch(NETLINK_ROUTE,RTMGRP_LINK);
++    struct nl_sock *mode_sock=wifi_mode_watch();
++    int mode_fd=mode_sock?nl_socket_get_fd(mode_sock):-1;
+     sample(s);sample_resources();s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
+     panels(s);idle_init(s);
+     unsigned long battery_last=monotonic_ms();
+@@ -2462,7 +2499,8 @@ int main(int argc,char **argv){
+         if(config_changed){config_changed=0;config_save(s);}
+         XFlush(s->d);
+         if(XPending(s->d))continue;
+-        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0}};
++        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},
++            {battery_fd,POLLIN,0},{link_fd,POLLIN,0},{mode_fd,POLLIN,0}};
+         int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
+         /* Keep the fallback deadline independent of unrelated input or jobs. */
+         if(!panel_mode&&!fullscreen_active){
+@@ -2480,7 +2518,7 @@ int main(int argc,char **argv){
+             unsigned long now=monotonic_ms();int retry=tether_retry_at<=now?0:(int)(tether_retry_at-now);
+             if(timeout<0||retry<timeout)timeout=retry;
+         }
+-        int rc=poll(p,5,timeout);
++        int rc=poll(p,sizeof p/sizeof p[0],timeout);
+         if(rc<0){if(errno==EINTR)continue;break;}
+         if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
+         if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;icon_cache_clear(s);}
+@@ -2500,6 +2538,19 @@ int main(int argc,char **argv){
+         if(power_event||(!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000)){
+             battery_changed(s);battery_last=monotonic_ms();
+         }
++        if(p[5].revents&(POLLHUP|POLLNVAL)){close(link_fd);link_fd=-1;}
++        if(p[6].revents&(POLLHUP|POLLNVAL)){nl_socket_free(mode_sock);mode_sock=NULL;mode_fd=-1;}
++        bool link_event=link_fd>=0&&(p[5].revents&(POLLIN|POLLERR))&&wifi_event(link_fd);
++        bool mode_event=mode_fd>=0&&(p[6].revents&(POLLIN|POLLERR))&&wifi_event(mode_fd);
++        if(link_event&&!mode_sock){
++            /* nl80211 may have loaded after the shell started. */
++            mode_sock=wifi_mode_watch();
++            mode_fd=mode_sock?nl_socket_get_fd(mode_sock):-1;
++        }
++        if((link_event||mode_event)&&sample_wifi(s)){
++            draw_panels(s,1,0);
++            if(s->quick&&!modal)quick_draw(s);
++        }
+         int minute=(int)(time(NULL)/60);
+         if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);if(s->wifi!=1)s->wifi_connectivity=0;draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
+     }
+@@ -2507,6 +2558,8 @@ int main(int argc,char **argv){
+     ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
+     ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
+     modal_close(s);if(battery_fd>=0)close(battery_fd);
++    if(link_fd>=0)close(link_fd);
++    if(mode_sock)nl_socket_free(mode_sock);
+     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
+     if(s->watch>=0)close(s->watch);
+     if(signal_fd>=0)close(signal_fd);

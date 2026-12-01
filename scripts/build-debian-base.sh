@@ -95,7 +95,7 @@ in_build env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-reco
   build-essential autoconf automake libtool pkg-config gettext autopoint intltool \
   libx11-dev libxext-dev libxft-dev libxrender-dev libxcursor-dev libxfixes-dev \
   libxtst-dev libxdamage-dev libxrandr-dev libpng-dev libjpeg-dev libexpat1-dev libfakekey-dev \
-  libmatchbox-dev libstartup-notification0-dev libcairo2-dev libcrypt-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev \
+  libmatchbox-dev libstartup-notification0-dev libcairo2-dev libcrypt-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libnl-genl-3-dev \
   xserver-xorg-dev xutils-dev libpciaccess-dev xvfb
 
 in_build env DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends matchbox-window-manager=1.2.2+git20200512-2

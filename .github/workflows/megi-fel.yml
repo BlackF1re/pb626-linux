@@ -267,8 +267,8 @@ jobs:
           if (("${#blocked_sources[@]}" > 0)); then
             sudo rm -f "${blocked_sources[@]}"
           fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mmdebstrap debian-archive-keyring qemu-user-static binfmt-support arch-test
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends mmdebstrap debian-archive-keyring qemu-user-static binfmt-support arch-test
           sudo update-binfmts --enable qemu-arm
           arch-test armhf
       - name: Build Debian base
@@ -354,7 +354,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: debian-dist
-          key: pb626-native-content-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/pb626-elan-charge.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/build-debian-rootfs.sh', 'scripts/kaarne-revision', 'scripts/build-direct-image.sh', 'scripts/build-rootfs-bmap.py', 'scripts/installer/install-direct.py', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/test_hook.py', 'scripts/compile-debian-native.sh', 'scripts/configure-megi-kernel.sh', 'scripts/profile-memory.sh', 'scripts/inspect-live.sh', 'scripts/probe-device.sh', 'boot/debian/**', 'boot/native/**', 'boot/pb626-native-desktop', 'display/**', 'diagnostics/pb626-diagnostics', 'diagnostics/pb626-suspend-test', 'diagnostics/pb626-diag-clock.c', 'BT0-uncaged/read-resume-diagnostic.py', 'BT0-uncaged/pack-kernel.py', 'BT0-uncaged/kernel-entry.S', 'tests/check-control-center.tcl', 'LICENSE') }}
+          key: pb626-native-content-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/pb626-elan-charge.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/build-debian-rootfs.sh', 'scripts/kaarne-revision', 'patches/kaarne-wifi-status.patch', 'scripts/build-direct-image.sh', 'scripts/build-rootfs-bmap.py', 'scripts/installer/install-direct.py', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/test_hook.py', 'scripts/compile-debian-native.sh', 'scripts/configure-megi-kernel.sh', 'scripts/profile-memory.sh', 'scripts/inspect-live.sh', 'scripts/probe-device.sh', 'boot/debian/**', 'boot/native/**', 'boot/pb626-native-desktop', 'display/**', 'diagnostics/pb626-diagnostics', 'diagnostics/pb626-suspend-test', 'diagnostics/pb626-diag-clock.c', 'BT0-uncaged/read-resume-diagnostic.py', 'BT0-uncaged/pack-kernel.py', 'BT0-uncaged/kernel-entry.S', 'tests/check-control-center.tcl', 'LICENSE') }}
       - name: Download Debian base
         if: steps.native-content.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v4
@@ -376,8 +376,8 @@ jobs:
           if (("${#blocked_sources[@]}" > 0)); then
             sudo rm -f "${blocked_sources[@]}"
           fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mmdebstrap debian-archive-keyring \
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends mmdebstrap debian-archive-keyring \
             qemu-user-static binfmt-support arch-test device-tree-compiler kmod ncurses-bin git clang lld llvm e2fsprogs python3-pil fonts-dejavu-core
           command -v clang ld.lld
           sudo update-binfmts --enable qemu-arm
