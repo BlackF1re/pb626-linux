@@ -109,16 +109,6 @@ index 8615930..f698ff5 100644
 +    sample_wifi(s);
  }
  static void resource_text(char *mem,size_t m,char *disk,size_t d){
-@@ -1456,7 +1490,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
-         int state=s->wifi_monitor?3:s->wifi==1?(s->wifi_connectivity==2?2:0):1;
-         bool label=s->wifi_label_visible&&s->wifi==1&&s->wifi_dbm&&!s->wifi_monitor;
--        int width=label?max(64,ku_text_width(&s->ui,KU_META,"-100 dBm")+8):64;
-+        int width=max(64,ku_text_width(&s->ui,KU_META,"-100 dBm")+8);
-         right-=width;
--        ku_wifi_status(&s->ui,(KuRect){right,label?0:11,width,40},bars,state);
-+        ku_wifi_status(&s->ui,(KuRect){right,0,width,40},bars,state);
-         if(label){char signal[24];snprintf(signal,sizeof signal,"%d dBm",s->wifi_dbm);
-             ku_text(&s->ui,(KuRect){right,38,width,24},KU_META,KU_ACTION,signal,true);}
 @@ -2349,5 +2383,8 @@ int main(int argc,char **argv){
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);

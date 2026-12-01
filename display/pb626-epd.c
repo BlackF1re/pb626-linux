@@ -1169,10 +1169,9 @@ int main(int argc, char **argv)
 	const char *approx = getenv("PB626_EPD_APPROX_PREVIEW");
 	renderer.auto_exact = renderer.auto_fast && (!approx || strcmp(approx, "1"));
 	renderer.mixed_enabled = serve && mixed && !strcmp(mixed, "1") &&
-		(!approx || strcmp(approx, "1")) &&
-		!access("/etc/pb626/mixed-waveform-qualified", F_OK);
+		(!approx || strcmp(approx, "1"));
 	if (mixed && !strcmp(mixed, "1") && !renderer.mixed_enabled)
-		fprintf(stderr, "epd: mixed waveform not qualified; retaining normal SETTLE\n");
+		fprintf(stderr, "epd: mixed waveform unavailable for this rendering mode; retaining normal SETTLE\n");
 	load_waveform(&renderer.wbf, argv[1]);
 	/* The stock WBF targets 85 scans/s. The A13 clock tree supplies
 	 * 22.5 MHz here, giving 84.5 scans/s with Megi's porch settings.

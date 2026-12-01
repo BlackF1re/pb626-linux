@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
 # Xorg and the scanout bridge own hardware; no ordinary client runs as root.
+lang=$(sed -n 's/^LANG=//p' /etc/locale.conf | head -n 1)
+case "$lang" in C.UTF-8|en_US.UTF-8|ru_RU.UTF-8) export LANG="$lang" ;; esac
 cd /home/reader
 exec runuser -u reader -- dbus-run-session -- /usr/bin/pb626-xsession "$1" "$2"

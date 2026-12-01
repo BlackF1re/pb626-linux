@@ -18,7 +18,7 @@ case "$1" in
     battery-settings)
         [ "$#" -eq 3 ] || exit 2
         exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$@" ;;
-    governor|ntp|timezone|hostname)
+    governor|ntp|timezone|hostname|locale)
         [ "$#" -eq 2 ] || exit 2
         exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$@" ;;
     set-time)

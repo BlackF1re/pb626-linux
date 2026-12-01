@@ -110,6 +110,10 @@ anchor = "     if (p == client_changed)\n       continue;"
 assert layout.count(anchor) == 1
 layout = layout.replace(anchor, anchor + """
      if (p->type == MBCLIENT_TYPE_PANEL && dockbar_client_partial(p, False))
+       continue;
+     if (client_changed->type == MBCLIENT_TYPE_PANEL
+         && !(client_changed->flags & CLIENT_DOCK_TITLEBAR)
+         && p->type == MBCLIENT_TYPE_APP)
        continue;""")
 # Re-apply exact positions after every panel/toolbar transition.
 layout += """
@@ -122,6 +126,24 @@ layout += """
          client_deliver_config(p);
        }
    }
+
+ /* Recompute maximized clients from current reservations. Incremental
+  * offsets depend on transition order when several docks share an edge. */
+ if (client_changed->type == MBCLIENT_TYPE_PANEL
+     && !(client_changed->flags & CLIENT_DOCK_TITLEBAR))
+   stack_enumerate(w, p)
+     {
+       if (p->type != MBCLIENT_TYPE_APP || (p->flags & CLIENT_FULLSCREEN_FLAG))
+         continue;
+       p->configure(p);
+       if (p->width < 1) p->width = 1;
+       if (p->height < 1) p->height = 1;
+       p->move_resize(p);
+       client_deliver_config(p);
+       client_buttons_delete_all(p);
+       theme_pixmap_cache_clear_all(w->mbtheme);
+       main_client_redraw(p, False);
+     }
 
  """
 path.write_text(before + layout + after)

@@ -440,11 +440,16 @@ desktop-display)
     case "$5" in srgb|cie-lstar) ;; *) exit 2 ;; esac
     case "$6" in 0.5|0.6|0.7|0.8|0.9|1.0|1.1|1.2|1.3|1.4|1.5|1.6|1.7|1.8|1.9|2.0) ;; *) exit 2 ;; esac
     case "$7" in 0|1) ;; *) exit 2 ;; esac
-    case "$8" in 0) ;; 1) [ -f /etc/pb626/mixed-waveform-qualified ] && [ "$7" = 0 ] || exit 2 ;; *) exit 2 ;; esac
+    case "$8" in 0) ;; 1) [ "$7" = 0 ] || exit 2 ;; *) exit 2 ;; esac
     lock_state
     desktop_patch 'PB626_EPD_GRAY_PROFILE PB626_XORG_DEPTH PB626_EPD_FAST_MODE PB626_EPD_TONE PB626_EPD_GAMMA PB626_EPD_APPROX_PREVIEW PB626_EPD_MIXED' \
         "PB626_EPD_GRAY_PROFILE=$2" "PB626_XORG_DEPTH=$3" "PB626_EPD_FAST_MODE=$4" \
         "PB626_EPD_TONE=$5" "PB626_EPD_GAMMA=$6" "PB626_EPD_APPROX_PREVIEW=$7" "PB626_EPD_MIXED=$8"
+    ;;
+locale)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in C.UTF-8|en_US.UTF-8|ru_RU.UTF-8) ;; *) exit 2 ;; esac
+    exec localectl set-locale "LANG=$2"
     ;;
 timezone)
     [ "$#" -eq 2 ] || exit 2

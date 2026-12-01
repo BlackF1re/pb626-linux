@@ -305,6 +305,8 @@ in_root test -s /lib/firmware/rtlwifi/rtl8188eufw.bin
 sudo cp -r boot/debian/rootfs/etc/. "$root/etc/"
 in_root grep -qx "LANG=C.UTF-8" /etc/locale.conf
 in_root grep -qx "LANG=C.UTF-8" /etc/default/locale
+printf '%s\n' 'en_US.UTF-8 UTF-8' 'ru_RU.UTF-8 UTF-8' | sudo tee "$root/etc/locale.gen" >/dev/null
+in_root locale-gen
 sudo install -m 600 boot/native/doas.conf "$root/etc/doas.conf"
 sudo install -m 644 boot/native/fstab "$root/etc/fstab"
 sudo install -m 600 boot/native/sshd_config "$root/etc/ssh/sshd_config"

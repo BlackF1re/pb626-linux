@@ -82,7 +82,6 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
     -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
-    -e "s|/etc/pb626/mixed-waveform-qualified|$tmp/mixed-qualified|g" \
     -e "s|/sys/class/block|$tmp/block|g" \
     -e "s|/media/sdcard|$tmp/media/sdcard|g" \
     -e "s|/dev/mmcblk|$tmp/dev/mmcblk|g" \
@@ -201,8 +200,6 @@ admin desktop-display photo 24 auto cie-lstar 1.2 0 0
 admin desktop-status | grep -qx PB626_EPD_GAMMA=1.2
 admin desktop-status | grep -qx PB626_EPD_TONE=cie-lstar
 admin desktop-status | grep -qx PB626_XORG_DEPTH=24
-if admin desktop-display photo 24 auto srgb 1.0 0 1; then exit 1; fi
-touch "$tmp/mixed-qualified"
 admin desktop-display photo 24 auto srgb 1.0 0 1
 if admin desktop-display photo 24 auto srgb 1.0 1 1; then exit 1; fi
 if admin desktop-display photo 24 auto srgb 9.0 0 0; then exit 1; fi
