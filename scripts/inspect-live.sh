@@ -47,7 +47,9 @@ for path in /sys/class/input/event*/device/name; do
 done
 printf '\n%s\n' '== Wi-Fi / USB host (no MAC addresses) =='
 for dev in /sys/bus/usb/devices/*; do
-    [ -f "$dev/idVendor" ] && [ -f "$dev/idProduct" ] || continue
+    if [ ! -f "$dev/idVendor" ] || [ ! -f "$dev/idProduct" ]; then
+        continue
+    fi
     printf '%s VID:PID ' "$dev"
     cat "$dev/idVendor" "$dev/idProduct" | tr '\n' ':'
     printf '\n'
