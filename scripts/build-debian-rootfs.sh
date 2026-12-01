@@ -120,7 +120,7 @@ sudo install -D -m 644 display/eink-fonts.conf "$pkg/etc/fonts/conf.d/99-pb626-e
 sudo install -D -m 644 display/no-color.sh "$pkg/etc/profile.d/pb626-no-color.sh"
 sudo install -d "$pkg/usr/share/themes/PB626/matchbox" "$pkg/usr/share/applications"
 sudo install -m 644 display/matchbox/PB626/* "$pkg/usr/share/themes/PB626/matchbox/"
-sudo install -m 644 display/matchbox/{pb626-calculator,pb626-editor,pb626-files}.desktop "$pkg/usr/share/applications/"
+sudo install -m 644 display/matchbox/{pb626-calculator,pb626-files}.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/native/*.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/matchbox/htop.desktop "$pkg/usr/share/applications/pb626-monitor.desktop"
 sudo tic -x -o "$pkg/etc/terminfo" display/matchbox/pb626-mono.terminfo
@@ -256,6 +256,7 @@ sudo install -m 644 "$work/$koreader_deb" "$root/tmp/$koreader_deb"
 in_root dpkg -i "/tmp/$koreader_deb"
 sudo rm "$root/tmp/$koreader_deb"
 # Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
+sudo install -D -m 644 display/matchbox/pb626-editor.desktop "$root/usr/local/share/applications/nedit.desktop"
 sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"
 sudo install -D -m 755 display/pb626-kaarne-session-event "$root/etc/pb626/session-event"
 sudo install -D -m 755 display/pb626-connectivity "$root/etc/pb626/connectivity"
