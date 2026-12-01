@@ -1,5 +1,5 @@
 [Unit]
-Description=Commit optional session-supplied final frame to persistent display
+Description=Initialize the E Ink panel before poweroff
 DefaultDependencies=no
 ConditionPathExists=/proc/device-tree/chosen/pb626,emmc-root
 ConditionPathExists=/lib/firmware/pb626/default.wbf
@@ -9,7 +9,7 @@ Before=shutdown.target umount.target poweroff.target
 [Service]
 Type=oneshot
 ExecStart=/usr/sbin/pb626-device-ctl final-frame
-TimeoutStartSec=90s
+TimeoutStartSec=15s
 
 [Install]
 WantedBy=poweroff.target
