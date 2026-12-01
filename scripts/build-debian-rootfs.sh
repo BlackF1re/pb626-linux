@@ -237,6 +237,11 @@ test "${#kaarne_debs[@]}" -eq 1
 test -f "${kaarne_debs[0]}"
 test "$(dpkg-deb -f "${kaarne_debs[0]}" Package)" = kaarne
 test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
+# Test the actual installed ARM package with the exact packaged WM, not
+# a mocked companion or an Openbox-only geometry model. The build chroot
+# is disposable; these test dependencies never enter the device image.
+in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
+in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
