@@ -2,5 +2,5 @@
 Type=Application
 Name=System Monitor
 Exec=xterm -name pb626-monitor -e htop -C -d 50
-Icon=/usr/share/icons/hicolor/128x128/apps/htop.png
+Icon=htop
 Categories=System;Monitor;

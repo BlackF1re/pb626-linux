@@ -1,0 +1,50 @@
+--- a/frontend/ui/widget/menu.lua
++++ b/frontend/ui/widget/menu.lua
+@@ -602,6 +602,7 @@
+         "Z", "X", "C", "V", "B", "N", "M", ".", "Sym",
+     },
+     is_enable_shortcut = Device:hasKeyboard(),
++    show_item_shortcut_hints = false, -- PocketBook menus are operated by touch.
+
+     item_dimen = nil,
+     page = 1,
+@@ -1087,7 +1088,7 @@
+             select_number = idx
+         end
+         local item_shortcut, shortcut_style
+-        if self.is_enable_shortcut then
++        if self.show_item_shortcut_hints and self.is_enable_shortcut then
+             item_shortcut = self.item_shortcuts[idx]
+             -- give different shortcut_style to keys in different lines of keyboard
+             shortcut_style = (idx < 11 or idx > 20) and "square" or "grey_square"
+@@ -1257,7 +1258,7 @@
+         bold = true,
+     }:getSize().w
+     local available_width = self.inner_dimen.w
+-    if self.is_enable_shortcut then
++    if self.show_item_shortcut_hints and self.is_enable_shortcut then
+         available_width = available_width - line_height - Size.span.horizontal_default
+     end
+
+--- a/plugins/coverbrowser.koplugin/listmenu.lua
++++ b/plugins/coverbrowser.koplugin/listmenu.lua
+@@ -922,7 +922,7 @@
+         end
+         -- Keyboard shortcuts, as done in Menu
+         local item_shortcut, shortcut_style
+-        if self.is_enable_shortcut then
++        if self.show_item_shortcut_hints and self.is_enable_shortcut then
+             item_shortcut = self.item_shortcuts[idx]
+             shortcut_style = (idx < 11 or idx > 20) and "square" or "grey_square"
+         end
+--- a/plugins/coverbrowser.koplugin/mosaicmenu.lua
++++ b/plugins/coverbrowser.koplugin/mosaicmenu.lua
+@@ -890,7 +890,7 @@
+         end
+         -- Keyboard shortcuts, as done in Menu
+         local item_shortcut, shortcut_style
+-        if self.is_enable_shortcut then
++        if self.show_item_shortcut_hints and self.is_enable_shortcut then
+             item_shortcut = self.item_shortcuts[idx]
+             shortcut_style = (idx < 11 or idx > 20) and "square" or "grey_square"
+         end

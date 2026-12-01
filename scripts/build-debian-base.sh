@@ -33,6 +33,7 @@ runtime=(
   xfonts-base xfonts-75dpi xfonts-utils xbitmaps fonts-liberation xdotool xterm nedit
   matchbox-window-manager matchbox-keyboard
   matchbox-common libmatchbox1 tk python3-tk python3-pil.imagetk mupdf
+  hicolor-icon-theme
   libcrypt1 libxft2 libfontconfig1 libglib2.0-0t64 libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info fonts-dejavu-core xsecurelock
   libx11-6 libxext6 libxtst6 libxdamage1 libxfixes3 libxrandr2
 )

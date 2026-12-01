@@ -111,6 +111,8 @@ sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/st
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
 sudo install -D -m 755 display/pb626-kaarne-wm "$pkg/usr/libexec/pb626/kaarne-wm"
 sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps/pb626-settings.xpm"
+sudo install -d "$pkg/usr/share/icons/hicolor/scalable/apps"
+sudo install -m 644 display/native/icons/*.svg "$pkg/usr/share/icons/hicolor/scalable/apps/"
 # Debian /bin/sh is dash; the existing X11 session uses wait -n.
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-xsession | sudo tee "$pkg/usr/bin/pb626-xsession" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-xsession"
@@ -255,12 +257,22 @@ curl --fail --location --retry 3 --output "$work/$koreader_deb" \
 sudo install -m 644 "$work/$koreader_deb" "$root/tmp/$koreader_deb"
 in_root dpkg -i "/tmp/$koreader_deb"
 sudo rm "$root/tmp/$koreader_deb"
-# Keep dpkg ownership of the upstream file while using the ARM X11 timeout fix.
-koreader_sdl=/usr/lib/koreader/ffi/SDL3.lua
-patch --batch --fuzz=0 --output "$work/SDL3.lua" \
-    "$root$koreader_sdl" < display/koreader-sdl3-x11-timeout.patch
-in_root dpkg-divert --local --rename --add "$koreader_sdl"
-sudo install -m 644 "$work/SDL3.lua" "$root$koreader_sdl"
+# Preserve the original package files through local dpkg diversions.
+koreader_dir=/usr/lib/koreader
+koreader_files=(
+    ffi/SDL3.lua frontend/ui/widget/menu.lua
+    plugins/coverbrowser.koplugin/{listmenu,mosaicmenu}.lua
+)
+for file in "${koreader_files[@]}"; do
+    install -D -m 644 "$root$koreader_dir/$file" "$work/koreader/$file"
+done
+for fix in display/koreader-{sdl3-x11-timeout,touch-menu}.patch; do
+    patch --batch --fuzz=0 --directory "$work/koreader" --strip=1 < "$fix"
+done
+for file in "${koreader_files[@]}"; do
+    in_root dpkg-divert --local --rename --add "$koreader_dir/$file"
+    sudo install -m 644 "$work/koreader/$file" "$root$koreader_dir/$file"
+done
 # Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
 sudo install -D -m 644 display/matchbox/pb626-editor.desktop "$root/usr/local/share/applications/nedit.desktop"
 sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"
@@ -346,7 +358,7 @@ test "$(sudo stat -c '%a:%u:%g' "$root/usr/bin/doas")" = 4755:0:0
 # metadata rather than accidentally resolving host paths.
 in_root /bin/bash -euo pipefail -c '
   test "$(dpkg --print-architecture)" = armhf
-  for package in pb626-runtime pb626-settings pb626-x11-clients kaarne koreader ncdu less file zip unzip; do
+  for package in pb626-runtime pb626-settings pb626-x11-clients kaarne koreader hicolor-icon-theme ncdu less file zip unzip; do
     dpkg -s "$package" | grep -qx "Status: install ok installed"
     test -z "$(dpkg --verify "$package")"
   done
@@ -418,8 +430,13 @@ in_root /bin/bash -euo pipefail -c '
   rm /tmp/pb626-ldd
   test -x /usr/lib/xorg/Xorg || test -x /usr/bin/Xorg
   for exe in iwctl systemctl systemd-run wish mupdf koreader ncdu xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
-  test -s /usr/share/applications/rocks.koreader.KOReader.desktop
-  test -s /usr/share/applications/pb626-disk-usage.desktop
+  test -s /usr/share/icons/hicolor/index.theme
+  for id in rocks.koreader.KOReader nedit pb626-calculator pb626-disk-usage pb626-monitor debian-xterm mc; do
+    if [ "$(KAARNE_DEBUG_ICONS=1 runuser -u reader -- /usr/libexec/kaarne/desktop icons "$id.desktop" | od -An -tu1 -N1)" -ne 1 ]; then
+      echo "Application icon failed to load: $id" >&2
+      exit 1
+    fi
+  done
   test "$(tput -T pb626-mono colors || :)" = -1
   for unexpected in apk gcc matchbox-desktop matchbox-panel pb626-taskbar iwgtk xidle; do
     if command -v "$unexpected" >/dev/null; then
