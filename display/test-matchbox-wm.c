@@ -20,6 +20,26 @@ static int wait_active(Display *d,Window root,Atom active,Window w){
     for(int i=0;i<100;i++){if(get_window(d,root,active)==w)return 1;pause_tick();}
     return 0;
 }
+static Window dock(Display *d,Window root,int x,int y,int w,int h,int edge,unsigned long distance){
+    Window win=XCreateSimpleWindow(d,root,x,y,w,h,0,0,0);
+    Atom type=XInternAtom(d,"_NET_WM_WINDOW_TYPE",False),value=XInternAtom(d,"_NET_WM_WINDOW_TYPE_DOCK",False);
+    unsigned long strut[12]={0};strut[edge]=distance;
+    strut[4+edge*2]=edge<2?y:x;strut[5+edge*2]=edge<2?y+h-1:x+w-1;
+    XChangeProperty(d,win,type,XA_ATOM,32,PropModeReplace,(unsigned char *)&value,1);
+    XChangeProperty(d,win,XInternAtom(d,"_NET_WM_STRUT_PARTIAL",False),XA_CARDINAL,32,PropModeReplace,(unsigned char *)strut,12);
+    XChangeProperty(d,win,XInternAtom(d,"_NET_WM_STRUT",False),XA_CARDINAL,32,PropModeReplace,(unsigned char *)strut,4);
+    XMapWindow(d,win);XFlush(d);return win;
+}
+static int placed(Display *d,Window win,int x,int y,int w,int h){
+    for(int i=0;i<100;i++){
+        XWindowAttributes a;Window child;int ax,ay;
+        if(XGetWindowAttributes(d,win,&a)&&a.map_state==IsViewable&&
+           XTranslateCoordinates(d,win,DefaultRootWindow(d),0,0,&ax,&ay,&child)&&
+           ax==x&&ay==y&&a.width==w&&a.height==h)return 1;
+        pause_tick();
+    }
+    fprintf(stderr,"Dock geometry mismatch: expected %d,%d %dx%d\n",x,y,w,h);return 0;
+}
 int main(int argc,char **argv){
     if(argc!=2)return 2;
     pid_t pid=fork();
@@ -45,6 +65,16 @@ int main(int argc,char **argv){
     XGetInputFocus(d,&focus,&revert);
     ok=focus==b;
     if(ok)puts("Matchbox: untyped undecorated window does not obscure a new application");
+    if(ok){
+        int w=DisplayWidth(d,DefaultScreen(d)),h=DisplayHeight(d,DefaultScreen(d));
+        /* Deliberately map the sidebar first, then the horizontal docks. */
+        Window left=dock(d,root,0,64,64,h-136,0,64);
+        Window top=dock(d,root,0,0,w,64,2,64);
+        Window bottom=dock(d,root,0,h-72,w,72,3,72);
+        ok=placed(d,top,0,0,w,64)&&placed(d,bottom,0,h-72,w,72)&&placed(d,left,0,64,64,h-136);
+        if(ok)puts("Matchbox: explicit partial struts preserve horizontal corners and side geometry");
+        XDestroyWindow(d,left);XDestroyWindow(d,top);XDestroyWindow(d,bottom);XSync(d,False);
+    }
 close:
     XCloseDisplay(d);
 done:
