@@ -57,15 +57,14 @@ if [ -f "$compiled_cache/SHA256SUMS" ]; then
     (cd "$compiled_cache" && sha256sum -c SHA256SUMS)
     sudo tar --numeric-owner -xzf "$compiled_cache/compiled.tar.gz" -C "$build/tmp/pb626-build"
 else
-    bash scripts/compile-debian-native.sh "$build" "$kernel" "$work"
+    bash scripts/compile-debian-native.sh "$build" "$kernel"
     mkdir -p "$compiled_cache"
     sudo tar --numeric-owner -C "$build/tmp/pb626-build" -czf "$compiled_cache/compiled.tar.gz" \
         pb626-epd pb626-x11-epd pb626-charge pb626-charge-init pb626-charge-epd \
         xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so \
         xserver-xorg-video-dummy-0.4.0/debian/copyright \
         xserver-xorg-video-dummy-0.4.0/COPYING \
-        wm-install/usr/bin/matchbox-window-manager \
-        keyboard-install/usr/bin/matchbox-keyboard
+        wm-install/usr/bin/matchbox-window-manager
     sudo chown "$(id -u):$(id -g)" "$compiled_cache/compiled.tar.gz"
     (cd "$compiled_cache" && sha256sum compiled.tar.gz >SHA256SUMS)
 fi
@@ -75,10 +74,9 @@ sudo install -D -m 755 "$built/pb626-charge" "$pkg/usr/libexec/pb626-charge"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so" "$pkg/usr/lib/pb626/xorg/drivers/dummy_drv.so"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/debian/copyright" "$pkg/usr/share/doc/pb626-runtime/xorg-dummy-copyright"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/COPYING" "$pkg/usr/share/doc/pb626-runtime/xorg-dummy-COPYING"
-sudo install -m 755 "$built/wm-install/usr/bin/matchbox-window-manager" \
-  "$built/keyboard-install/usr/bin/matchbox-keyboard" "$pkg/usr/libexec/pb626/bin/"
-# Keep the exact patched client binaries in a private PATH; Debian owns its
-# normal Matchbox packages, data, libraries and unaffected applets.
+sudo install -m 755 "$built/wm-install/usr/bin/matchbox-window-manager" "$pkg/usr/libexec/pb626/bin/"
+# Keep the patched window manager in a private PATH; Debian owns its
+# normal Matchbox packages, data and libraries.
 sudo cp -a boot/debian/rootfs/usr/. "$pkg/usr/"
 sudo install -D -m 755 boot/debian/pb626-device-ctl "$pkg/usr/sbin/pb626-device-ctl"
 sudo install -D -m 755 boot/debian/pb626-user-session "$pkg/usr/libexec/pb626-user-session"
@@ -109,14 +107,12 @@ sudo install -m 755 display/pb626-device-settings "$pkg/usr/bin/pb626-device-set
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
 sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/storage-provider"
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
-sudo install -D -m 755 display/pb626-desktop-keyboard "$pkg/usr/libexec/pb626/desktop-keyboard"
 sudo install -D -m 755 display/pb626-kaarne-wm "$pkg/usr/libexec/pb626/kaarne-wm"
 sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps/pb626-settings.xpm"
 # Debian /bin/sh is dash; the existing X11 session uses wait -n.
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-xsession | sudo tee "$pkg/usr/bin/pb626-xsession" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-xsession"
 sudo install -D -m 644 display/xorg-debian.conf "$pkg/etc/pb626/xorg.conf"
-sudo install -D -m 644 display/keyboard-us.xml "$pkg/usr/share/pb626/matchbox-keyboard/keyboard-us.xml"
 sudo install -D -m 644 display/eink-fonts.conf "$pkg/etc/fonts/conf.d/99-pb626-eink.conf"
 sudo install -D -m 644 display/no-color.sh "$pkg/etc/profile.d/pb626-no-color.sh"
 sudo install -d "$pkg/usr/share/themes/PB626/matchbox" "$pkg/usr/share/applications"
@@ -140,8 +136,7 @@ for rel in usr/bin/pb626-display-settings usr/bin/pb626-device-settings \
     usr/share/applications/pb626-display-settings.desktop usr/share/applications/pb626-device-settings.desktop; do
     move_payload "$settings_pkg" "$rel"
 done
-for rel in usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm \
-    usr/libexec/pb626/desktop-keyboard usr/share/pb626/matchbox-keyboard; do
+for rel in usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm; do
     move_payload "$matchbox_pkg" "$rel"
 done
 for theme in "$pkg"/usr/share/themes/PB626*; do
@@ -158,7 +153,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, x11-apps, iwd, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
+Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, x11-apps, iwd, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.
@@ -214,7 +209,7 @@ ADDON
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
 build_addon "$settings_pkg" pb626-settings "tk, xterm" "PocketBook hardware settings applications"
-build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-keyboard, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager and keyboard"
+build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$root/tmp/$package.deb"
 done
@@ -244,6 +239,8 @@ test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
 in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" /tmp/kaarne/build/test-render
 in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
+in_build dbus-run-session -- xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" \
+    python3 /tmp/kaarne/tests/keyboard.py /usr/bin/kaarne-keyboard /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
@@ -253,8 +250,11 @@ sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"
 sudo install -D -m 755 display/pb626-kaarne-session-event "$root/etc/pb626/session-event"
 sudo install -D -m 755 display/pb626-connectivity "$root/etc/pb626/connectivity"
 sudo install -D -m 644 display/reader.Xresources "$root/etc/pb626/reader.Xresources"
+# Image default. Administrators can configure additional XKB layouts with
+# Debian's keyboard-configuration, independently of the desktop session.
+sudo sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT="us,ru"/' "$root/etc/default/keyboard"
 # Cached bases from older builds must not carry the old desktop forward.
-for obsolete in matchbox-desktop matchbox-panel iwgtk xidle pb626-matchbox; do
+for obsolete in matchbox-desktop matchbox-panel matchbox-keyboard iwgtk xidle pb626-matchbox; do
     if in_root dpkg-query -W -f='${db:Status-Status}' "$obsolete" 2>/dev/null | grep -qx installed; then
         in_root dpkg --purge "$obsolete"
     fi
@@ -357,7 +357,7 @@ in_root /bin/bash -euo pipefail -c '
   runuser -u reader -- test -w /home/reader/.config
   awk -F: '\''($1=="root" || $1=="reader") && $2 ~ /^[!*]/ {n++} END {exit n!=2}'\'' /etc/shadow
   test "$(/usr/bin/pb626-epd --protocol)" = pb626-epd-shm-5
-  test -s /usr/share/pb626/matchbox-keyboard/keyboard-us.xml
+  test -s /etc/default/keyboard
   # Validate the actual ARM sshd configuration with an ephemeral host key.
   # No private key generated on the build host is retained in the image.
   sshcheck=$(mktemp -d /tmp/pb626-ssh.XXXXXX)
@@ -382,8 +382,8 @@ in_root /bin/bash -euo pipefail -c '
   test -x /usr/sbin/dnsmasq
   /usr/sbin/dnsmasq --test --conf-file=/dev/null --bind-interfaces --interface=pb626usb0 --except-interface=lo --listen-address=192.168.77.1 --dhcp-range=192.168.77.10,192.168.77.50,255.255.255.0,1h --dhcp-authoritative --no-resolv --server=127.0.0.53 --no-hosts --leasefile-ro --pid-file=
   command -v hwclock
-  test -x /usr/libexec/pb626/bin/matchbox-keyboard
-  test -x /usr/bin/matchbox-keyboard
+  test ! -e /usr/libexec/pb626/bin/matchbox-keyboard
+  test -x /usr/bin/kaarne-keyboard
   test -z "$(dpkg-divert --listpackage /usr/bin/matchbox-keyboard)"
   sh -n /usr/libexec/pb626-usb-tether
   sh -n /usr/libexec/pb626-usb-mtp
@@ -393,7 +393,7 @@ in_root /bin/bash -euo pipefail -c '
   sh -n /usr/sbin/pb626-device-ctl
   sh -n /usr/sbin/pb626-diagnostics
   /usr/sbin/pb626-diag-clock resolution
-  for exe in /usr/bin/pb626-epd /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
+  for exe in /usr/bin/pb626-epd /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
     ldd "$exe" > /tmp/pb626-ldd
     cat /tmp/pb626-ldd
     if grep -q "not found" /tmp/pb626-ldd; then
@@ -404,7 +404,7 @@ in_root /bin/bash -euo pipefail -c '
   rm /tmp/pb626-ldd
   test -x /usr/lib/xorg/Xorg || test -x /usr/bin/Xorg
   for exe in iwctl systemctl systemd-run wish mupdf xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
-  for unexpected in apk gcc matchbox-desktop matchbox-panel pb626-taskbar iwgtk xidle; do
+  for unexpected in apk gcc matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
       exit 1

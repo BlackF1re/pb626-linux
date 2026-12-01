@@ -276,46 +276,6 @@ jobs:
           xvfb-run -a -s '-screen 0 760x1024x16' wish tests/test-debian-settings.tcl --display-only
           xvfb-run -a -s '-screen 0 760x1024x16' wish tests/test-debian-settings.tcl --board-only
 
-  keyboard:
-    name: Keyboard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install test dependencies
-        run: |
-          bash scripts/install-ubuntu-build-tools.sh libx11-dev libxext-dev libfakekey-dev libxft-dev libexpat1-dev libpng-dev libxrender-dev fonts-dejavu-core xvfb xauth x11-utils autoconf automake libtool pkg-config
-      - name: Test keyboard
-        run: |
-          set -euo pipefail
-          src=/tmp/pb626-matchbox-keyboard
-          rev=630d89068dc0a1e9199306d405cb32f892dfa4d3
-          rm -rf "$src"
-          git init -q "$src"
-          git -C "$src" fetch -q --depth 1 https://git.yoctoproject.org/matchbox-keyboard "$rev"
-          git -C "$src" checkout -q --detach FETCH_HEAD
-          test "$(git -C "$src" rev-parse HEAD)" = "$rev"
-          cp display/matchbox-keyboard-eink.patch "$src/"
-          cd "$src"
-          patch -p1 < matchbox-keyboard-eink.patch
-          python3 "$GITHUB_WORKSPACE/display/prepare-keyboard-singleton.py" .
-          autoreconf -fi
-          CFLAGS="-O2 -std=gnu17" ./configure --prefix=/usr --sysconfdir=/etc --disable-shared --enable-static
-          make -j2
-          cd "$GITHUB_WORKSPACE"
-          PB626_LAYOUT="$GITHUB_WORKSPACE/display/keyboard-us.xml" \
-            xvfb-run -a -s '-screen 0 760x1024x24' sh -eu -c '
-              export MB_KBD_CONFIG="$PB626_LAYOUT"
-              /tmp/pb626-matchbox-keyboard/src/matchbox-keyboard &
-              pid=$!
-              trap "kill $pid 2>/dev/null || true" EXIT
-              sleep 1
-              xwininfo -root -tree | grep -F '"Keyboard"'
-              timeout 5s /tmp/pb626-matchbox-keyboard/src/matchbox-keyboard
-              test "$(xwininfo -root -tree | grep -c Keyboard)" = 1
-              kill -0 "$pid"
-            '
-
   shared-ddx:
     name: Shared DDX
     runs-on: ubuntu-24.04

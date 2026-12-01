@@ -4,27 +4,15 @@ set -Eeuo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 build=$(realpath "${1:?build chroot}")
 kernel=$(realpath "${2:?kernel stage}")
-work=$(realpath "${3:?scratch directory}")
 cd "$repo"
 in_build() { sudo chroot "$build" "$@"; }
 sudo install -d "$build/tmp/pb626-build"
 sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-rotation.h,pb626-ddx-fb.h,pb626-x11-epd.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
 sudo cp -a "$kernel/uapi" "$build/tmp/pb626-build/uapi"
-sudo install -m 644 boot/debian/pb626-charge.c display/keyboard-us.xml display/prepare-keyboard-singleton.py "$build/tmp/pb626-build/"
-sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,matchbox-keyboard-eink.patch,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
+sudo install -m 644 boot/debian/pb626-charge.c "$build/tmp/pb626-build/"
+sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
 
-fetch_source() {
-    local name=$1 rev=$2 src="$work/src-$1"
-    git init -q "$src"
-    git -C "$src" fetch -q --depth 1 "https://git.yoctoproject.org/$name" "$rev"
-    git -C "$src" checkout -q --detach FETCH_HEAD
-    test "$(git -C "$src" rev-parse HEAD)" = "$rev"
-    sudo mkdir "$build/tmp/pb626-build/$name"
-    git -C "$src" archive HEAD | sudo tar -xf - -C "$build/tmp/pb626-build/$name"
-}
-fetch_source matchbox-keyboard 630d89068dc0a1e9199306d405cb32f892dfa4d3
-
-in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bash -euc '
+in_build /bin/bash -euc '
   cd /tmp/pb626-build
   # Use the target distribution ABI and hardening defaults, retaining the
   # measured baseline optimization levels. Test the same flags as release.
@@ -93,28 +81,4 @@ in_build /usr/bin/env PB626_AUDIT_MATCHBOX="${PB626_AUDIT_MATCHBOX:-0}" /bin/bas
   test -x wm-install/usr/bin/matchbox-window-manager
   native_cc -O2 test-matchbox-wm.c -o test-matchbox-wm -lX11
   xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" ./test-matchbox-wm "$PWD/wm-install/usr/bin/matchbox-window-manager"
-
-  # Keep distribution hardening for private clients as well as native C tools.
-  export CPPFLAGS="${cppflags[*]}"
-  export CFLAGS="${cflags[*]} -O2 -std=gnu17"
-  export LDFLAGS="${ldflags[*]} -Wl,-z,max-page-size=4096"
-  cd matchbox-keyboard
-  patch -p1 < ../matchbox-keyboard-eink.patch
-  python3 ../prepare-keyboard-singleton.py .
-  autoreconf -fi
-  ./configure --prefix=/usr --sysconfdir=/etc --disable-shared --enable-static
-  make -j2
-  make install DESTDIR=/tmp/pb626-build/keyboard-install
-  strip /tmp/pb626-build/keyboard-install/usr/bin/matchbox-keyboard
-  # Patched keyboard remains an optional input component; no old panel.
-  cd /tmp/pb626-build
-  xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" sh -eu -c "
-    export MB_KBD_CONFIG=/tmp/pb626-build/keyboard-us.xml
-    /tmp/pb626-build/keyboard-install/usr/bin/matchbox-keyboard --daemon &
-    pid=\$!
-    sleep 1
-    kill -0 \"\$pid\"
-    kill \"\$pid\"
-    wait \"\$pid\" || :
-  "
 '

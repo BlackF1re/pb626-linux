@@ -29,10 +29,10 @@ runtime=(
   xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev
   xinit xauth x11-xserver-utils x11-utils xinput x11-apps x11-xkb-utils xkb-data xrestop
   xfonts-base xfonts-utils xbitmaps fonts-liberation xdotool xterm nedit
-  matchbox-window-manager matchbox-keyboard
+  matchbox-window-manager keyboard-configuration at-spi2-core
   matchbox-common libmatchbox1 tk python3-tk python3-pil.imagetk mupdf
-  libcrypt1 libxft2 libfontconfig1 libglib2.0-0t64 libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info fonts-dejavu-core xsecurelock
-  libx11-6 libxext6 libxtst6 libxdamage1 libxfixes3 libxrandr2
+  libcrypt1 libxft2 libfontconfig1 libglib2.0-0t64 libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info fonts-dejavu-core fonts-noto-core xsecurelock
+  libx11-6 libxext6 libxtst6 libxi6 libxkbcommon0 libatspi2.0-0t64 libxdamage1 libxfixes3 libxrandr2
 )
 includes=$(IFS=,; echo "${runtime[*]}")
 sudo env DEBIAN_FRONTEND=noninteractive mmdebstrap \
@@ -94,9 +94,9 @@ in_build apt-get update
 in_build env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   build-essential autoconf automake libtool pkg-config gettext autopoint intltool \
   libx11-dev libxext-dev libxft-dev libxrender-dev libxcursor-dev libxfixes-dev \
-  libxtst-dev libxdamage-dev libxrandr-dev libpng-dev libjpeg-dev libexpat1-dev libfakekey-dev \
+  libxtst-dev libxdamage-dev libxrandr-dev libxi-dev libxkbcommon-dev libatspi2.0-dev libpng-dev libjpeg-dev libexpat1-dev \
   libmatchbox-dev libstartup-notification0-dev libcairo2-dev libcrypt-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libnl-genl-3-dev \
-  xserver-xorg-dev xutils-dev libpciaccess-dev xvfb
+  xserver-xorg-dev xutils-dev libpciaccess-dev xvfb python3-gi gir1.2-gtk-3.0
 
 in_build env DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends matchbox-window-manager=1.2.2+git20200512-2
 

@@ -6,6 +6,15 @@ if [ -z "${DISPLAY:-}" ]; then
     echo 'PB626: DISPLAY is unset; launch this session through pb626-desktop/xinit.' >&2; exit 1
 fi
 if ! xset q >/dev/null 2>&1; then echo "PB626: cannot connect to X server '$DISPLAY'" >&2; exit 1; fi
+if [ -r /etc/default/keyboard ] && command -v setxkbmap >/dev/null 2>&1; then
+    XKBMODEL= XKBLAYOUT= XKBVARIANT= XKBOPTIONS=
+    . /etc/default/keyboard
+    if [ -n "$XKBLAYOUT" ]; then
+        setxkbmap -model "${XKBMODEL:-pc105}" -layout "$XKBLAYOUT" \
+            -variant "$XKBVARIANT" -option '' -option "$XKBOPTIONS" ||
+            echo 'PB626: could not apply /etc/default/keyboard' >&2
+    fi
+fi
 xset s off
 xset -dpms 2>/dev/null || :
 export NO_COLOR=1 CLICOLOR=0

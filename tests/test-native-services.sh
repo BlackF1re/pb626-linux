@@ -66,13 +66,14 @@ grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
 grep -Fq 'session=/etc/pb626/session' display/pb626-xsession
+grep -Fq 'setxkbmap -model' display/pb626-xsession
+grep -Fq 'keyboard-configuration at-spi2-core' scripts/build-debian-base.sh
+grep -Fq 'test -x /usr/bin/kaarne-keyboard' scripts/build-debian-rootfs.sh
 grep -Fq 'KAARNE_PHYSICAL_BUTTONS=1' display/pb626-kaarne-session
 if grep -Eq 'KAARNE_|kaarne|matchbox' display/pb626-xsession display/pb626-session-event; then exit 1; fi
 grep -Fq 'display/pb626-kaarne-session "$root/etc/pb626/session"' scripts/build-debian-rootfs.sh
 grep -Fq 'display/pb626-kaarne-session-event "$root/etc/pb626/session-event"' scripts/build-debian-rootfs.sh
 if grep -Eq 'matchbox-desktop|matchbox-panel|pb626-taskbar|supervise_client' display/pb626-xsession; then exit 1; fi
-grep -Fq 'display/keyboard-us.xml' scripts/build-debian-rootfs.sh
-python3 tests/test-matchbox-keyboard-layout.py
 # The launcher uses a non-layout-affecting monochrome focus outline.
 grep -Fq 'display/gtk.css' scripts/build-debian-rootfs.sh
 grep -Fq '/home/reader/.config/gtk-3.0/gtk.css' scripts/build-debian-rootfs.sh
