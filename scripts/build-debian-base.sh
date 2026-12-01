@@ -26,6 +26,8 @@ runtime=(
   iproute2 iw iwd rfkill wireless-regdb firmware-realtek nftables dnsmasq-base umtp-responder
   kmod procps psmisc util-linux util-linux-extra e2fsprogs usbutils i2c-tools
   lm-sensors v4l-utils curl openssh-server nano htop mc evtest iputils-ping
+  ncdu less file zip unzip
+  libdecor-0-0 libwayland-cursor0 libwayland-egl1
   xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev
   xinit xauth x11-xserver-utils x11-utils xinput x11-apps x11-xkb-utils xkb-data xrestop
   xfonts-base xfonts-75dpi xfonts-utils xbitmaps fonts-liberation xdotool xterm nedit
