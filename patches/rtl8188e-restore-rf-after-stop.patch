@@ -1,0 +1,39 @@
+diff --git a/drivers/net/wireless/realtek/rtl8xxxu/8188e.c b/drivers/net/wireless/realtek/rtl8xxxu/8188e.c
+index fea5aec..f30081d 100644
+--- a/drivers/net/wireless/realtek/rtl8xxxu/8188e.c
++++ b/drivers/net/wireless/realtek/rtl8xxxu/8188e.c
+@@ -1265,6 +1265,12 @@ static void rtl8188e_enable_rf(struct rtl8xxxu_priv *priv)
+ 
+ 	rtl8xxxu_write8(priv, REG_RF_CTRL, RF_ENABLE | RF_RSTB | RF_SDMRSTB);
+ 
++	/* Restore the RF state lost when the interface was stopped. */
++	if (priv->rtl8188e_rf_ac) {
++		rtl8xxxu_write8_clear(priv, REG_LPLDO_CTRL, BIT(4));
++		rtl8xxxu_write_rfreg(priv, RF_A, RF6052_REG_AC, priv->rtl8188e_rf_ac);
++	}
++
+ 	val32 = rtl8xxxu_read32(priv, REG_OFDM0_TRX_PATH_ENABLE);
+ 	val32 &= ~(OFDM_RF_PATH_RX_MASK | OFDM_RF_PATH_TX_MASK);
+ 	val32 |= OFDM_RF_PATH_RX_A | OFDM_RF_PATH_TX_A;
+@@ -1281,7 +1287,8 @@ static void rtl8188e_disable_rf(struct rtl8xxxu_priv *priv)
+ 	val32 &= ~OFDM_RF_PATH_TX_MASK;
+ 	rtl8xxxu_write32(priv, REG_OFDM0_TRX_PATH_ENABLE, val32);
+ 
+-	/* Power down RF module */
++	/* Save the RF setting before powering down. */
++	priv->rtl8188e_rf_ac = rtl8xxxu_read_rfreg(priv, RF_A, RF6052_REG_AC);
+ 	rtl8xxxu_write_rfreg(priv, RF_A, RF6052_REG_AC, 0);
+ 
+ 	rtl8188eu_active_to_emu(priv);
+diff --git a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
+index eeb18eb..efbdb0c 100644
+--- a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
++++ b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
+@@ -1872,6 +1872,7 @@ struct rtl8xxxu_priv {
+ 	u32 regeb4;
+ 	u32 regebc;
+ 	u32 regrcr;
++	u32 rtl8188e_rf_ac;
+ 	int next_mbox;
+ 	int nr_out_eps;
+ 
