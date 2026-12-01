@@ -308,6 +308,10 @@ printf '1\n' >"$tmp/power_supply/usb/present"
 if admin system-sleep-prepare; then exit 1; fi
 admin system-sleep-finish
 if admin sleep-now deep 0; then exit 1; fi
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+test -z "$(platform suspend-idle deep 2>&1)"
+test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+test ! -e "$tmp/run/pb626-sleep-request"
 printf '0\n' >"$tmp/power_supply/usb/present"
 platform suspend s2idle
 admin system-sleep-prepare

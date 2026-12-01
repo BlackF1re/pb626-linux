@@ -529,11 +529,11 @@ sleep-now|sleep-idle)
     [ "$#" -eq 3 ] && valid_timer "$3" || exit 2
     case "$2" in s2idle|deep) ;; *) exit 2 ;; esac
     if [ "$1" = sleep-idle ]; then
-        idle_allowed || exit 1
+        idle_allowed && usb_unplugged || exit 0
     else
         [ "$3" -eq 0 ] || exit 2
+        usb_unplugged || { echo "Unplug USB to put the reader to sleep." >&2; exit 1; }
     fi
-    usb_unplugged || { echo "Unplug USB to put the reader to sleep." >&2; exit 1; }
     exec 8>/run/pb626-sleep.lock
     flock -x -w 5 8 || exit 1
     read -r uptime unused </proc/uptime
