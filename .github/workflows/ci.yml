@@ -37,7 +37,7 @@ permissions:
 jobs:
   probe:
     name: Scripts
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -45,8 +45,7 @@ jobs:
       - name: Install ShellCheck
         run: |
           if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends shellcheck
+            bash scripts/install-ubuntu-build-tools.sh shellcheck
           fi
           shellcheck --version
       - name: Scripts and host tests
@@ -117,7 +116,7 @@ jobs:
             exit 1
           fi
           tail -n 5 /tmp/pb626-settings-test.log
-          if ! command -v tclsh >/dev/null; then sudo apt-get update; sudo apt-get install -y --no-install-recommends tcl; fi
+          if ! command -v tclsh >/dev/null; then bash scripts/install-ubuntu-build-tools.sh tcl; fi
           tclsh tests/check-control-center.tcl display/pb626-debian-settings display/pb626-open-document
           bash -n scripts/fel-boot.sh
           bash -n scripts/configure-megi-kernel.sh
@@ -146,8 +145,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install ARM assembly tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld llvm
+          bash scripts/install-ubuntu-build-tools.sh --install-recommends clang lld llvm
       - name: Assemble exact early Menu hook
         run: |
           set -euo pipefail
@@ -175,8 +173,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install X11 test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxext-dev libxtst-dev libxdamage-dev libxfixes-dev libxrandr-dev xvfb xauth
+          bash scripts/install-ubuntu-build-tools.sh libx11-dev libxext-dev libxtst-dev libxdamage-dev libxfixes-dev libxrandr-dev xvfb xauth
       - name: Select kernel files
         id: kernel-paths
         run: |
@@ -270,8 +267,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxtst-dev xvfb xauth tk fonts-dejavu-core
+          bash scripts/install-ubuntu-build-tools.sh libx11-dev libxtst-dev xvfb xauth tk fonts-dejavu-core
       - name: Test hardware settings
         run: |
           set -euo pipefail
@@ -288,8 +284,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxext-dev libfakekey-dev libxft-dev libexpat1-dev libpng-dev libxrender-dev fonts-dejavu-core xvfb xauth x11-utils autoconf automake libtool pkg-config
+          bash scripts/install-ubuntu-build-tools.sh libx11-dev libxext-dev libfakekey-dev libxft-dev libexpat1-dev libpng-dev libxrender-dev fonts-dejavu-core xvfb xauth x11-utils autoconf automake libtool pkg-config
       - name: Test keyboard
         run: |
           set -euo pipefail
@@ -329,8 +324,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xserver-xorg-dev xutils-dev libpciaccess-dev autoconf automake libtool pkg-config
+          bash scripts/install-ubuntu-build-tools.sh xserver-xorg-dev xutils-dev libpciaccess-dev autoconf automake libtool pkg-config
       - name: Build shared DDX
         run: |
           set -euo pipefail
@@ -372,8 +366,7 @@ jobs:
           git -C "$root" show FETCH_HEAD:include/uapi/linux/sun5i-eink.h > /tmp/pb626-uapi/linux/sun5i-eink.h
       - name: Install ARM emulation
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support
+          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
           sudo update-binfmts --enable qemu-arm
       - name: Compare compilers
         run: |

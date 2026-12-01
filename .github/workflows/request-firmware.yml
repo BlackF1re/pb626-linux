@@ -42,8 +42,7 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
+          bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
       - name: Build candidate
         env:
           PROFILE: ${{ matrix.profile }}
