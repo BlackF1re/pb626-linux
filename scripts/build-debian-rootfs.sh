@@ -19,7 +19,7 @@ source board/megi/mmc0.sh
 
 # Fail before the expensive foreign-architecture bootstrap if a host
 # tool needed to package the final boot image is missing.
-for tool in mmdebstrap clang ld.lld fdtget depmod tic git curl python3; do
+for tool in mmdebstrap clang ld.lld fdtget depmod tic git curl patch python3; do
     command -v "$tool" >/dev/null || { echo "Missing host tool: $tool" >&2; exit 1; }
 done
 
@@ -255,6 +255,12 @@ curl --fail --location --retry 3 --output "$work/$koreader_deb" \
 sudo install -m 644 "$work/$koreader_deb" "$root/tmp/$koreader_deb"
 in_root dpkg -i "/tmp/$koreader_deb"
 sudo rm "$root/tmp/$koreader_deb"
+# Keep dpkg ownership of the upstream file while using the ARM X11 timeout fix.
+koreader_sdl=/usr/lib/koreader/ffi/SDL3.lua
+patch --batch --fuzz=0 --output "$work/SDL3.lua" \
+    "$root$koreader_sdl" < display/koreader-sdl3-x11-timeout.patch
+in_root dpkg-divert --local --rename --add "$koreader_sdl"
+sudo install -m 644 "$work/SDL3.lua" "$root$koreader_sdl"
 # Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
 sudo install -D -m 644 display/matchbox/pb626-editor.desktop "$root/usr/local/share/applications/nedit.desktop"
 sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"

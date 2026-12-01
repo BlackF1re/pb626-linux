@@ -1,0 +1,31 @@
+--- a/ffi/SDL3.lua
++++ b/ffi/SDL3.lua
+@@ -12,6 +12,7 @@ instead).
+ local bit = require("bit")
+ local ffi = require("ffi")
+ local util = require("ffi/util")
++local time = require("ui/time")
+ local C = ffi.C
+
+ require("ffi/posix_h")
+@@ -525,10 +526,16 @@ function S.waitForEvent(sec, usec)
+     -- Reset the queue
+     inputQueue = {}
+
+-    -- Wait for event
+-    if not SDL.SDL_WaitEventTimeout(event, timeout) then
+-        -- ETIME
+-        return false, C.ETIME
++    -- Some ARM SDL3 builds return immediately for finite X11 waits. Confirm
++    -- the deadline and pace retries so a short tap cannot become a hold.
++    local deadline = timeout > 0 and time.now() + time.ms(timeout)
++    while not SDL.SDL_WaitEventTimeout(event, timeout) do
++        local remaining = deadline and deadline - time.now() or 0
++        if remaining <= 0 then
++            return false, C.ETIME
++        end
++        util.usleep(math.min(remaining, 8000))
++        timeout = math.max(0, math.ceil(time.to_ms(deadline - time.now())))
+     end
+
+     -- Used to scale coordinates of pointer events if ouput scaling is used
