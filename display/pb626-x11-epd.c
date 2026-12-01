@@ -1834,8 +1834,12 @@ int main(int argc, char **argv)
 				for (size_t i = 0; i < PIXELS; i++)
 					worker.frame->pixels[i] &= WHITE;
 			}
-			if (precleared && !has_frame && command == RESET && !controls.clean_requested)
-				wire = CLEAN;
+			if (precleared && !has_frame && command == RESET && !controls.clean_requested) {
+				/* INIT supplies white panel history for the first desktop frame. */
+				wire = SETTLE;
+				for (size_t i = 0; i < PIXELS; i++)
+					worker.frame->pixels[i] &= WHITE;
+			}
 			precleared = 0;
 			if (profile && !has_frame)
 				fprintf(stderr, "preclear: first wire=%c mono_us=%llu\n", wire, (unsigned long long)now_us());

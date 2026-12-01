@@ -19,7 +19,7 @@ source board/megi/mmc0.sh
 
 # Fail before the expensive foreign-architecture bootstrap if a host
 # tool needed to package the final boot image is missing.
-for tool in mmdebstrap clang ld.lld fdtget depmod tic git python3; do
+for tool in mmdebstrap clang ld.lld fdtget depmod tic git curl patch python3; do
     command -v "$tool" >/dev/null || { echo "Missing host tool: $tool" >&2; exit 1; }
 done
 
@@ -109,6 +109,8 @@ sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/st
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
 sudo install -D -m 755 display/pb626-kaarne-wm "$pkg/usr/libexec/pb626/kaarne-wm"
 sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps/pb626-settings.xpm"
+sudo install -d "$pkg/usr/share/icons/hicolor/scalable/apps"
+sudo install -m 644 display/native/icons/*.svg "$pkg/usr/share/icons/hicolor/scalable/apps/"
 # Debian /bin/sh is dash; the existing X11 session uses wait -n.
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-xsession | sudo tee "$pkg/usr/bin/pb626-xsession" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-xsession"
@@ -117,7 +119,7 @@ sudo install -D -m 644 display/eink-fonts.conf "$pkg/etc/fonts/conf.d/99-pb626-e
 sudo install -D -m 644 display/no-color.sh "$pkg/etc/profile.d/pb626-no-color.sh"
 sudo install -d "$pkg/usr/share/themes/PB626/matchbox" "$pkg/usr/share/applications"
 sudo install -m 644 display/matchbox/PB626/* "$pkg/usr/share/themes/PB626/matchbox/"
-sudo install -m 644 display/matchbox/{pb626-calculator,pb626-editor,pb626-files}.desktop "$pkg/usr/share/applications/"
+sudo install -m 644 display/matchbox/{pb626-calculator,pb626-files}.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/native/*.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/matchbox/htop.desktop "$pkg/usr/share/applications/pb626-monitor.desktop"
 sudo tic -x -o "$pkg/etc/terminfo" display/matchbox/pb626-mono.terminfo
@@ -245,7 +247,34 @@ sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
 sudo rm "$root/tmp/kaarne.deb"
+
+# Upstream Debian/X11 armhf package. Its Debian dependencies are in the base.
+koreader_version=2026.07.1
+koreader_deb="koreader_${koreader_version}-1_armhf.deb"
+curl --fail --location --retry 3 --output "$work/$koreader_deb" \
+    "https://github.com/koreader/koreader/releases/download/v$koreader_version/$koreader_deb"
+(cd "$work" && printf '%s  %s\n' 4e9326f6c99c0df7fb0380645a0b96b8ec030095d021393f1c6983803211b6bc "$koreader_deb" | sha256sum --check)
+sudo install -m 644 "$work/$koreader_deb" "$root/tmp/$koreader_deb"
+in_root dpkg -i "/tmp/$koreader_deb"
+sudo rm "$root/tmp/$koreader_deb"
+# Preserve the original package files through local dpkg diversions.
+koreader_dir=/usr/lib/koreader
+koreader_files=(
+    ffi/SDL3.lua frontend/ui/widget/menu.lua
+    plugins/coverbrowser.koplugin/{listmenu,mosaicmenu}.lua
+)
+for file in "${koreader_files[@]}"; do
+    install -D -m 644 "$root$koreader_dir/$file" "$work/koreader/$file"
+done
+for fix in display/koreader-{sdl3-x11-timeout,touch-menu}.patch; do
+    patch --batch --fuzz=0 --directory "$work/koreader" --strip=1 < "$fix"
+done
+for file in "${koreader_files[@]}"; do
+    in_root dpkg-divert --local --rename --add "$koreader_dir/$file"
+    sudo install -m 644 "$work/koreader/$file" "$root$koreader_dir/$file"
+done
 # Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
+sudo install -D -m 644 display/matchbox/pb626-editor.desktop "$root/usr/local/share/applications/nedit.desktop"
 sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"
 sudo install -D -m 755 display/pb626-kaarne-session-event "$root/etc/pb626/session-event"
 sudo install -D -m 755 display/pb626-connectivity "$root/etc/pb626/connectivity"
@@ -332,7 +361,7 @@ test "$(sudo stat -c '%a:%u:%g' "$root/usr/bin/doas")" = 4755:0:0
 # metadata rather than accidentally resolving host paths.
 in_root /bin/bash -euo pipefail -c '
   test "$(dpkg --print-architecture)" = armhf
-  for package in pb626-runtime pb626-settings pb626-x11-clients kaarne; do
+  for package in pb626-runtime pb626-settings pb626-x11-clients kaarne koreader hicolor-icon-theme ncdu less file zip unzip; do
     dpkg -s "$package" | grep -qx "Status: install ok installed"
     test -z "$(dpkg --verify "$package")"
   done
@@ -403,7 +432,15 @@ in_root /bin/bash -euo pipefail -c '
   done
   rm /tmp/pb626-ldd
   test -x /usr/lib/xorg/Xorg || test -x /usr/bin/Xorg
-  for exe in iwctl systemctl systemd-run wish mupdf xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
+  for exe in iwctl systemctl systemd-run wish mupdf koreader ncdu xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
+  test -s /usr/share/icons/hicolor/index.theme
+  for id in rocks.koreader.KOReader nedit pb626-calculator pb626-disk-usage pb626-monitor debian-xterm mc; do
+    if [ "$(KAARNE_DEBUG_ICONS=1 runuser -u reader -- /usr/libexec/kaarne/desktop icons "$id.desktop" | od -An -tu1 -N1)" -ne 1 ]; then
+      echo "Application icon failed to load: $id" >&2
+      exit 1
+    fi
+  done
+  test "$(tput -T pb626-mono colors || :)" = -1
   for unexpected in apk gcc matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
