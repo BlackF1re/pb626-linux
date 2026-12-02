@@ -332,7 +332,6 @@ sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config"
 sudo install -d -m 700 -o 1000 -g 1000 "$root/home/reader/.config/kaarne"
 sudo install -m 600 -o 1000 -g 1000 display/reader-desktop.conf "$root/home/reader/.config/kaarne/desktop.conf"
 sudo install -m 600 -o 1000 -g 1000 display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"
-sudo install -m 600 -o 1000 -g 1000 display/reader-power-button.conf "$root/home/reader/.config/kaarne/power-button.conf"
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config/"gtk-{3,4}.0
 sudo install -m 644 -o 1000 -g 1000 display/gtk.css "$root/home/reader/.config/gtk-3.0/gtk.css"
 sudo install -m 644 -o 1000 -g 1000 display/gtk4.css "$root/home/reader/.config/gtk-4.0/gtk.css"
