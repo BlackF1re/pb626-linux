@@ -1,16 +1,16 @@
-version	1
-page	pb626.usb	0	usb	USB	USB	Switching mode disconnects existing USB data sessions. Continue?	Смена режима прервёт текущие USB-соединения. Продолжить?
+version	2
+page	pb626.usb	0	usb	root	drive-removable-media	USB	USB	Switching mode disconnects existing USB data sessions. Continue?	Смена режима прервёт текущие USB-соединения. Продолжить?
 field	mode	choice	Connection mode	Режим подключения
 option	Charge	Charging only	Только зарядка
 option	Console	Serial console (CDC ACM)	Последовательная консоль
 option	MTP	File transfer (MTP)	Передача файлов (MTP)
 option	Tethering	USB tethering (requires Wi-Fi)	USB-модем (нужен Wi-Fi)
 end
-page	pb626.battery	0	battery	Battery protection	Защита аккумулятора		
+page	pb626.battery	0	battery	power	battery	Battery protection	Защита аккумулятора		
 field	warning	number	Low-battery warning (%)	Предупреждение о разряде (%)	5	30	1
 field	critical	number	Safe shutdown (%)	Безопасное выключение (%)	2	10	1
 end
-page	pb626.eink	0	-	E Ink rendering	Отрисовка E Ink	Saved settings take effect after restarting the desktop. Apply?	Настройки вступят в силу после перезапуска рабочего стола. Применить?
+page	pb626.eink	0	-	display	video-display	E Ink rendering	Отрисовка E Ink	Saved settings take effect after restarting the desktop. Apply?	Настройки вступят в силу после перезапуска рабочего стола. Применить?
 field	gray	choice	Grayscale profile	Профиль градаций серого
 option	balanced	Balanced	Сбалансированный
 option	ui	Interface	Интерфейс
@@ -50,23 +50,23 @@ option	exact	Exact	Точная
 option	preview	Approximate motion preview	Приближённый предпросмотр
 option	mixed	Simultaneous mixed waveforms	Одновременные смешанные формы
 end
-page	pb626.led	0	-	Power indicator	Индикатор питания		
+page	pb626.led	0	-	power	display-brightness	Power indicator	Индикатор питания		
 field	mode	choice	LED mode	Режим светодиода
 option	heartbeat	Heartbeat	Пульсация
 option	on	On	Включён
 option	off	Off	Выключен
 end
-page	pb626.touch	2	-	Touchscreen capabilities	Возможности тачскрина		
+page	pb626.touch	2	-	input	input-keyboard	Touchscreen capabilities	Возможности тачскрина		
 field	contacts	status	Maximum direct-touch contacts reported by X11	Максимум прямых касаний по данным X11
 field	power	status	Touchscreen power (0 = off, 1 = on)	Питание тачскрина (0 — выкл., 1 — вкл.)
 end
-page	pb626.ssh	3	-	SSH access	Доступ по SSH	Change SSH service availability?	Изменить доступность службы SSH?
+page	pb626.ssh	3	-	root	network-wireless	SSH access	Доступ по SSH	Change SSH service availability?	Изменить доступность службы SSH?
 field	enabled	switch	Allow SSH connections	Разрешить подключения по SSH
 end
-page	pb626.restart	3	-	Restart desktop	Перезапуск рабочего стола	Close all graphical applications and restart the desktop?	Закрыть все графические приложения и перезапустить рабочий стол?
+page	pb626.restart	3	-	root	view-refresh	Restart desktop	Перезапуск рабочего стола	Close all graphical applications and restart the desktop?	Закрыть все графические приложения и перезапустить рабочий стол?
 field	restart	action	Restart desktop	Перезапустить рабочий стол
 end
-page	pb626.diagnostics	3	-	Device diagnostics	Диагностика устройства		
+page	pb626.diagnostics	3	-	root	utilities-system-monitor	Device diagnostics	Диагностика устройства		
 field	kernel	status	Kernel	Ядро
 field	battery	status	Battery capacity (%)	Заряд аккумулятора (%)
 field	battery_state	status	Battery status	Состояние аккумулятора
@@ -78,7 +78,7 @@ field	disk	status	Free root filesystem (KiB)	Свободно в корнево�
 field	failed	status	Failed system units	Сбойные системные службы
 field	usb	status	USB mode	Режим USB
 end
-page	pb626.applications	3	applications	Applications	Приложения	Remove the selected application package only? Dependencies are not removed; dpkg may refuse removal.	Удалить только выбранный пакет приложения? Зависимости не удаляются; dpkg может отклонить операцию.
+page	pb626.applications	3	applications	root	view-app-grid	Applications	Приложения	Remove the selected application package only? Dependencies are not removed; dpkg may refuse removal.	Удалить только выбранный пакет приложения? Зависимости не удаляются; dpkg может отклонить операцию.
 field	package	choices	Application package / version / installed size	Пакет приложения / версия / размер
 field	total	status	Total installed application package size	Общий размер пакетов приложений
 field	permission	status	Package administration	Управление пакетами
