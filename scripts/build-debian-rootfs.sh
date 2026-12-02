@@ -209,9 +209,11 @@ ADDON
     (cd "$dir" && sudo find usr -type f -print0 | LC_ALL=C sort -z | sudo xargs -0 -r md5sum) | sudo tee "$dir/DEBIAN/md5sums" >/dev/null
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
-sudo install -D -m 755 display/pb626-applications-settings "$settings_pkg/usr/bin/pb626-applications-settings"
-sudo install -D -m 755 display/pb626-package-control "$settings_pkg/usr/libexec/pb626/package-control"
-build_addon "$settings_pkg" pb626-settings "xterm, python3-tk, python3-apt" "PocketBook settings provider and package administration"
+sudo install -m 644 display/pb626-package-control.c "$build/tmp/pb626-package-control.c"
+in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-package-control.c $(pkg-config --cflags --libs glib-2.0) -o /tmp/pb626-package-control'
+in_build /tmp/pb626-package-control --self-test
+sudo install -D -m 755 "$build/tmp/pb626-package-control" "$settings_pkg/usr/libexec/pb626/package-control"
+build_addon "$settings_pkg" pb626-settings "libglib2.0-0t64, dpkg" "PocketBook settings provider and package administration"
 build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$root/tmp/$package.deb"
@@ -452,7 +454,7 @@ in_root /bin/bash -euo pipefail -c '
     fi
   done
   test "$(tput -T pb626-mono colors || :)" = -1
-  for unexpected in apk gcc matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle pb626-device-settings pb626-display-settings pb626-usb-settings pb626-battery-settings; do
+  for unexpected in apk gcc matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle pb626-device-settings pb626-display-settings pb626-usb-settings pb626-battery-settings pb626-applications-settings kaarne-system-settings kaarne-wifi-settings kaarne-poweroff-picker; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
       exit 1
@@ -482,7 +484,7 @@ test "$(ctl is-enabled tmp.mount || :)" = masked
 test ! -e "$root/usr/bin/qemu-arm-static"
 in_root sh -n /usr/libexec/pb626/settings-provider
 in_root test -r /usr/share/pb626/kaarne-settings.tsv
-in_root sh -c 'kaarne --features | grep -Fxq native-settings-provider-v1'
+in_root sh -c 'kaarne --features | grep -Fxq native-builtin-settings-v1'
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
 mkdir -p "$out"

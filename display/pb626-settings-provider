@@ -131,5 +131,13 @@ case "$verb:$page" in
         value failed "$(systemctl --no-legend --plain --failed list-units | awk 'NF{n++} END{print n+0}')"
         value usb "$("$ctl" usb-mode-status)"
         ;;
+    settings-read:pb626.applications)
+        [ "$#" -eq 0 ] || exit 2
+        exec /usr/libexec/pb626/package-control inventory
+        ;;
+    settings-write:pb626.applications)
+        [ "$#" -eq 2 ] && [ "$1" = package ] && [ "$2" != none ] || exit 2
+        exec /usr/bin/doas -n /usr/libexec/pb626/package-control remove "$2"
+        ;;
     *) exit 2;;
 esac

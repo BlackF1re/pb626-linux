@@ -78,3 +78,8 @@ field	disk	status	Free root filesystem (KiB)	Свободно в корнево�
 field	failed	status	Failed system units	Сбойные системные службы
 field	usb	status	USB mode	Режим USB
 end
+page	pb626.applications	3	applications	Applications	Приложения	Remove the selected application package only? Dependencies are not removed; dpkg may refuse removal.	Удалить только выбранный пакет приложения? Зависимости не удаляются; dpkg может отклонить операцию.
+field	package	choices	Application package / version / installed size	Пакет приложения / версия / размер
+field	total	status	Total installed application package size	Общий размер пакетов приложений
+field	permission	status	Package administration	Управление пакетами
+end

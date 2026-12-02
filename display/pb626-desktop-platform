@@ -22,7 +22,6 @@ case "${1:-}" in
         if [ -r /usr/share/pb626/kaarne-settings.tsv ] && [ -x /usr/libexec/pb626/settings-provider ]; then
             printf 'settings-manifest\t/usr/share/pb626/kaarne-settings.tsv\n'
         fi
-        extension applications-settings /usr/bin/pb626-applications-settings
         touch_control=
         for attr in /sys/bus/i2c/drivers/ektf2227/*/touch_enabled; do
             [ -r "$attr" ] || continue
