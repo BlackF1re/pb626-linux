@@ -63,7 +63,7 @@ proc readfile {path} {
     return $value
 }
 proc query {args} {
-    if {[catch {exec /usr/bin/timeout -k 2s 15s /usr/bin/doas /usr/sbin/pb626-device-ctl {*}$args 2>@1} result]} {
+    if {[catch {exec /usr/bin/timeout -k 2s 15s /usr/libexec/pb626/desktop-platform {*}$args 2>@1} result]} {
         tk_messageBox -icon error -title "Operation failed" -message $result
         return -code error $result
     }

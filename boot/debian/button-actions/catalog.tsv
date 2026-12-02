@@ -4,6 +4,47 @@ button	2	Home	Домой
 button	3	Menu	Меню
 button	4	Power	Питание
 action	sys-touch-power	Toggle touchscreen power	Питание тачскрина
-action	sys-reboot	Restart system	Перезагрузить систему
-action	sys-wifi-on	Turn Wi-Fi on	Включить Wi-Fi
-action	sys-wifi-off	Turn Wi-Fi off	Выключить Wi-Fi
+action	sys-reboot	Restart system	Перезагрузить систему	confirm
+action	sys-wifi-on	Turn Wi-Fi on	Включить Wi-Fi	settings
+action	sys-wifi-off	Turn Wi-Fi off	Выключить Wi-Fi	confirm
+action	sys-light-on	Turn frontlight on	Включить подсветку	settings
+action	sys-light-off	Turn frontlight off	Выключить подсветку	settings
+action	sys-light-toggle	Toggle frontlight	Переключить подсветку	settings
+action	sys-poweroff	Power off	Выключить книгу	confirm
+operation	suspend	0	1
+operation	suspend-idle	0	1
+operation	set-time	1	1
+operation	poweroff-idle	0	0
+operation	frontlight	1	1
+operation	light-level	1	1
+operation	light-on	0	0
+operation	light-off	0	0
+operation	light-dim	1	1
+operation	light-undim	0	0
+operation	touch-toggle	0	0
+operation	wifi-on	0	0
+operation	wifi-off	0	0
+operation	reboot	0	0
+operation	poweroff	0	0
+operation	governor	1	1
+operation	ntp	1	1
+operation	timezone	1	1
+operation	hostname	1	1
+operation	locale	1	1
+operation	battery-status	0	0
+operation	battery-settings	2	2
+operation	usb-mode-status	0	0
+operation	usb-mode	1	1
+operation	usb-tether-on	0	0
+operation	usb-tether-off	0	0
+operation	usb-mtp-on	0	0
+operation	usb-mtp-off	0	0
+operation	storage-list	0	0
+operation	storage-mount	1	1
+operation	storage-unmount	1	1
+operation	desktop-status	0	0
+operation	desktop-display	7	7
+operation	restart-desktop	0	0
+operation	led	1	1
+operation	led-status	0	0
+operation	ssh-access	1	1

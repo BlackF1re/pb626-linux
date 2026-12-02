@@ -1,36 +1,40 @@
 #!/bin/sh
 set -eu
-case "$1" in
+
+extension() {
+    [ ! -x "$2" ] || printf '%s\t%s\n' "$1" "$2"
+}
+
+case "${1:-}" in
+    discover)
+        [ "$#" -eq 1 ] || exit 2
+        catalog=/usr/libexec/pb626/button-actions/catalog.tsv
+        [ -r "$catalog" ] && [ -x /usr/libexec/pb626/button-actions/control ] || exit 1
+        printf 'version\t1\n'
+        printf 'buttons\t%s\n' "$catalog"
+        printf 'operations\t%s\n' "$(awk -F '	' '$1 == "operation" { printf "%s%s", sep, $2; sep=" " }' "$catalog")"
+        if awk -F '	' '$1 == "action" && ($5 == "settings" || $5 == "confirm") { found=1 } END { exit !found }' "$catalog"; then
+            printf 'settings-actions\t1\n'
+        fi
+        printf 'physical-buttons\t1\npower-key\t1\nsleep-modes\t1\n'
+        extension tether /usr/libexec/pb626/tether-provider
+        extension storage /usr/libexec/pb626/storage-provider
+        extension device-settings /usr/bin/pb626-device-settings
+        extension usb-settings /usr/bin/pb626-usb-settings
+        extension battery-settings /usr/bin/pb626-battery-settings
+        extension applications-settings /usr/bin/pb626-applications-settings
+        touch_control=
+        for attr in /sys/bus/i2c/drivers/ektf2227/*/touch_enabled; do
+            [ -r "$attr" ] || continue
+            if [ -n "$touch_control" ]; then touch_control=; break; fi
+            touch_control=$attr
+        done
+        if [ -n "$touch_control" ]; then printf 'touch-state\t%s\n' "$touch_control"; fi
+        ;;
     button-action)
-        [ "$#" -eq 2 ] || exit 2
-        exec /usr/bin/doas -n /usr/libexec/pb626/button-actions/control "$2" ;;
-    suspend|suspend-idle)
-        case "$#" in
-            1) exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$1" ;;
-            2) case "$2" in s2idle|deep) ;; *) exit 2 ;; esac
-               if [ "$1" = suspend ]; then op=sleep-now; else op=sleep-idle; fi
-               exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$op" "$2" 0 ;;
-            *) exit 2 ;;
-        esac ;;
-    touch-toggle)
-        [ "$#" -eq 1 ] || exit 2
-        exec /usr/bin/doas /usr/sbin/pb626-device-ctl touch-toggle ;;
-    battery-status)
-        [ "$#" -eq 1 ] || exit 2
-        exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$@" ;;
-    battery-settings)
-        [ "$#" -eq 3 ] || exit 2
-        exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$@" ;;
-    governor|ntp|timezone|hostname|locale)
-        [ "$#" -eq 2 ] || exit 2
-        exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$@" ;;
-    set-time)
-        [ "$#" -eq 2 ] || exit 2
-        case "$2" in ????-??-??\ ??:??:??) ;; *) exit 2 ;; esac
-        exec /usr/bin/doas /usr/sbin/pb626-device-ctl manual-time "${2% *}" "${2#* }" ;;
-    poweroff-idle)
-        [ "$#" -eq 1 ] || exit 2
-        exec /usr/bin/doas /usr/sbin/pb626-device-ctl idle-poweroff ;;
-    frontlight|light-level|light-on|light-off|light-dim|light-undim|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-device-ctl "$@" ;;
-    *) exit 2 ;;
+        exec /usr/bin/doas -n /usr/libexec/pb626/button-actions/control "$@" ;;
+    '')
+        exit 2 ;;
+    *)
+        exec /usr/bin/doas -n /usr/libexec/pb626/button-actions/control operation "$@" ;;
 esac

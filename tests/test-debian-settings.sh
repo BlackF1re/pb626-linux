@@ -97,8 +97,28 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
     boot/debian/pb626-device-ctl >"$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
-sed "s|/usr/bin/doas /usr/sbin/pb626-device-ctl|sh $tmp/admin|g" display/pb626-desktop-platform >"$tmp/platform"
+sed -e "s|^actions=.*|actions=$tmp/actions|" \
+    -e 's|$(id -u)|0|' -e '/^export PATH=/d' \
+    -e "s|/usr/sbin/pb626-device-ctl|sh $tmp/admin|" \
+    boot/debian/button-actions/control >"$tmp/control"
+mkdir "$tmp/actions"
+chmod +x "$tmp/control"
+cp boot/debian/button-actions/catalog.tsv "$tmp/actions/"
+sed -e "s|/usr/bin/doas -n /usr/libexec/pb626/button-actions/control|sh $tmp/control|g" \
+    -e "s|/usr/libexec/pb626/button-actions/catalog.tsv|$tmp/actions/catalog.tsv|g" \
+    -e "s|/usr/libexec/pb626/button-actions/control|$tmp/control|g" \
+    display/pb626-desktop-platform >"$tmp/platform"
 platform() { sh "$tmp/platform" "$@"; }
+platform discover >"$tmp/capabilities"
+grep -Eq '^operations[[:space:]].*locale' "$tmp/capabilities"
+if grep -q 'final-frame' "$tmp/capabilities"; then exit 1; fi
+for invocation in 'final-frame' 'locale' 'button-action sys-../control' 'button-action sys-unknown'; do
+    if platform $invocation; then exit 1; fi
+done
+printf '#!/bin/sh\nprintf "%%s\\n" dispatched\n' >"$tmp/actions/sys-reboot"
+chmod +x "$tmp/actions/sys-reboot"
+test "$(platform button-action sys-reboot)" = dispatched
+if platform button-action sys-reboot unexpected; then exit 1; fi
 platform locale ru_RU.UTF-8
 test "$(cat "$tmp/locale.conf")" = 'LANG=ru_RU.UTF-8'
 if platform locale 'LANGUAGE=ru'; then exit 1; fi

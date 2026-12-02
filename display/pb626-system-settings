@@ -11,7 +11,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
-CTL=("/usr/bin/doas","-n","/usr/sbin/pb626-device-ctl")
+CTL=("/usr/libexec/pb626/desktop-platform",)
 THEME=Path("/usr/libexec/kaarne/tk-theme.py")
 RU=os.environ.get("LANG","").lower().startswith("ru") or os.environ.get("LANGUAGE","").startswith("ru")
 def tr(en,ru):return ru if RU else en

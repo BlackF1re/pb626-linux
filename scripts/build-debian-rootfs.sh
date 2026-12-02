@@ -433,7 +433,10 @@ in_root /bin/bash -euo pipefail -c '
   bash -n /usr/bin/pb626-xsession
   sh -n /usr/sbin/pb626-device-ctl
   sh -n /usr/libexec/pb626/button-actions/control
-  if /usr/libexec/pb626/button-actions/control sys-unknown || /usr/libexec/pb626/button-actions/control sys-../control; then
+  /usr/libexec/pb626/desktop-platform discover | grep -E "^operations[[:space:]].*locale"
+  if /usr/libexec/pb626/button-actions/control button-action sys-unknown ||
+     /usr/libexec/pb626/button-actions/control button-action sys-../control ||
+     /usr/libexec/pb626/button-actions/control operation final-frame; then
     exit 1
   fi
   sh -n /usr/sbin/pb626-diagnostics

@@ -2,15 +2,15 @@
 rename exec real_exec
 proc exec {args} {
     if {[lindex $args 0] eq "/usr/bin/timeout"} {set args [lrange $args 4 end]}
-    if {[lindex $args 0] eq "/usr/bin/doas"} {
-        switch [lindex $args 2] {
+    if {[lindex $args 0] eq "/usr/libexec/pb626/desktop-platform"} {
+        switch [lindex $args 1] {
             desktop-status {return "PB626_BUTTONS=pages\nPB626_EPD_GRAY_PROFILE=photo\nPB626_EPD_TONE=cie-lstar\nPB626_EPD_GAMMA=1.2\nPB626_UI_DPI=144\nPB626_PANEL_SIZE=56\nPB626_TITLEBAR_SIZE=48\nPB626_TASKBAR=1\nPB626_TASKBAR_SIZE=56"}
             desktop-display {
-                set ::lastSave [lrange $args 2 end-1]
+                set ::lastSave [lrange $args 1 end-1]
                 return ""
             }
             power-gestures - idle-policy - idle-network - light-level {
-                set ::lastSave [lrange $args 2 end-1]
+                set ::lastSave [lrange $args 1 end-1]
                 return ""
             }
             led-status {return "on"}

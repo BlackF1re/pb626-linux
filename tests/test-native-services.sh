@@ -69,7 +69,7 @@ grep -Fq 'session=/etc/pb626/session' display/pb626-xsession
 grep -Fq 'setxkbmap -model' display/pb626-xsession
 grep -Fq 'keyboard-configuration at-spi2-core' scripts/build-debian-base.sh
 grep -Fq 'test -x /usr/bin/kaarne-keyboard' scripts/build-debian-rootfs.sh
-grep -Fq 'KAARNE_PHYSICAL_BUTTONS=1' display/pb626-kaarne-session
+grep -Fq 'physical-buttons\t1' display/pb626-desktop-platform
 if grep -Eq 'KAARNE_|kaarne|matchbox' display/pb626-xsession display/pb626-session-event; then exit 1; fi
 grep -Fq 'display/pb626-kaarne-session "$root/etc/pb626/session"' scripts/build-debian-rootfs.sh
 grep -Fq 'display/pb626-kaarne-session-event "$root/etc/pb626/session-event"' scripts/build-debian-rootfs.sh
@@ -163,7 +163,7 @@ grep -Fq 'static DEVICE_ATTR_RW(touch_enabled);' patches/ektf2227-pocketbook-tou
 grep -Fq 'if (ts->wanted)' patches/ektf2227-pocketbook-touch.patch
 grep -Fq 'regulator_disable(ts->vcc)' patches/ektf2227-pocketbook-touch.patch
 grep -Fq '/sys/bus/i2c/drivers/ektf2227/*/touch_enabled' boot/debian/pb626-device-ctl
-grep -Fq 'KAARNE_TOUCH_POWER_STATE=' display/pb626-kaarne-session
+grep -Fq "printf 'touch-state" display/pb626-desktop-platform
 for script in boot/debian/pb626-device-ctl display/pb626-desktop-platform display/pb626-kaarne-session; do sh -n "$script"; done
 
 # Exercise the actual privileged dispatcher on a private mock sysfs.

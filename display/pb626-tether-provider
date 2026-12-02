@@ -16,10 +16,10 @@ case "$1" in
     on)
         # MTP and USB sharing are mutually exclusive. Never silently
         # interrupt an active file-transfer session.
-        /usr/bin/doas /usr/sbin/pb626-device-ctl usb-tether-on
+        /usr/libexec/pb626/desktop-platform usb-tether-on
         echo pending ;;
     off)
-        /usr/bin/doas /usr/sbin/pb626-device-ctl usb-tether-off
+        /usr/libexec/pb626/desktop-platform usb-tether-off
         echo pending ;;
     *) exit 2 ;;
 esac
