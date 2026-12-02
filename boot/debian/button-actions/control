@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ "$#" -eq 1 ] || exit 2
+[ "$(id -u)" -eq 0 ] || exit 2
+case "$1" in sys-?*) ;; *) exit 2 ;; esac
+case "$1" in *[!a-z0-9-]*) exit 2 ;; esac
+[ "${#1}" -lt 24 ] || exit 2
+actions=/usr/libexec/pb626/button-actions
+awk -F '\t' -v id="$1" '$1 == "action" && $2 == id { found=1 } END { exit !found }' "$actions/catalog.tsv" || exit 2
+exec "$actions/$1"

@@ -184,7 +184,7 @@ static void button_message(Display *d, Window root, Atom type, int key, int edge
 		.message_type = type, .format = 32, .data.l = {key, edge} } };
 	XSendEvent(d, root, False, StructureNotifyMask, &e);
 }
-static void handle_buttons(Display *d, Window root, Atom type, int fd, int *dropped)
+static void handle_buttons(Display *d, Window root, Atom type, int fd, int *dropped, int power)
 {
 	struct input_event e;
 	while (read(fd, &e, sizeof(e)) == (ssize_t)sizeof(e)) {
@@ -194,7 +194,7 @@ static void handle_buttons(Display *d, Window root, Atom type, int fd, int *drop
 		} else if (*dropped) {
 			if (e.type == EV_SYN && e.code == SYN_REPORT) *dropped = 0;
 		} else if (!capture_paused && e.type == EV_KEY && e.value >= 0 && e.value <= 2) {
-			int key = binding_index(e.code);
+			int key = power ? (e.code == KEY_POWER ? 4 : -1) : binding_index(e.code);
 			if (key >= 0) button_message(d, root, type, key, e.value);
 		}
 	}
@@ -1570,6 +1570,7 @@ int main(int argc, char **argv)
 		}
 	}
 	struct power_input power_pressed = {0};
+	int power_edges = getenv("PB626_POWER_BUTTON_EDGES") != NULL;
 	int lock_pending = 0;
 	enum sleep_phase system_sleep = SLEEP_AWAKE;
 	int sleep_fd = -1, geometry_changed = 0;
@@ -1707,16 +1708,18 @@ int main(int argc, char **argv)
 				}
 			}
 		}
-		if (power_index && sources[power_index].fd >= 0) {
+		if (power_edges && power_index && sources[power_index].fd >= 0 && !system_sleep && has_frame) {
+			handle_buttons(display, root, buttons, sources[power_index].fd, &power_pressed.dropped, 1);
+		} else if (power_index && sources[power_index].fd >= 0) {
 			int presses = power_press(sources[power_index].fd, &power_pressed);
-			if (!system_sleep && has_frame && presses > 0 && presses <= 2) {
+			if (!power_edges && !system_sleep && has_frame && presses > 0 && presses <= 2) {
 				/* Validated physical taps only: the DE decides the action. */
 				(void)power_action_args("session-event", "power-tap", presses == 1 ? "1" : "2");
 			}
 		}
 		for (nfds_t i = 1; i < source_count; i++)
 			if (i != power_index && i != sleep_index && sources[i].fd >= 0)
-				handle_buttons(display, root, buttons, sources[i].fd, &button_dropped[i]);
+				handle_buttons(display, root, buttons, sources[i].fd, &button_dropped[i], 0);
 		if (!capture_paused && geometry_changed) {
 			enum pb_rotation old = capture_rotation;
 			int old_x = offset, old_y = capture_y_offset;

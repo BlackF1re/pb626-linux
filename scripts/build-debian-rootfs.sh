@@ -79,6 +79,9 @@ sudo install -m 755 "$built/wm-install/usr/bin/matchbox-window-manager" "$pkg/us
 # normal Matchbox packages, data and libraries.
 sudo cp -a boot/debian/rootfs/usr/. "$pkg/usr/"
 sudo install -D -m 755 boot/debian/pb626-device-ctl "$pkg/usr/sbin/pb626-device-ctl"
+sudo install -D -m 644 boot/debian/button-actions/catalog.tsv "$pkg/usr/libexec/pb626/button-actions/catalog.tsv"
+sudo install -m 755 boot/debian/button-actions/control "$pkg/usr/libexec/pb626/button-actions/control"
+sudo install -m 755 boot/debian/button-actions/sys-* "$pkg/usr/libexec/pb626/button-actions/"
 sudo install -D -m 755 boot/debian/pb626-user-session "$pkg/usr/libexec/pb626-user-session"
 sudo install -D -m 755 boot/pb626-native-desktop "$pkg/usr/sbin/pb626-native-desktop"
 sudo install -D -m 755 boot/native/pb626-usb "$pkg/usr/libexec/pb626-usb"
@@ -429,6 +432,10 @@ in_root /bin/bash -euo pipefail -c '
   test "$(readlink /etc/systemd/system/umtp-responder.service)" = /dev/null
   bash -n /usr/bin/pb626-xsession
   sh -n /usr/sbin/pb626-device-ctl
+  sh -n /usr/libexec/pb626/button-actions/control
+  if /usr/libexec/pb626/button-actions/control sys-unknown || /usr/libexec/pb626/button-actions/control sys-../control; then
+    exit 1
+  fi
   sh -n /usr/sbin/pb626-diagnostics
   /usr/sbin/pb626-diag-clock resolution
   for exe in /usr/bin/pb626-epd /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
