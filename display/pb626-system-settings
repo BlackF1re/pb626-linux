@@ -1,0 +1,131 @@
+#!/usr/bin/python3
+"""On-demand distribution-owned USB and battery policy UI."""
+import json
+import os
+from pathlib import Path
+import queue
+import runpy
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+CTL=("/usr/bin/doas","-n","/usr/sbin/pb626-device-ctl")
+THEME=Path("/usr/libexec/kaarne/tk-theme.py")
+RU=os.environ.get("LANG","").lower().startswith("ru") or os.environ.get("LANGUAGE","").startswith("ru")
+def tr(en,ru):return ru if RU else en
+def run(*args,timeout=65):
+    return subprocess.run(args,check=True,text=True,capture_output=True,timeout=timeout,env=dict(os.environ,LC_ALL="C")).stdout.strip()
+def route_wifi():
+    try:
+        route=json.loads(run("ip","-j","-4","route","get","1.1.1.1",timeout=3))
+        dev=route[0].get("dev","")
+        return bool(dev and (Path("/sys/class/net",dev,"phy80211").exists() or Path("/sys/class/net",dev,"wireless").exists()))
+    except (OSError,ValueError,IndexError,subprocess.SubprocessError):return False
+def main(mode):
+    root=tk.Tk(className="PB626SystemSettings")
+    title={"usb":"USB","battery":tr("Battery protection","Защита аккумулятора")}[mode]
+    root.title(title)
+    root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
+    theme=runpy.run_path(str(THEME)) if THEME.is_file() else None
+    if theme and not all(key in theme for key in ("apply","header","Choice","confirm","PagedForm")):theme=None
+    if theme:colors=theme["apply"](root)
+    else:
+        colors={"paper":"white","ink":"black","title":("DejaVu Sans",-32,"bold"),"body":("DejaVu Sans",-24),"secondary":("DejaVu Sans",-20)}
+        root.configure(bg=colors["paper"]);style=ttk.Style(root);style.theme_use("clam")
+        style.configure(".",font=colors["body"]);style.configure("TButton",padding=16)
+    status=tk.StringVar();busy=False;results=queue.Queue();buttons=[]
+    def close():
+        if busy:status.set(tr("Operation in progress","Выполняется операция"))
+        else:root.destroy()
+    root.protocol("WM_DELETE_WINDOW",close);root.bind("<Escape>",lambda e:close())
+    heading=tk.StringVar(value=title)
+    if theme:theme["header"](root,heading,close)
+    else:ttk.Button(root,text="‹  "+title,command=close).pack(fill="x",padx=24,pady=8)
+    footer=ttk.Label(root,textvariable=status,wraplength=560,anchor="w",font=colors["secondary"])
+    footer.pack(side="bottom",fill="x",padx=24,pady=8)
+    host=ttk.Frame(root);host.pack(fill="both",expand=True,padx=24)
+    form=theme["PagedForm"](host) if theme else None
+    if form:form.pack(fill="both",expand=True);p=form.content
+    else:p=host
+    def label(text):
+        w=ttk.Label(p,text=text,wraplength=540);w._kaarne_wrap=True;w.pack(fill="x",pady=8);return w
+    def button(text,command,primary=False):
+        b=ttk.Button(p,text=text,command=command,style="Primary.TButton" if theme and primary else "TButton")
+        b.pack(fill="x",pady=4);buttons.append(b);return b
+    def work(fn,done):
+        nonlocal busy
+        if busy:return
+        busy=True;status.set(tr("Working…","Выполняется…"))
+        enabled=[b for b in buttons if not b.instate(["disabled"])]
+        for b in enabled:b.state(["disabled"])
+        def worker():
+            try:results.put((fn(),None))
+            except Exception as e:results.put((None,e))
+        threading.Thread(target=worker,daemon=True).start()
+        def collect():
+            nonlocal busy
+            try:value,error=results.get_nowait()
+            except queue.Empty:root.after(80,collect);return
+            busy=False
+            for b in enabled:
+                if b.winfo_exists():b.state(["!disabled"])
+            if error:status.set((getattr(error,"stderr",None) or str(error))[:240])
+            else:status.set("");done(value)
+        root.after(80,collect)
+    def confirm(prompt):
+        if theme:return theme["confirm"](root,tr("Confirm","Подтверждение"),prompt)
+        from tkinter import messagebox
+        return messagebox.askyesno(title,prompt,parent=root)
+    if mode=="usb":
+        labels={"Charge":tr("Charging only","Только зарядка"),"MTP":"MTP","Console":tr("Serial console","Последовательная консоль"),"Tethering":tr("USB tethering","USB-модем")}
+        descriptions={"Charge":tr("Data interface is disconnected until another mode or reboot.","Передача данных отключена до смены режима или перезагрузки."),
+                      "MTP":tr("Books, Documents, Downloads and mounted memory card.","Книги, документы, загрузки и подключённая карта памяти."),
+                      "Console":tr("USB CDC ACM. Linux host: /dev/ttyACM*; device: /dev/ttyGS0. Login required.","USB CDC ACM. ПК Linux: /dev/ttyACM*; книга: /dev/ttyGS0. Требуется вход в систему."),
+                      "Tethering":tr("IPv4 over USB; gateway 192.168.77.1/24, DHCP. Requires routed Wi-Fi.","IPv4 через USB; шлюз 192.168.77.1/24, DHCP. Требуется Wi-Fi с маршрутом.")}
+        choice=tk.StringVar();actual=[None];detail=tk.StringVar()
+        radios={}
+        def query():return run(*CTL,"usb-mode-status"),route_wifi()
+        def show(data):
+            current,wifi=data;actual[0]=current;choice.set(current)
+            detail.set(descriptions.get(current,""))
+            for key,b in radios.items():b.state(["!disabled" if key!="Tethering" or wifi or current=="Tethering" else "disabled"])
+        def refresh():work(query,show)
+        def select():
+            requested=choice.get();choice.set(actual[0] or "")
+            if requested==actual[0]:detail.set(descriptions[requested]);return
+            if not confirm(tr("Switching mode disconnects current USB data sessions. Continue?","Смена режима отключит текущие USB-соединения. Продолжить?")):return
+            def change():
+                try:run(*CTL,"usb-mode",requested,timeout=100)
+                except (OSError,subprocess.SubprocessError) as e:return query(),str(e)[:180]
+                return query(),""
+            def completed(result):
+                data,error=result;show(data);status.set(error)
+            work(change,completed)
+        for key,name in labels.items():
+            b=ttk.Radiobutton(p,text=name,value=key,variable=choice,command=select);b.pack(fill="x",pady=4);radios[key]=b;buttons.append(b)
+        w=ttk.Label(p,textvariable=detail,wraplength=540);w._kaarne_wrap=True;w.pack(fill="x",pady=8)
+        button(tr("Refresh","Обновить"),refresh)
+        refresh()
+    else:
+        label(tr("System notification and safe power-off on discharge.","Уведомление и безопасное выключение при разряде."))
+        warning=tk.StringVar();critical=tk.StringVar()
+        Choice=theme["Choice"] if theme else ttk.Combobox
+        label(tr("Warning (%)","Предупреждение (%)"));Choice(p,textvariable=warning,values=tuple(range(5,31)),state="readonly").pack(fill="x",pady=4)
+        label(tr("Shutdown (%)","Выключение (%)"));Choice(p,textvariable=critical,values=tuple(range(2,11)),state="readonly").pack(fill="x",pady=4)
+        def refresh():
+            work(lambda:run(*CTL,"battery-status").split(),lambda v:(warning.set(v[0]),critical.set(v[1])))
+        def save():
+            try:w,c=int(warning.get()),int(critical.get())
+            except ValueError:return
+            if not 5<=w<=30 or not 2<=c<=10 or w<=c:status.set(tr("Warning must exceed shutdown","Предупреждение должно быть выше порога выключения"));return
+            work(lambda:run(*CTL,"battery-settings",str(w),str(c)),lambda _:refresh())
+        button(tr("Apply","Применить"),save,True)
+        label(tr("Protection remains active when Kaarne UI is closed.","Защита действует даже при закрытом Kaarne UI."))
+        refresh()
+    root.mainloop()
+if __name__=="__main__":
+    mode=Path(sys.argv[0]).name.removeprefix("pb626-").removesuffix("-settings")
+    if mode not in ("usb","battery"):sys.exit(2)
+    main(mode)

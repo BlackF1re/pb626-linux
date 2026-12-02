@@ -104,6 +104,9 @@ sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
 sudo install -D -m 755 display/pb626-debian-settings "$pkg/usr/libexec/pb626/settings"
 sudo install -m 755 display/pb626-display-settings "$pkg/usr/bin/pb626-display-settings"
 sudo install -m 755 display/pb626-device-settings "$pkg/usr/bin/pb626-device-settings"
+for section in usb battery; do
+    sudo install -m 755 display/pb626-system-settings "$pkg/usr/bin/pb626-$section-settings"
+done
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
 sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/storage-provider"
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
@@ -134,6 +137,7 @@ move_payload() {
     sudo mv "$pkg/$rel" "$dest/$rel"
 }
 for rel in usr/bin/pb626-display-settings usr/bin/pb626-device-settings \
+    usr/bin/pb626-usb-settings usr/bin/pb626-battery-settings \
     usr/libexec/pb626/settings usr/share/pixmaps/pb626-settings.xpm \
     usr/share/applications/pb626-display-settings.desktop usr/share/applications/pb626-device-settings.desktop; do
     move_payload "$settings_pkg" "$rel"
@@ -210,7 +214,7 @@ ADDON
     (cd "$dir" && sudo find usr -type f -print0 | LC_ALL=C sort -z | sudo xargs -0 -r md5sum) | sudo tee "$dir/DEBIAN/md5sums" >/dev/null
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
-build_addon "$settings_pkg" pb626-settings "tk, xterm" "PocketBook hardware settings applications"
+build_addon "$settings_pkg" pb626-settings "tk, xterm, python3-tk" "PocketBook hardware settings applications"
 build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$root/tmp/$package.deb"
