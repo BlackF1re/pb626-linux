@@ -92,9 +92,19 @@ def main(mode):
             detail.set(descriptions.get(current,""))
             for key,b in radios.items():b.state(["!disabled" if key!="Tethering" or wifi or current=="Tethering" else "disabled"])
         def refresh():work(query,show)
+        def mode_details(mode):
+            if mode=="Charge":return
+            if theme:
+                win,finish,wait=theme["dialog"](root,labels[mode])
+                ttk.Label(win,text=descriptions[mode],wraplength=min(540,root.winfo_screenwidth()-80)).pack(fill="x",padx=24,pady=16)
+                ttk.Button(win,text=tr("Close","Закрыть"),command=lambda:finish(None)).pack(fill="x",padx=24,pady=8)
+                wait()
+            else:
+                from tkinter import messagebox
+                messagebox.showinfo(labels[mode],descriptions[mode],parent=root)
         def select():
             requested=choice.get();choice.set(actual[0] or "")
-            if requested==actual[0]:detail.set(descriptions[requested]);return
+            if requested==actual[0]:mode_details(requested);return
             if not confirm(tr("Switching mode disconnects current USB data sessions. Continue?","Смена режима отключит текущие USB-соединения. Продолжить?")):return
             def change():
                 try:run(*CTL,"usb-mode",requested,timeout=100)
@@ -102,10 +112,10 @@ def main(mode):
                 return query(),""
             def completed(result):
                 data,error=result;show(data);status.set(error)
+                if not error and data[0]==requested:mode_details(requested)
             work(change,completed)
         for key,name in labels.items():
             b=ttk.Radiobutton(p,text=name,value=key,variable=choice,command=select);b.pack(fill="x",pady=4);radios[key]=b;buttons.append(b)
-        w=ttk.Label(p,textvariable=detail,wraplength=540);w._kaarne_wrap=True;w.pack(fill="x",pady=8)
         button(tr("Refresh","Обновить"),refresh)
         refresh()
     else:

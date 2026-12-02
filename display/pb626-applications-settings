@@ -1,7 +1,6 @@
 #!/usr/bin/python3
 """On-demand installed application inventory and removal."""
 import configparser
-import base64
 import grp
 import json
 import os
@@ -20,6 +19,8 @@ def run(*args,timeout=30):
     return subprocess.run(args,check=True,capture_output=True,text=True,timeout=timeout).stdout
 def inventory():
     import apt
+    import runpy
+    policy=runpy.run_path(HELPER)["protected"]
     result=[];cache=apt.Cache();owners={}
     # One dpkg lookup, rather than one subprocess per installed package.
     query=subprocess.run(["dpkg-query","-S","/usr/share/applications/*.desktop"],capture_output=True,text=True,timeout=30)
@@ -37,7 +38,7 @@ def inventory():
                 conf.read(path,encoding="utf-8");entry=conf["Desktop Entry"]
                 if entry.get("Type")!="Application" or entry.get("NoDisplay","false").lower()=="true" or entry.get("Hidden","false").lower()=="true":continue
                 name=entry.get("Name[ru]" if RU else "Name",entry.get("Name",pkg.name))
-                result.append((pkg.fullname,name,pkg.installed.installed_size,Path(path).name));break
+                result.append((pkg.fullname,name,pkg.installed.installed_size,Path(path).name,not policy(pkg)));break
             except (OSError,ValueError,KeyError,configparser.Error):continue
     return result
 def size(n):return f"{n/1048576:.1f} MiB"
@@ -54,26 +55,45 @@ def main():
     busy=False;results=queue.Queue();rows=[];index=0;total_pages=1
     try:authorized=grp.getgrnam("pb626-package-admin").gr_gid in os.getgroups()
     except KeyError:authorized=False
-    images={}
+    images={};icon_queue=queue.Queue();icon_pending=set();icon_loading=False
     def load_icons(ids):
-        if len(images)>64:images.clear()
-        missing=[i for i in ids if i not in images]
+        nonlocal icon_loading
+        if icon_loading:return
+        missing=list(dict.fromkeys(i for i in ids if i not in images and i not in icon_pending))[:32]
         if not missing:return
-        try:
-            out=subprocess.run(["/usr/libexec/kaarne/desktop","icons",*missing],capture_output=True,check=True,timeout=3).stdout
-        except (OSError,subprocess.SubprocessError):return
-        if len(out)!=2305*len(missing):return
-        bg=0 if colors["paper"].lower()=="#000000" else 255
-        for i,name in enumerate(missing):
-            data=out[i*2305:(i+1)*2305]
-            if not data[0]:images[name]=None;continue
-            gray=bytearray()
-            for pixel in data[1:]:
-                a=(pixel>>4)*17;g=(pixel&15)*17
-                if bg==0:g=255-g
-                value=(g*a+bg*(255-a))//255
-                gray.extend((value,value,value))
-            images[name]=tk.PhotoImage(data=base64.b64encode(b"P6\n48 48\n255\n"+gray),format="PPM")
+        icon_pending.update(missing);icon_loading=True
+        bg=0 if colors["paper"].lower() in ("#000000","black") else 255
+        def worker():
+            values={}
+            try:
+                out=subprocess.run(["/usr/libexec/kaarne/desktop","icons",*missing],capture_output=True,check=True,timeout=3).stdout
+                if len(out)!=2305*len(missing):raise ValueError("Invalid icon response")
+                for i,name in enumerate(missing):
+                    data=out[i*2305:(i+1)*2305]
+                    if not data[0]:values[name]=None;continue
+                    gray=bytearray()
+                    for pixel in data[1:]:
+                        a=(pixel>>4)*17;g=(pixel&15)*17
+                        if bg==0:g=255-g
+                        value=(g*a+bg*(255-a))//255
+                        gray.extend((value,value,value))
+                    values[name]=b"P6\n48 48\n255\n"+gray
+            except (OSError,ValueError,subprocess.SubprocessError):pass
+            icon_queue.put((missing,values))
+        threading.Thread(target=worker,daemon=True).start()
+        def collect_icons():
+            nonlocal icon_loading
+            try:requested,values=icon_queue.get_nowait()
+            except queue.Empty:root.after(80,collect_icons);return
+            icon_loading=False;icon_pending.difference_update(requested)
+            for name in requested:
+                data=values.get(name)
+                try:images[name]=tk.PhotoImage(data=data,format="PPM") if data else None
+                except tk.TclError:images[name]=None
+            # Keep only a bounded cache. Missing symbols are cached too.
+            while len(images)>64:images.pop(next(iter(images)))
+            render()
+        root.after(80,collect_icons)
     status=tk.StringVar();total=tk.StringVar();search=tk.StringVar();sort=tk.StringVar()
     sorts=[tr("Name ↑","Имя ↑"),tr("Name ↓","Имя ↓"),tr("Size ↑","Размер ↑"),tr("Size ↓","Размер ↓")]
     sort.set(sorts[0])
@@ -88,6 +108,7 @@ def main():
     ttk.Entry(toolbar,textvariable=search).pack(side="left",fill="x",expand=True)
     choice=(theme.get("Choice") or ttk.Combobox)(toolbar,values=sorts,textvariable=sort,state="readonly",width=12);choice.pack(side="right",padx=(8,0))
     ttk.Label(root,textvariable=total).pack(fill="x",padx=24)
+    if not authorized:ttk.Label(root,text=tr("Removal requires administrator authorization","Для удаления требуется право администратора"),wraplength=600,font=colors["secondary"]).pack(side="bottom",fill="x",padx=24)
     ttk.Label(root,textvariable=status,wraplength=600,font=colors["secondary"]).pack(side="bottom",fill="x",padx=24)
     def move(delta):
         nonlocal index
@@ -116,6 +137,7 @@ def main():
             render()
         root.after(80,collect)
     def remove(name):
+        if not authorized or busy:return
         def review(plan):
             if not plan:return
             # Show all names before confirmation, including dependencies.
@@ -145,11 +167,12 @@ def main():
         total_pages=max(1,(len(matches)+count-1)//count);index=min(index,total_pages-1)
         visible=matches[index*count:(index+1)*count]
         load_icons([x[3] for x in visible])
-        for name,label,n,icon in visible:
+        for name,label,n,icon,removable in visible:
             row=ttk.Frame(body,height=80);row.pack(fill="x");row.pack_propagate(False)
             pic=images.get(icon)
-            ttk.Label(row,image=pic if pic else "",text="" if pic else "▦",width=3).pack(side="left")
-            ttk.Button(row,text=tr("Remove","Удалить"),command=lambda name=name:remove(name),state="disabled" if busy or not authorized else "normal").pack(side="right",padx=(8,0))
+            tile=ttk.Frame(row,width=56,height=64);tile.pack(side="left");tile.pack_propagate(False)
+            ttk.Label(tile,image=pic if pic else "",text="" if pic else "▦",anchor="center").pack(fill="both",expand=True)
+            ttk.Button(row,text=tr("Remove","Удалить"),command=lambda name=name:remove(name),state="disabled" if busy or not authorized or not removable else "normal").pack(side="right",padx=(8,0))
             ttk.Label(row,text=size(n),font=colors["secondary"]).pack(side="right")
             ttk.Label(row,text=label).pack(side="left",fill="x",expand=True)
         total.set(tr("Application packages: ","Пакеты приложений: ")+size(sum(x[2] for x in rows)))
@@ -159,6 +182,5 @@ def main():
         nonlocal index
         index=0;render()
     search.trace_add("write",reset);sort.trace_add("write",reset);body.bind("<Configure>",render)
-    if not authorized:status.set(tr("Removal requires the pb626-package-admin group","Удаление требует членства в группе pb626-package-admin"))
     root.after(100,refresh);root.mainloop()
 if __name__=="__main__":main()
