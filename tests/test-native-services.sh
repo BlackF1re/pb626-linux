@@ -151,12 +151,20 @@ grep -Fq '_LINUX_DESKTOP_BUTTON' display/pb626-x11-epd.c
 grep -Fq '_LINUX_EINK_REQUEST' display/pb626-x11-epd.c
 
 # New installations seed user-owned policy without altering Kaarne's generic defaults.
-grep -Fxq '500 350 Left none none Right none none desktop-home recent-apps none applications refresh light-toggle' display/reader-buttons.conf
-grep -Fxq 'sleep poweroff 350' display/reader-power-button.conf
+cat > "$fixture/expected-bindings" <<'EOF'
+v2 500 350
+0 Left none none
+1 Right none none
+2 desktop-home recent-apps none
+3 applications refresh light-toggle
+4 sleep none poweroff
+EOF
+cmp "$fixture/expected-bindings" display/reader-buttons.conf
+test ! -e display/reader-power-button.conf
 grep -Fxq 'sleep_mode=2' display/reader-desktop.conf
 grep -Fxq 'XTerm*faceSize: 16' display/reader.Xresources
 sh -n display/pb626-connectivity
-grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/buttons.conf"' scripts/build-debian-rootfs.sh
+grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"' scripts/build-debian-rootfs.sh
 
 # Touch power: keep the evdev node while cutting the regulator.
 grep -Fq 'static DEVICE_ATTR_RW(touch_enabled);' patches/ektf2227-pocketbook-touch.patch
