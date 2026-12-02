@@ -10,15 +10,16 @@ diff --git a/Makefile b/Makefile
  DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
  DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
  LDFLAGS += -Wl,--gc-sections
-@@ -28,6 +30,7 @@
+@@ -28,7 +30,8 @@
  
  $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h src/settings-provider.h
  $(BUILD)/shell.o: src/visual.h src/buttons.h src/settings-view.h
+ $(BUILD)/settings-provider.o: src/buttons.h
 +$(BUILD)/shell.o: CPPFLAGS += $(WIFI_FLAGS)
  $(BUILD)/visual.o: src/visual.h
  $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\"
  
-@@ -35,14 +38,15 @@
+@@ -36,14 +39,15 @@
  	$(AR) rcs $@ $^
  
  $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
@@ -121,7 +122,7 @@ diff --git a/src/shell.c b/src/shell.c
  static const char *wifi_name(Shell *s){
      if(s->wifi!=1||s->wifi_enabled==0||s->wifi_monitor)return NULL;
      return *s->wifi_ssid?s->wifi_ssid:*s->wifi_ssid_fallback?s->wifi_ssid_fallback:NULL;
-@@ -3078,7 +3111,10 @@
+@@ -3106,7 +3139,10 @@
      sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
@@ -133,7 +134,7 @@ diff --git a/src/shell.c b/src/shell.c
      sample(s);sample_resources();reload_icon_theme(s);s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
      panels(s);idle_init(s);
      unsigned long battery_last=monotonic_ms();
-@@ -3187,7 +3223,7 @@
+@@ -3215,7 +3251,7 @@
          if(config_changed){config_changed=0;config_save(s);}
          XFlush(s->d);
          if(XPending(s->d))continue;
@@ -142,7 +143,7 @@ diff --git a/src/shell.c b/src/shell.c
          int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
          /* Keep the fallback deadline independent of unrelated input or jobs. */
          if(!panel_mode&&!fullscreen_active){
-@@ -3211,7 +3247,7 @@
+@@ -3239,7 +3275,7 @@
              unsigned long now=monotonic_ms();int retry=tether_retry_at<=now?0:(int)(tether_retry_at-now);
              if(timeout<0||retry<timeout)timeout=retry;
          }
@@ -151,7 +152,7 @@ diff --git a/src/shell.c b/src/shell.c
          if(rc<0){if(errno==EINTR)continue;break;}
          if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
          if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;icon_cache_clear(s);}
-@@ -3231,6 +3267,19 @@
+@@ -3259,6 +3295,19 @@
          if(power_event||(!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000)){
              battery_changed(s);battery_last=monotonic_ms();
          }
@@ -171,7 +172,7 @@ diff --git a/src/shell.c b/src/shell.c
          int minute=(int)(time(NULL)/60);
          if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);if(s->wifi!=1)s->wifi_connectivity=0;draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
      }
-@@ -3238,6 +3287,8 @@
+@@ -3266,6 +3315,8 @@
      ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
      quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
      modal_close(s);if(battery_fd>=0)close(battery_fd);
