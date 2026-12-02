@@ -103,6 +103,11 @@ jobs:
           sh -n boot/debian/pb626-device-ctl
           python3 -m py_compile display/pb626-system-settings display/pb626-applications-settings display/pb626-package-control
           python3 tests/test-settings-ownership.py
+          # Validate the exact pinned DE source against the distro-only event patch.
+          git init -q /tmp/pb626-kaarne-patch-check
+          git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
+          git -C /tmp/pb626-kaarne-patch-check apply --check "$PWD/patches/kaarne-wifi-status.patch"
           sh -n boot/debian/pb626-usb-tether
           sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb
