@@ -10,6 +10,6 @@ if [ -r /etc/pb626/reader.Xresources ]; then xrdb -nocpp -merge /etc/pb626/reade
 if [ -x /etc/pb626/connectivity ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/kaarne/disable-connectivity-check" ]; then
     export KAARNE_CONNECTIVITY_COMMAND=/etc/pb626/connectivity
 fi
-unset KAARNE_EXTERNAL_IDLE KAARNE_NETWORK_COMMAND
+unset KAARNE_EXTERNAL_IDLE
 exec /usr/bin/kaarne-session "$@"
 

@@ -1,8 +1,8 @@
-button	0	Left	Влево
-button	1	Right	Вправо
-button	2	Home	Домой
-button	3	Menu	Меню
-button	4	Power	Питание
+button	0	Left	Влево	press
+button	1	Right	Вправо	press
+button	2	Home	Домой	press
+button	3	Menu	Меню	press
+button	4	Power	Питание	release
 action	sys-touch-power	Toggle touchscreen power	Питание тачскрина
 action	sys-reboot	Restart system	Перезагрузить систему	confirm
 action	sys-wifi-on	Turn Wi-Fi on	Включить Wi-Fi	settings

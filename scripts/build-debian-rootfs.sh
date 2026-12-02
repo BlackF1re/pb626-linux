@@ -127,7 +127,7 @@ sudo install -m 644 display/native/*.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/matchbox/htop.desktop "$pkg/usr/share/applications/pb626-monitor.desktop"
 sudo tic -x -o "$pkg/etc/terminfo" display/matchbox/pb626-mono.terminfo
 
-# Separate the optional settings UI and patched Matchbox integration from
+# Separate the optional settings provider and patched Matchbox integration from
 # the board runtime. The stock reader image still installs both add-ons.
 settings_pkg="$work/pkg-settings"
 matchbox_pkg="$work/pkg-matchbox"
@@ -241,7 +241,7 @@ test -f "${kaarne_debs[0]}"
 test "$(dpkg-deb -f "${kaarne_debs[0]}" Package)" = kaarne
 test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 # Test the actual installed ARM package with the exact packaged WM, not
-# a mocked companion or an Openbox-only geometry model. The build chroot
+# a mocked settings provider or an Openbox-only geometry model. The build chroot
 # is disposable; these test dependencies never enter the device image.
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
 in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" /tmp/kaarne/build/test-render
@@ -331,7 +331,7 @@ sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/"{Books,Documents,Down
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config"
 sudo install -d -m 700 -o 1000 -g 1000 "$root/home/reader/.config/kaarne"
 sudo install -m 600 -o 1000 -g 1000 display/reader-desktop.conf "$root/home/reader/.config/kaarne/desktop.conf"
-sudo install -m 600 -o 1000 -g 1000 display/reader-buttons.conf "$root/home/reader/.config/kaarne/buttons.conf"
+sudo install -m 600 -o 1000 -g 1000 display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"
 sudo install -m 600 -o 1000 -g 1000 display/reader-power-button.conf "$root/home/reader/.config/kaarne/power-button.conf"
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config/"gtk-{3,4}.0
 sudo install -m 644 -o 1000 -g 1000 display/gtk.css "$root/home/reader/.config/gtk-3.0/gtk.css"
