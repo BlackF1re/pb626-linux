@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <ctype.h>
+#include <string.h>
 static const char *const codes[32]={
     [1] = "resume magic observed",
     [2] = "SPL header mismatch / FEL image",
@@ -26,7 +27,16 @@ static const char *const codes[32]={
     [20] = "PMIC record CRC, geometry or paired address rejected",
     [21] = "SPL PMIC cache read or consume failed",
 };
-int main(void){
+static int decode(long value){
+    if(value<0||value>255||(value&0xe0)!=0x80)return -1;
+    return (int)value&31;
+}
+int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"--self-test")){
+        if(decode(0)!=-1||decode(0x81)!=1||decode(0x95)!=21||decode(0x9f)!=31||decode(0xa0)!=-1||decode(0x180)!=-1||!codes[1]||!codes[21]||codes[31])return 1;
+        puts("Resume diagnostic: OK");return 0;
+    }
+    if(argc!=1)return 2;
     FILE *f=fopen("/sys/bus/i2c/devices/0-0034/pb626_resume_diag","r");
     char buf[128],*end;long value;
     if(!f){perror("AXP209 resume diagnostic unavailable");return 2;}
@@ -36,6 +46,6 @@ int main(void){
     while(isspace((unsigned char)*end))end++;
     if(*end){fputs("Invalid AXP209 diagnostic\n",stderr);return 2;}
     printf("AXP209 resume diagnostic: 0x%02lx\n",(unsigned long)value);
-    if(value<0||value>255||(value&0xe0)!=0x80){puts("No PB626 resume diagnostic marker is present.");return 1;}
-    int code=(int)value&31;printf("Resume diagnostic %d: %s\n",code,codes[code]?codes[code]:"unknown diagnostic code");return 0;
+    if(decode(value)<0){puts("No PB626 resume diagnostic marker is present.");return 1;}
+    int code=decode(value);printf("Resume diagnostic %d: %s\n",code,codes[code]?codes[code]:"unknown diagnostic code");return 0;
 }
