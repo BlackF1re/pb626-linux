@@ -12,6 +12,7 @@ export KAARNE_POWEROFF_IMAGE=0
 # Optional distribution-owned UI entry points. The old revision ignores these.
 [ ! -x /usr/bin/pb626-usb-settings ] || export KAARNE_USB_SETTINGS_COMMAND=/usr/bin/pb626-usb-settings
 [ ! -x /usr/bin/pb626-battery-settings ] || export KAARNE_BATTERY_SETTINGS_COMMAND=/usr/bin/pb626-battery-settings
+[ ! -x /usr/bin/pb626-applications-settings ] || export KAARNE_APPLICATION_SETTINGS_COMMAND=/usr/bin/pb626-applications-settings
 # Advertise only a single bound, compatible controller.
 touch_control=
 for attr in /sys/bus/i2c/drivers/ektf2227/*/touch_enabled; do
@@ -29,3 +30,4 @@ if [ -x /etc/pb626/connectivity ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/k
 fi
 unset KAARNE_EXTERNAL_IDLE KAARNE_NETWORK_COMMAND
 exec /usr/bin/kaarne-session "$@"
+

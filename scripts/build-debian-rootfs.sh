@@ -214,7 +214,9 @@ ADDON
     (cd "$dir" && sudo find usr -type f -print0 | LC_ALL=C sort -z | sudo xargs -0 -r md5sum) | sudo tee "$dir/DEBIAN/md5sums" >/dev/null
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
-build_addon "$settings_pkg" pb626-settings "tk, xterm, python3-tk" "PocketBook hardware settings applications"
+sudo install -D -m 755 display/pb626-applications-settings "$settings_pkg/usr/bin/pb626-applications-settings"
+sudo install -D -m 755 display/pb626-package-control "$settings_pkg/usr/libexec/pb626/package-control"
+build_addon "$settings_pkg" pb626-settings "tk, xterm, python3-tk, python3-apt" "PocketBook hardware settings applications"
 build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$root/tmp/$package.deb"
@@ -322,6 +324,7 @@ printf 'pb626-native-debian13-armhf-v1\n' | sudo tee "$root/etc/pb626-image-id" 
 sudo ln -snf /usr/share/zoneinfo/UTC "$root/etc/localtime"
 printf 'UTC\n' | sudo tee "$root/etc/timezone" >/dev/null
 in_root groupadd -f netdev
+in_root groupadd -f pb626-package-admin
 in_root useradd -m -u 1000 -U -G netdev -s /bin/bash reader
 in_root passwd -l reader
 in_root passwd -l root
