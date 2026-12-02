@@ -93,7 +93,9 @@ sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
 sudo install -D -m 755 diagnostics/pb626-diagnostics "$pkg/usr/sbin/pb626-diagnostics"
 sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/sbin/pb626-suspend-test"
-sudo install -D -m 755 BT0-uncaged/read-resume-diagnostic.py "$pkg/usr/sbin/pb626-resume-status"
+sudo install -m 644 BT0-uncaged/read-resume-diagnostic.c "$build/tmp/pb626-resume-status.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-resume-status.c -o /tmp/pb626-resume-status
+sudo install -D -m 755 "$build/tmp/pb626-resume-status" "$pkg/usr/sbin/pb626-resume-status"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution

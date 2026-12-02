@@ -26,7 +26,9 @@ static bool safe_name(const char *s){
     if(colon&&(!colon[1]||strchr(colon+1,':')))return false;
     for(const char *p=s;*p;p++){
         if(p==colon)continue;
-        if(!g_ascii_islower(*p)&&!g_ascii_isdigit(*p)&&*p!='-'&&(!(!colon||p<colon)||(*p!='+'&&*p!='.')))return false;
+        if(g_ascii_islower(*p)||g_ascii_isdigit(*p)||*p=='-')continue;
+        if((!colon||p<colon)&&(*p=='+'||*p=='.'))continue;
+        return false;
     }
     return true;
 }
@@ -147,11 +149,13 @@ static bool remove_package(const char *token){
     if(fd<0)return false;
     struct stat st;struct flock lock={.l_type=F_WRLCK,.l_whence=SEEK_SET,.l_start=0,.l_len=0};
     bool ok=false;
+    g_autofree char *out=NULL;
+    g_auto(GStrv) r=NULL;
     if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_uid!=0||fcntl(fd,F_SETLK,&lock)<0)goto done;
-    g_autofree char *out=query((const char *const[]){QUERY,"--show",FORMAT,"--",expected[0],NULL});
+    out=query((const char *const[]){QUERY,"--show",FORMAT,"--",expected[0],NULL});
     if(!out)goto done;
     char *nl=strchr(out,'\n');if(!nl||nl[1])goto done;*nl=0;
-    g_auto(GStrv) r=g_strsplit(out,"\t",-1);
+    r=g_strsplit(out,"\t",-1);
     if(!removable(r)||strcmp(r[0],expected[0])||strcmp(r[1],expected[1])||strcmp(r[2],expected[2])||!owns_desktop(r[0]))goto done;
     if(setenv("DPKG_FRONTEND_LOCKED","1",1)||setenv("DEBIAN_FRONTEND","noninteractive",1))goto done;
     /* The frontend lock stays held by this parent while dpkg takes its own
