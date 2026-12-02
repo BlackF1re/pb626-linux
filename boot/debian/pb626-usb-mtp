@@ -6,12 +6,13 @@ gadget=/usr/libexec/pb626-usb
 ready=/sys/kernel/config/usb_gadget/pb626/functions/ffs.mtp/ready
 
 case "${1:-}" in
-prepare)
+start)
     name=$("$gadget" hostname)
     uid=$(id -u reader)
     gid=$(id -g reader)
     "$gadget" mtp-prepare
-    mkdir "$state/usr" "$state/ffs" "$state/Books" "$state/Documents" \
+    # systemd creates usr as the target of BindReadOnlyPaths.
+    mkdir "$state/ffs" "$state/Books" "$state/Documents" \
         "$state/Downloads" "$state/sdcard"
     ln -s usr/lib "$state/lib"
     mount -t functionfs -o "uid=$uid,gid=$gid,fmode=0600" mtp "$state/ffs"
@@ -40,10 +41,6 @@ EOF
         mount --bind /media/sdcard "$state/sdcard"
         printf 'storage "/sdcard" "Memory card" "rw"\n' >>"$state/umtprd.conf"
     fi
-    ;;
-serve)
-    uid=$(id -u reader)
-    gid=$(id -g reader)
     exec systemd-inhibit --what=sleep --mode=block --who=PB626 --why=USB-file-transfer \
         chroot --userspec="$uid:$gid" --groups="$gid" "$state" /usr/bin/umtprd -conf /umtprd.conf
     ;;
@@ -61,10 +58,6 @@ disconnect)
 cleanup)
     rc=0
     "$gadget" mtp-off || rc=1
-    for name in ffs sdcard Downloads Documents Books; do
-        mountpoint -q "$state/$name" || continue
-        umount "$state/$name" || rc=1
-    done
     "$gadget" mtp-release || rc=1
     exit "$rc"
     ;;

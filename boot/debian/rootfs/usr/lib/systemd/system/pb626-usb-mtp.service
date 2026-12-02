@@ -11,8 +11,8 @@ RuntimeDirectory=pb626-usb-mtp
 BindReadOnlyPaths=/usr:/run/pb626-usb-mtp/usr
 PrivateIPC=yes
 NoNewPrivileges=yes
-ExecStartPre=+/usr/libexec/pb626-usb-mtp prepare
-ExecStart=/usr/libexec/pb626-usb-mtp serve
+# FunctionFS and storage mounts must share the responder's mount namespace.
+ExecStart=/usr/libexec/pb626-usb-mtp start
 ExecStartPost=+/usr/libexec/pb626-usb-mtp connect
 ExecStop=+/usr/libexec/pb626-usb-mtp disconnect
 ExecStopPost=+/usr/libexec/pb626-usb-mtp cleanup

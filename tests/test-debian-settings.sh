@@ -36,6 +36,12 @@ MOCK
 chmod 755 "$tmp/bin/systemctl"
 export PB626_TEST_SYSTEMCTL_LOG="$tmp/systemctl.log"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
+cat >"$tmp/bin/update-locale" <<'MOCK'
+#!/bin/sh
+test "$#" -eq 3 && test "$1" = --locale-file || exit 1
+test "${PB626_TEST_LOCALE_FAIL:-0}" = 0 || { : >"$2"; exit 1; }
+printf '%s\n' "$3" >"$2"
+MOCK
 mkdir -p "$tmp/block" "$tmp/dev" "$tmp/1c0f000.mmc/card" "$tmp/1c11000.mmc/card"
 printf 'SD\n' >"$tmp/1c0f000.mmc/card/type"
 printf 'MMC\n' >"$tmp/1c11000.mmc/card/type"
@@ -74,6 +80,8 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/run/pb626-battery-|$tmp/run/pb626-battery-|g" \
     -e "s|/run/pb626-desktop/ready|$tmp/run/pb626-desktop/ready|g" \
     -e "s|/var/lib/pb626|$tmp/state|g" \
+    -e "s|/etc/locale.conf|$tmp/locale.conf|g" \
+    -e "s|/etc/.locale.conf|$tmp/.locale.conf|g" \
     -e "s|/sys/class/backlight|$tmp/backlight|g" \
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
@@ -91,6 +99,13 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
 admin() { sh "$tmp/admin" "$@"; }
 sed "s|/usr/bin/doas /usr/sbin/pb626-device-ctl|sh $tmp/admin|g" display/pb626-desktop-platform >"$tmp/platform"
 platform() { sh "$tmp/platform" "$@"; }
+platform locale ru_RU.UTF-8
+test "$(cat "$tmp/locale.conf")" = 'LANG=ru_RU.UTF-8'
+if platform locale 'LANGUAGE=ru'; then exit 1; fi
+if PB626_TEST_LOCALE_FAIL=1 platform locale en_US.UTF-8; then exit 1; fi
+test "$(cat "$tmp/locale.conf")" = 'LANG=ru_RU.UTF-8'
+platform locale C.UTF-8
+test "$(cat "$tmp/locale.conf")" = 'LANG=C.UTF-8'
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test ! -e "$tmp/mounted"
