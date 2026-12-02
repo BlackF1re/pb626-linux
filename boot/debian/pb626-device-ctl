@@ -659,14 +659,40 @@ usb-mtp-on|usb-mtp-off)
         exec systemctl --no-block stop pb626-usb-mtp.service
     fi
     ;;
+usb-mode-status)
+    [ "$#" -eq 1 ] || exit 2
+    exec /usr/libexec/pb626-usb mode
+    ;;
 usb-mode)
     [ "$#" -eq 2 ] || exit 2
+    case "$2" in Charge|Console|MTP|Tethering) ;; *) exit 2 ;; esac
+    [ -e /run/pb626-normal-boot ] || exit 1
+    exec 8>/run/lock/pb626-usb-mode.lock
+    flock -x 8
+    gadget=/usr/libexec/pb626-usb
+    current=$("$gadget" mode) || exit 1
+    [ "$current" != "$2" ] || exit 0
+    if [ "$2" = Tethering ]; then
+        uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
+        case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) exit 1;; esac
+        [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ] || exit 1
+    fi
+    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service
     case "$2" in
-        Console) exec systemctl --no-block stop pb626-usb-mtp.service pb626-usb-tether.service ;;
-        Tethering) exec systemctl --no-block start pb626-usb-tether.service ;;
-        MTP) exec systemctl --no-block start pb626-usb-mtp.service ;;
-        *) exit 2 ;;
+        Charge) "$gadget" charge-only ;;
+        Console) "$gadget" console ;;
+        MTP|Tethering)
+            "$gadget" console
+            service=pb626-usb-mtp.service
+            [ "$2" = MTP ] || service=pb626-usb-tether.service
+            if ! systemctl start "$service"; then
+                systemctl stop "$service" || :
+                "$gadget" console || :
+                exit 1
+            fi
+            ;;
     esac
+    [ "$("$gadget" mode)" = "$2" ]
     ;;
 wifi-off)
     [ "$#" -eq 1 ] || exit 2

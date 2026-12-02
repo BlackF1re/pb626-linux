@@ -57,6 +57,26 @@ start)
     acm_config
     bind
     ;;
+charge-only)
+    [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] || exit 1
+    # Keep console configuration but do not enumerate. A reboot restores it.
+    unbind
+    ;;
+console)
+    [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] || exit 1
+    unbind
+    acm_config
+    bind
+    ;;
+mode)
+    [ -r "$g/UDC" ] || { echo Unknown; exit 1; }
+    if [ -z "$(cat "$g/UDC")" ]; then echo Charge
+    elif [ -L "$cfg/ffs.mtp" ]; then echo MTP
+    elif [ -L "$cfg/rndis.tether" ]; then echo Tethering
+    elif [ -L "$cfg/acm.usb0" ]; then echo Console
+    else echo Unknown; exit 1
+    fi
+    ;;
 tether-on)
     [ -d "$g/functions/acm.usb0" ] || exit 1
     [ ! -d "$fn" ] || exit 1
