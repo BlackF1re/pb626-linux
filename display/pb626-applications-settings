@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """On-demand installed application inventory and removal."""
 import configparser
+import base64
 import grp
 import json
 import os
@@ -19,18 +20,24 @@ def run(*args,timeout=30):
     return subprocess.run(args,check=True,capture_output=True,text=True,timeout=timeout).stdout
 def inventory():
     import apt
-    result=[]
-    for pkg in apt.Cache():
+    result=[];cache=apt.Cache();owners={}
+    # One dpkg lookup, rather than one subprocess per installed package.
+    query=subprocess.run(["dpkg-query","-S","/usr/share/applications/*.desktop"],capture_output=True,text=True,timeout=30)
+    for line in query.stdout.splitlines():
+        owner,sep,path=line.partition(": ")
+        if sep and path.startswith("/usr/share/applications/") and path.endswith(".desktop"):
+            for name in owner.split(", "):owners.setdefault(name,[]).append(path)
+    for name,paths in owners.items():
+        if name not in cache:continue
+        pkg=cache[name]
         if not pkg.is_installed:continue
-        paths=[p for p in pkg.installed_files if p.startswith("/usr/share/applications/") and p.endswith(".desktop")]
-        if not paths:continue
         for path in sorted(paths):
             conf=configparser.ConfigParser(interpolation=None,strict=False)
             try:
                 conf.read(path,encoding="utf-8");entry=conf["Desktop Entry"]
                 if entry.get("Type")!="Application" or entry.get("NoDisplay","false").lower()=="true" or entry.get("Hidden","false").lower()=="true":continue
                 name=entry.get("Name[ru]" if RU else "Name",entry.get("Name",pkg.name))
-                result.append((pkg.fullname,name,pkg.installed.installed_size,entry.get("Icon","")));break
+                result.append((pkg.fullname,name,pkg.installed.installed_size,Path(path).name));break
             except (OSError,ValueError,KeyError,configparser.Error):continue
     return result
 def size(n):return f"{n/1048576:.1f} MiB"
@@ -45,6 +52,28 @@ def main():
         colors={"paper":"white","ink":"black","secondary":("DejaVu Sans",-18),"body":("DejaVu Sans",-22)}
         style=ttk.Style(root);style.theme_use("clam");style.configure(".",font=colors["body"]);style.configure("TButton",padding=12)
     busy=False;results=queue.Queue();rows=[];index=0;total_pages=1
+    try:authorized=grp.getgrnam("pb626-package-admin").gr_gid in os.getgroups()
+    except KeyError:authorized=False
+    images={}
+    def load_icons(ids):
+        if len(images)>64:images.clear()
+        missing=[i for i in ids if i not in images]
+        if not missing:return
+        try:
+            out=subprocess.run(["/usr/libexec/kaarne/desktop","icons",*missing],capture_output=True,check=True,timeout=3).stdout
+        except (OSError,subprocess.SubprocessError):return
+        if len(out)!=2305*len(missing):return
+        bg=0 if colors["paper"].lower()=="#000000" else 255
+        for i,name in enumerate(missing):
+            data=out[i*2305:(i+1)*2305]
+            if not data[0]:images[name]=None;continue
+            gray=bytearray()
+            for pixel in data[1:]:
+                a=(pixel>>4)*17;g=(pixel&15)*17
+                if bg==0:g=255-g
+                value=(g*a+bg*(255-a))//255
+                gray.extend((value,value,value))
+            images[name]=tk.PhotoImage(data=base64.b64encode(b"P6\n48 48\n255\n"+gray),format="PPM")
     status=tk.StringVar();total=tk.StringVar();search=tk.StringVar();sort=tk.StringVar()
     sorts=[tr("Name ↑","Имя ↑"),tr("Name ↓","Имя ↓"),tr("Size ↑","Размер ↑"),tr("Size ↓","Размер ↓")]
     sort.set(sorts[0])
@@ -91,8 +120,16 @@ def main():
             if not plan:return
             # Show all names before confirmation, including dependencies.
             lines="\n".join(p[0]+"  "+size(p[2]) for p in plan)
-            if theme:
-                accepted=theme["confirm"](root,tr("Remove packages?","Удалить пакеты?"),lines) if len(plan)<=3 else messagebox.askyesno(root.title(),lines,parent=root)
+            if theme and all(k in theme for k in ("dialog","PagedList")):
+                dim=tk.Frame(root,bg="#777777");dim.place(x=0,y=0,relwidth=1,relheight=1);dim.lift()
+                try:
+                    win,finish,wait=theme["dialog"](root,tr("Remove packages?","Удалить пакеты?"))
+                    ttk.Label(win,text=size(sum(p[2] for p in plan))).pack(fill="x",padx=24)
+                    listing=theme["PagedList"](win,4);listing.pack(fill="both",expand=True,padx=24)
+                    for p in plan:listing.insert("end",p[0]+"  "+size(p[2]))
+                    ttk.Button(win,text=tr("Remove","Удалить"),style="Primary.TButton",command=lambda:finish(True)).pack(fill="x",padx=24,pady=8)
+                    accepted=bool(wait())
+                finally:dim.destroy()
             else:accepted=messagebox.askyesno(root.title(),lines,parent=root)
             if accepted:work(lambda:run("/usr/bin/doas","-n",HELPER,"remove",name,json.dumps(plan),timeout=600),lambda _:refresh())
         work(lambda:json.loads(run(HELPER,"plan",name)),review)
@@ -106,10 +143,13 @@ def main():
         matches.sort(key=lambda x:(x[1].casefold(),x[0]) if order<2 else (x[2],x[1].casefold()),reverse=order%2==1)
         count=max(1,body.winfo_height()//80)
         total_pages=max(1,(len(matches)+count-1)//count);index=min(index,total_pages-1)
-        for name,label,n,icon in matches[index*count:(index+1)*count]:
+        visible=matches[index*count:(index+1)*count]
+        load_icons([x[3] for x in visible])
+        for name,label,n,icon in visible:
             row=ttk.Frame(body,height=80);row.pack(fill="x");row.pack_propagate(False)
-            ttk.Label(row,text="▦",width=3).pack(side="left")
-            ttk.Button(row,text=tr("Remove","Удалить"),command=lambda name=name:remove(name),state="disabled" if busy else "normal").pack(side="right",padx=(8,0))
+            pic=images.get(icon)
+            ttk.Label(row,image=pic if pic else "",text="" if pic else "▦",width=3).pack(side="left")
+            ttk.Button(row,text=tr("Remove","Удалить"),command=lambda name=name:remove(name),state="disabled" if busy or not authorized else "normal").pack(side="right",padx=(8,0))
             ttk.Label(row,text=size(n),font=colors["secondary"]).pack(side="right")
             ttk.Label(row,text=label).pack(side="left",fill="x",expand=True)
         total.set(tr("Application packages: ","Пакеты приложений: ")+size(sum(x[2] for x in rows)))
@@ -119,5 +159,6 @@ def main():
         nonlocal index
         index=0;render()
     search.trace_add("write",reset);sort.trace_add("write",reset);body.bind("<Configure>",render)
+    if not authorized:status.set(tr("Removal requires the pb626-package-admin group","Удаление требует членства в группе pb626-package-admin"))
     root.after(100,refresh);root.mainloop()
 if __name__=="__main__":main()

@@ -1,15 +1,5 @@
 # Settings ownership
 
-Kaarne UI owns only session/UI preferences and general Linux APIs. The
-distribution owns USB gadget mode transitions, battery-discharge protection
-and authorization. The optional pb626-settings package contains the UI
-entry points; the privileged implementation remains in the runtime package.
-They reuse the installed Kaarne control layer when available, but Kaarne
-is not a required platform runtime.
+Kaarne discovers distribution-owned commands through KAARNE_USB_SETTINGS_COMMAND, KAARNE_BATTERY_SETTINGS_COMMAND and KAARNE_APPLICATION_SETTINGS_COMMAND. These are optional and use the shared Kaarne theme only when present. USB mode transitions and battery protection remain in pb626-device-ctl. Package management runs unprivileged except for the reviewed APT transaction. The image creates pb626-package-admin but does not enroll reader; an administrator can explicitly enroll an authorized account and start a fresh session. This group is powerful, even though protected packages and unrelated manual packages are rejected. APT removal re-plans under its lock, compares package names, versions and sizes with the approved list, and never performs global autoremove. Inventory sizes refer to installed packages owning visible desktop entries, not the disk footprint of all shared dependencies or unpackaged applications.
 
-Charge-only unbinds the gadget; a fresh boot restores the default serial
-console. All mode switches disconnect current USB data sessions, require
-confirmation in the UI and must be verified on physical hardware. The
-existing USB and battery provider variables remain for compatibility with
-the pinned older Kaarne revision; do not update the revision pin until
-the two branches have passed CI and hardware qualification.
+Charge-only disconnects USB data, and normal console mode is restored by reboot. Mode switches interrupt existing transfers and must be tested on hardware. The Kaarne revision pin is intentionally unchanged until the dependent PR is reviewed and compatible with the distro patch.
