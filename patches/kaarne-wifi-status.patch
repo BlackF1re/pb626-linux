@@ -10,15 +10,16 @@ diff --git a/Makefile b/Makefile
  DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
  DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
  LDFLAGS += -Wl,--gc-sections
-@@ -28,6 +30,7 @@
+@@ -28,7 +30,8 @@
  
- $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h
- $(BUILD)/shell.o: src/visual.h src/buttons.h
+ $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h src/settings-provider.h
+ $(BUILD)/shell.o: src/visual.h src/buttons.h src/settings-view.h
+ $(BUILD)/settings-provider.o: src/buttons.h
 +$(BUILD)/shell.o: CPPFLAGS += $(WIFI_FLAGS)
  $(BUILD)/visual.o: src/visual.h
  $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\"
  
-@@ -35,14 +38,15 @@
+@@ -36,14 +39,15 @@
  	$(AR) rcs $@ $^
  
  $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
@@ -27,7 +28,7 @@ diff --git a/Makefile b/Makefile
  
  # Isolated shell fixture, never used by all/install/package.
 +$(BUILD)/test-idle-shell.o: CPPFLAGS += $(WIFI_FLAGS)
- $(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h include/kaarne/ui.h | $(BUILD)
+ $(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h src/settings-view.h src/settings-provider.h include/kaarne/ui.h | $(BUILD)
  	$(CC) $(CPPFLAGS) $(CFLAGS) -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\" -DKAARNE_TEST_FAST_IDLE -c $< -o $@
  
  $(BUILD)/test-idle-shell: $(BUILD)/test-idle-shell.o $(filter-out $(BUILD)/shell.o,$(SHELL_OBJS)) $(BUILD)/libkaarne-ui.a
@@ -49,7 +50,7 @@ diff --git a/src/shell.c b/src/shell.c
  #include <X11/Xatom.h>
  #include <X11/Xutil.h>
  #include <X11/keysym.h>
-@@ -316,10 +319,10 @@
+@@ -290,10 +293,10 @@
      s->battery_state=next;s->battery=next.status==BAT_FULL?100:next.percent;
      return changed;
  }
@@ -63,7 +64,7 @@ diff --git a/src/shell.c b/src/shell.c
      if(bind(fd,(struct sockaddr *)&addr,sizeof addr)<0){close(fd);return -1;}
      return fd;
  }
-@@ -360,7 +363,31 @@
+@@ -334,7 +337,31 @@
      }
      close(fd);
  }
@@ -96,7 +97,7 @@ diff --git a/src/shell.c b/src/shell.c
      s->wifi_enabled=-1;
      char base[768];snprintf(base,sizeof base,"%s/class/rfkill",sysfs_root());
      DIR *rf=opendir(base);if(rf){struct dirent *e;while((e=readdir(rf))){
-@@ -369,8 +396,6 @@
+@@ -343,8 +370,6 @@
          FILE *f=fopen(path,"r");if(!f)continue;int iswifi=fgets(type,sizeof type,f)&&!strncmp(type,"wlan",4);fclose(f);
          if(iswifi){snprintf(path,sizeof path,"%s/%s/soft",base,e->d_name);int soft=read_number(path,-1);if(soft>=0){snprintf(path,sizeof path,"%s/%s/hard",base,e->d_name);s->wifi_enabled=!soft&&read_number(path,0)==0;}break;}
      }closedir(rf);}
@@ -105,7 +106,7 @@ diff --git a/src/shell.c b/src/shell.c
      int previous_dbm=s->wifi_dbm;
      char previous_iface[64];memcpy(previous_iface,s->wifi_interface,sizeof previous_iface);
      s->wifi=-1;s->wifi_dbm=0;s->wifi_monitor=0;s->wifi_interface[0]=0;
-@@ -405,7 +430,15 @@
+@@ -379,7 +404,15 @@
          if(s->job.kind==10||s->job.kind==11)job_cancel(s);
      }else if(!s->wifi_dbm)s->wifi_dbm=previous_dbm;
      sample_ssid(s);
@@ -121,7 +122,7 @@ diff --git a/src/shell.c b/src/shell.c
  static const char *wifi_name(Shell *s){
      if(s->wifi!=1||s->wifi_enabled==0||s->wifi_monitor)return NULL;
      return *s->wifi_ssid?s->wifi_ssid:*s->wifi_ssid_fallback?s->wifi_ssid_fallback:NULL;
-@@ -3013,7 +3046,10 @@
+@@ -3112,7 +3145,10 @@
      sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
@@ -133,7 +134,7 @@ diff --git a/src/shell.c b/src/shell.c
      sample(s);sample_resources();reload_icon_theme(s);s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
      panels(s);idle_init(s);
      unsigned long battery_last=monotonic_ms();
-@@ -3113,7 +3149,7 @@
+@@ -3221,7 +3257,7 @@
          if(config_changed){config_changed=0;config_save(s);}
          XFlush(s->d);
          if(XPending(s->d))continue;
@@ -142,7 +143,7 @@ diff --git a/src/shell.c b/src/shell.c
          int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
          /* Keep the fallback deadline independent of unrelated input or jobs. */
          if(!panel_mode&&!fullscreen_active){
-@@ -3137,7 +3173,7 @@
+@@ -3245,7 +3281,7 @@
              unsigned long now=monotonic_ms();int retry=tether_retry_at<=now?0:(int)(tether_retry_at-now);
              if(timeout<0||retry<timeout)timeout=retry;
          }
@@ -151,7 +152,7 @@ diff --git a/src/shell.c b/src/shell.c
          if(rc<0){if(errno==EINTR)continue;break;}
          if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
          if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;icon_cache_clear(s);}
-@@ -3157,6 +3193,19 @@
+@@ -3265,6 +3301,19 @@
          if(power_event||(!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000)){
              battery_changed(s);battery_last=monotonic_ms();
          }
@@ -171,7 +172,7 @@ diff --git a/src/shell.c b/src/shell.c
          int minute=(int)(time(NULL)/60);
          if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);if(s->wifi!=1)s->wifi_connectivity=0;draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
      }
-@@ -3164,6 +3213,8 @@
+@@ -3272,6 +3321,8 @@
      ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
      quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
      modal_close(s);if(battery_fd>=0)close(battery_fd);
@@ -187,8 +188,8 @@ diff --git a/scripts/package.sh b/scripts/package.sh
  Version: $version
  Architecture: $arch
  Maintainer: Kaarne Project <kaarne@users.noreply.github.com>
--Depends: libc6, libcrypt1, libx11-6, libxext6, libxtst6, libxi6, libxkbcommon0, libatspi2.0-0t64, at-spi2-core, xkb-data, x11-xkb-utils, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core, python3-tk
-+Depends: libc6, libnl-3-200, libnl-genl-3-200, libcrypt1, libx11-6, libxext6, libxtst6, libxi6, libxkbcommon0, libatspi2.0-0t64, at-spi2-core, xkb-data, x11-xkb-utils, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core, python3-tk
- Recommends: openbox | matchbox-window-manager, libgdk-pixbuf2.0-bin, xsecurelock, python3-pil.imagetk, brightnessctl, rfkill
+-Depends: libc6, libcrypt1, libx11-6, libxext6, libxtst6, libxi6, libxkbcommon0, libatspi2.0-0t64, at-spi2-core, xkb-data, x11-xkb-utils, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core
++Depends: libc6, libnl-3-200, libnl-genl-3-200, libcrypt1, libx11-6, libxext6, libxtst6, libxi6, libxkbcommon0, libatspi2.0-0t64, at-spi2-core, xkb-data, x11-xkb-utils, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core
+ Recommends: openbox | matchbox-window-manager, libgdk-pixbuf2.0-bin, xsecurelock, brightnessctl, rfkill
  Section: x11
  Priority: optional

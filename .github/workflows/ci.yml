@@ -72,7 +72,7 @@ jobs:
             test -s /tmp/pb626-test-themes/PB626-$size/matchbox/close.png
             test -s /tmp/pb626-test-themes/PB626-$size/matchbox/menu.png
           done
-          python3 -m py_compile BT0-uncaged/prepare-source-resume.py BT0-uncaged/prepare-source-hook.py BT0-uncaged/read-resume-diagnostic.py
+          python3 -m py_compile BT0-uncaged/prepare-source-resume.py BT0-uncaged/prepare-source-hook.py
           gcc -O2 -Wall -Wextra -Werror diagnostics/pb626-diag-clock.c -o /tmp/pb626-diag-clock
           /tmp/pb626-diag-clock resolution
           /tmp/pb626-diag-clock stamp
@@ -101,8 +101,11 @@ jobs:
           gcc -O2 -Wall -Wextra -Werror boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
           /tmp/test-pb626-charge --self-test
           sh -n boot/debian/pb626-device-ctl
-          python3 -m py_compile display/pb626-system-settings display/pb626-applications-settings display/pb626-package-control
-          python3 tests/test-settings-ownership.py
+          sh -n display/pb626-settings-provider
+          sh tests/test-settings-provider.sh
+          if ! pkg-config --exists glib-2.0; then bash scripts/install-ubuntu-build-tools.sh libglib2.0-dev; fi
+          gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror display/pb626-package-control.c $(pkg-config --cflags --libs glib-2.0) -o /tmp/pb626-package-control
+          /tmp/pb626-package-control --self-test
           # Validate the exact pinned DE source against the distro-only event patch.
           git init -q /tmp/pb626-kaarne-patch-check
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
@@ -124,7 +127,7 @@ jobs:
           fi
           tail -n 5 /tmp/pb626-settings-test.log
           if ! command -v tclsh >/dev/null; then bash scripts/install-ubuntu-build-tools.sh tcl; fi
-          tclsh tests/check-control-center.tcl display/pb626-debian-settings display/pb626-open-document
+          tclsh tests/check-control-center.tcl display/pb626-open-document
           bash -n scripts/fel-boot.sh
           bash -n scripts/configure-megi-kernel.sh
           bash -n display/pb626-xsession
@@ -165,7 +168,8 @@ jobs:
           /tmp/test-led-morse
           cc -std=c99 -O2 -Wall -Wextra -Werror BT0-uncaged/test-resume-contract.c -o /tmp/test-resume-contract
           /tmp/test-resume-contract
-          python3 tests/test-resume-diagnostic.py
+          cc -std=c11 -Wall -Wextra -Werror BT0-uncaged/read-resume-diagnostic.c -o /tmp/pb626-resume-status
+          /tmp/pb626-resume-status --self-test
           python3 tests/test-resume-address.py
           cc -std=c99 -O2 -Wall -Wextra -Werror -I BT0-uncaged/test-stubs -I BT0-uncaged BT0-uncaged/test-led-runtime.c -o /tmp/test-led-runtime
           /tmp/test-led-runtime
@@ -265,23 +269,6 @@ jobs:
           done
           gcc -O2 -Wall -Wextra -Werror -DPB626_PACKED_TRANSITIONS -I /tmp/pb626-uapi display/test-pb626-epd.c -o /tmp/test-pb626-packed
           /tmp/test-pb626-packed
-
-  desktop-ui:
-    name: Desktop UI
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install test dependencies
-        run: |
-          bash scripts/install-ubuntu-build-tools.sh libx11-dev libxtst-dev xvfb xauth tk fonts-dejavu-core
-      - name: Test hardware settings
-        run: |
-          set -euo pipefail
-          xvfb-run -a -s '-screen 0 760x1024x16' wish tests/test-debian-settings.tcl --board-only
-          xvfb-run -a -s '-screen 0 760x1024x16 -dpi 216' wish tests/test-debian-settings.tcl --display-only
-          xvfb-run -a -s '-screen 0 760x1024x16' wish tests/test-debian-settings.tcl --display-only
-          xvfb-run -a -s '-screen 0 760x1024x16' wish tests/test-debian-settings.tcl --board-only
 
   shared-ddx:
     name: Shared DDX

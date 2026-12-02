@@ -32,7 +32,7 @@ runtime=(
   xinit xauth x11-xserver-utils x11-utils xinput x11-apps x11-xkb-utils xkb-data xrestop
   xfonts-base xfonts-75dpi xfonts-utils xbitmaps fonts-liberation xdotool xterm nedit
   matchbox-window-manager keyboard-configuration at-spi2-core
-  matchbox-common libmatchbox1 tk python3-tk python3-apt python3-pil.imagetk mupdf
+  matchbox-common libmatchbox1 mupdf tk
   hicolor-icon-theme
   libcrypt1 libxft2 libfontconfig1 libglib2.0-0t64 libgdk-pixbuf-2.0-0 librsvg2-common shared-mime-info fonts-dejavu-core fonts-noto-core xsecurelock
   libx11-6 libxext6 libxtst6 libxi6 libxkbcommon0 libatspi2.0-0t64 libxdamage1 libxfixes3 libxrandr2

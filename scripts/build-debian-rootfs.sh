@@ -93,7 +93,9 @@ sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
 sudo install -D -m 755 diagnostics/pb626-diagnostics "$pkg/usr/sbin/pb626-diagnostics"
 sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/sbin/pb626-suspend-test"
-sudo install -D -m 755 BT0-uncaged/read-resume-diagnostic.py "$pkg/usr/sbin/pb626-resume-status"
+sudo install -m 644 BT0-uncaged/read-resume-diagnostic.c "$build/tmp/pb626-resume-status.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-resume-status.c -o /tmp/pb626-resume-status
+sudo install -D -m 755 "$build/tmp/pb626-resume-status" "$pkg/usr/sbin/pb626-resume-status"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution
@@ -104,17 +106,12 @@ sudo install -m 755 display/pb626-open-document "$pkg/usr/bin/"
 sudo install -D -m 755 display/pb626-session-event "$pkg/usr/libexec/pb626/session-event"
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-desktop | sudo tee "$pkg/usr/bin/pb626-desktop" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
-sudo install -D -m 755 display/pb626-debian-settings "$pkg/usr/libexec/pb626/settings"
-sudo install -m 755 display/pb626-display-settings "$pkg/usr/bin/pb626-display-settings"
-sudo install -m 755 display/pb626-device-settings "$pkg/usr/bin/pb626-device-settings"
-for section in usb battery; do
-    sudo install -m 755 display/pb626-system-settings "$pkg/usr/bin/pb626-$section-settings"
-done
+sudo install -D -m 755 display/pb626-settings-provider "$pkg/usr/libexec/pb626/settings-provider"
+sudo install -D -m 644 display/pb626-settings.tsv "$pkg/usr/share/pb626/kaarne-settings.tsv"
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
 sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/storage-provider"
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
 sudo install -D -m 755 display/pb626-kaarne-wm "$pkg/usr/libexec/pb626/kaarne-wm"
-sudo install -D -m 644 display/native/pb626-settings.xpm "$pkg/usr/share/pixmaps/pb626-settings.xpm"
 sudo install -d "$pkg/usr/share/icons/hicolor/scalable/apps"
 sudo install -m 644 display/native/icons/*.svg "$pkg/usr/share/icons/hicolor/scalable/apps/"
 # Debian /bin/sh is dash; the existing X11 session uses wait -n.
@@ -130,7 +127,7 @@ sudo install -m 644 display/native/*.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/matchbox/htop.desktop "$pkg/usr/share/applications/pb626-monitor.desktop"
 sudo tic -x -o "$pkg/etc/terminfo" display/matchbox/pb626-mono.terminfo
 
-# Separate the optional settings UI and patched Matchbox integration from
+# Separate the optional settings provider and patched Matchbox integration from
 # the board runtime. The stock reader image still installs both add-ons.
 settings_pkg="$work/pkg-settings"
 matchbox_pkg="$work/pkg-matchbox"
@@ -139,10 +136,7 @@ move_payload() {
     sudo install -d "$dest/$(dirname "$rel")"
     sudo mv "$pkg/$rel" "$dest/$rel"
 }
-for rel in usr/bin/pb626-display-settings usr/bin/pb626-device-settings \
-    usr/bin/pb626-usb-settings usr/bin/pb626-battery-settings \
-    usr/libexec/pb626/settings usr/share/pixmaps/pb626-settings.xpm \
-    usr/share/applications/pb626-display-settings.desktop usr/share/applications/pb626-device-settings.desktop; do
+for rel in usr/libexec/pb626/settings-provider usr/share/pb626/kaarne-settings.tsv; do
     move_payload "$settings_pkg" "$rel"
 done
 for rel in usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm; do
@@ -217,9 +211,11 @@ ADDON
     (cd "$dir" && sudo find usr -type f -print0 | LC_ALL=C sort -z | sudo xargs -0 -r md5sum) | sudo tee "$dir/DEBIAN/md5sums" >/dev/null
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
-sudo install -D -m 755 display/pb626-applications-settings "$settings_pkg/usr/bin/pb626-applications-settings"
-sudo install -D -m 755 display/pb626-package-control "$settings_pkg/usr/libexec/pb626/package-control"
-build_addon "$settings_pkg" pb626-settings "tk, xterm, python3-tk, python3-apt" "PocketBook hardware settings applications"
+sudo install -m 644 display/pb626-package-control.c "$build/tmp/pb626-package-control.c"
+in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-package-control.c $(pkg-config --cflags --libs glib-2.0) -o /tmp/pb626-package-control'
+in_build /tmp/pb626-package-control --self-test
+sudo install -D -m 755 "$build/tmp/pb626-package-control" "$settings_pkg/usr/libexec/pb626/package-control"
+build_addon "$settings_pkg" pb626-settings "libglib2.0-0t64, dpkg" "PocketBook settings provider and package administration"
 build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$root/tmp/$package.deb"
@@ -238,14 +234,14 @@ test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
-in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/test-buttons; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
+in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
 test -f "${kaarne_debs[0]}"
 test "$(dpkg-deb -f "${kaarne_debs[0]}" Package)" = kaarne
 test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 # Test the actual installed ARM package with the exact packaged WM, not
-# a mocked companion or an Openbox-only geometry model. The build chroot
+# a mocked settings provider or an Openbox-only geometry model. The build chroot
 # is disposable; these test dependencies never enter the device image.
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
 in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" /tmp/kaarne/build/test-render
@@ -335,8 +331,7 @@ sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/"{Books,Documents,Down
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config"
 sudo install -d -m 700 -o 1000 -g 1000 "$root/home/reader/.config/kaarne"
 sudo install -m 600 -o 1000 -g 1000 display/reader-desktop.conf "$root/home/reader/.config/kaarne/desktop.conf"
-sudo install -m 600 -o 1000 -g 1000 display/reader-buttons.conf "$root/home/reader/.config/kaarne/buttons.conf"
-sudo install -m 600 -o 1000 -g 1000 display/reader-power-button.conf "$root/home/reader/.config/kaarne/power-button.conf"
+sudo install -m 600 -o 1000 -g 1000 display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config/"gtk-{3,4}.0
 sudo install -m 644 -o 1000 -g 1000 display/gtk.css "$root/home/reader/.config/gtk-3.0/gtk.css"
 sudo install -m 644 -o 1000 -g 1000 display/gtk4.css "$root/home/reader/.config/gtk-4.0/gtk.css"
@@ -451,7 +446,7 @@ in_root /bin/bash -euo pipefail -c '
   done
   rm /tmp/pb626-ldd
   test -x /usr/lib/xorg/Xorg || test -x /usr/bin/Xorg
-  for exe in iwctl systemctl systemd-run wish mupdf koreader ncdu xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
+  for exe in iwctl systemctl systemd-run mupdf koreader ncdu xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
   test -s /usr/share/icons/hicolor/index.theme
   for id in rocks.koreader.KOReader nedit pb626-calculator pb626-disk-usage pb626-monitor debian-xterm mc; do
     if [ "$(KAARNE_DEBUG_ICONS=1 runuser -u reader -- /usr/libexec/kaarne/desktop icons "$id.desktop" | od -An -tu1 -N1)" -ne 1 ]; then
@@ -460,7 +455,7 @@ in_root /bin/bash -euo pipefail -c '
     fi
   done
   test "$(tput -T pb626-mono colors || :)" = -1
-  for unexpected in apk gcc matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle; do
+  for unexpected in apk gcc matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle pb626-device-settings pb626-display-settings pb626-usb-settings pb626-battery-settings pb626-applications-settings kaarne-system-settings kaarne-wifi-settings kaarne-poweroff-picker; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
       exit 1
@@ -488,9 +483,9 @@ for unit in iwd.service ssh.socket man-db.timer e2scrub_all.timer e2scrub_reap.s
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked
 test ! -e "$root/usr/bin/qemu-arm-static"
-sudo install -m 644 tests/check-control-center.tcl "$root/tmp/pb626-check-tk.tcl"
-in_root tclsh /tmp/pb626-check-tk.tcl /usr/libexec/pb626/settings /usr/bin/pb626-open-document
-sudo rm "$root/tmp/pb626-check-tk.tcl"
+in_root sh -n /usr/libexec/pb626/settings-provider
+in_root test -r /usr/share/pb626/kaarne-settings.tsv
+in_root sh -c 'kaarne --features | grep -Fxq native-builtin-settings-v1'
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
 mkdir -p "$out"

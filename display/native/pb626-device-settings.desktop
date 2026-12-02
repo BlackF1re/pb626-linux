@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=PocketBook device settings
-Name[ru]=Настройки устройства PocketBook
-Exec=pb626-device-settings
-TryExec=pb626-device-settings
-Icon=/usr/share/pixmaps/pb626-settings.xpm
-Categories=Settings;HardwareSettings;

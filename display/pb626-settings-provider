@@ -1,0 +1,143 @@
+#!/bin/sh
+# Headless, unprivileged Kaarne settings adapter. Authorization stays in
+# desktop-platform -> doas -> validated board controller.
+set -eu
+export LC_ALL=C
+ctl=/usr/libexec/pb626/desktop-platform
+value() { printf 'value\t%s\t%s\n' "$1" "$2"; }
+read_one() {
+    if [ -r "$1" ]; then
+        IFS= read -r v <"$1" || :
+        printf '%s' "$v" | tr -d '\t\r\n'
+    else printf '%s' '-'; fi
+}
+wifi_uplink() {
+    uplink=$(ip -4 route get 1.1.1.1 2>/dev/null | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
+    case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) return 1;; esac
+    [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ]
+}
+[ "$#" -ge 2 ] || exit 2
+verb=$1; page=$2; shift 2
+case "$verb:$page" in
+    settings-read:pb626.usb)
+        [ "$#" -eq 0 ] || exit 2
+        mode=$("$ctl" usb-mode-status)
+        case "$mode" in Charge|Console|MTP|Tethering) ;; *) exit 1;; esac
+        value mode "$mode"
+        if [ "$mode" != Tethering ] && ! wifi_uplink; then
+            printf 'disabled\tmode\tTethering\n'
+        fi
+        ;;
+    settings-write:pb626.usb)
+        [ "$#" -eq 2 ] && [ "$1" = mode ] || exit 2
+        case "$2" in Charge|Console|MTP|Tethering) ;; *) exit 2;; esac
+        exec "$ctl" usb-mode "$2"
+        ;;
+    settings-read:pb626.battery)
+        [ "$#" -eq 0 ] || exit 2
+        thresholds=$("$ctl" battery-status)
+        printf '%s\n' "$thresholds" | awk 'NF==2 && $1~/^[0-9]+$/ && $2~/^[0-9]+$/ {print "value\twarning\t" $1 "\nvalue\tcritical\t" $2;ok=1} END{exit !ok}'
+        ;;
+    settings-write:pb626.battery)
+        [ "$#" -eq 4 ] && [ "$1" = warning ] && [ "$3" = critical ] || exit 2
+        case "$2:$4" in *[!0-9:]*|:*|*:) exit 2;; esac
+        exec "$ctl" battery-settings "$2" "$4"
+        ;;
+    settings-read:pb626.eink)
+        [ "$#" -eq 0 ] || exit 2
+        config=$("$ctl" desktop-status)
+        printf '%s\n' "$config" | awk -F= '
+            BEGIN{gray="balanced";depth=16;fast="du";tone="srgb";gamma="1.0";preview=0;mixed=0}
+            $1=="PB626_EPD_GRAY_PROFILE"{gray=$2}
+            $1=="PB626_XORG_DEPTH"{depth=$2}
+            $1=="PB626_EPD_FAST_MODE"{fast=$2}
+            $1=="PB626_EPD_TONE"{tone=$2}
+            $1=="PB626_EPD_GAMMA"{gamma=$2}
+            $1=="PB626_EPD_APPROX_PREVIEW"{preview=$2}
+            $1=="PB626_EPD_MIXED"{mixed=$2}
+            END{
+                print "value\tgray\t" gray
+                print "value\tdepth\t" depth
+                print "value\tfast\t" fast
+                print "value\ttone\t" tone
+                print "value\tgamma\t" gamma
+                print "value\trender\t" (mixed==1?"mixed":preview==1?"preview":"exact")
+            }'
+        ;;
+    settings-write:pb626.eink)
+        [ "$#" -eq 12 ] && [ "$1" = gray ] && [ "$3" = depth ] &&
+            [ "$5" = fast ] && [ "$7" = tone ] || exit 2
+        gray=$2; depth=$4; fast=$6; tone=$8; shift 8
+        [ "$1" = gamma ] && [ "$3" = render ] || exit 2
+        preview=0; mixed=0
+        case "$4" in exact) ;; preview) preview=1;; mixed) mixed=1;; *) exit 2;; esac
+        exec "$ctl" desktop-display "$gray" "$depth" "$fast" "$tone" "$2" "$preview" "$mixed"
+        ;;
+    settings-read:pb626.led)
+        [ "$#" -eq 0 ] || exit 2
+        mode=$("$ctl" led-status)
+        case "$mode" in on|off|heartbeat) value mode "$mode";; *) exit 1;; esac
+        ;;
+    settings-write:pb626.led)
+        [ "$#" -eq 2 ] && [ "$1" = mode ] || exit 2
+        case "$2" in on|off|heartbeat) ;; *) exit 2;; esac
+        exec "$ctl" led "$2"
+        ;;
+    settings-read:pb626.touch)
+        [ "$#" -eq 0 ] || exit 2
+        contacts=$(timeout -k 1s 3s xinput list --long 2>/dev/null | awk '
+            /Touch mode:/ {direct=($NF=="direct");if(direct)found=1}
+            /Max number of touches:/ && direct {if($NF+0>max)max=$NF+0;direct=0}
+            END{if(found&&max)print max;else print "-"}')
+        value contacts "$contacts"
+        state=-
+        for attr in /sys/bus/i2c/drivers/ektf2227/*/touch_enabled; do
+            [ -r "$attr" ] || continue
+            if [ "$state" != - ]; then state=-;break;fi
+            state=$(read_one "$attr")
+        done
+        value power "$state"
+        ;;
+    settings-read:pb626.ssh)
+        [ "$#" -eq 0 ] || exit 2
+        # Report persistent service policy. Backend performs enable/disable --now.
+        state=$(systemctl is-enabled ssh.service 2>/dev/null || :)
+        case "$state" in enabled) value enabled 1;; disabled) value enabled 0;; *) exit 1;; esac
+        ;;
+    settings-write:pb626.ssh)
+        [ "$#" -eq 2 ] && [ "$1" = enabled ] || exit 2
+        case "$2" in 0|1) ;; *) exit 2;; esac
+        exec "$ctl" ssh-access "$2"
+        ;;
+    settings-read:pb626.restart) [ "$#" -eq 0 ] || exit 2;;
+    settings-invoke:pb626.restart)
+        [ "$#" -eq 1 ] && [ "$1" = restart ] || exit 2
+        exec "$ctl" restart-desktop
+        ;;
+    settings-read:pb626.diagnostics)
+        [ "$#" -eq 0 ] || exit 2
+        value kernel "$(uname -r)"
+        battery=
+        for supply in /sys/class/power_supply/*; do
+            if [ "$(read_one "$supply/type")" = Battery ]; then battery=$supply;break;fi
+        done
+        value battery "$(read_one "$battery/capacity")"
+        value battery_state "$(read_one "$battery/status")"
+        value battery_voltage "$(read_one "$battery/voltage_now")"
+        value temperature "$(read_one /sys/class/thermal/thermal_zone0/temp)"
+        value rtc "$(read_one /sys/class/rtc/rtc0/date) $(read_one /sys/class/rtc/rtc0/time)"
+        value memory "$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo)"
+        value disk "$(df -Pk / | awk 'NR==2{print $4}')"
+        value failed "$(systemctl --no-legend --plain --failed list-units | awk 'NF{n++} END{print n+0}')"
+        value usb "$("$ctl" usb-mode-status)"
+        ;;
+    settings-read:pb626.applications)
+        [ "$#" -eq 0 ] || exit 2
+        exec /usr/libexec/pb626/package-control inventory
+        ;;
+    settings-write:pb626.applications)
+        [ "$#" -eq 2 ] && [ "$1" = package ] && [ "$2" != none ] || exit 2
+        exec /usr/bin/doas -n /usr/libexec/pb626/package-control remove "$2"
+        ;;
+    *) exit 2;;
+esac

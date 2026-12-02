@@ -12,8 +12,8 @@ DPI, sleep/lock appearance, shutdown artwork, inactivity stages, physical
 button mappings, pointer fallback and keyboard focus. Its system-settings
 UI requests authorized CPU, storage, clock and battery policy changes.
 The OS owns authorization, drivers, critical battery protection, hardware
-sleep barriers and physical E Ink scanout. pb626-settings configures only
-board and rendering features. Raw physical key edges and the generic
+sleep barriers and physical E Ink scanout. The pb626-settings package supplies a headless provider and declarative description for
+board and rendering features. Package administration is a headless, separately authorized native helper; no distribution-owned settings GUI remains. Raw physical key edges and the generic
 display request contract use the existing X connection; no daemon added.
 
 Legacy configuration files are retained for recovery/manual migration, but

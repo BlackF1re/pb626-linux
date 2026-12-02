@@ -19,10 +19,9 @@ case "${1:-}" in
         printf 'physical-buttons\t1\npower-key\t1\nsleep-modes\t1\n'
         extension tether /usr/libexec/pb626/tether-provider
         extension storage /usr/libexec/pb626/storage-provider
-        extension device-settings /usr/bin/pb626-device-settings
-        extension usb-settings /usr/bin/pb626-usb-settings
-        extension battery-settings /usr/bin/pb626-battery-settings
-        extension applications-settings /usr/bin/pb626-applications-settings
+        if [ -r /usr/share/pb626/kaarne-settings.tsv ] && [ -x /usr/libexec/pb626/settings-provider ]; then
+            printf 'settings-manifest\t/usr/share/pb626/kaarne-settings.tsv\n'
+        fi
         touch_control=
         for attr in /sys/bus/i2c/drivers/ektf2227/*/touch_enabled; do
             [ -r "$attr" ] || continue
@@ -31,6 +30,8 @@ case "${1:-}" in
         done
         if [ -n "$touch_control" ]; then printf 'touch-state\t%s\n' "$touch_control"; fi
         ;;
+    settings-read|settings-write|settings-invoke)
+        exec /usr/libexec/pb626/settings-provider "$@" ;;
     button-action)
         exec /usr/bin/doas -n /usr/libexec/pb626/button-actions/control "$@" ;;
     '')
