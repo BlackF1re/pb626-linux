@@ -96,7 +96,18 @@ case "$verb:$page" in
             if [ "$state" != - ]; then state=-;break;fi
             state=$(read_one "$attr")
         done
-        value power "$state"
+        printf 'option\tpower\t0\tOff / Выкл.\noption\tpower\t1\tOn / Вкл.\n'
+        case "$state" in
+            0|1) value power "$state";;
+            *) printf 'option\tpower\tunknown\tUnavailable / Недоступно\n'
+               printf 'disabled\tpower\t0\ndisabled\tpower\t1\n'
+               value power unknown;;
+        esac
+        ;;
+    settings-write:pb626.touch)
+        [ "$#" -eq 2 ] && [ "$1" = power ] || exit 2
+        case "$2" in 0|1) ;; *) exit 2;; esac
+        exec "$ctl" touch-set "$2"
         ;;
     settings-read:pb626.ssh)
         [ "$#" -eq 0 ] || exit 2

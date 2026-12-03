@@ -3,6 +3,8 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/touch/1-0010"
+printf "1\n" >"$tmp/touch/1-0010/touch_enabled"
 mkdir -p "$tmp/state" "$tmp/backlight/panel" "$tmp/leds/led" "$tmp/leds/rtl8xxxu-usb1-1" "$tmp/cpufreq/policy0/ondemand"
 printf 'ondemand powersave performance\n' >"$tmp/cpufreq/policy0/scaling_available_governors"
 printf '120000\n' >"$tmp/cpufreq/policy0/cpuinfo_min_freq"
@@ -82,6 +84,7 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/var/lib/pb626|$tmp/state|g" \
     -e "s|/etc/locale.conf|$tmp/locale.conf|g" \
     -e "s|/etc/.locale.conf|$tmp/.locale.conf|g" \
+    -e "s|/sys/bus/i2c/drivers/ektf2227|$tmp/touch|g" \
     -e "s|/sys/class/backlight|$tmp/backlight|g" \
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
@@ -97,6 +100,22 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
     boot/debian/pb626-device-ctl >"$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
+admin touch-set 0
+test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
+admin touch-set 0
+test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
+admin touch-toggle
+test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 1
+if admin touch-set 2; then exit 1; fi
+admin frontlight 95
+admin light-up
+test "$(admin light-status)" = "1 100"
+admin light-level 5
+admin light-down
+test "$(admin light-status)" = "1 1"
+rm -f "$tmp/state/frontlight"
+printf "0\n" >"$tmp/backlight/panel/brightness"
+printf "4\n" >"$tmp/backlight/panel/bl_power"
 sed -e "s|^actions=.*|actions=$tmp/actions|" \
     -e 's|$(id -u)|0|' -e '/^export PATH=/d' \
     -e "s|/usr/sbin/pb626-device-ctl|sh $tmp/admin|" \

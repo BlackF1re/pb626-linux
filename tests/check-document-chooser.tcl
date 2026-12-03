@@ -1,4 +1,4 @@
-# No display is needed to check Tcl source completeness.
+# No display is needed to check document chooser source completeness.
 if {![llength $argv]} {error "Supply Tcl scripts to check"}
 foreach path $argv {
     set fd [open $path r]
