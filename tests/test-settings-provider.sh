@@ -33,6 +33,8 @@ run settings-write pb626.battery warning 15 critical 5
 test "$(cat "$TEST_LOG")" = "$(printf 'battery-settings\n15\n5')"
 run settings-write pb626.eink gray photo depth 16 fast du tone srgb gamma 1.2 render mixed
 test "$(cat "$TEST_LOG")" = "$(printf 'desktop-display\nphoto\n16\ndu\nsrgb\n1.2\n0\n1')"
+run settings-write pb626.wifi-mode adapter wlan0 mode monitor
+test "$(cat "$TEST_LOG")" = "$(printf 'wifi-mode\nwlan0\nmonitor')"
 run settings-write pb626.touch power 1
 test "$(cat "$TEST_LOG")" = "$(printf 'touch-set\n1')"
 run settings-invoke pb626.restart restart

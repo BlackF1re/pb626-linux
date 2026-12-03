@@ -97,6 +97,39 @@ static char *read_profile(const char *path,gsize *len){
 static bool save(const char *path,const char *data,gsize len){
     return g_file_set_contents_full(path,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL);
 }
+/* Only these five validated, non-secret properties are exposed to the UI. */
+static char *description(GKeyFile *key){
+    g_autofree char *addr=g_key_file_get_string(key,"IPv4","Address",NULL),
+        *mask=g_key_file_get_string(key,"IPv4","Netmask",NULL),
+        *gateway=g_key_file_get_string(key,"IPv4","Gateway",NULL),
+        *dns=g_key_file_get_string(key,"IPv4","DNS",NULL),
+        *override=g_key_file_get_string(key,"Settings","AddressOverride",NULL);
+    int prefix=24;
+    if(addr&&*addr){
+        if(!ip(addr)||!gateway||!ip(gateway))return NULL;
+        if(mask&&*mask){
+            struct in_addr m;if(inet_pton(AF_INET,mask,&m)!=1)return NULL;
+            uint32_t bits=ntohl(m.s_addr);prefix=0;
+            while(bits&UINT32_C(0x80000000)){prefix++;bits<<=1;}
+            if(bits)return NULL;
+        }
+    }else if(gateway&&*gateway)return NULL;
+    GString *servers=g_string_new("");
+    if(dns&&*dns){
+        g_auto(GStrv) list=g_strsplit_set(dns," \t",-1);int count=0;
+        for(int i=0;list[i];i++)if(*list[i]){
+            if(!ip(list[i])||++count>8){g_string_free(servers,TRUE);return NULL;}
+            if(servers->len)g_string_append_c(servers,',');
+            g_string_append(servers,list[i]);
+        }
+    }
+    bool random=g_key_file_get_boolean(key,"Settings","AlwaysRandomizeAddress",NULL);
+    const char *hardware=override&&*override?override:random?"random":"default";
+    if(!mac(hardware)){g_string_free(servers,TRUE);return NULL;}
+    g_autofree char *address=addr&&*addr?g_strdup_printf("%s/%d",addr,prefix):g_strdup("");
+    char *result=g_strdup_printf("%s\n%s\n%s\n%s\n%s\n",*address?"manual":"auto",address,gateway?gateway:"",servers->str,hardware);
+    g_string_free(servers,TRUE);return result;
+}
 static int self_test(void){
     g_autofree char *name=basename_for("a/b","psk");assert(!strcmp(name,"=612f62.psk"));
     assert(!basename_for("abc","../../bad"));assert(!mac("01:00:00:00:00:00"));
@@ -106,6 +139,7 @@ static int self_test(void){
     assert(edit(k,"manual","192.0.2.2/24","192.0.2.1","192.0.2.53,192.0.2.54","random"));
     g_autofree char *mask=g_key_file_get_string(k,"IPv4","Netmask",NULL);
     assert(!strcmp(mask,"255.255.255.0"));
+    g_autofree char *desc=description(k);assert(desc&&!strcmp(desc,"manual\n192.0.2.2/24\n192.0.2.1\n192.0.2.53,192.0.2.54\nrandom\n"));assert(!strstr(desc,"keep-me"));
     assert(edit(k,"auto","","","","stable"));
     assert(!g_key_file_has_key(k,"IPv4","Address",NULL));
     g_autofree char *secret=g_key_file_get_string(k,"Security","Passphrase",NULL),*v6=g_key_file_get_string(k,"IPv6","DNS",NULL);
@@ -114,6 +148,14 @@ static int self_test(void){
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
+    if(argc==3&&!strcmp(argv[1],"--read")&&geteuid()==0){
+        g_autofree char *path=profile(argv[2]);if(!path)return 1;
+        gsize size=0;g_autofree char *data=read_profile(path,&size);
+        g_autoptr(GKeyFile) key=g_key_file_new();
+        if(!data||!g_key_file_load_from_data(key,data,size,G_KEY_FILE_KEEP_COMMENTS,NULL))return 1;
+        g_autofree char *desc=description(key);if(!desc)return 1;
+        fputs(desc,stdout);return fflush(stdout)==0?0:1;
+    }
     if(argc!=7||geteuid()!=0)return 2;
     g_autoptr(GKeyFile) validation=g_key_file_new();
     if(!edit(validation,argv[2],argv[3],argv[4],argv[5],argv[6]))return 2;

@@ -668,6 +668,11 @@ suspend|suspend-idle)
     fi
     exec systemctl --no-block --check-inhibitors=yes suspend
     ;;
+wifi-profile-read)
+    [ "$#" -eq 2 ] || exit 2
+    lock_state
+    exec /usr/libexec/pb626/wifi-profile --read "$2"
+    ;;
 wifi-profile)
     [ "$#" -eq 7 ] || exit 2
     lock_state
