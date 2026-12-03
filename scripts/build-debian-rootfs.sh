@@ -96,6 +96,10 @@ sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/sbin/pb626-suspe
 sudo install -m 644 BT0-uncaged/read-resume-diagnostic.c "$build/tmp/pb626-resume-status.c"
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-resume-status.c -o /tmp/pb626-resume-status
 sudo install -D -m 755 "$build/tmp/pb626-resume-status" "$pkg/usr/sbin/pb626-resume-status"
+sudo install -m 644 boot/debian/pb626-wifi-profile.c "$build/tmp/pb626-wifi-profile.c"
+in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/pb626-wifi-profile'
+in_build /tmp/pb626-wifi-profile --self-test
+sudo install -D -m 755 "$build/tmp/pb626-wifi-profile" "$pkg/usr/libexec/pb626/wifi-profile"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution
@@ -157,7 +161,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, x11-apps, iwd, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
+Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, x11-apps, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.
@@ -165,14 +169,6 @@ CONTROL
 sudo tee "$pkg/DEBIAN/postinst" >/dev/null <<'POSTINST'
 #!/bin/sh
 set -e
-# Previous runtime releases diverted the stock keyboard. New releases use
-# only the optional add-on's private PATH and restore the original executable.
-if [ "$1" = configure ] && [ "$(dpkg-divert --listpackage /usr/bin/matchbox-keyboard)" = pb626-runtime ]; then
-    if [ "$(readlink /usr/bin/matchbox-keyboard || :)" = /usr/libexec/pb626/bin/matchbox-keyboard ]; then
-        rm /usr/bin/matchbox-keyboard
-    fi
-    dpkg-divert --package pb626-runtime --remove --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
-fi
 if [ "$1" = configure ] && id reader >/dev/null 2>&1; then
     home=/home/reader
     config=$home/.config
@@ -203,7 +199,6 @@ Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
 Depends: pb626-runtime (= $version), $depends
-Replaces: pb626-runtime (<< 0.2), pb626-matchbox
 Description: $description
 ADDON
     if [ -d "$dir/etc" ]; then

@@ -1,13 +1,12 @@
-#!/usr/bin/wish
-wm withdraw .
-set file [tk_getOpenFile -initialdir [file join $env(HOME) Books] -title "Open document" -filetypes {{{Documents} {.pdf .epub .cbz .xps .fb2}} {{All files} {*}}}]
-if {$file ne ""} {
-    foreach viewer {mupdf-x11 mupdf} {
-        if {[auto_execok $viewer] ne ""} {
-            if {[catch {exec $viewer $file &} err]} {tk_messageBox -icon error -message $err}
-            exit
-        }
-    }
-    tk_messageBox -icon error -message "MuPDF is not installed"
-}
-exit
+#!/bin/sh
+# No resident process or Tk runtime. The native chooser returns one path.
+set -eu
+start=$HOME/Books
+[ -d "$start" ] || start=$HOME
+file=$(kaarne-file-picker "$start" pdf,epub,cbz,xps,fb2) || exit 0
+[ -f "$file" ] || exit 1
+for viewer in mupdf-x11 mupdf; do
+    if command -v "$viewer" >/dev/null 2>&1; then exec "$viewer" "$file"; fi
+done
+echo "MuPDF is not installed" >&2
+exit 1

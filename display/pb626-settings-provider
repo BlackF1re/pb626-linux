@@ -33,6 +33,27 @@ case "$verb:$page" in
         case "$2" in Charge|Console|MTP|Tethering) ;; *) exit 2;; esac
         exec "$ctl" usb-mode "$2"
         ;;
+    settings-read:pb626.wifi-mode)
+        [ "$#" -eq 0 ] || exit 2
+        printf 'option\tadapter\tnone\tSelect adapter / Выбери адаптер\n'
+        first=none; current=managed
+        for dev in /sys/class/net/*; do
+            [ -e "$dev/phy80211" ] || continue
+            name=${dev##*/}
+            mode=$(iw dev "$name" info 2>/dev/null | awk '$1=="type"{print $2;exit}')
+            case "$mode" in managed|monitor) ;; *) continue;; esac
+            printf 'option\tadapter\t%s\t%s (%s)\n' "$name" "$name" "$mode"
+            if [ "$first" = none ]; then first=$name;current=$mode;fi
+        done
+        value adapter "$first"
+        value mode "$current"
+        ;;
+    settings-write:pb626.wifi-mode)
+        [ "$#" -eq 4 ] && [ "$1" = adapter ] && [ "$3" = mode ] || exit 2
+        case "$2" in none|'') exit 2;; esac
+        case "$4" in managed|monitor) ;; *) exit 2;; esac
+        exec "$ctl" wifi-mode "$2" "$4"
+        ;;
     settings-read:pb626.battery)
         [ "$#" -eq 0 ] || exit 2
         thresholds=$("$ctl" battery-status)
@@ -96,7 +117,18 @@ case "$verb:$page" in
             if [ "$state" != - ]; then state=-;break;fi
             state=$(read_one "$attr")
         done
-        value power "$state"
+        printf 'option\tpower\t0\tOff / Выкл.\noption\tpower\t1\tOn / Вкл.\n'
+        case "$state" in
+            0|1) value power "$state";;
+            *) printf 'option\tpower\tunknown\tUnavailable / Недоступно\n'
+               printf 'disabled\tpower\t0\ndisabled\tpower\t1\n'
+               value power unknown;;
+        esac
+        ;;
+    settings-write:pb626.touch)
+        [ "$#" -eq 2 ] && [ "$1" = power ] || exit 2
+        case "$2" in 0|1) ;; *) exit 2;; esac
+        exec "$ctl" touch-set "$2"
         ;;
     settings-read:pb626.ssh)
         [ "$#" -eq 0 ] || exit 2

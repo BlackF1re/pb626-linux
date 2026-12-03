@@ -3,6 +3,8 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/touch/1-0010"
+printf "1\n" >"$tmp/touch/1-0010/touch_enabled"
 mkdir -p "$tmp/state" "$tmp/backlight/panel" "$tmp/leds/led" "$tmp/leds/rtl8xxxu-usb1-1" "$tmp/cpufreq/policy0/ondemand"
 printf 'ondemand powersave performance\n' >"$tmp/cpufreq/policy0/scaling_available_governors"
 printf '120000\n' >"$tmp/cpufreq/policy0/cpuinfo_min_freq"
@@ -23,11 +25,17 @@ printf "none\n" >"$tmp/leds/rtl8xxxu-usb1-1/trigger"
 printf '100\n' >"$tmp/backlight/panel/max_brightness"
 printf '0\n' >"$tmp/backlight/panel/brightness"
 printf '4\n' >"$tmp/backlight/panel/bl_power"
+mkdir -p "$tmp/net/wlan-test/phy80211"
+printf 'down\n' >"$tmp/net/wlan-test/operstate"
+printf "managed\n" >"$tmp/wifi-mode"
+export PB626_TEST_MODE="$tmp/wifi-mode"
 mkdir -p "$tmp/bin" "$tmp/power_supply/battery" "$tmp/power_supply/usb" "$tmp/run/pb626-desktop"
 cat >"$tmp/bin/systemctl" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PB626_TEST_SYSTEMCTL_LOG"
 case "$*" in
+    'is-active --quiet pb626-usb-tether.service') exit "${PB626_TEST_TETHER_ACTIVE:-1}" ;;
+    'is-active --quiet iwd.service') exit 0 ;;
     'show -p ActiveState --value pb626-usb-mtp.service') printf '%s\n' "${PB626_TEST_MTP_STATE:-inactive}" ;;
     'show -p ActiveState --value pb626-usb-tether.service') printf '%s\n' "${PB626_TEST_TETHER_STATE:-inactive}" ;;
 esac
@@ -72,6 +80,21 @@ cat >"$tmp/bin/blkid" <<'MOCK'
 #!/bin/sh
 printf 'vfat\n'
 MOCK
+cat >"$tmp/bin/iw" <<'MOCK'
+#!/bin/sh
+[ "$1" = dev ] && [ "$2" = wlan-test ] || exit 1
+case "$3" in
+  info) printf 'type %s\n' "$(cat "$PB626_TEST_MODE")";;
+  set) [ "$4" = type ] || exit 1
+       [ "${PB626_TEST_FAIL_MODE:-}" != "$5" ] || exit 1
+       printf '%s\n' "$5" >"$PB626_TEST_MODE";;
+  *) exit 1;;
+esac
+MOCK
+cat >"$tmp/bin/ip" <<'MOCK'
+#!/bin/sh
+test "$1" = link && test "$2" = set && test "$3" = dev && test "$4" = wlan-test
+MOCK
 chmod 755 "$tmp/bin/"*
 sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
     -e "s|/sys/class/power_supply|$tmp/power_supply|g" \
@@ -82,6 +105,7 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|/var/lib/pb626|$tmp/state|g" \
     -e "s|/etc/locale.conf|$tmp/locale.conf|g" \
     -e "s|/etc/.locale.conf|$tmp/.locale.conf|g" \
+    -e "s|/sys/bus/i2c/drivers/ektf2227|$tmp/touch|g" \
     -e "s|/sys/class/backlight|$tmp/backlight|g" \
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
@@ -97,6 +121,31 @@ sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/
     -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
     boot/debian/pb626-device-ctl >"$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
+admin wifi-mode wlan-test monitor
+test "$(cat "$PB626_TEST_MODE")" = monitor
+admin wifi-mode wlan-test managed
+test "$(cat "$PB626_TEST_MODE")" = managed
+if PB626_TEST_FAIL_MODE=monitor admin wifi-mode wlan-test monitor; then exit 1; fi
+test "$(cat "$PB626_TEST_MODE")" = managed
+if PB626_TEST_TETHER_ACTIVE=0 admin wifi-mode wlan-test monitor; then exit 1; fi
+if admin wifi-mode ../wlan-test monitor || admin wifi-mode wlan-test nonsense; then exit 1; fi
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+admin touch-set 0
+test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
+admin touch-set 0
+test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
+admin touch-toggle
+test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 1
+if admin touch-set 2; then exit 1; fi
+admin frontlight 95
+admin light-up
+test "$(admin light-status)" = "1 100"
+admin light-level 5
+admin light-down
+test "$(admin light-status)" = "1 1"
+rm -f "$tmp/state/frontlight"
+printf "0\n" >"$tmp/backlight/panel/brightness"
+printf "4\n" >"$tmp/backlight/panel/bl_power"
 sed -e "s|^actions=.*|actions=$tmp/actions|" \
     -e 's|$(id -u)|0|' -e '/^export PATH=/d' \
     -e "s|/usr/sbin/pb626-device-ctl|sh $tmp/admin|" \
@@ -207,7 +256,7 @@ admin frontlight 100
 test "$(cat "$tmp/backlight/panel/brightness")" = 100
 admin frontlight 0
 test "$(admin light-status)" = '0 100'
-printf '72\n' >"$tmp/state/frontlight"
+printf '1 72\n' >"$tmp/state/frontlight"
 admin restore-light
 test "$(admin light-status)" = '1 72'
 test "$(cat "$tmp/backlight/panel/brightness")" = 72

@@ -6,6 +6,12 @@ option	Console	Serial console (CDC ACM)	Последовательная кон�
 option	MTP	File transfer (MTP)	Передача файлов (MTP)
 option	Tethering	USB tethering (requires Wi-Fi)	USB-модем (нужен Wi-Fi)
 end
+page	pb626.wifi-mode	0	-	network	network-wireless	Wireless adapter mode	Режим Wi-Fi адаптера	Switching mode disconnects wireless networking. Continue?	Смена режима прервёт беспроводное соединение. Продолжить?
+field	adapter	choices	Wireless adapter / current mode	Wi-Fi адаптер / текущий режим
+field	mode	choice	Mode	Режим
+option	managed	Station	Клиент
+option	monitor	Monitor	Мониторинг
+end
 page	pb626.battery	0	battery	power	battery	Battery protection	Защита аккумулятора		
 field	warning	number	Low-battery warning (%)	Предупреждение о разряде (%)	5	30	1
 field	critical	number	Safe shutdown (%)	Безопасное выключение (%)	2	10	1
@@ -56,9 +62,9 @@ option	heartbeat	Heartbeat	Пульсация
 option	on	On	Включён
 option	off	Off	Выключен
 end
-page	pb626.touch	2	-	input	input-keyboard	Touchscreen capabilities	Возможности тачскрина		
+page	pb626.touch	2	-	input	input-keyboard	Touchscreen	Тачскрин	Turn touch power off only if a physical button is assigned to toggle touch power. Apply?	Отключай питание тачскрина только при назначенном переключении питания на физическую кнопку. Применить?
 field	contacts	status	Maximum direct-touch contacts reported by X11	Максимум прямых касаний по данным X11
-field	power	status	Touchscreen power (0 = off, 1 = on)	Питание тачскрина (0 — выкл., 1 — вкл.)
+field	power	choices	Touchscreen power	Питание тачскрина
 end
 page	pb626.ssh	3	-	root	network-wireless	SSH access	Доступ по SSH	Change SSH service availability?	Изменить доступность службы SSH?
 field	enabled	switch	Allow SSH connections	Разрешить подключения по SSH

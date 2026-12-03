@@ -11,6 +11,12 @@ action	sys-light-on	Turn frontlight on	Включить подсветку	setti
 action	sys-light-off	Turn frontlight off	Выключить подсветку	settings
 action	sys-light-toggle	Toggle frontlight	Переключить подсветку	settings
 action	sys-poweroff	Power off	Выключить книгу	confirm
+action	sys-light-up	Increase frontlight	Увеличить яркость	settings
+action	sys-light-down	Decrease frontlight	Уменьшить яркость	settings
+action	sys-usb-charge	USB charging only	USB: только зарядка	confirm
+action	sys-usb-console	USB serial console	USB: консоль	confirm
+action	sys-usb-mtp	USB file transfer	USB: передача файлов	confirm
+action	sys-usb-tether	USB tethering	USB: модем	confirm
 operation	suspend	0	1
 operation	suspend-idle	0	1
 operation	set-time	1	1
@@ -22,6 +28,10 @@ operation	light-off	0	0
 operation	light-dim	1	1
 operation	light-undim	0	0
 operation	touch-toggle	0	0
+operation	touch-set	1	1
+operation	wifi-profile-read	1	1
+operation	wifi-profile	6	6
+operation	wifi-mode	2	2
 operation	wifi-on	0	0
 operation	wifi-off	0	0
 operation	reboot	0	0
