@@ -7,3 +7,5 @@ Edit the TSV to change menus, icons, labels and controls. Add matching read/writ
 Build/test scripts may use Python on the host, but installed settings and resume diagnostics do not. Package management removes only the selected application package (dpkg checks dependencies).
 
 `tk` is currently required only by the standalone MuPDF document chooser (`pb626-open-document`), not by Kaarne or its settings. The document chooser is not a Settings Provider. Use a physical touch-power binding before switching the touch controller off.
+
+Saved Wi-Fi profiles use iwd's known-network API. The `wifi-profile` operation resolves an existing profile through D-Bus, validates IPv4/DNS/MAC and edits the root-owned profile without exposing credentials. The service is restarted after editing; tethering blocks the operation. `wifi-mode` is a board-specific switch between station and monitor modes, with readback and rollback on error. The configured default MAC is stable per network. No packet capture is performed by the provider.

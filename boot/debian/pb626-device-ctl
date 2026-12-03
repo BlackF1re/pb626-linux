@@ -655,6 +655,38 @@ suspend|suspend-idle)
     fi
     exec systemctl --no-block --check-inhibitors=yes suspend
     ;;
+wifi-profile)
+    [ "$#" -eq 7 ] || exit 2
+    lock_state
+    exec /usr/libexec/pb626/wifi-profile "$2" "$3" "$4" "$5" "$6" "$7"
+    ;;
+wifi-mode)
+    [ "$#" -eq 3 ] || exit 2
+    iface=$2; mode=$3
+    case "$iface" in ''|*[!a-zA-Z0-9_.-]*) exit 2;; esac
+    [ "${#iface}" -le 15 ] || exit 2
+    case "$mode" in managed|monitor) ;; *) exit 2;; esac
+    [ -e "/sys/class/net/$iface/phy80211" ] || exit 1
+    lock_state
+    systemctl is-active --quiet pb626-usb-tether.service && exit 1
+    previous=$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')
+    case "$previous" in managed|monitor) ;; *) exit 1;; esac
+    [ "$previous" != "$mode" ] || exit 0
+    was_active=0; if systemctl is-active --quiet iwd.service; then was_active=1; fi
+    change_mode() {
+        ip link set dev "$iface" down &&
+        iw dev "$iface" set type "$1" &&
+        ip link set dev "$iface" up &&
+        [ "$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')" = "$1" ]
+    }
+    systemctl stop iwd.service || exit 3
+    if change_mode "$mode"; then
+        if [ "$mode" = monitor ] || systemctl start iwd.service; then exit 0; fi
+    fi
+    if ! change_mode "$previous"; then exit 3; fi
+    if [ "$was_active" = 1 ] && ! systemctl start iwd.service; then exit 3; fi
+    exit 1
+    ;;
 wifi-on)
     [ "$#" -eq 1 ] || exit 2
     rfkill unblock wifi

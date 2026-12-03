@@ -29,6 +29,8 @@ operation	light-dim	1	1
 operation	light-undim	0	0
 operation	touch-toggle	0	0
 operation	touch-set	1	1
+operation	wifi-profile	6	6
+operation	wifi-mode	2	2
 operation	wifi-on	0	0
 operation	wifi-off	0	0
 operation	reboot	0	0
