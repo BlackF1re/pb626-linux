@@ -108,6 +108,7 @@ sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-desktop | sudo tee "$pkg/usr/bin
 sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
 sudo install -D -m 755 display/pb626-settings-provider "$pkg/usr/libexec/pb626/settings-provider"
 sudo install -D -m 644 display/pb626-settings.tsv "$pkg/usr/share/pb626/kaarne-settings.tsv"
+sudo install -D -m 644 display/pb626-settings.conf "$pkg/usr/share/kaarne/providers.d/pb626.conf"
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
 sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/storage-provider"
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
@@ -136,7 +137,7 @@ move_payload() {
     sudo install -d "$dest/$(dirname "$rel")"
     sudo mv "$pkg/$rel" "$dest/$rel"
 }
-for rel in usr/libexec/pb626/settings-provider usr/share/pb626/kaarne-settings.tsv; do
+for rel in usr/libexec/pb626/settings-provider usr/share/pb626/kaarne-settings.tsv usr/share/kaarne/providers.d/pb626.conf; do
     move_payload "$settings_pkg" "$rel"
 done
 for rel in usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm; do
@@ -485,6 +486,7 @@ test "$(ctl is-enabled tmp.mount || :)" = masked
 test ! -e "$root/usr/bin/qemu-arm-static"
 in_root sh -n /usr/libexec/pb626/settings-provider
 in_root test -r /usr/share/pb626/kaarne-settings.tsv
+in_root test -r /usr/share/kaarne/providers.d/pb626.conf
 in_root sh -c 'kaarne --features | grep -Fxq native-builtin-settings-v1'
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"

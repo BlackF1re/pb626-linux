@@ -34,11 +34,11 @@ EOF
     [ -d /home/reader ] && [ ! -L /home/reader ] || exit 1
     mount --bind /home/reader "$state/internal"
     # Prevent symlinks from exposing the responder's own files or binaries.
-    mount -o remount,bind,nosuid,nodev,noexec "$state/internal"
+    mount -o remount,bind,nosuid,nodev,noexec,nosymfollow "$state/internal"
     printf 'storage "/internal" "Internal storage" "rw"\n' >>"$state/umtprd.conf"
     if mountpoint -q /media/sdcard; then
         mount --bind /media/sdcard "$state/sdcard"
-        mount -o remount,bind,nosuid,nodev,noexec "$state/sdcard"
+        mount -o remount,bind,nosuid,nodev,noexec,nosymfollow "$state/sdcard"
         printf 'storage "/sdcard" "Memory card" "rw"\n' >>"$state/umtprd.conf"
     fi
     exec systemd-inhibit --what=sleep --mode=block --who=PB626 --why=USB-file-transfer \

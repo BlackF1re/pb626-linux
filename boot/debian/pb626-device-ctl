@@ -379,7 +379,7 @@ sd-mount|sd-unmount|sd-autounmount)
             [ "$(sd_device)" = "$2" ] || exit 1
             [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard 2>/dev/null || :)" = "$2" ] || exit 1
         fi
-        if mountpoint -q /run/pb626-usb-mtp/sdcard; then
+        if systemctl is-active --quiet pb626-usb-mtp.service; then
             systemctl stop pb626-usb-mtp.service
         fi
         if mountpoint -q /media/sdcard; then umount /media/sdcard; fi
@@ -387,7 +387,7 @@ sd-mount|sd-unmount|sd-autounmount)
     sd-autounmount)
         source=$(findmnt -n -o SOURCE --mountpoint /media/sdcard) || exit 0
         [ "$source" = "$2" ] || exit 0
-        if mountpoint -q /run/pb626-usb-mtp/sdcard; then
+        if systemctl is-active --quiet pb626-usb-mtp.service; then
             systemctl stop pb626-usb-mtp.service
         fi
         if [ -e "/sys/class/block/${2##*/}" ]; then
