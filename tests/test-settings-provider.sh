@@ -37,16 +37,24 @@ run settings-write pb626.wifi-mode adapter wlan0 mode monitor
 test "$(cat "$TEST_LOG")" = "$(printf 'wifi-mode\nwlan0\nmonitor')"
 run settings-write pb626.touch power 1
 test "$(cat "$TEST_LOG")" = "$(printf 'touch-set\n1')"
-run settings-invoke pb626.restart restart
+run settings-invoke pb626.eink restart
 test "$(cat "$TEST_LOG")" = restart-desktop
 rm "$TEST_LOG"
 if run settings-write pb626.usb mode invalid ||
    run settings-write pb626.battery critical 5 warning 15 ||
-   run settings-invoke pb626.restart unexpected ||
+   run settings-invoke pb626.eink unexpected ||
+   run settings-read pb626.restart ||
+   run settings-invoke pb626.restart restart ||
+   run settings-read pb626.wifi-mode wrong wlan0 ||
    run settings-read unknown ||
    run settings-write pb626.touch power unknown ||
    run settings-write pb626.eink gray photo depth 16 fast du tone srgb gamma 1.2 render unknown; then
     echo 'Malformed request was accepted' >&2; exit 1
 fi
 test ! -e "$TEST_LOG"
+# The hidden restart action belongs to the E Ink preferences, never a root page.
+grep -Fxq "$(printf 'restart-after\trestart')" display/pb626-settings.tsv
+if grep -q "$(printf '^page\tpb626.restart\t')" display/pb626-settings.tsv; then exit 1; fi
+test "$(grep -c '^autosave
+ display/pb626-settings.tsv)" -eq 8
 echo 'Native settings provider: OK'

@@ -34,9 +34,12 @@ case "$verb:$page" in
         exec "$ctl" usb-mode "$2"
         ;;
     settings-read:pb626.wifi-mode)
-        [ "$#" -eq 0 ] || exit 2
-        printf 'option\tadapter\tnone\tSelect adapter / Выбери адаптер\n'
-        first=none; current=managed
+        requested=
+        if [ "$#" -ne 0 ]; then
+            [ "$#" -eq 2 ] && [ "$1" = adapter ] || exit 2
+            requested=$2
+        fi
+        first=none; current=managed; selected=; selected_mode=
         for dev in /sys/class/net/*; do
             [ -e "$dev/phy80211" ] || continue
             name=${dev##*/}
@@ -44,9 +47,14 @@ case "$verb:$page" in
             case "$mode" in managed|monitor) ;; *) continue;; esac
             printf 'option\tadapter\t%s\t%s (%s)\n' "$name" "$name" "$mode"
             if [ "$first" = none ]; then first=$name;current=$mode;fi
+            if [ "$name" = "$requested" ]; then selected=$name;selected_mode=$mode;fi
         done
-        value adapter "$first"
-        value mode "$current"
+        if [ "$first" = none ]; then
+            printf 'option\tadapter\tnone\tUnavailable / Недоступно\n'
+            printf 'disabled\tmode\tmanaged\ndisabled\tmode\tmonitor\n'
+        fi
+        value adapter "${selected:-$first}"
+        value mode "${selected_mode:-$current}"
         ;;
     settings-write:pb626.wifi-mode)
         [ "$#" -eq 4 ] && [ "$1" = adapter ] && [ "$3" = mode ] || exit 2
@@ -141,8 +149,7 @@ case "$verb:$page" in
         case "$2" in 0|1) ;; *) exit 2;; esac
         exec "$ctl" ssh-access "$2"
         ;;
-    settings-read:pb626.restart) [ "$#" -eq 0 ] || exit 2;;
-    settings-invoke:pb626.restart)
+    settings-invoke:pb626.eink)
         [ "$#" -eq 1 ] && [ "$1" = restart ] || exit 2
         exec "$ctl" restart-desktop
         ;;

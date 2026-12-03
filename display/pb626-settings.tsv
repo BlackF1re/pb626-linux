@@ -5,18 +5,22 @@ option	Charge	Charging only	Только зарядка
 option	Console	Serial console (CDC ACM)	Последовательная консоль
 option	MTP	File transfer (MTP)	Передача файлов (MTP)
 option	Tethering	USB tethering (requires Wi-Fi)	USB-модем (нужен Wi-Fi)
+autosave
 end
 page	pb626.wifi-mode	0	-	network	network-wireless	Wireless adapter mode	Режим Wi-Fi адаптера	Switching mode disconnects wireless networking. Continue?	Смена режима прервёт беспроводное соединение. Продолжить?
 field	adapter	choices	Wireless adapter / current mode	Wi-Fi адаптер / текущий режим
 field	mode	choice	Mode	Режим
 option	managed	Station	Клиент
 option	monitor	Monitor	Мониторинг
+refresh-on	adapter
+autosave
 end
 page	pb626.battery	0	battery	power	battery	Battery protection	Защита аккумулятора		
 field	warning	number	Low-battery warning (%)	Предупреждение о разряде (%)	5	30	1
 field	critical	number	Safe shutdown (%)	Безопасное выключение (%)	2	10	1
+autosave
 end
-page	pb626.eink	0	-	display	video-display	E Ink rendering	Отрисовка E Ink	Saved settings take effect after restarting the desktop. Apply?	Настройки вступят в силу после перезапуска рабочего стола. Применить?
+page	pb626.eink	0	-	display	video-display	E Ink rendering	Отрисовка E Ink		
 field	gray	choice	Grayscale profile	Профиль градаций серого
 option	balanced	Balanced	Сбалансированный
 option	ui	Interface	Интерфейс
@@ -55,22 +59,25 @@ field	render	choice	Mixed rendering	Смешанная отрисовка
 option	exact	Exact	Точная
 option	preview	Approximate motion preview	Приближённый предпросмотр
 option	mixed	Simultaneous mixed waveforms	Одновременные смешанные формы
+field	restart	action	Restart desktop	Перезапустить рабочий стол
+autosave
+restart-after	restart
 end
 page	pb626.led	0	-	power	display-brightness	Power indicator	Индикатор питания		
 field	mode	choice	LED mode	Режим светодиода
 option	heartbeat	Heartbeat	Пульсация
 option	on	On	Включён
 option	off	Off	Выключен
+autosave
 end
-page	pb626.touch	2	-	input	input-keyboard	Touchscreen	Тачскрин	Turn touch power off only if a physical button is assigned to toggle touch power. Apply?	Отключай питание тачскрина только при назначенном переключении питания на физическую кнопку. Применить?
+page	pb626.touch	2	-	input	input-keyboard	Touchscreen	Тачскрин	Change touchscreen power? Turn it off only if a physical button can turn it back on.	Изменить питание тачскрина? Отключай его только при наличии физической кнопки для обратного включения.
 field	contacts	status	Maximum direct-touch contacts reported by X11	Максимум прямых касаний по данным X11
 field	power	choices	Touchscreen power	Питание тачскрина
+autosave
 end
 page	pb626.ssh	3	-	root	network-wireless	SSH access	Доступ по SSH	Change SSH service availability?	Изменить доступность службы SSH?
 field	enabled	switch	Allow SSH connections	Разрешить подключения по SSH
-end
-page	pb626.restart	3	-	root	view-refresh	Restart desktop	Перезапуск рабочего стола	Close all graphical applications and restart the desktop?	Закрыть все графические приложения и перезапустить рабочий стол?
-field	restart	action	Restart desktop	Перезапустить рабочий стол
+autosave
 end
 page	pb626.diagnostics	3	-	root	utilities-system-monitor	Device diagnostics	Диагностика устройства		
 field	kernel	status	Kernel	Ядро
@@ -88,4 +95,5 @@ page	pb626.applications	3	applications	root	view-app-grid	Applications	Прил�
 field	package	choices	Application package / version / installed size	Пакет приложения / версия / размер
 field	total	status	Total installed application package size	Общий размер пакетов приложений
 field	permission	status	Package administration	Управление пакетами
+autosave
 end
