@@ -36,6 +36,7 @@ printf '%s\n' "$*" >>"$PB626_TEST_SYSTEMCTL_LOG"
 case "$*" in
     'is-active --quiet pb626-usb-tether.service') exit "${PB626_TEST_TETHER_ACTIVE:-1}" ;;
     'is-active --quiet iwd.service') exit 0 ;;
+    'is-enabled --quiet ssh.socket') exit "${PB626_TEST_SSH_SOCKET:-1}" ;;
     'show -p ActiveState --value pb626-usb-mtp.service') printf '%s\n' "${PB626_TEST_MTP_STATE:-inactive}" ;;
     'show -p ActiveState --value pb626-usb-tether.service') printf '%s\n' "${PB626_TEST_TETHER_STATE:-inactive}" ;;
 esac
@@ -277,7 +278,18 @@ if admin led on; then echo "Wi-Fi LED was incorrectly selected as the power LED"
 mv "$tmp/leds/led-missing" "$tmp/leds/led"
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/brightness")" = 1
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/trigger")" = none
+printf 'PB626_EPD_QUEUE=6\nPB626_EPD_PACKED=1\nPB626_EPD_CAPTURE_ROWS=64\n' >"$tmp/state/desktop.conf"
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+admin ssh-access 1
+grep -Fxq 'enable --now ssh.service' "$PB626_TEST_SYSTEMCTL_LOG"
+PB626_TEST_SSH_SOCKET=0 admin ssh-access 1
+grep -Fxq 'start ssh.socket' "$PB626_TEST_SYSTEMCTL_LOG"
+admin ssh-access 0
+grep -Fxq 'disable --now ssh.socket ssh.service' "$PB626_TEST_SYSTEMCTL_LOG"
 admin desktop-display photo 16 du srgb 1.0 0 0
+for setting in PB626_EPD_QUEUE=6 PB626_EPD_PACKED=1 PB626_EPD_CAPTURE_ROWS=64; do
+    admin desktop-status | grep -Fxq "$setting"
+done
 admin desktop-status | grep -qx PB626_EPD_GRAY_PROFILE=photo
 admin desktop-status | grep -qx PB626_EPD_FAST_MODE=du
 admin desktop-display photo 24 auto cie-lstar 1.2 0 0
