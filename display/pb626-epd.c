@@ -78,8 +78,8 @@ struct buffer {
 enum render_style { RENDER_SCALAR, RENDER_STAGED, RENDER_INDEXED };
 
 struct renderer {
-	int fd, profile;
-	unsigned int buffers_count, prefill;
+	int fd, profile, dma_trace;
+	unsigned int buffers_count, prefill, queue_requested;
 	enum render_style style;
 	uint8_t *group_codes;
 	uint16_t group_patterns[GROUP_CODES][4];
@@ -666,6 +666,12 @@ static void render(struct buffer *buffer, const struct renderer *renderer,
 		   const struct phase *phase, bool reset)
 {
 	uint32_t pins[4][TRANSITIONS + 1];
+#ifdef PB626_PACKED_TRANSITIONS
+	/* Only code 256 uses the ninth bit, and its low byte is zero.
+	 * Fold the four high bits into one phase-local mask; never unpack
+	 * four 16-bit codes in the per-scan hot loop. */
+	uint32_t high_pins[16];
+#endif
 	buffer->data[3] = htole32(phase->scans - 1);
 	uint32_t uniform = htole32(source_word(phase->lut[0] * 0x55));
 	uint32_t group_pins[GROUP_CODES];
@@ -681,6 +687,14 @@ static void render(struct buffer *buffer, const struct renderer *renderer,
 			for (unsigned int t = 0; t < TRANSITIONS; t++)
 				pins[pixel][t + 1] = htole32(source_word(phase->lut[t] << (6 - 2 * pixel)));
 		}
+#ifdef PB626_PACKED_TRANSITIONS
+		for (unsigned int mask = 0; mask < 16; mask++) {
+			high_pins[mask] = 0;
+			for (unsigned int p = 0; p < 4; p++)
+				if (mask & (1u << p))
+					high_pins[mask] |= pins[p][256];
+		}
+#endif
 	}
 	for (unsigned int y = 0; y < GATES; y++) {
 		struct span_range old = buffer->rows[y];
@@ -710,10 +724,19 @@ static void render(struct buffer *buffer, const struct renderer *renderer,
 					dest[x] = neutral[x] | group_pins[codes[x]];
 			} else {
 				for (unsigned int x = row.first; x < row.end; x++) {
+#ifdef PB626_PACKED_TRANSITIONS
+					size_t i = y * SOURCES + 4 * x;
+					const uint8_t *pixels = renderer->transitions + i;
+					unsigned int mask = (renderer->transition_high[i >> 3] >> (i & 7)) & 15;
+					dest[x] = neutral[x] | high_pins[mask] |
+						  pins[0][pixels[0]] | pins[1][pixels[1]] |
+						  pins[2][pixels[2]] | pins[3][pixels[3]];
+#else
 					uint16_t scratch[4];
 					const uint16_t *pixels = transition_group(renderer, y * SOURCES + 4 * x, scratch);
 					dest[x] = neutral[x] | pins[0][pixels[0]] | pins[1][pixels[1]] |
 						  pins[2][pixels[2]] | pins[3][pixels[3]];
+#endif
 				}
 			}
 			if (dest == staged)
@@ -733,9 +756,20 @@ static int retry_ioctl(int fd, unsigned long request, void *data)
 	return result;
 }
 
+/* Smaller queues are qualification candidates, not a new default. */
+static unsigned int queue_size(const char *value)
+{
+	if (!value || !strcmp(value, "8")) return 8;
+	if (!strcmp(value, "6")) return 6;
+	if (!strcmp(value, "4")) return 4;
+	return 0;
+}
+
 static void allocate_queue(struct renderer *renderer)
 {
-	struct v4l2_requestbuffers req = { .count = QUEUE_SIZE, .type = type,
+	uint64_t started = renderer->dma_trace ? now_us() : 0;
+	size_t mapped_bytes = 0;
+	struct v4l2_requestbuffers req = { .count = renderer->queue_requested, .type = type,
 					  .memory = V4L2_MEMORY_MMAP };
 	if (retry_ioctl(renderer->fd, VIDIOC_REQBUFS, &req) || !req.count || req.count > QUEUE_SIZE)
 		fail("could not allocate the E Ink scanout queue");
@@ -750,9 +784,14 @@ static void allocate_queue(struct renderer *renderer)
 		if (renderer->buffers[i].data == MAP_FAILED)
 			fail("could not map an E Ink scanout buffer");
 		renderer->buffers[i].length = info.length;
+		mapped_bytes += info.length;
 		memset(renderer->buffers[i].data, 0, FRAME_BYTES);
 		scan_template(renderer->buffers[i].data);
 	}
+	if (renderer->dma_trace)
+		fprintf(stderr, "epd-dma: allocated requested=%u actual=%u mapped_bytes=%zu allocation_us=%llu mono_us=%llu\n",
+			renderer->queue_requested, req.count, mapped_bytes,
+			(unsigned long long)(now_us() - started), (unsigned long long)now_us());
 }
 
 /* Only called in the command loop, after the preceding update's
@@ -762,6 +801,8 @@ static void release_queue(struct renderer *renderer)
 {
 	if (!renderer->buffers_count)
 		return;
+	uint64_t started = renderer->dma_trace ? now_us() : 0;
+	unsigned int count = renderer->buffers_count;
 	for (unsigned int i = 0; i < renderer->buffers_count; i++) {
 		struct buffer *buffer = &renderer->buffers[i];
 		if (munmap(buffer->data, buffer->length))
@@ -773,6 +814,9 @@ static void release_queue(struct renderer *renderer)
 	if (retry_ioctl(renderer->fd, VIDIOC_REQBUFS, &req))
 		fail("could not release idle scanout queue");
 	renderer->buffers_count = 0;
+	if (renderer->dma_trace)
+		fprintf(stderr, "epd-dma: released count=%u release_us=%llu mono_us=%llu\n",
+			count, (unsigned long long)(now_us() - started), (unsigned long long)now_us());
 	if (renderer->profile)
 		fprintf(stderr, "epd: idle DMA queue released\n");
 }
@@ -1138,6 +1182,11 @@ int main(int argc, char **argv)
 	static struct renderer renderer;
 	renderer.fd = fd;
 	renderer.profile = getenv("PB626_EPD_PROFILE") != NULL;
+	const char *trace = getenv("PB626_EPD_DMA_TRACE");
+	renderer.dma_trace = trace && !strcmp(trace, "1");
+	renderer.queue_requested = queue_size(getenv("PB626_EPD_QUEUE"));
+	if (!renderer.queue_requested)
+		fail("PB626_EPD_QUEUE must be 4, 6 or 8");
 	const char *style = getenv("PB626_EPD_RENDER");
 	if (!style || !strcmp(style, "scalar"))
 		renderer.style = RENDER_SCALAR;
@@ -1157,8 +1206,8 @@ int main(int argc, char **argv)
 	if (prefill) {
 		char *end;
 		unsigned long n = strtoul(prefill, &end, 10);
-		if (!n || n > QUEUE_SIZE || *end)
-			fail("PB626_EPD_PREFILL must be between 1 and 8");
+		if (!n || n > renderer.queue_requested || *end)
+			fail("PB626_EPD_PREFILL must be between 1 and the requested queue size");
 		renderer.prefill = n;
 	}
 	const char *fast = getenv("PB626_EPD_FAST_MODE");

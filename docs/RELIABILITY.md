@@ -105,3 +105,63 @@ latency before/after; a failing ioctl follows existing worker recovery.
 
 See [first hardware qualification](HARDWARE-QUALIFICATION.md) for the
 read-only measurement procedure, recovery acceptance and opt-in tests.
+
+## Queue and transition qualification
+
+The default remains eight PIN32 buffers, unpacked transitions and persistent
+DMA. Root may set one option at a time in /var/lib/pb626/desktop.conf and
+restart pb626-desktop.service: PB626_EPD_QUEUE=6 (or 4),
+PB626_EPD_PACKED=1, PB626_EPD_DMA_TRACE=1. The packed worker is built and
+ARM-tested with the same release flags, installed privately and not resident
+unless selected. Charger UI and the wire protocol are unchanged. Prefill
+must not exceed the requested queue size. Remove the overrides to revert.
+
+Trace is independent of PB626_EPD_PROFILE. It records requested/actual
+buffer count, mapped bytes, allocation/release durations, the first ACK
+following release, and the idle decision at 30 s; blockers is a bitmask:
+1 no frame, 2 dirty, 4 pending, 8 cleanup, 16 lock, 32 no XDamage.
+Zero permits release. Only with trace enabled can a blocked idle deadline
+cause one diagnostic wake; there is no extra periodic polling. Compare
+with/without general profiling; keep the idle-release marker opt-in.
+
+Use at least ten idle/wake cycles (including clock minute boundaries),
+full grayscale, mixed waveforms, rapid page turns, suspend/resume and
+reallocation under measured memory pressure. Match temperature, WBF,
+VCOM, application content and workload. Record the monotonic journal,
+CmaFree, MemAvailable, PSS, zram/PSI and kernel OOM/compaction counters.
+Compare first ACK and scan gap distributions plus physical ghosting.
+Six/four buffers save 1.78125/3.5625 MiB of DMA on 4 KiB pages;
+packed transitions save 663.25 KiB of storage (not a PSS measurement).
+Do not qualify smaller queues or packed transitions on QEMU timing.
+
+### SSH socket and capture strips
+
+The normal firmware still uses ssh.service. The packaged ssh.socket drop-in
+makes optional socket activation follow the same normal-boot gate, avoiding
+an early listener or daemon in charger-only mode. From an independent serial
+USB console, not the only SSH session, run systemctl disable --now ssh.service
+then systemctl enable --now ssh.socket. Reboot, measure before the first
+connection, verify login/SFTP and reconnect on USB and Wi-Fi, first boot with
+fresh host keys, charger-only boot and graphics failure. Revert from serial
+with systemctl disable --now ssh.socket followed by systemctl enable --now
+ssh.service. Do not stop an active daemon automatically; the listener saves
+memory only until the first connection. Standard authentication is unchanged.
+
+PB626_EPD_CAPTURE_ROWS=32/64/128/256 selects the capture strip size at desktop
+start (default 128). The host tests compare full/partial pixel results with
+an exact reference at both depths. For 64/32 rows the allocated segment
+capacity is smaller by 128/192 KiB at 16-bit (256/384 KiB at 24-bit),
+while the portrait capture touches roughly 95/143 KiB fewer pixel bytes.
+These are capacity/traffic calculations, not PSS measurements; more round
+trips may increase CPU/latency, so measure separately. Trace
+also records update ACKs after gaps of at least one second to identify
+clock/status updates that restart the 30-second idle countdown.
+
+The packed hot loop now combines high-bit masks with low-byte pin lookups
+instead of reconstructing four 16-bit transitions for each group and phase.
+Tests exhaust all 16 masks in both halves of the packed bitmap. In the
+amd64 CPU-only audit, dense varied input with indexed-to-generic fallback
+was 221801 ns packed versus 216230 ns unpacked (medians of five runs).
+ARMhf QEMU tests verify correctness, not latency. Actual scan timing and
+power still require the physical device; keep the packed worker opt-in.
+See the experiment/epd-footprint branch for the reproducible benchmark.

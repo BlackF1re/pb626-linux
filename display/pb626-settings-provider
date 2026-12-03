@@ -140,9 +140,14 @@ case "$verb:$page" in
         ;;
     settings-read:pb626.ssh)
         [ "$#" -eq 0 ] || exit 2
-        # Report persistent service policy. Backend performs enable/disable --now.
-        state=$(systemctl is-enabled ssh.service 2>/dev/null || :)
-        case "$state" in enabled) value enabled 1;; disabled) value enabled 0;; *) exit 1;; esac
+        # Both boot policies provide SSH.
+        service=$(systemctl is-enabled ssh.service 2>/dev/null || :)
+        socket=$(systemctl is-enabled ssh.socket 2>/dev/null || :)
+        case "$service:$socket" in
+            enabled:*|*:enabled) value enabled 1;;
+            disabled:disabled|masked:disabled|disabled:masked|masked:masked) value enabled 0;;
+            *) exit 1;;
+        esac
         ;;
     settings-write:pb626.ssh)
         [ "$#" -eq 2 ] && [ "$1" = enabled ] || exit 2
