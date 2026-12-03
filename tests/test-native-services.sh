@@ -193,3 +193,10 @@ test "$(cat "$fixture/touch-driver/0-0011/touch_enabled")" = 1
 rm -rf "$fixture/touch-driver"
 if sh "$fixture/touch-ctl" touch-toggle; then exit 1; fi
 echo 'Touch power provider: toggle, argument validation, ambiguous and absent device OK'
+
+# MTP exposes one internal storage plus the mounted SD card, not each folder.
+grep -Fq 'mount --bind /home/reader "$state/internal"' boot/debian/pb626-usb-mtp
+grep -Fq 'storage "/internal" "Internal storage" "rw"' boot/debian/pb626-usb-mtp
+grep -Fq 'storage "/sdcard" "Memory card" "rw"' boot/debian/pb626-usb-mtp
+! grep -Fq 'for folder in Books Documents Downloads' boot/debian/pb626-usb-mtp
+sh -n boot/debian/pb626-usb-mtp
