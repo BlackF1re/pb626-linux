@@ -138,8 +138,8 @@ diff --git a/src/shell.c b/src/shell.c
          if(config_changed){config_changed=0;config_save(s);}
          XFlush(s->d);
          if(XPending(s->d))continue;
--        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0}};
-+        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0},{link_fd,POLLIN,0},{mode_fd,POLLIN,0}};
+-        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0},{s->lifecycle_job.eof?-1:s->lifecycle_job.fd,POLLIN|POLLHUP,0}};
++        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0},{s->lifecycle_job.eof?-1:s->lifecycle_job.fd,POLLIN|POLLHUP,0},{link_fd,POLLIN,0},{mode_fd,POLLIN,0}};
          int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
          /* Keep the fallback deadline independent of unrelated input or jobs. */
          if(!panel_mode&&!fullscreen_active){
@@ -147,10 +147,10 @@ diff --git a/src/shell.c b/src/shell.c
          if(power_event||(!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000)){
              battery_changed(s);battery_last=monotonic_ms();
          }
-+        if(p[7].revents&(POLLHUP|POLLNVAL)){close(link_fd);link_fd=-1;}
-+        if(p[8].revents&(POLLHUP|POLLNVAL)){nl_socket_free(mode_sock);mode_sock=NULL;mode_fd=-1;}
-+        bool link_event=link_fd>=0&&(p[7].revents&(POLLIN|POLLERR))&&wifi_event(link_fd);
-+        bool mode_event=mode_fd>=0&&(p[8].revents&(POLLIN|POLLERR))&&wifi_event(mode_fd);
++        if(p[8].revents&(POLLHUP|POLLNVAL)){close(link_fd);link_fd=-1;}
++        if(p[9].revents&(POLLHUP|POLLNVAL)){nl_socket_free(mode_sock);mode_sock=NULL;mode_fd=-1;}
++        bool link_event=link_fd>=0&&(p[8].revents&(POLLIN|POLLERR))&&wifi_event(link_fd);
++        bool mode_event=mode_fd>=0&&(p[9].revents&(POLLIN|POLLERR))&&wifi_event(mode_fd);
 +        if(link_event&&!mode_sock){
 +            mode_sock=wifi_mode_watch();
 +            mode_fd=mode_sock?nl_socket_get_fd(mode_sock):-1;
@@ -169,7 +169,7 @@ diff --git a/src/shell.c b/src/shell.c
      modal_close(s);if(battery_fd>=0)close(battery_fd);
 +    if(link_fd>=0)close(link_fd);
 +    if(mode_sock)nl_socket_free(mode_sock);
-     job_cancel(s);settings_job_cancel(s);light_job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
+     job_cancel(s);settings_job_cancel(s);light_job_cancel(s);lifecycle_job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
      if(s->watch>=0)close(s->watch);
      if(signal_fd>=0)close(signal_fd);
 diff --git a/scripts/package.sh b/scripts/package.sh
