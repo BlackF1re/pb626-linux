@@ -149,8 +149,19 @@ memory only until the first connection. Standard authentication is unchanged.
 
 PB626_EPD_CAPTURE_ROWS=32/64/128/256 selects the capture strip size at desktop
 start (default 128). The host tests compare full/partial pixel results with
-an exact reference at both depths. Smaller strips avoid about 95/143 KiB
-of shared capture storage at 16-bit for 64/32 rows, twice that at 24-bit;
-more round trips may increase CPU/latency, so measure separately. Trace
+an exact reference at both depths. For 64/32 rows the allocated segment
+capacity is smaller by 128/192 KiB at 16-bit (256/384 KiB at 24-bit),
+while the portrait capture touches roughly 95/143 KiB fewer pixel bytes.
+These are capacity/traffic calculations, not PSS measurements; more round
+trips may increase CPU/latency, so measure separately. Trace
 also records update ACKs after gaps of at least one second to identify
 clock/status updates that restart the 30-second idle countdown.
+
+The packed hot loop now combines high-bit masks with low-byte pin lookups
+instead of reconstructing four 16-bit transitions for each group and phase.
+Tests exhaust all 16 masks in both halves of the packed bitmap. In the
+amd64 CPU-only audit, dense varied input with indexed-to-generic fallback
+was 221801 ns packed versus 216230 ns unpacked (medians of five runs).
+ARMhf QEMU tests verify correctness, not latency. Actual scan timing and
+power still require the physical device; keep the packed worker opt-in.
+See the experiment/epd-footprint branch for the reproducible benchmark.
