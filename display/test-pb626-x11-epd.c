@@ -5,6 +5,22 @@
 
 #include <assert.h>
 
+static void test_dma_idle_blockers(void)
+{
+	assert(parse_capture_rows(NULL) == PB626_CAPTURE_ROWS);
+	assert(parse_capture_rows("32") == 32 && parse_capture_rows("64") == 64);
+	assert(parse_capture_rows("128") == 128 && parse_capture_rows("256") == 256);
+	assert(!parse_capture_rows("0") && !parse_capture_rows("257") && !parse_capture_rows("32x"));
+	assert(!dma_idle_blockers(1, 0, 0, 0, 0, 1));
+	assert(dma_idle_blockers(0, 0, 0, 0, 0, 1) == DMA_NO_FRAME);
+	assert(dma_idle_blockers(1, 1, 0, 0, 0, 1) == DMA_DIRTY);
+	assert(dma_idle_blockers(1, 0, 1, 0, 0, 1) == DMA_PENDING);
+	assert(dma_idle_blockers(1, 0, 0, 12, 0, 1) == DMA_CLEANUP);
+	assert(dma_idle_blockers(1, 0, 0, 0, 1, 1) == DMA_LOCK);
+	assert(dma_idle_blockers(1, 0, 0, 0, 0, 0) == DMA_NO_DAMAGE);
+	assert(dma_idle_blockers(0, 1, 1, 1, 1, 0) == 63);
+}
+
 static void test_worker_deadlines(void)
 {
 	int fds[2];
@@ -378,6 +394,8 @@ static void test_x11_capture(void)
 		}
 	XSync(display, False);
 	XShmSegmentInfo shm = {0}, fallback = {0};
+	capture_rows = parse_capture_rows(getenv("PB626_EPD_CAPTURE_ROWS"));
+	assert(capture_rows);
 	setup_shm(display, &shm);
 	assert(shm.shmaddr);
 	/* Simulate an exported root pixmap and compare direct strided reads
@@ -731,6 +749,7 @@ int main(void)
 	test_power_press();
 	test_sleep_power_edges();
 	test_worker_deadlines();
+	test_dma_idle_blockers();
 	test_packed_rgb565();
 	test_rgb565_candidate();
 	test_gray_rows();

@@ -60,7 +60,7 @@ else
     bash scripts/compile-debian-native.sh "$build" "$kernel"
     mkdir -p "$compiled_cache"
     sudo tar --numeric-owner -C "$build/tmp/pb626-build" -czf "$compiled_cache/compiled.tar.gz" \
-        pb626-epd pb626-x11-epd pb626-charge pb626-charge-init pb626-charge-epd \
+        pb626-epd pb626-epd-packed pb626-x11-epd pb626-charge pb626-charge-init pb626-charge-epd \
         xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so \
         xserver-xorg-video-dummy-0.4.0/debian/copyright \
         xserver-xorg-video-dummy-0.4.0/COPYING \
@@ -70,6 +70,7 @@ else
 fi
 built="$build/tmp/pb626-build"
 sudo install -m 755 "$built"/{pb626-epd,pb626-x11-epd} "$pkg/usr/bin/"
+sudo install -D -m 755 "$built/pb626-epd-packed" "$pkg/usr/libexec/pb626-epd-packed"
 sudo install -D -m 755 "$built/pb626-charge" "$pkg/usr/libexec/pb626-charge"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so" "$pkg/usr/lib/pb626/xorg/drivers/dummy_drv.so"
 sudo install -D -m 644 "$built/xserver-xorg-video-dummy-0.4.0/debian/copyright" "$pkg/usr/share/doc/pb626-runtime/xorg-dummy-copyright"
@@ -389,6 +390,7 @@ in_root /bin/bash -euo pipefail -c '
   runuser -u reader -- test -w /home/reader/.config
   awk -F: '\''($1=="root" || $1=="reader") && $2 ~ /^[!*]/ {n++} END {exit n!=2}'\'' /etc/shadow
   test "$(/usr/bin/pb626-epd --protocol)" = pb626-epd-shm-5
+  test "$(/usr/libexec/pb626-epd-packed --protocol)" = pb626-epd-shm-5
   test -s /etc/default/keyboard
   # Validate the actual ARM sshd configuration with an ephemeral host key.
   # No private key generated on the build host is retained in the image.
@@ -432,7 +434,7 @@ in_root /bin/bash -euo pipefail -c '
   fi
   sh -n /usr/sbin/pb626-diagnostics
   /usr/sbin/pb626-diag-clock resolution
-  for exe in /usr/bin/pb626-epd /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
+  for exe in /usr/bin/pb626-epd /usr/libexec/pb626-epd-packed /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
     ldd "$exe" > /tmp/pb626-ldd
     cat /tmp/pb626-ldd
     if grep -q "not found" /tmp/pb626-ldd; then
@@ -467,7 +469,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service ssh.service
+    serial-getty@ttyGS0.service ssh.service ssh.socket
   udevadm verify /usr/lib/udev/rules.d/7*-pb626-*.rules
 '
 test "$(ctl get-default)" = pb626-boot.target
