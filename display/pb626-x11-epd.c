@@ -22,6 +22,7 @@
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <stdint.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -879,7 +880,10 @@ static int start_worker(struct worker *worker, const char *waveform)
 		close(sockets[1]);
 		char number[16];
 		snprintf(number, sizeof(number), "%d", fd);
-		execl("/usr/bin/pb626-epd", "pb626-epd", waveform, "serve", number, (char *)NULL);
+		const char *packed = getenv("PB626_EPD_PACKED");
+		const char *program = packed && !strcmp(packed, "1") ?
+			"/usr/libexec/pb626-epd-packed" : "/usr/bin/pb626-epd";
+		execl(program, "pb626-epd", waveform, "serve", number, (char *)NULL);
 		_exit(127);
 	}
 	close(fd);
@@ -1146,6 +1150,18 @@ static uint64_t window_capture_due(uint64_t next_capture, uint64_t now, int *coa
 static int may_retry_capture(int has_frame, int manual, int lock_pending, int retried)
 {
 	return has_frame && !manual && !lock_pending && !retried;
+}
+
+/* The release criterion must not depend on per-refresh profiling.
+ * Distinguish actual pending panel work from the idle timer itself. */
+enum { DMA_NO_FRAME = 1, DMA_DIRTY = 2, DMA_PENDING = 4,
+       DMA_CLEANUP = 8, DMA_LOCK = 16, DMA_NO_DAMAGE = 32 };
+static unsigned int dma_idle_blockers(int has_frame, int dirty, int pending,
+                                      unsigned int cleanup_count, int lock_pending, int damage)
+{
+	return (!has_frame ? DMA_NO_FRAME : 0) | (dirty ? DMA_DIRTY : 0) |
+		(pending ? DMA_PENDING : 0) | (cleanup_count ? DMA_CLEANUP : 0) |
+		(lock_pending ? DMA_LOCK : 0) | (!damage ? DMA_NO_DAMAGE : 0);
 }
 
 static uint8_t automatic_command(uint64_t idle_us, int capture_pending, int captured,
@@ -1625,6 +1641,12 @@ int main(int argc, char **argv)
 	 * No new polling timer when this experiment is disabled. */
 	const int release_idle = access("/etc/pb626/dma-release-qualified", F_OK) == 0;
 	const uint64_t dma_idle_us = 30000000;
+	const char *trace = getenv("PB626_EPD_DMA_TRACE");
+	const int dma_trace = trace && !strcmp(trace, "1");
+	unsigned int last_dma_blockers = UINT_MAX;
+	if (dma_trace)
+		fprintf(stderr, "epd-dma: bridge release_enabled=%d xdamage=%lu profile=%d\n",
+			release_idle, (unsigned long)damage, profile);
 	uint64_t last_update = now_us();
 	int queue_released = 0;
 	unsigned int failures = 0;
@@ -1864,7 +1886,10 @@ int main(int argc, char **argv)
 				ack = now_us();
 			acknowledge(command, worker.frame, frame, previous);
 			last_update = now_us();
+			if (dma_trace && queue_released)
+				fprintf(stderr, "epd-dma: first_update_ack mono_us=%llu\n", (unsigned long long)last_update);
 			queue_released = 0;
+			last_dma_blockers = UINT_MAX;
 			if (!has_frame) {
 				FILE *ready = fopen(argv[2], "w");
 				if (!ready)
@@ -1923,14 +1948,26 @@ int main(int argc, char **argv)
 wait_input:
 		now = now_us();
 		uint64_t deadline = UINT64_MAX;
-		if (release_idle && has_frame && !queue_released && !dirty && !pending &&
-		    !cleanup_count && !lock_pending && damage) {
+		if (release_idle && !queue_released) {
 			uint64_t release_due = last_update + dma_idle_us;
+			unsigned int blockers = dma_idle_blockers(has_frame, dirty, pending,
+				cleanup_count, lock_pending, damage != 0);
+			/* Trace once at the due time, and then only on a changed
+			 * blocker set. No new periodic polling, including when
+			 * profiling is disabled. */
 			if (now >= release_due) {
-				if (submit(&worker, RELEASE_QUEUE))
-					goto failed;
-				queue_released = 1;
-			} else {
+				if (dma_trace && blockers != last_dma_blockers) {
+					fprintf(stderr, "epd-dma: idle_due mono_us=%llu idle_us=%llu blockers=%u cleanup=%u\n",
+						(unsigned long long)now, (unsigned long long)(now - last_update),
+						blockers, cleanup_count);
+					last_dma_blockers = blockers;
+				}
+				if (!blockers) {
+					if (submit(&worker, RELEASE_QUEUE))
+						goto failed;
+					queue_released = 1;
+				}
+			} else if (!blockers || dma_trace) {
 				deadline = release_due;
 			}
 		}

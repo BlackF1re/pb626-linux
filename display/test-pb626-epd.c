@@ -5,6 +5,14 @@
 
 #include <assert.h>
 
+static void test_queue_size(void)
+{
+	assert(queue_size(NULL) == 8);
+	assert(queue_size("8") == 8 && queue_size("6") == 6 && queue_size("4") == 4);
+	assert(!queue_size("") && !queue_size("0") && !queue_size("2"));
+	assert(!queue_size("5") && !queue_size("9") && !queue_size("6x"));
+}
+
 static void test_quantization(void)
 {
 	for (int y = 0; y < 4; y++)
@@ -387,6 +395,7 @@ int main(void)
 	}
 	test_state_format();
 	test_transition_storage();
+	test_queue_size();
 	test_quantization();
 	test_sparse_scan();
 	test_render_equivalence();

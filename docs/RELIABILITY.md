@@ -105,3 +105,31 @@ latency before/after; a failing ioctl follows existing worker recovery.
 
 See [first hardware qualification](HARDWARE-QUALIFICATION.md) for the
 read-only measurement procedure, recovery acceptance and opt-in tests.
+
+## Queue and transition qualification
+
+The default remains eight PIN32 buffers, unpacked transitions and persistent
+DMA. Root may set one option at a time in /var/lib/pb626/desktop.conf and
+restart pb626-desktop.service: PB626_EPD_QUEUE=6 (or 4),
+PB626_EPD_PACKED=1, PB626_EPD_DMA_TRACE=1. The packed worker is built and
+ARM-tested with the same release flags, installed privately and not resident
+unless selected. Charger UI and the wire protocol are unchanged. Prefill
+must not exceed the requested queue size. Remove the overrides to revert.
+
+Trace is independent of PB626_EPD_PROFILE. It records requested/actual
+buffer count, mapped bytes, allocation/release durations, the first ACK
+following release, and the idle decision at 30 s; blockers is a bitmask:
+1 no frame, 2 dirty, 4 pending, 8 cleanup, 16 lock, 32 no XDamage.
+Zero permits release. Only with trace enabled can a blocked idle deadline
+cause one diagnostic wake; there is no extra periodic polling. Compare
+with/without general profiling; keep the idle-release marker opt-in.
+
+Use at least ten idle/wake cycles (including clock minute boundaries),
+full grayscale, mixed waveforms, rapid page turns, suspend/resume and
+reallocation under measured memory pressure. Match temperature, WBF,
+VCOM, application content and workload. Record the monotonic journal,
+CmaFree, MemAvailable, PSS, zram/PSI and kernel OOM/compaction counters.
+Compare first ACK and scan gap distributions plus physical ghosting.
+Six/four buffers save 1.78125/3.5625 MiB of DMA on 4 KiB pages;
+packed transitions save 663.25 KiB of storage (not a PSS measurement).
+Do not qualify smaller queues or packed transitions on QEMU timing.
