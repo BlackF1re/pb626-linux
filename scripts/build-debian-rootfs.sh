@@ -169,14 +169,6 @@ CONTROL
 sudo tee "$pkg/DEBIAN/postinst" >/dev/null <<'POSTINST'
 #!/bin/sh
 set -e
-# Previous runtime releases diverted the stock keyboard. New releases use
-# only the optional add-on's private PATH and restore the original executable.
-if [ "$1" = configure ] && [ "$(dpkg-divert --listpackage /usr/bin/matchbox-keyboard)" = pb626-runtime ]; then
-    if [ "$(readlink /usr/bin/matchbox-keyboard || :)" = /usr/libexec/pb626/bin/matchbox-keyboard ]; then
-        rm /usr/bin/matchbox-keyboard
-    fi
-    dpkg-divert --package pb626-runtime --remove --rename --divert /usr/bin/matchbox-keyboard.distrib /usr/bin/matchbox-keyboard
-fi
 if [ "$1" = configure ] && id reader >/dev/null 2>&1; then
     home=/home/reader
     config=$home/.config
@@ -207,7 +199,6 @@ Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
 Depends: pb626-runtime (= $version), $depends
-Replaces: pb626-runtime (<< 0.2), pb626-matchbox
 Description: $description
 ADDON
     if [ -d "$dir/etc" ]; then

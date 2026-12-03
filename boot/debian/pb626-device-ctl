@@ -14,10 +14,7 @@ read_light() {
     if [ -r "$state/frontlight" ]; then
         a= b= extra=
         read -r a b extra <"$state/frontlight" || :
-        if [ -z "$b" ] && valid_percent "$a"; then
-            # Migration from the former single-value format.
-            if [ "$a" -gt 0 ]; then enabled=1; level=$a; fi
-        elif [ -z "$extra" ] && { [ "$a" = 0 ] || [ "$a" = 1 ]; } && valid_level "$b"; then
+        if [ -z "$extra" ] && { [ "$a" = 0 ] || [ "$a" = 1 ]; } && valid_level "$b"; then
             enabled=$a; level=$b
         fi
     fi
@@ -97,17 +94,29 @@ valid_governor() {
 }
 apply_governor() {
     valid_governor "$1"
-    found=0
+    snapshot=$(mktemp "$state/.governor.XXXXXX") || return 1
     for policy in /sys/devices/system/cpu/cpufreq/policy*; do
         [ -r "$policy/scaling_available_governors" ] || continue
-        grep -qw "$1" "$policy/scaling_available_governors" || return 1
-        found=1
+        if ! grep -qw "$1" "$policy/scaling_available_governors" || [ ! -w "$policy/scaling_governor" ]; then
+            rm -f "$snapshot";return 1
+        fi
+        old=$(cat "$policy/scaling_governor") || { rm -f "$snapshot";return 1; }
+        case "$old" in ''|*[!a-zA-Z0-9_-]*) rm -f "$snapshot";return 1;; esac
+        printf '%s %s\n' "$policy" "$old" >>"$snapshot" || { rm -f "$snapshot";return 1; }
     done
-    [ "$found" = 1 ] || return 1
-    for policy in /sys/devices/system/cpu/cpufreq/policy*; do
-        [ -w "$policy/scaling_governor" ] || continue
-        printf '%s\n' "$1" >"$policy/scaling_governor" || return 1
-    done
+    [ -s "$snapshot" ] || { rm -f "$snapshot";return 1; }
+    rc=0
+    while read -r policy old; do
+        if ! printf '%s\n' "$1" >"$policy/scaling_governor" ||
+           [ "$(cat "$policy/scaling_governor")" != "$1" ]; then rc=1;break;fi
+    done <"$snapshot"
+    if [ "$rc" != 0 ]; then
+        while read -r policy old; do
+            if ! printf '%s\n' "$old" >"$policy/scaling_governor" ||
+               [ "$(cat "$policy/scaling_governor")" != "$old" ]; then rc=3;fi
+        done <"$snapshot"
+    fi
+    rm -f "$snapshot";return "$rc"
 }
 # Use only OPPs the kernel exposes, not guessed factory voltages/frequencies.
 # Keep thermal QoS and regulator constraints in the kernel.
@@ -265,6 +274,7 @@ frontlight|light-level|light-on|light-off|light-toggle|light-up|light-down)
     fi
     lock_state
     read_light
+    previous_enabled=$enabled;previous_level=$level
     case "$1" in
         frontlight) if [ "$2" = 0 ]; then enabled=0; else level=$2; enabled=1; fi ;;
         light-level) level=$2 ;;
@@ -274,8 +284,11 @@ frontlight|light-level|light-on|light-off|light-toggle|light-up|light-down)
         light-up) level=$((level+10)); [ "$level" -le 100 ] || level=100 ;;
         light-down) level=$((level-10)); [ "$level" -ge 1 ] || level=1 ;;
     esac
-    apply_light
-    atomic_save frontlight "$enabled $level"
+    if ! apply_light || ! atomic_save frontlight "$enabled $level"; then
+        enabled=$previous_enabled;level=$previous_level
+        apply_light || exit 3
+        exit 1
+    fi
     rm -f /run/pb626-light-dim
     ;;
 light-status)
