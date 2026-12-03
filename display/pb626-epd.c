@@ -666,6 +666,12 @@ static void render(struct buffer *buffer, const struct renderer *renderer,
 		   const struct phase *phase, bool reset)
 {
 	uint32_t pins[4][TRANSITIONS + 1];
+#ifdef PB626_PACKED_TRANSITIONS
+	/* Only code 256 uses the ninth bit, and its low byte is zero.
+	 * Fold the four high bits into one phase-local mask; never unpack
+	 * four 16-bit codes in the per-scan hot loop. */
+	uint32_t high_pins[16];
+#endif
 	buffer->data[3] = htole32(phase->scans - 1);
 	uint32_t uniform = htole32(source_word(phase->lut[0] * 0x55));
 	uint32_t group_pins[GROUP_CODES];
@@ -681,6 +687,14 @@ static void render(struct buffer *buffer, const struct renderer *renderer,
 			for (unsigned int t = 0; t < TRANSITIONS; t++)
 				pins[pixel][t + 1] = htole32(source_word(phase->lut[t] << (6 - 2 * pixel)));
 		}
+#ifdef PB626_PACKED_TRANSITIONS
+		for (unsigned int mask = 0; mask < 16; mask++) {
+			high_pins[mask] = 0;
+			for (unsigned int p = 0; p < 4; p++)
+				if (mask & (1u << p))
+					high_pins[mask] |= pins[p][256];
+		}
+#endif
 	}
 	for (unsigned int y = 0; y < GATES; y++) {
 		struct span_range old = buffer->rows[y];
@@ -710,10 +724,19 @@ static void render(struct buffer *buffer, const struct renderer *renderer,
 					dest[x] = neutral[x] | group_pins[codes[x]];
 			} else {
 				for (unsigned int x = row.first; x < row.end; x++) {
+#ifdef PB626_PACKED_TRANSITIONS
+					size_t i = y * SOURCES + 4 * x;
+					const uint8_t *pixels = renderer->transitions + i;
+					unsigned int mask = (renderer->transition_high[i >> 3] >> (i & 7)) & 15;
+					dest[x] = neutral[x] | high_pins[mask] |
+						  pins[0][pixels[0]] | pins[1][pixels[1]] |
+						  pins[2][pixels[2]] | pins[3][pixels[3]];
+#else
 					uint16_t scratch[4];
 					const uint16_t *pixels = transition_group(renderer, y * SOURCES + 4 * x, scratch);
 					dest[x] = neutral[x] | pins[0][pixels[0]] | pins[1][pixels[1]] |
 						  pins[2][pixels[2]] | pins[3][pixels[3]];
+#endif
 				}
 			}
 			if (dest == staged)

@@ -114,6 +114,39 @@ static void test_pattern_pins(void)
 		}
 }
 
+static void test_high_pin_masks(void)
+{
+	static struct renderer r;
+	static uint32_t words[FRAME_WORDS];
+	struct buffer b = { .data = words };
+	struct phase phase = { .scans = 1 };
+	init_neutral_data(&r);
+	scan_template(words);
+	r.rows[0] = (struct span_range){0, 32};
+	r.rows[1] = (struct span_range){0, 32};
+	for (unsigned int pass = 0; pass < 4; pass++) {
+		for (unsigned int i = 0; i < TRANSITIONS; i++)
+			phase.lut[i] = (i + pass + 1) % 4;
+		for (unsigned int y = 0; y < 2; y++)
+			for (unsigned int x = 0; x < 32; x++)
+				for (unsigned int p = 0; p < 4; p++) {
+					/* Repeat each mask in both halves of a bitmap byte. */
+					unsigned int mask = x / 2;
+					uint16_t code = mask & (1u << p) ? 256 : (p + x + y) % 255;
+					transition_set(&r, y * SOURCES + 4 * x + p, code);
+				}
+		render(&b, &r, &phase, false);
+		for (unsigned int y = 0; y < 2; y++)
+			for (unsigned int x = 0; x < 32; x++) {
+				uint16_t code[4];
+				for (unsigned int p = 0; p < 4; p++)
+					code[p] = transition_get(&r, y * SOURCES + 4 * x + p);
+				size_t offset = HEADER_WORDS + (DATA_ROW + y) * CLOCKS + DATA_CLOCK + x;
+				assert(words[offset] == (r.neutral_data[y != 0][x] | pattern_pins(&phase, code)));
+			}
+	}
+}
+
 static void test_render_equivalence(void)
 {
 	static struct renderer renderer;
@@ -399,6 +432,7 @@ int main(void)
 	test_quantization();
 	test_sparse_scan();
 	test_render_equivalence();
+	test_high_pin_masks();
 	test_pattern_pins();
 	test_packed_cache();
 	test_waveform_policy();
