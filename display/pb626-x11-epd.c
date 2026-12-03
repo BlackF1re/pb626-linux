@@ -437,7 +437,18 @@ static void contrast_row(const uint8_t *row, const uint8_t *above,
 #endif
 _Static_assert(PB626_CAPTURE_ROWS >= 16 && PB626_CAPTURE_ROWS <= 256,
 	       "capture strips must remain bounded");
-enum { CAPTURE_ROWS = PB626_CAPTURE_ROWS, CAPTURE_READ_ROWS = CAPTURE_ROWS + 2 };
+/* Runtime qualification avoids rebuilding the firmware for strip tests.
+ * The compiler-audit override remains the baseline when no env is set. */
+static int capture_rows = PB626_CAPTURE_ROWS;
+static int parse_capture_rows(const char *value)
+{
+	if (!value) return PB626_CAPTURE_ROWS;
+	if (!strcmp(value, "32")) return 32;
+	if (!strcmp(value, "64")) return 64;
+	if (!strcmp(value, "128")) return 128;
+	if (!strcmp(value, "256")) return 256;
+	return 0;
+}
 
 /* Exact floor expansion, not bit replication (which changes some colors).
  * 96 read-only bytes instead of three constant divisions per colored pixel.
@@ -537,10 +548,10 @@ static void setup_shm(Display *display, XShmSegmentInfo *shm)
 	int screen = DefaultScreen(display);
 	XImage *image = XShmCreateImage(display, DefaultVisual(display, screen),
 				       DefaultDepth(display, screen), ZPixmap, NULL,
-				       shm, HEIGHT, CAPTURE_READ_ROWS);
+				       shm, HEIGHT, (capture_rows + 2));
 	if (!image)
 		return;
-	int id = shmget(IPC_PRIVATE, (size_t)image->bytes_per_line * CAPTURE_READ_ROWS, IPC_CREAT | 0600);
+	int id = shmget(IPC_PRIVATE, (size_t)image->bytes_per_line * (capture_rows + 2), IPC_CREAT | 0600);
 	XDestroyImage(image);
 	if (id < 0)
 		return;
@@ -712,10 +723,10 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 	struct rect area = clipped(dirty, uses_contrast);
 	if (!nonempty(area))
 		return 0;
-	for (int top = area.top; top < area.bottom; top += CAPTURE_ROWS) {
+	for (int top = area.top; top < area.bottom; top += capture_rows) {
 		struct rect strip = area;
 		strip.top = top;
-		strip.bottom = top + CAPTURE_ROWS < area.bottom ? top + CAPTURE_ROWS : area.bottom;
+		strip.bottom = top + capture_rows < area.bottom ? top + capture_rows : area.bottom;
 		struct rect read_area = clipped(strip, uses_contrast);
 		uint64_t start = now_us();
 		int mapped;
@@ -1615,6 +1626,11 @@ int main(int argc, char **argv)
 			fprintf(stderr, "pb626: unknown halo filter; using unfiltered cleanup\n");
 		}
 	}
+	capture_rows = parse_capture_rows(getenv("PB626_EPD_CAPTURE_ROWS"));
+	if (!capture_rows) {
+		fprintf(stderr, "pb626: invalid capture rows; using compiled default\n");
+		capture_rows = PB626_CAPTURE_ROWS;
+	}
 	XShmSegmentInfo shm = {0};
 	setup_ddx();
 	if (!ddx_fb)
@@ -1645,8 +1661,8 @@ int main(int argc, char **argv)
 	const int dma_trace = trace && !strcmp(trace, "1");
 	unsigned int last_dma_blockers = UINT_MAX;
 	if (dma_trace)
-		fprintf(stderr, "epd-dma: bridge release_enabled=%d xdamage=%lu profile=%d\n",
-			release_idle, (unsigned long)damage, profile);
+		fprintf(stderr, "epd-dma: bridge release_enabled=%d xdamage=%lu profile=%d capture_rows=%d\n",
+			release_idle, (unsigned long)damage, profile, capture_rows);
 	uint64_t last_update = now_us();
 	int queue_released = 0;
 	unsigned int failures = 0;
@@ -1885,7 +1901,11 @@ int main(int argc, char **argv)
 			if (profile)
 				ack = now_us();
 			acknowledge(command, worker.frame, frame, previous);
-			last_update = now_us();
+			uint64_t update_ack = now_us();
+			if (dma_trace && update_ack - last_update >= 1000000)
+				fprintf(stderr, "epd-dma: update_ack mono_us=%llu previous_idle_us=%llu command=%c pixels=%u\n",
+					(unsigned long long)update_ack, (unsigned long long)(update_ack - last_update), wire, changes);
+			last_update = update_ack;
 			if (dma_trace && queue_released)
 				fprintf(stderr, "epd-dma: first_update_ack mono_us=%llu\n", (unsigned long long)last_update);
 			queue_released = 0;

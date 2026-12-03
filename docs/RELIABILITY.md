@@ -133,3 +133,24 @@ Compare first ACK and scan gap distributions plus physical ghosting.
 Six/four buffers save 1.78125/3.5625 MiB of DMA on 4 KiB pages;
 packed transitions save 663.25 KiB of storage (not a PSS measurement).
 Do not qualify smaller queues or packed transitions on QEMU timing.
+
+### SSH socket and capture strips
+
+The normal firmware still uses ssh.service. The packaged ssh.socket drop-in
+makes optional socket activation follow the same normal-boot gate, avoiding
+an early listener or daemon in charger-only mode. From an independent serial
+USB console, not the only SSH session, run systemctl disable --now ssh.service
+then systemctl enable --now ssh.socket. Reboot, measure before the first
+connection, verify login/SFTP and reconnect on USB and Wi-Fi, first boot with
+fresh host keys, charger-only boot and graphics failure. Revert from serial
+with systemctl disable --now ssh.socket followed by systemctl enable --now
+ssh.service. Do not stop an active daemon automatically; the listener saves
+memory only until the first connection. Standard authentication is unchanged.
+
+PB626_EPD_CAPTURE_ROWS=32/64/128/256 selects the capture strip size at desktop
+start (default 128). The host tests compare full/partial pixel results with
+an exact reference at both depths. Smaller strips avoid about 95/143 KiB
+of shared capture storage at 16-bit for 64/32 rows, twice that at 24-bit;
+more round trips may increase CPU/latency, so measure separately. Trace
+also records update ACKs after gaps of at least one second to identify
+clock/status updates that restart the 30-second idle countdown.
