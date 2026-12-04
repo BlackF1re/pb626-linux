@@ -27,7 +27,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    if(access("/usr/libexec/pb626/rotate-screen",X_OK)==0)
 +        out[n++]=(QuickItem){_("Rotate screen"),"@object-rotate-right",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)};
      out[n++]=(QuickItem){_("Power"),"@system-shutdown",KU_POWER,GO,POWER,false,true};
-     if(!s->status_visible||panel_mode||fullscreen_active)out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
+     out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
      if(!s->panel_visible||panel_mode||fullscreen_active){
 @@ -2727,7 +2730,13 @@
          commit_slider(s,LIGHT,value);break;}

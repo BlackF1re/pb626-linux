@@ -12,7 +12,7 @@
       } },
 
     { .id="pb626.wifi-mode", .group=0, .slot="-", .parent="network", .icon="network-wireless",
-      .en="Wireless adapter mode", .ru="Режим Wi-Fi адаптера", .confirm_en="Switching mode disconnects wireless networking. Continue?", .confirm_ru="Смена режима прервёт беспроводное соединение. Продолжить?", .autosave=true, .refresh_field=1,
+      .en="Wi-Fi adapter mode", .ru="Режим Wi-Fi", .confirm_en="Switching mode disconnects wireless networking. Continue?", .confirm_ru="Смена режима прервёт беспроводное соединение. Продолжить?", .autosave=true, .refresh_field=1,
       .count=2, .fields=(const FieldDef[]){
         { .id="adapter", .type=KS_CHOICE, .en="Wireless adapter / current mode", .ru="Wi-Fi адаптер / текущий режим", .dynamic=true, },
         { .id="mode", .type=KS_CHOICE, .en="Mode", .ru="Режим",
@@ -22,6 +22,20 @@
           }, },
       } },
 
+    { .id="pb626.charging", .group=0, .slot="-", .parent="power", .icon="battery",
+      .en="Charging & battery status", .ru="Зарядка и состояние АКБ", .confirm_en="Apply charging policy? Bypass inhibits charging, but a weak USB supply may still draw from the battery.", .confirm_ru="Применить политику зарядки? В обходном режиме зарядка отключена, но слабый USB-источник может не покрывать нагрузку.",
+      .count=6, .fields=(const FieldDef[]){
+        { .id="mode", .type=KS_CHOICE, .en="Charging mode", .ru="Режим зарядки", .option_count=3, .options=(const OptionDef[]){
+            {"auto","Normal","Обычный"},
+            {"limit","Limit","Лимит"},
+            {"bypass","Bypass","Без зарядки"},
+        }},
+        { .id="limit", .type=KS_NUMBER, .en="Maximum charge (%)", .ru="Предельный заряд (%)", .min=50, .max=100, .step=1, .visible_source=1, .visible_value="limit" },
+        { .id="nominal", .type=KS_NUMBER, .en="Battery capacity (mAh, 0 = auto)", .ru="Ёмкость АКБ (мА·ч, 0 = авто)", .min=0, .max=10000, .step=50 },
+        { .id="actual", .type=KS_STATUS, .en="Charger state", .ru="Состояние зарядки" },
+        { .id="remaining", .type=KS_STATUS, .en="Estimated time to charge target", .ru="Примерное время до цели зарядки" },
+        { .id="resistance", .type=KS_STATUS, .en="Estimated internal resistance (mΩ)", .ru="Оценка внутреннего сопротивления (мОм)" },
+      } },
     { .id="pb626.battery", .group=0, .slot="battery", .parent="power", .icon="battery",
       .en="Battery protection", .ru="Защита аккумулятора", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=2, .fields=(const FieldDef[]){
@@ -29,38 +43,24 @@
         { .id="critical", .type=KS_NUMBER, .en="Safe shutdown (%)", .ru="Безопасное выключение (%)", .min=2, .max=10, .step=1, },
       } },
 
-    { .id="pb626.charging", .group=0, .slot="-", .parent="power", .icon="battery",
-      .en="Charging", .ru="Зарядка", .confirm_en="Apply charging policy? Bypass inhibits charging, but a weak USB supply may still draw from the battery.", .confirm_ru="Применить политику зарядки? В обходном режиме зарядка отключена, но слабый USB-источник может не покрывать нагрузку.",
-      .count=6, .fields=(const FieldDef[]){
-        { .id="mode", .type=KS_CHOICE, .en="Charging mode", .ru="Режим зарядки", .option_count=3, .options=(const OptionDef[]){
-            {"auto","Normal","Обычный"},
-            {"limit","Charge limit","Ограничение заряда"},
-            {"bypass","Inhibit charging (bypass)","Без зарядки (bypass)"},
-        }},
-        { .id="limit", .type=KS_NUMBER, .en="Maximum charge (%)", .ru="Предельный заряд (%)", .min=50, .max=100, .step=1, .visible_source=1, .visible_value="limit" },
-        { .id="nominal", .type=KS_NUMBER, .en="Nominal battery capacity (mAh; 0 = automatic)", .ru="Номинальная ёмкость (мА·ч; 0 = авто)", .min=0, .max=10000, .step=50 },
-        { .id="actual", .type=KS_STATUS, .en="Charger state", .ru="Состояние зарядки" },
-        { .id="remaining", .type=KS_STATUS, .en="Estimated time to charge target", .ru="Примерное время до цели зарядки" },
-        { .id="resistance", .type=KS_STATUS, .en="Estimated internal resistance (mΩ)", .ru="Оценка внутреннего сопротивления (мОм)" },
-      } },
     { .id="pb626.usb-wake", .group=0, .slot="-", .parent="power", .icon="battery",
       .en="Wake on external power", .ru="Пробуждение от питания", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=1, .fields=(const FieldDef[]){
-        { .id="enabled", .type=KS_SWITCH, .en="Wake from suspend when USB is connected", .ru="Выходить из сна при подключении USB" },
+        { .id="enabled", .type=KS_SWITCH, .en="Wake from sleep on USB", .ru="Пробуждать при подключении USB" },
       } },
     { .id="pb626.solar-light", .group=0, .slot="-", .parent="display", .icon="display-brightness",
       .en="Automatic frontlight", .ru="Автоматическая подсветка", .confirm_en="", .confirm_ru="",
       .count=4, .fields=(const FieldDef[]){
-        { .id="enabled", .type=KS_SWITCH, .en="Enable at sunset, disable at sunrise", .ru="Включать на закате, выключать на восходе" },
-        { .id="latitude", .type=KS_TEXT, .en="Latitude (−90 to 90, decimal degrees)", .ru="Широта (−90…90, десятичные градусы)" },
-        { .id="longitude", .type=KS_TEXT, .en="Longitude (−180 to 180, east positive)", .ru="Долгота (−180…180, восток — плюс)" },
-        { .id="level", .type=KS_NUMBER, .en="Night brightness (%)", .ru="Яркость ночью (%)", .min=1, .max=100, .step=1 },
+        { .id="enabled", .type=KS_SWITCH, .en="Sunset to sunrise", .ru="От заката до восхода" },
+        { .id="latitude", .type=KS_TEXT, .en="Latitude (−90…90°)", .ru="Широта (−90…90°)", .visible_source=1, .visible_value="1" },
+        { .id="longitude", .type=KS_TEXT, .en="Longitude (−180…180°, east +)", .ru="Долгота (−180…180°, восток +)", .visible_source=1, .visible_value="1" },
+        { .id="level", .type=KS_NUMBER, .en="Night brightness (%)", .ru="Яркость ночью (%)", .min=1, .max=100, .step=1, .visible_source=1, .visible_value="1" },
       } },
     { .id="pb626.power-schedule", .group=0, .slot="-", .parent="power", .icon="preferences-system-time",
       .en="Power schedule", .ru="Расписание питания", .confirm_en="Enable or change the daily shutdown schedule?", .confirm_ru="Применить расписание ежедневного выключения?",
       .count=3, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="Daily scheduled shutdown", .ru="Ежедневное выключение" },
-        { .id="time", .type=KS_TEXT, .en="Local time (HH:MM)", .ru="Местное время (ЧЧ:ММ)" },
+        { .id="time", .type=KS_TEXT, .en="Local time (HH:MM)", .ru="Местное время (ЧЧ:ММ)", .visible_source=1, .visible_value="1" },
         { .id="poweron", .type=KS_STATUS, .en="Power-on from full shutdown", .ru="Включение из выключенного состояния" },
       } },
     { .id="pb626.eink", .group=0, .slot="-", .parent="display", .icon="video-display",
@@ -133,11 +133,11 @@
     { .id="pb626.touch", .group=2, .slot="-", .parent="input", .icon="input-keyboard",
       .en="Touchscreen", .ru="Тачскрин", .confirm_en="Change touchscreen power? Turn it off only if a physical button can turn it back on.", .confirm_ru="Изменить питание тачскрина? Отключай его только при наличии физической кнопки для обратного включения.", .autosave=true,
       .count=2, .fields=(const FieldDef[]){
-        { .id="contacts", .type=KS_STATUS, .en="Maximum direct-touch contacts reported by X11", .ru="Максимум прямых касаний по данным X11", },
+        { .id="contacts", .type=KS_STATUS, .en="Simultaneous touch contacts", .ru="Одновременные касания", },
         { .id="power", .type=KS_CHOICE, .en="Touchscreen power", .ru="Питание тачскрина", .dynamic=true, },
       } },
 
-    { .id="pb626.ssh", .group=3, .slot="-", .parent="root", .icon="network-wireless",
+    { .id="pb626.ssh", .group=0, .slot="-", .parent="network", .icon="network-wireless",
       .en="SSH access", .ru="Доступ по SSH", .confirm_en="Change SSH service availability?", .confirm_ru="Изменить доступность службы SSH?", .autosave=true,
       .count=1, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="Allow SSH connections", .ru="Разрешить подключения по SSH", },

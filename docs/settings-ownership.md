@@ -6,7 +6,7 @@ The reader image builds a specialized Kaarne from the revision in
 [settings backend](../display/kaarne/settings-backend.c). The build replaces
 those two upstream source files before compiling. There are no installed
 page manifests, extension descriptors, settings providers or module hooks.
-All nine PocketBook pages and ordinary Kaarne pages are fixed C code in
+All thirteen PocketBook pages and ordinary Kaarne pages are fixed C code in
 one interface. When updating the pinned revision, review the two adapted
 files against upstream.
 
