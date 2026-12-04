@@ -44,3 +44,58 @@ diff --git a/src/shell.c b/src/shell.c
 +    }
      long k=e->data.l[0],v=e->data.l[1];
      if(k==-1){ka_buttons_cancel(&physical_keys);return;}
+diff --git a/src/settings-view.h b/src/settings-view.h
+--- a/src/settings-view.h
++++ b/src/settings-view.h
+@@ -19,12 +19,51 @@
+     int rows=(f->option_count+cols-1)/cols;
+     return 40+rows*68<=height?cols:0;
+ }
++/* The specialized USB selector keeps device actions immediately below the
++ * five native radio choices when space permits. On very short/narrow work
++ * areas the ordinary paginated provider remains available. */
++static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
++    if(strcmp(p->id,"pb626.usb")||p->count!=6||p->fields[0].option_count!=5)return false;
++    KsField *f=&p->fields[0];
++    bool devices=p->loaded&&ks_visible(p,1);
++    int w=s->w-48,longest=0;
++    for(int i=0;i<5;i++)longest=max(longest,ku_text_width(&s->ui,KU_BODY,f->options[i].label));
++    int cols=clamp((w+8)/max(140,longest+64),1,s->body_h<700?3:2);
++    int action_cols=s->body_h<760&&w>=440?2:1;
++    int y=120+((5+cols-1)/cols)*68;
++    int needed=y+(devices?8+((5+action_cols-1)/action_cols)*72:0);
++    if(needed+8>s->body_h)return false;
++    s->app_page=0;
++    heading(s,p->label,1);
++    text(s,(KuRect){24,88,w,32},KU_SECONDARY,KU_INK,busy?_("Loading…"):p->failed?_("Operation failed"):f->label);
++    int bw=(w-(cols-1)*8)/cols;
++    for(int i=0;i<5;i++){
++        KuRect item={24+(i%cols)*(bw+8),120+(i/cols)*68,bw,64};
++        bool enabled=p->loaded&&!busy&&ks_valid(f,i)&&!f->options[i].disabled;
++        ku_radio(&s->ui,item,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(p->loaded&&f->draft==i?KU_SELECTED:0));
++        target_enabled(s,item,EXT_DIRECT_OPTION,i,enabled);
++    }
++    if(devices){
++        y+=8;bw=(w-(action_cols-1)*8)/action_cols;
++        for(int i=1;i<6;i++){
++            int j=i-1;KuRect item={24+(j%action_cols)*(bw+8),y+(j/action_cols)*72,bw,64};
++            KsField *d=&p->fields[i];
++            if(d->type==KS_STATUS){
++                text(s,(KuRect){item.x+8,item.y,item.w-16,30},KU_SECONDARY,KU_MUTED,d->label);
++                text(s,(KuRect){item.x+8,item.y+30,item.w-16,32},KU_META,KU_MUTED,d->status?d->status:_("Unavailable"));
++            }else extension_button(s,item,d->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,!busy&&p->loaded&&ks_interactive(p,i)&&!ks_changed(p));
++        }
++    }
++    if(needed+72<=s->body_h)extension_button(s,(KuRect){24,s->body_h-68,w,64},_("Refresh"),KU_SECONDARY_BUTTON,EXT_REFRESH,0,!busy);
++    return true;
++}
+ static void extension_view(Shell *s){
+     KsPage *p=extension_page(s);if(!p)return;
+     KsCatalog *c=s->extensions;
+     if(p->section){provider_section(s,p);return;}
+     int w=s->w-48;
+     bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
++    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&pb_usb_view(s,p,busy))return;
+     bool gesture=c->gesture_key>=0;
+     bool choice=c->choice>=0&&c->choice<p->count&&p->fields[c->choice].type==KS_CHOICE;
+     int selection_page=s->app_page;

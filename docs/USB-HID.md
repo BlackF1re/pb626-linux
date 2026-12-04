@@ -38,3 +38,5 @@ two-touch gestures, button routing, hot-unplug, sleep/lock and host
 compatibility still require on-device qualification.
 
 The full-screen surface intentionally hides the regular desktop panels, avoiding accidental navigation and making room for the controller and keyboard. A muted back control and physical Home/Menu provide exit. The gesture classifier waits for both sequential contact updates before choosing scroll versus pinch.
+
+The USB selector uses native radio controls and a compact conditional device list; only work areas too short for that layout use the general paginated form. Controller controls occupy the lower part of the portrait screen and the available landscape area. Real X11 layout checks run without opening any HID node or USB session, in both orientations, and check bounds, disjoint hit targets and the exit capture rule.

@@ -261,7 +261,9 @@ test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
 sudo install -m 755 tests/run-x11-test.sh "$build/tmp/pb626-run-x11-test"
 in_x11_test /tmp/kaarne/build/test-render
-in_build /usr/libexec/pb626/hid-ui --self-test
+in_build timeout 10 /usr/libexec/pb626/hid-ui --self-test
+in_x11_test /usr/libexec/pb626/hid-ui --layout-test
+sudo unshare --net -- chroot "$build" env PB626_TEST_SCREEN=1024x760 /tmp/pb626-run-x11-test /usr/libexec/pb626/hid-ui --layout-test
 # Audit all real compiled PB626 settings forms using the same source-level
 # X11 fixture as Kaarne, including both display orientations. No test binaries
 # or build dependencies are installed into the reader rootfs.

@@ -143,7 +143,7 @@ jobs:
             bash scripts/install-ubuntu-build-tools.sh libatspi2.0-dev libglib2.0-dev libxi-dev libxkbcommon-dev
           fi
           make -C /tmp/pb626-kaarne-patch-check -j2 build/pb626-hid-ui
-          /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --self-test
+          timeout 10 /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --self-test
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-hid-descriptor.c -o /tmp/pb626-hid-descriptor
           for profile in keyboard touchpad controller; do /tmp/pb626-hid-descriptor "$profile" >/tmp/hid-descriptor; test -s /tmp/hid-descriptor; done
           # Check the same authenticated, isolated X11 runner used by the ARM
@@ -151,6 +151,8 @@ jobs:
           sh -n tests/run-x11-test.sh
           bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils
           sudo unshare --net -- sh tests/run-x11-test.sh xset q
+          sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
+          sudo unshare --net -- env PB626_TEST_SCREEN=1024x760 sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
           test "$rc" = 7
           sh -n boot/debian/pb626-usb-tether

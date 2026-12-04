@@ -260,15 +260,17 @@ static void layout(Hid *h){
     int half=(h->w-56)/2;
     h->left=(KuRect){24,h->h-124,half,100};
     h->right=(KuRect){32+half,h->h-124,h->w-56-half,100};
-    int size=MIN((h->w-88)/2,(h->h-224)/2);
+    int top=h->w<=h->h?MAX(88,h->h-MAX(360,h->h*55/100)):88;
+    int space=h->h-top-24;
+    int size=MAX(96,MIN((h->w-88)/2,space-160));
     int cell=size/3,gap=8;
-    h->dpad=(KuRect){24,(h->h-size)/2,size,size};
+    h->dpad=(KuRect){24,top+72+MAX(0,(space-144-size)/2),size,size};
     int xx=h->w-24-size,yy=h->dpad.y;
     h->game[0]=(KuRect){xx+cell,yy+2*cell,cell-gap,cell-gap};
     h->game[1]=(KuRect){xx+2*cell,yy+cell,cell-gap,cell-gap};
     h->game[2]=(KuRect){xx,yy+cell,cell-gap,cell-gap};
     h->game[3]=(KuRect){xx+cell,yy,cell-gap,cell-gap};
-    h->game[4]=(KuRect){24,88,half,64};h->game[5]=(KuRect){32+half,88,h->w-56-half,64};
+    h->game[4]=(KuRect){24,top,half,64};h->game[5]=(KuRect){32+half,top,h->w-56-half,64};
     h->game[6]=(KuRect){24,h->h-88,half,64};h->game[7]=(KuRect){32+half,h->h-88,h->w-56-half,64};
     if(h->mode==MODE_KEYBOARD){
         Keyboard *k=&h->keyboard;int height=h->w>h->h?h->h-80:MAX(200,h->h*k->height/100);
@@ -405,6 +407,41 @@ static void cleanup(Hid *h){
         XCloseDisplay(h->d);
     }
 }
+static bool within(KuRect r,int w,int h){return r.x>=0&&r.y>=0&&r.w>=64&&r.h>=64&&r.x+r.w<=w&&r.y+r.h<=h;}
+static int layout_test(void){
+    for(int mode=0;mode<3;mode++){
+        Hid h={.fd=-1,.lease=-1,.mode=mode};
+        load_prefs(&h);
+        if(!setup(&h)){cleanup(&h);return 1;}
+        h.configured=true;render(&h);XSync(h.d,False);
+        bool ok=within(h.exit,h.w,h.h);
+        if(mode==MODE_PAD){
+            KuRect areas[]={h.exit,h.pad,h.left,h.right};
+            for(int i=0;i<4;i++){ok=ok&&within(areas[i],h.w,h.h);
+                for(int j=0;j<i;j++){KuRect q=ku_intersect(areas[i],areas[j]);ok=ok&&(!q.w||!q.h);}}
+        }else if(mode==MODE_GAME){
+            KuRect areas[10]={h.exit,h.dpad};
+            memcpy(areas+2,h.game,sizeof h.game);
+            for(int i=0;i<10;i++){ok=ok&&within(areas[i],h.w,h.h);
+                for(int j=0;j<i;j++){KuRect q=ku_intersect(areas[i],areas[j]);ok=ok&&(!q.w||!q.h);}}
+        }else{
+            Keyboard *k=&h.keyboard;
+            ok=ok&&k->count>0&&k->bounds.h<=h.h-80&&k->bounds.w==h.w;
+            if(h.w>h.h)ok=ok&&k->bounds.h==h.h-80;
+        }
+        /* The exit target must not arm on a slide into it. */
+        touch(&h,99,0,h.exit.x+h.exit.w+5,h.exit.y+8);
+        touch(&h,99,1,h.exit.x+4,h.exit.y+8);
+        ok=ok&&h.t[0].area!=AREA_EXIT;
+        touch(&h,99,2,h.exit.x+4,h.exit.y+8);
+        touch(&h,100,0,h.exit.x+4,h.exit.y+8);
+        ok=ok&&h.t[0].area==AREA_EXIT;
+        touch(&h,100,1,h.exit.x+h.exit.w+5,h.exit.y+8);
+        ok=ok&&h.t[0].area!=AREA_EXIT;
+        cleanup(&h);if(!ok)return 1;
+    }
+    puts("HID native layouts and exit capture: OK");return 0;
+}
 static int selftest(void){
     if(usage(KEY_A+8)!=4||usage(KEY_0+8)!=39||usage(KEY_PAGEUP+8)!=75||usage(0))return 1;
     Hid h={.mode=MODE_GAME,.w=760,.h=1024,.fd=-1};
@@ -415,7 +452,7 @@ static int selftest(void){
     if(region(&h,h.left.x+1,h.left.y+1)!=AREA_LEFT||region(&h,h.right.x+1,h.right.y+1)!=AREA_RIGHT)return 1;
     double a=200.5;if(take_delta(&a)!=127||take_delta(&a)!=73)return 1;
     /* Test actual report encoding via a local pipe, never a real USB host. */
-    int f[2];if(pipe(f))return 1;
+    int f[2];if(pipe2(f,O_NONBLOCK|O_CLOEXEC))return 1;
     unsigned char buf[32];h.fd=f[1];h.configured=true;
     h.sensitivity=100;h.acceleration=0;h.scroll=4;h.pinch=1;
     pad_motion(&h,1,0,0,0,20,-10,0);
@@ -431,6 +468,7 @@ static int selftest(void){
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return selftest();
+    if(argc==2&&!strcmp(argv[1],"--layout-test"))return layout_test();
     if(argc!=2)return 2;
     Hid h={.fd=-1,.lease=-1};
     if(!strcmp(argv[1],"keyboard"))h.mode=MODE_KEYBOARD;
