@@ -116,7 +116,7 @@
         { .id="battery", .type=KS_STATUS, .en="Battery capacity (%)", .ru="Заряд аккумулятора (%)", },
         { .id="battery_state", .type=KS_STATUS, .en="Battery status", .ru="Состояние аккумулятора", },
         { .id="battery_voltage", .type=KS_STATUS, .en="Battery voltage (µV)", .ru="Напряжение аккумулятора (мкВ)", },
-        { .id="temperature", .type=KS_STATUS, .en="Temperature (m°C)", .ru="Температура (м°C)", },
+        { .id="temperature", .type=KS_STATUS, .en="SoC temperature (m°C)", .ru="Температура SoC (м°C)", },
         { .id="rtc", .type=KS_STATUS, .en="RTC time", .ru="Время RTC", },
         { .id="memory", .type=KS_STATUS, .en="Available RAM (KiB)", .ru="Доступная ОЗУ (КиБ)", },
         { .id="disk", .type=KS_STATUS, .en="Free root filesystem (KiB)", .ru="Свободно в корневой ФС (КиБ)", },

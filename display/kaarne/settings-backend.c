@@ -492,8 +492,14 @@ static bool pb_uplink(void){
     }
     return false;
 }
+/* configfs may be readable without elevation. Reuse the OS's read-only
+ * gadget query; only ask the authorized controller if access is restricted. */
+static char *pb_usb_mode(void){
+    char *mode=RUN("/usr/libexec/pb626-usb","mode");
+    return mode?mode:PB_READ("usb-mode-status");
+}
 static bool pb_usb_read(void){
-    g_autofree char *mode=PB_READ("usb-mode-status");
+    g_autofree char *mode=pb_usb_mode();
     if(!mode||!listed("Charge Console MTP Tethering",g_strstrip(mode)))return false;
     value("mode",mode);
     if(strcmp(mode,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
@@ -542,9 +548,18 @@ static bool pb_eink_read(void){
     g_autofree char *preview=property(config,"PB626_EPD_APPROX_PREVIEW",'='),*mixed=property(config,"PB626_EPD_MIXED",'=');
     value("render",!strcmp(mixed,"1")?"mixed":!strcmp(preview,"1")?"preview":"exact");return true;
 }
+static const char *pb_led_mode(const char *trigger,const char *brightness){
+    if(strstr(trigger,"[heartbeat]"))return "heartbeat";
+    /* Do not present an unrelated active trigger as a steady LED mode. */
+    if(*trigger&&!strstr(trigger,"[none]"))return NULL;
+    if(!*brightness||strspn(brightness,"0123456789")!=strlen(brightness))return NULL;
+    return strspn(brightness,"0")==strlen(brightness)?"off":"on";
+}
 static bool pb_led_read(void){
-    g_autofree char *mode=PB_READ("led-status");
-    if(!mode||!listed("heartbeat on off",g_strstrip(mode)))return false;
+    g_autofree char *trigger=file("/sys/class/leds/led/trigger");
+    g_autofree char *brightness=file("/sys/class/leds/led/brightness");
+    const char *mode=pb_led_mode(trigger,brightness);
+    if(!mode)return false;
     value("mode",mode);return true;
 }
 static bool pb_touch_read(void){
@@ -591,6 +606,32 @@ static bool pb_ssh_read(void){
     if(!enabled&&inactive!=2)return false;
     value("enabled",enabled?"1":"0");return true;
 }
+/* Thermal and hwmon indices are not stable; identify the SoC sensor
+ * by its kernel-exported type/name, never by hwmon0 or thermal_zone0. */
+static bool pb_temperature_valid(const char *s){
+    if(*s=='-')s++;
+    return *s&&strspn(s,"0123456789")==strlen(s);
+}
+static char *pb_cpu_temperature(const char *root){
+    const char *classes[]={"thermal","hwmon"},*prefix[]={"thermal_zone","hwmon"};
+    const char *identity[]={"type","name"},*attribute[]={"temp","temp1_input"};
+    for(int i=0;i<2;i++){
+        g_autofree char *base=g_build_filename(root,"class",classes[i],NULL);
+        GDir *dir=g_dir_open(base,0,NULL);if(!dir)continue;
+        const char *name;
+        while((name=g_dir_read_name(dir))){
+            if(!g_str_has_prefix(name,prefix[i]))continue;
+            g_autofree char *path=g_build_filename(base,name,identity[i],NULL),*type=file(path);
+            if(strcmp(type,"cpu-thermal")&&strcmp(type,"cpu_thermal"))continue;
+            g_autofree char *sensor=g_build_filename(base,name,attribute[i],NULL);
+            char *temp=file(sensor);
+            if(pb_temperature_valid(temp)){g_dir_close(dir);return temp;}
+            g_free(temp);
+        }
+        g_dir_close(dir);
+    }
+    return g_strdup("-");
+}
 static bool pb_diagnostics_read(void){
     struct utsname u;if(uname(&u))return false;value("kernel",u.release);
     GDir *dir=g_dir_open("/sys/class/power_supply",0,NULL);const char *name;
@@ -607,7 +648,7 @@ static bool pb_diagnostics_read(void){
         g_autofree char *path=battery?g_build_filename(battery,attrs[i],NULL):NULL;
         g_autofree char *v=path?pb_attr(path):g_strdup("-");value(fields[i],v);
     }
-    g_autofree char *temp=pb_attr("/sys/class/thermal/thermal_zone0/temp");
+    g_autofree char *temp=pb_cpu_temperature("/sys");
     value("temperature",temp);
     g_autofree char *date=pb_attr("/sys/class/rtc/rtc0/date"),*time=pb_attr("/sys/class/rtc/rtc0/time"),*rtc=g_strdup_printf("%s %s",date,time);
     value("rtc",rtc);
@@ -617,7 +658,7 @@ static bool pb_diagnostics_read(void){
     if(!statvfs("/",&fs)){g_autofree char *v=g_strdup_printf("%llu",(unsigned long long)fs.f_bavail*fs.f_frsize/1024);value("disk",v);}else value("disk","-");
     g_autofree char *failed=RUN("/usr/bin/systemctl","--no-legend","--plain","--failed","list-units");
     if(failed){g_auto(GStrv) rows=g_strsplit(failed,"\n",-1);int n=0;for(int i=0;rows[i];i++)if(*g_strstrip(rows[i]))n++;number("failed",n);}else value("failed","-");
-    g_autofree char *usb=PB_READ("usb-mode-status");value("usb",usb?g_strstrip(usb):"-");return true;
+    g_autofree char *usb=pb_usb_mode();value("usb",usb?g_strstrip(usb):"-");return true;
 }
 /* argv construction is pure, so the mapping is testable without root or hardware.
  * The root controller independently validates operation names and parameters. */
@@ -675,7 +716,37 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
     }else return 2;
     return ok&&fflush(stdout)==0?0:1;
 }
+static bool pb_sensor_self_test(void){
+    const char *mode=pb_led_mode("none [heartbeat]","0");
+    if(!mode||strcmp(mode,"heartbeat"))return false;
+    mode=pb_led_mode("[none] heartbeat","255");
+    if(!mode||strcmp(mode,"on"))return false;
+    mode=pb_led_mode("[none] heartbeat","0");
+    if(!mode||strcmp(mode,"off")||pb_led_mode("none [timer]","255")||
+       pb_led_mode("[none]","invalid"))return false;
+    g_autofree char *root=g_dir_make_tmp("pb626-sensor-XXXXXX",NULL);
+    if(!root)return false;
+    g_autofree char *other=g_build_filename(root,"class","thermal","thermal_zone0",NULL);
+    g_autofree char *cpu=g_build_filename(root,"class","thermal","thermal_zone7",NULL);
+    g_autofree char *hw=g_build_filename(root,"class","hwmon","hwmon5",NULL);
+    g_autofree char *ot=g_build_filename(other,"type",NULL),*ov=g_build_filename(other,"temp",NULL);
+    g_autofree char *ct=g_build_filename(cpu,"type",NULL),*cv=g_build_filename(cpu,"temp",NULL);
+    g_autofree char *ht=g_build_filename(hw,"name",NULL),*hv=g_build_filename(hw,"temp1_input",NULL);
+    bool ok=g_mkdir_with_parents(other,0700)==0&&g_mkdir_with_parents(cpu,0700)==0&&g_mkdir_with_parents(hw,0700)==0&&
+        g_file_set_contents(ot,"battery\n",-1,NULL)&&g_file_set_contents(ov,"25000\n",-1,NULL)&&
+        g_file_set_contents(ct,"cpu-thermal\n",-1,NULL)&&g_file_set_contents(cv,"42000\n",-1,NULL)&&
+        g_file_set_contents(ht,"cpu_thermal\n",-1,NULL)&&g_file_set_contents(hv,"43000\n",-1,NULL);
+    if(ok){g_autofree char *v=pb_cpu_temperature(root);ok=!strcmp(v,"42000");}
+    if(ok){ok=unlink(cv)==0;g_autofree char *v=pb_cpu_temperature(root);ok=ok&&!strcmp(v,"43000");}
+    if(ok){ok=unlink(hv)==0;g_autofree char *v=pb_cpu_temperature(root);ok=ok&&!strcmp(v,"-");}
+    unlink(ot);unlink(ov);unlink(ct);unlink(cv);unlink(ht);unlink(hv);
+    rmdir(other);rmdir(cpu);rmdir(hw);
+    g_autofree char *thermal=g_build_filename(root,"class","thermal",NULL),*hwmon=g_build_filename(root,"class","hwmon",NULL),*classdir=g_build_filename(root,"class",NULL);
+    rmdir(thermal);rmdir(hwmon);rmdir(classdir);rmdir(root);
+    return ok;
+}
 static int pb_self_test(void){
+    if(!pb_sensor_self_test())return 1;
     char *args[13]={0};
     char *touch[]={"power","0"},*led[]={"mode","heartbeat"},*usb[]={"mode","MTP"};
     char *wifi[]={"adapter","wlan0","mode","monitor"},*battery[]={"warning","15","critical","5"};
