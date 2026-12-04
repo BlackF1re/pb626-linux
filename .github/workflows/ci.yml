@@ -101,8 +101,6 @@ jobs:
           gcc -O2 -Wall -Wextra -Werror boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
           /tmp/test-pb626-charge --self-test
           sh -n boot/debian/pb626-device-ctl
-          sh -n display/pb626-settings-provider
-          sh tests/test-settings-provider.sh
           if ! pkg-config --exists glib-2.0; then bash scripts/install-ubuntu-build-tools.sh libglib2.0-dev; fi
           gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror display/pb626-package-control.c $(pkg-config --cflags --libs glib-2.0) -o /tmp/pb626-package-control
           /tmp/pb626-package-control --self-test
@@ -113,12 +111,19 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
           git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
           git -C /tmp/pb626-kaarne-patch-check apply --check "$PWD/patches/kaarne-wifi-status.patch"
-          python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/pb626-settings.tsv"
-          if ! pkg-config --exists xi x11; then bash scripts/install-ubuntu-build-tools.sh libxi-dev libx11-dev; fi
+          python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/kaarne/settings-pages.inc"
+          cp display/kaarne/settings-pages.inc /tmp/pb626-kaarne-patch-check/src/settings-pages.inc
+          cp display/kaarne/settings-backend.c /tmp/pb626-kaarne-patch-check/src/settings-backend.c
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/pb626-kaarne-patch-check/src \
-            display/pb626-kaarne-platform.c tests/test-static-platform.c \
-            /tmp/pb626-kaarne-patch-check/src/settings-provider.c $(pkg-config --cflags --libs xi x11) -o /tmp/pb626-static-platform
-          /tmp/pb626-static-platform
+            tests/test-monolithic-settings.c /tmp/pb626-kaarne-patch-check/src/settings-provider.c -o /tmp/pb626-fixed-pages
+          /tmp/pb626-fixed-pages
+          if ! pkg-config --exists gio-unix-2.0 gdk-pixbuf-2.0 fontconfig x11; then
+            bash scripts/install-ubuntu-build-tools.sh libglib2.0-dev libgdk-pixbuf-2.0-dev libfontconfig1-dev libx11-dev
+          fi
+          (cd /tmp/pb626-kaarne-patch-check && gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror \
+            src/settings-backend.c src/settings-network.c src/settings-provider.c \
+            $(pkg-config --cflags --libs gio-unix-2.0 gdk-pixbuf-2.0 fontconfig x11) -o /tmp/pb626-fixed-backend)
+          /tmp/pb626-fixed-backend --pb626-self-test
           sh -n boot/debian/pb626-usb-tether
           sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb

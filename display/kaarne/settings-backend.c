@@ -1,0 +1,761 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#define _GNU_SOURCE
+#include <gio/gio.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <fontconfig/fontconfig.h>
+#include <X11/Xlib.h>
+#include <sys/utsname.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <glob.h>
+#include "buttons.h"
+#include "settings-provider.h"
+#include "settings-network.h"
+
+bool plain(const char *s){
+    if(!s||strlen(s)>=256||!g_utf8_validate(s,-1,NULL))return false;
+    for(;*s;s++)if((unsigned char)*s<32||(unsigned char)*s==127)return false;
+    return true;
+}
+static char *clean(const char *s){
+    char *v=g_utf8_make_valid(s?s:"",-1);
+    for(char *p=v;*p;p++)if((unsigned char)*p<32||*p==127)*p=' ';
+    if(strlen(v)>250){char *p=v+250;while(p>v&&(*p&0xc0)==0x80)p--;*p=0;}
+    return v;
+}
+void value(const char *id,const char *v){g_autofree char *s=clean(v);printf("value\t%s\t%s\n",id,s);}
+static void number(const char *id,int n){printf("value\t%s\t%d\n",id,n);}
+void option(const char *field,const char *id,const char *label){
+    if(!plain(id)||!*id)return;
+    g_autofree char *s=clean(label);printf("option\t%s\t%s\t%s\n",field,id,*s?s:id);
+}
+static bool uncertain;
+char *runv(const char *const *args,const char *input){
+    GError *err=NULL;
+    GSubprocessFlags flags=G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_SILENCE;
+    if(input)flags|=G_SUBPROCESS_FLAGS_STDIN_PIPE;
+    GSubprocess *p=g_subprocess_newv(args,flags,&err);
+    if(!p){g_clear_error(&err);return NULL;}
+    char *out=NULL;bool done=g_subprocess_communicate_utf8(p,input,NULL,&out,NULL,&err);
+    bool ok=done&&g_subprocess_get_successful(p);
+    const char *adapter=getenv("KAARNE_PLATFORM");
+    if(adapter&&!strcmp(args[0],adapter)&&(!done||!g_subprocess_get_if_exited(p)||g_subprocess_get_exit_status(p)==3))uncertain=true;
+    g_clear_error(&err);g_object_unref(p);
+    if(!ok){g_free(out);return NULL;}
+    return out;
+}
+bool execv_ok(const char *const *args,const char *input){g_autofree char *out=runv(args,input);return out!=NULL;}
+#define RUN(...) runv((const char *const[]){__VA_ARGS__,NULL},NULL)
+#define DO(...) execv_ok((const char *const[]){__VA_ARGS__,NULL},NULL)
+static char *file(const char *path){
+    char *data=NULL;gsize len=0;
+    if(!g_file_get_contents(path,&data,&len,NULL)||len>1048576){g_free(data);return g_strdup("");}
+    return g_strstrip(data);
+}
+static char *cfg(const char *name){return g_build_filename(g_get_user_config_dir(),"kaarne",name,NULL);}
+static char *pref(const char *name){g_autofree char *p=cfg(name);return file(p);}
+static bool save(const char *name,const char *data){
+    g_autofree char *dir=cfg("");if(g_mkdir_with_parents(dir,0700)<0)return false;
+    g_autofree char *p=cfg(name);
+    return g_file_set_contents_full(p,data,-1,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL);
+}
+static bool clear_pref(const char *name){g_autofree char *p=cfg(name);return unlink(p)==0||errno==ENOENT;}
+bool exact(int n,char **v,const char *const *fields){
+    int count=0;while(fields[count])count++;
+    if(n!=2*count)return false;
+    for(int i=0;i<count;i++)if(strcmp(v[2*i],fields[i])||!plain(v[2*i+1]))return false;
+    return true;
+}
+#define EXACT(...) exact(n,v,(const char *const[]){__VA_ARGS__,NULL})
+static bool integer(const char *s,int lo,int hi,int *out){
+    if(!s||!*s||strspn(s,"0123456789")!=strlen(s))return false;
+    errno=0;char *end;long z=strtol(s,&end,10);
+    if(errno||*end||z<lo||z>hi)return false;
+    *out=(int)z;return true;
+}
+static bool listed(const char *list,const char *word){
+    if(!list||!*word)return false;
+    g_auto(GStrv) items=g_strsplit_set(list," \t\r\n",-1);
+    for(int i=0;items[i];i++)if(!strcmp(items[i],word))return true;
+    return false;
+}
+const char *platform(void){const char *p=getenv("KAARNE_PLATFORM");return p&&p[0]=='/'?p:NULL;}
+bool platform_has(const char *op){return platform()&&listed(getenv("KAARNE_PLATFORM_OPERATIONS"),op);}
+static bool system_set(const char *op,const char *val){
+    if(platform_has(op))return DO(platform(),op,val);
+    if(!strcmp(op,"hostname"))return DO("hostnamectl","hostname",val);
+    if(!strcmp(op,"timezone"))return DO("timedatectl","set-timezone",val);
+    if(!strcmp(op,"ntp"))return DO("timedatectl","set-ntp",val);
+    return false;
+}
+static char *property(const char *data,const char *key,char separator){
+    if(!data)return g_strdup("");
+    g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
+    for(int i=0;lines[i];i++){
+        char *p=strchr(lines[i],separator);if(!p)continue;
+        *p++=0;if(!strcmp(g_strstrip(lines[i]),key))return g_strdup(g_strstrip(p));
+    }
+    return g_strdup("");
+}
+static bool xkb_names(const char *layouts,const char *variants){
+    if(!*layouts||strspn(layouts,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-,")!=strlen(layouts)||
+       strspn(variants,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-,")!=strlen(variants))return false;
+    g_auto(GStrv) l=g_strsplit(layouts,",",-1);
+    g_auto(GStrv) v=g_strsplit(variants,",",-1);
+    unsigned n=g_strv_length(l),m=g_strv_length(v);
+    if(n<1||n>4||m>n)return false;
+    for(unsigned i=0;i<n;i++){if(!*l[i])return false;for(unsigned j=0;j<i;j++)if(!strcmp(l[i],l[j])&&!strcmp(i<m?v[i]:"",j<m?v[j]:""))return false;}
+    return true;
+}
+static bool apply_xkb(const char *layouts,const char *variants){
+    return xkb_names(layouts,variants)&&DO("setxkbmap","-layout",layouts,"-variant",variants);
+}
+static bool restore_xkb(void){
+    g_autofree char *saved=pref("xkb-layouts.conf");
+    if(*saved){
+        char *v=strchr(saved,'\n');if(!v)return apply_xkb(saved,"");
+        *v++=0;return apply_xkb(saved,v);
+    }
+    return true;
+}
+static bool keyboard_read(void){
+    int a[]={450,320,32,1,6,100};g_autofree char *p=pref("keyboard.conf");
+    (void)sscanf(p,"%d %d %d %d %d %d",&a[0],&a[1],&a[2],&a[3],&a[4],&a[5]);
+    int lo[]={200,150,22,0,2,50},hi[]={1200,700,42,1,14,500};
+    const char *names[]={"hold","double","height","numbers","gap","repeat"};
+    for(int i=0;i<6;i++)number(names[i],CLAMP(a[i],lo[i],hi[i]));
+    g_autofree char *out=RUN("setxkbmap","-query");if(!out)return false;
+    g_autofree char *l=property(out,"layout",':'),*v=property(out,"variant",':');
+    value("layouts",*l?l:"us");value("variants",v);return true;
+}
+static bool keyboard_write(int n,char **v){
+    if(!EXACT("hold","double","height","numbers","gap","repeat","layouts","variants"))return false;
+    int a[6],lo[]={200,150,22,0,2,50},hi[]={1200,700,42,1,14,500};
+    for(int i=0;i<6;i++)if(!integer(v[2*i+1],lo[i],hi[i],&a[i]))return false;
+    /* Snapshot the live map and both preferences before the first mutation. */
+    g_autofree char *query=RUN("setxkbmap","-query");
+    if(!query)return false;
+    g_autofree char *old_layout=property(query,"layout",':'),*old_variant=property(query,"variant",':');
+    if(!xkb_names(old_layout,old_variant))return false;
+    const char *names[]={"xkb-layouts.conf","keyboard.conf"};
+    char *saved[2]={NULL,NULL};
+    bool snapshot=true;
+    for(int i=0;i<2;i++){
+        g_autofree char *path=cfg(names[i]);GError *err=NULL;
+        if(!g_file_get_contents(path,&saved[i],NULL,&err)){
+            if(!g_error_matches(err,G_FILE_ERROR,G_FILE_ERROR_NOENT))snapshot=false;
+            g_clear_error(&err);
+        }
+    }
+    bool ok=false;
+    if(snapshot&&xkb_names(v[13],v[15])){
+        g_autofree char *layout=g_strdup_printf("%s\n%s\n",v[13],v[15]);
+        g_autofree char *keys=g_strdup_printf("%d %d %d %d %d %d\n",a[0],a[1],a[2],a[3],a[4],a[5]);
+        ok=apply_xkb(v[13],v[15])&&save(names[0],layout)&&save(names[1],keys)&&DO("kaarne-keyboard","--reload");
+        if(!ok){
+            bool restored=apply_xkb(old_layout,old_variant);
+            for(int i=0;i<2;i++)if(!(saved[i]?save(names[i],saved[i]):clear_pref(names[i])))restored=false;
+            if(!DO("kaarne-keyboard","--reload"))restored=false;
+            if(!restored){uncertain=true;fprintf(stderr,"kaarne: keyboard rollback incomplete; re-read actual state\n");}
+        }
+    }
+    g_free(saved[0]);g_free(saved[1]);return ok;
+}
+static bool clock_read(void){
+    g_autofree char *out=RUN("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized");
+    g_autofree char *zones=RUN("timedatectl","list-timezones");
+    if(!out||!zones)return false;
+    g_autofree char *zone=property(out,"Timezone",'='),*ntp=property(out,"NTP",'='),*sync=property(out,"NTPSynchronized",'=');
+    g_auto(GStrv) lines=g_strsplit(zones,"\n",-1);bool found=false;
+    for(int i=0;lines[i]&&i<1000;i++)if(*lines[i]){option("zone",lines[i],lines[i]);if(!strcmp(lines[i],zone))found=true;}
+    if(!found&&*zone)option("zone",zone,zone);
+    value("zone",zone);number("ntp",!strcmp(ntp,"yes"));
+    const char *lang=g_getenv("LANGUAGE");if(!lang||!*lang)lang=g_getenv("LANG");bool ru=lang&&!strncmp(lang,"ru",2);
+    value("sync",!strcmp(sync,"yes")?(ru?"Синхронизировано":"Synchronized"):!strcmp(ntp,"yes")?(ru?"Ожидание ответа NTP":"Waiting for NTP response"):(ru?"Синхронизация отключена":"Synchronization disabled"));return *zone!=0;
+}
+static bool clock_write(int n,char **v){
+    if(!EXACT("zone","ntp")||(strcmp(v[3],"0")&&strcmp(v[3],"1")))return false;
+    g_autofree char *zones=RUN("timedatectl","list-timezones"),*out=RUN("timedatectl","show","-p","Timezone","-p","NTP");
+    if(!zones||!out||!listed(zones,v[1]))return false;
+    g_autofree char *zone=property(out,"Timezone",'='),*ntp=property(out,"NTP",'=');
+    bool zone_changed=strcmp(zone,v[1])!=0,ntp_changed=(!strcmp(ntp,"yes")!=!strcmp(v[3],"1"));
+    bool ok=(!zone_changed||system_set("timezone",v[1]))&&(!ntp_changed||system_set("ntp",!strcmp(v[3],"1")?"true":"false"));
+    g_autofree char *after=RUN("timedatectl","show","-p","Timezone","-p","NTP");
+    g_autofree char *actual_zone=property(after,"Timezone",'='),*actual_ntp=property(after,"NTP",'=');
+    if(ok&&after&&!strcmp(actual_zone,v[1])&&(!strcmp(actual_ntp,"yes")==!strcmp(v[3],"1")))return true;
+    if(zone_changed&&!system_set("timezone",zone))uncertain=true;
+    if(ntp_changed&&!system_set("ntp",!strcmp(ntp,"yes")?"true":"false"))uncertain=true;
+    g_autofree char *check=RUN("timedatectl","show","-p","Timezone","-p","NTP");
+    g_autofree char *check_zone=property(check,"Timezone",'='),*check_ntp=property(check,"NTP",'=');
+    if(!check||strcmp(check_zone,zone)||strcmp(check_ntp,ntp))uncertain=true;
+    return false;
+}
+static bool identity_read(void){
+    struct utsname u;if(uname(&u))return false;value("hostname",u.nodename);
+    glob_t g={0};GString *s=g_string_new("");
+    if(!glob("/sys/class/net/*/address",0,NULL,&g))for(size_t i=0;i<g.gl_pathc;i++){
+        if(strstr(g.gl_pathv[i],"/lo/"))continue;
+        g_autofree char *v=file(g.gl_pathv[i]);if(*v){if(s->len)g_string_append(s," / ");g_string_append(s,v);}
+    }
+    globfree(&g);value("address",s->str);g_string_free(s,TRUE);return true;
+}
+static bool cpu(bool write,const char *requested){
+    glob_t g={0};if(glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_available_governors",0,NULL,&g)){globfree(&g);return false;}
+    g_autofree char *first=file(g.gl_pathv[0]);g_auto(GStrv) all=g_strsplit_set(first," \n\t",-1);
+    bool success=false;char *current=NULL;
+    for(int j=0;all[j];j++){
+        if(!*all[j])continue;
+        bool common=true;
+        for(size_t i=1;i<g.gl_pathc;i++){g_autofree char *s=file(g.gl_pathv[i]);if(!listed(s,all[j]))common=false;}
+        if(common){
+            if(!write)option("governor",all[j],all[j]);
+            if(write&&!strcmp(all[j],requested))success=true;
+        }
+    }
+    if(!write){g_autofree char *dir=g_path_get_dirname(g.gl_pathv[0]);g_autofree char *p=g_build_filename(dir,"scaling_governor",NULL);current=file(p);value("governor",current);success=*current!=0;}
+    else if(success){
+        if(platform_has("governor"))success=system_set("governor",requested);
+        else{
+            g_auto(GStrv) paths=g_new0(char *,g.gl_pathc+1),old=g_new0(char *,g.gl_pathc+1);
+            for(size_t i=0;i<g.gl_pathc;i++){
+                g_autofree char *d=g_path_get_dirname(g.gl_pathv[i]);paths[i]=g_build_filename(d,"scaling_governor",NULL);
+                old[i]=file(paths[i]);if(!*old[i]||access(paths[i],W_OK))success=false;
+            }
+            size_t touched=0;
+            for(size_t i=0;success&&i<g.gl_pathc;i++){
+                touched=i+1;
+                FILE *f=fopen(paths[i],"w");if(!f){success=false;break;}
+                bool ok=fprintf(f,"%s\n",requested)>0;if(fclose(f))ok=false;
+                g_autofree char *actual=file(paths[i]);success=ok&&!strcmp(actual,requested);
+            }
+            if(!success)for(size_t i=0;i<touched;i++){
+                FILE *f=fopen(paths[i],"w");
+                if(!f){uncertain=true;continue;}
+                bool ok=fprintf(f,"%s\n",old[i])>0;if(fclose(f))ok=false;
+                g_autofree char *actual=file(paths[i]);if(!ok||strcmp(actual,old[i]))uncertain=true;
+            }
+        }
+    }
+    g_free(current);globfree(&g);return success;
+}
+static bool dpi_valid(const char *v){return listed("auto 72 84 96 108 120 132 144 156 168 180 192 216 240 264 288 320",v);}
+static bool dpi_apply(const char *v){
+    if(!dpi_valid(v))return false;
+    if(strcmp(v,"auto")){
+        g_autofree char *text=g_strdup_printf("Xft.dpi: %s\n",v);
+        return execv_ok((const char *const[]){"xrdb","-nocpp","-merge",NULL},text);
+    }
+    g_autofree char *out=RUN("xrdb","-query");if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);GString *data=g_string_new("");
+    for(int i=0;lines[i];i++){char *p=strchr(lines[i],':');if(p){*p=0;bool ours=!strcmp(g_strstrip(lines[i]),"Xft.dpi");*p=':';if(ours)continue;}if(*lines[i])g_string_append_printf(data,"%s\n",lines[i]);}
+    bool ok=execv_ok((const char *const[]){"xrdb","-nocpp","-load",NULL},data->str);g_string_free(data,TRUE);return ok;
+}
+static void themes_in(GHashTable *t,const char *root){
+    GDir *d=g_dir_open(root,0,NULL);if(!d)return;const char *name;
+    while((name=g_dir_read_name(d))){
+        g_autofree char *p=g_build_filename(root,name,"index.theme",NULL);
+        if(plain(name)&&*name&&g_file_test(p,G_FILE_TEST_IS_REGULAR))g_hash_table_add(t,g_strdup(name));
+    }
+    g_dir_close(d);
+}
+static GHashTable *themes(void){
+    GHashTable *t=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+    g_autofree char *u=g_build_filename(g_get_user_data_dir(),"icons",NULL),*h=g_build_filename(g_get_home_dir(),".icons",NULL);
+    themes_in(t,u);themes_in(t,h);
+    const char *const *dirs=g_get_system_data_dirs();
+    for(int i=0;dirs[i];i++){g_autofree char *p=g_build_filename(dirs[i],"icons",NULL);themes_in(t,p);}
+    return t;
+}
+static bool icon_read(void){
+    GHashTable *t=themes();option("theme","default","System default");
+    GList *keys=g_hash_table_get_keys(t);keys=g_list_sort(keys,(GCompareFunc)g_strcmp0);
+    for(GList *l=keys;l;l=l->next)if(strcmp(l->data,"default"))option("theme",l->data,l->data);
+    g_autofree char *saved=pref("icon-theme");const char *override=getenv("KAARNE_ICON_THEME");
+    const char *name=override&&*override?override:saved;
+    if(*name&&strcmp(name,"default")&&!g_hash_table_contains(t,name))option("theme",name,name);
+    if(override&&*override){printf("disabled\ttheme\tdefault\n");for(GList *l=keys;l;l=l->next)if(strcmp(l->data,"default"))printf("disabled\ttheme\t%s\n",(char *)l->data);}
+    value("theme",*name?name:"default");g_list_free(keys);g_hash_table_unref(t);return true;
+}
+static bool icon_write(const char *name){
+    if(getenv("KAARNE_ICON_THEME"))return false;
+    GHashTable *t=themes();bool ok=!strcmp(name,"default")||g_hash_table_contains(t,name);g_hash_table_unref(t);
+    if(!ok)return false;
+    g_autofree char *v=g_strdup_printf("%s\n",!strcmp(name,"default")?"":name);return save("icon-theme",v);
+}
+static bool font_write(const char *path,const char *op){
+    if(!strcmp(op,"reset"))return clear_pref("ui-font");
+    if(strcmp(op,"import")||path[0]!='/'||(!g_str_has_suffix(path,".ttf")&&!g_str_has_suffix(path,".otf")))return false;
+    struct stat st;if(stat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<=0||st.st_size>16*1024*1024)return false;
+    int count=0;FcPattern *pattern=FcFreeTypeQuery((const FcChar8 *)path,0,NULL,&count);if(!pattern)return false;
+    FcChar8 *family=NULL;bool ok=FcPatternGetString(pattern,FC_FAMILY,0,&family)==FcResultMatch&&plain((const char *)family)&&strlen((const char *)family)<128;
+    if(ok){
+        g_autofree char *data=NULL;gsize len=0;ok=g_file_get_contents(path,&data,&len,NULL)&&len>0&&len<=16*1024*1024;
+        if(ok){
+            g_autofree char *digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar *)data,len);
+            g_autofree char *dir=g_build_filename(g_get_user_data_dir(),"fonts","kaarne-ui",NULL);
+            g_autofree char *name=g_strconcat(digest,g_str_has_suffix(path,".ttf")?".ttf":".otf",NULL);
+            g_autofree char *target=g_build_filename(dir,name,NULL);
+            g_autofree char *conf=g_strdup_printf("%s\n%s\n",(char *)family,target);
+            ok=g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(target,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)&&save("ui-font",conf);
+        }
+    }
+    FcPatternDestroy(pattern);return ok;
+}
+static bool about(void){
+    struct utsname u;if(uname(&u))return false;
+    g_autofree char *r=file("/etc/os-release"),*name=property(r,"PRETTY_NAME",'=');
+    g_autofree char *unquoted=g_shell_unquote(name,NULL);
+    value("version","0.2.1");value("os",unquoted?unquoted:name);value("kernel",u.release);value("session","X11");return true;
+}
+static void system_options(const char *field,bool settings){
+    const char *path=getenv("KAARNE_BUTTON_CATALOG");if(!path||path[0]!='/')return;
+    g_autofree char *data=file(path);g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
+    const char *lang=getenv("LANGUAGE");if(!lang||!*lang)lang=getenv("LANG");
+    for(int i=0;lines[i];i++){
+        g_auto(GStrv) row=g_strsplit(lines[i],"\t",-1);unsigned z=g_strv_length(row);
+        if(z<4||strcmp(row[0],"action")||!ka_system_button_action(row[1]))continue;
+        if(settings&&(z!=5||(strcmp(row[4],"settings")&&strcmp(row[4],"confirm"))))continue;
+        if(!strcmp(row[1],"sys-touch-power")&&(!getenv("KAARNE_TOUCH_POWER_STATE")||getenv("KAARNE_POINTER_FALLBACK")))continue;
+        option(field,row[1],row[lang&&!strncmp(lang,"ru",2)?3:2]);
+    }
+}
+static bool allowed_system(const char *id,bool settings){
+    const char *path=getenv("KAARNE_BUTTON_CATALOG");if(!path||path[0]!='/'||!ka_system_button_action(id))return false;
+    g_autofree char *data=file(path);g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
+    for(int i=0;lines[i];i++){
+        g_auto(GStrv) row=g_strsplit(lines[i],"\t",-1);unsigned z=g_strv_length(row);
+        if(z>=4&&!strcmp(row[0],"action")&&!strcmp(row[1],id)&&
+            (!settings||(z==5&&(!strcmp(row[4],"settings")||!strcmp(row[4],"confirm")))))return true;
+    }
+    return false;
+}
+static const char *const actions[]={"none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","keyboard","refresh","light-toggle","recent-apps","desktop-home","applications","lock","sleep","poweroff",NULL};
+static void power_options(const char *field){
+    const char *a[]={"lock","light","sleep","poweroff","none","touch-toggle",NULL};
+    for(int i=0;a[i];i++)if(strcmp(a[i],"touch-toggle")||getenv("KAARNE_TOUCH_POWER_STATE"))option(field,a[i],a[i]);
+}
+static bool power_valid(const char *s){return listed("lock light sleep poweroff none touch-toggle",s);}
+static void read_bindings(KaButtons *b){
+    ka_buttons_defaults(b);
+    g_autofree char *path=cfg("button-bindings.conf");FILE *f=fopen(path,"r");if(f){ka_buttons_load_v2(b,f);fclose(f);}
+}
+static bool buttons_read(bool power_only){
+    if(power_only){
+        g_autofree char *p=pref("power-button.conf");char a[16]="lock",b[16]="light";int ms=350;
+        if(sscanf(p,"%15s %15s %d",a,b,&ms)!=3||!power_valid(a)||!power_valid(b)){strcpy(a,"lock");strcpy(b,"light");ms=350;}
+        power_options("single");power_options("double");
+        if(!strcmp(a,"touch-toggle")&&!getenv("KAARNE_TOUCH_POWER_STATE"))option("single",a,a);
+        if(!strcmp(b,"touch-toggle")&&!getenv("KAARNE_TOUCH_POWER_STATE"))option("double",b,b);
+        value("single",a);value("double",b);number("interval",CLAMP(ms,200,750));return true;
+    }
+    KaButtons b;read_bindings(&b);
+    KaButtonCatalog c;if(!ka_button_catalog(&c,getenv("KAARNE_BUTTON_CATALOG"),false))return false;
+    for(int i=0;i<KA_MAX_KEYS;i++)if(c.active&(UINT32_C(1)<<i))for(int j=0;j<KA_GESTURES;j++){
+        char id[16];snprintf(id,sizeof id,"k%d_%d",i,j);
+        bool found=false;for(int k=0;actions[k];k++){option(id,actions[k],actions[k]);if(!strcmp(actions[k],b.action[i][j]))found=true;}
+        system_options(id,false);if(allowed_system(b.action[i][j],false)&&(strcmp(b.action[i][j],"sys-touch-power")||(getenv("KAARNE_TOUCH_POWER_STATE")&&!getenv("KAARNE_POINTER_FALLBACK"))))found=true;
+        if(!found)option(id,b.action[i][j],b.action[i][j]);
+        value(id,b.action[i][j]);
+    }
+    number("hold",(int)b.hold);number("double",(int)b.twice);return true;
+}
+static bool buttons_write(int n,char **v,bool power_only){
+    if(power_only){
+        int interval;if(!EXACT("single","double","interval")||!power_valid(v[1])||!power_valid(v[3])||!integer(v[5],200,750,&interval))return false;
+        g_autofree char *s=g_strdup_printf("%s %s %d\n",v[1],v[3],interval);return save("power-button.conf",s);
+    }
+    KaButtonCatalog c;if(!ka_button_catalog(&c,getenv("KAARNE_BUTTON_CATALOG"),false))return false;
+    int keys=0;for(int i=0;i<KA_MAX_KEYS;i++)if(c.active&(UINT32_C(1)<<i))keys++;
+    int hold,twice,tail=2*keys*KA_GESTURES;
+    if(n!=tail+4||strcmp(v[tail],"hold")||strcmp(v[tail+2],"double")||!integer(v[tail+1],300,2000,&hold)||!integer(v[tail+3],200,750,&twice))return false;
+    KaButtons b;read_bindings(&b);int k=0;
+    for(int i=0;i<KA_MAX_KEYS;i++)if(c.active&(UINT32_C(1)<<i))for(int j=0;j<KA_GESTURES;j++){
+        char id[16];snprintf(id,sizeof id,"k%d_%d",i,j);
+        if(strcmp(id,v[k])||!ka_button_valid(v[k+1])||(ka_system_button_action(v[k+1])&&!allowed_system(v[k+1],false)&&strcmp(b.action[i][j],v[k+1])))return false;
+        strcpy(b.action[i][j],v[k+1]);k+=2;
+    }
+    GString *out=g_string_new("");g_string_append_printf(out,"v2 %d %d\n",hold,twice);
+    for(int i=0;i<KA_MAX_KEYS;i++)g_string_append_printf(out,"%d %s %s %s\n",i,b.action[i][0],b.action[i][1],b.action[i][2]);
+    bool ok=save("button-bindings.conf",out->str);g_string_free(out,TRUE);return ok;
+}
+static bool storage_read(void){
+    option("device","none","Select a device");
+    const char *provider=getenv("KAARNE_STORAGE_COMMAND");
+    if(provider&&provider[0]=='/'){
+        /* The adapter returns a bounded JSON array with a validated device
+         * path. Extract just its path; the privileged provider revalidates it. */
+        g_autofree char *out=RUN(provider,"list");
+        if(!out)return false;
+        GRegex *re=g_regex_new("\"path\"\\s*:\\s*\"(/dev/[A-Za-z0-9_.-]+)\"",0,0,NULL);
+        if(!re)return false;
+        GMatchInfo *mi=NULL;g_regex_match(re,out,0,&mi);
+        for(int i=0;i<64&&g_match_info_matches(mi);i++){
+            g_autofree char *path=g_match_info_fetch(mi,1);
+            g_autofree char *label=RUN("lsblk","-dn","-o","NAME,SIZE,FSTYPE,MOUNTPOINT",path);
+            option("device",path,label&&*label?g_strstrip(label):path);g_match_info_next(mi,NULL);
+        }
+        g_match_info_free(mi);g_regex_unref(re);
+    }else{
+        g_autofree char *out=RUN("lsblk","-rpn","-o","NAME,TYPE,RM,HOTPLUG,SIZE,FSTYPE,MOUNTPOINT");
+        if(!out)return false;
+        g_auto(GStrv) lines=g_strsplit(out,"\n",-1);
+        for(int i=0;lines[i]&&i<512;i++){
+            char dev[128],type[16],rm[8],hot[8];
+            if(sscanf(lines[i],"%127s %15s %7s %7s",dev,type,rm,hot)!=4||strncmp(dev,"/dev/",5))continue;
+            option("device",dev,lines[i]);
+            if((strcmp(type,"part")&&strcmp(type,"disk"))||(strcmp(rm,"1")&&strcmp(hot,"1")))printf("disabled\tdevice\t%s\n",dev);
+        }
+    }
+    value("device","none");value("operation","none");return true;
+}
+static bool storage_write(const char *path,const char *op){
+    if(strcmp(op,"mount")&&strcmp(op,"unmount"))return false;
+    if(strncmp(path,"/dev/",5)||strspn(path+5,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=strlen(path+5))return false;
+    const char *provider=getenv("KAARNE_STORAGE_COMMAND");
+    if(provider&&provider[0]=='/')return DO(provider,op,path);
+    g_autofree char *out=RUN("lsblk","-dn","-o","TYPE,RM,HOTPLUG",path);
+    char type[16],rm[8],hot[8];
+    if(!out||sscanf(out,"%15s %7s %7s",type,rm,hot)!=3||(strcmp(type,"part")&&strcmp(type,"disk"))||(strcmp(rm,"1")&&strcmp(hot,"1")))return false;
+    return DO("udisksctl",op,"-b",path,"--no-user-interaction");
+}
+static GdkPixbuf *load_image(const char *path){
+    int w=0,h=0;if(!gdk_pixbuf_get_file_info(path,&w,&h)||w<=0||h<=0||(long long)w*h>12000000)return NULL;
+    return gdk_pixbuf_new_from_file(path,NULL);
+}
+static GdkPixbuf *crop_image(GdkPixbuf *src,int w,int h,int zoom,int x,int y){
+    int sw=gdk_pixbuf_get_width(src),sh=gdk_pixbuf_get_height(src);
+    double ratio=(double)w/h;int cw=MIN(sw,(int)(sh*ratio)),ch=MIN(sh,(int)(sw/ratio));
+    cw=MAX(1,cw*100/zoom);ch=MAX(1,ch*100/zoom);
+    int left=CLAMP(sw*x/100-cw/2,0,sw-cw),top=CLAMP(sh*y/100-ch/2,0,sh-ch);
+    GdkPixbuf *sub=gdk_pixbuf_new_subpixbuf(src,left,top,cw,ch);
+    if(!sub)return NULL;
+    GdkPixbuf *out=gdk_pixbuf_scale_simple(sub,w,h,GDK_INTERP_BILINEAR);g_object_unref(sub);return out;
+}
+static unsigned char gray(const unsigned char *p,int channels){
+    int v=(299*p[0]+587*p[1]+114*p[2]+500)/1000;
+    return (unsigned char)(channels==4?(v*p[3]+255*(255-p[3])+127)/255:v);
+}
+static bool frame(int w,int h){
+    if(w<=0||h<=0||w>4096||h>4096||(long long)w*h>16000000)return false;
+    g_autofree char *path=cfg("poweroff.png");GdkPixbuf *src=NULL,*img=NULL;
+    if(g_file_test(path,G_FILE_TEST_EXISTS)){src=load_image(path);if(!src)return false;img=crop_image(src,w,h,100,50,50);g_object_unref(src);if(!img)return false;}
+    printf("P5\n%d %d\n255\n",w,h);g_autofree unsigned char *line=g_malloc((gsize)w);
+    int stride=img?gdk_pixbuf_get_rowstride(img):0,channels=img?gdk_pixbuf_get_n_channels(img):0;unsigned char *pixels=img?gdk_pixbuf_get_pixels(img):NULL;
+    for(int y=0;y<h;y++){for(int x=0;x<w;x++)line[x]=pixels?gray(pixels+y*stride+x*channels,channels):255;if(fwrite(line,1,(size_t)w,stdout)!=(size_t)w){if(img)g_object_unref(img);return false;}}
+    if(img)g_object_unref(img);
+    return fflush(stdout)==0;
+}
+static bool image_write(int n,char **v){
+    if(!EXACT("path","rotation","zoom","x","y","operation"))return false;
+    if(!strcmp(v[11],"clear"))return clear_pref("poweroff.png");
+    int rot,zoom,x,y;if(strcmp(v[11],"save")||v[1][0]!='/'||!integer(v[3],0,270,&rot)||rot%90||
+       !integer(v[5],100,400,&zoom)||!integer(v[7],0,100,&x)||!integer(v[9],0,100,&y))return false;
+    Display *d=XOpenDisplay(NULL);if(!d)return false;
+    int w=DisplayWidth(d,DefaultScreen(d)),h=DisplayHeight(d,DefaultScreen(d));XCloseDisplay(d);
+    if(w<1||h<1||w>4096||h>4096||(long long)w*h>12000000)return false;
+    GdkPixbuf *src=load_image(v[1]);if(!src)return false;
+    GdkPixbuf *oriented=gdk_pixbuf_apply_embedded_orientation(src);g_object_unref(src);if(!oriented)return false;
+    GdkPixbuf *rotated=gdk_pixbuf_rotate_simple(oriented,(GdkPixbufRotation)rot);g_object_unref(oriented);if(!rotated)return false;
+    GdkPixbuf *img=crop_image(rotated,w,h,zoom,x,y);g_object_unref(rotated);if(!img)return false;
+    char *buf=NULL;gsize len=0;bool ok=gdk_pixbuf_save_to_buffer(img,&buf,&len,"png",NULL,NULL);g_object_unref(img);
+    if(ok){g_autofree char *dir=cfg(""),*path=cfg("poweroff.png");ok=g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(path,buf,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL);}
+    g_free(buf);return ok;
+}
+
+/* PB626's fixed settings operations. This source is the distribution's
+ * adapted settings-backend.c, not an external settings provider. */
+#define PB_DOAS "/usr/bin/doas"
+#define PB_CONTROL "/usr/libexec/pb626/button-actions/control"
+#define PB_PACKAGES "/usr/libexec/pb626/package-control"
+#define PB_READ(...) RUN(PB_DOAS,"-n",PB_CONTROL,"operation",__VA_ARGS__)
+static bool pb_name(const char *s){
+    return s&&*s&&strlen(s)<64&&strspn(s,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")==strlen(s);
+}
+static char *pb_attr(const char *path){
+    char *s=file(path);
+    if(!*s){g_free(s);return g_strdup("-");}
+    return s;
+}
+static bool pb_uplink(void){
+    g_autofree char *out=RUN("/usr/sbin/ip","-4","route","get","1.1.1.1");
+    if(!out)return false;
+    g_auto(GStrv) words=g_strsplit_set(out," \t\r\n",-1);
+    for(int i=0;words[i]&&words[i+1];i++)if(!strcmp(words[i],"dev")&&pb_name(words[i+1])){
+        g_autofree char *phy=g_build_filename("/sys/class/net",words[i+1],"phy80211",NULL);
+        g_autofree char *wireless=g_build_filename("/sys/class/net",words[i+1],"wireless",NULL);
+        return g_file_test(phy,G_FILE_TEST_EXISTS)||g_file_test(wireless,G_FILE_TEST_IS_DIR);
+    }
+    return false;
+}
+static bool pb_usb_read(void){
+    g_autofree char *mode=PB_READ("usb-mode-status");
+    if(!mode||!listed("Charge Console MTP Tethering",g_strstrip(mode)))return false;
+    value("mode",mode);
+    if(strcmp(mode,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
+    return true;
+}
+static bool pb_wifi_mode_read(const char *requested){
+    GDir *dir=g_dir_open("/sys/class/net",0,NULL);
+    if(!dir)return false;
+    char first[64]="",selected[64]="",first_mode[16]="",selected_mode[16]="";
+    const char *name;int count=0;
+    while((name=g_dir_read_name(dir))&&count<KS_OPTIONS-1){
+        if(!pb_name(name))continue;
+        g_autofree char *phy=g_build_filename("/sys/class/net",name,"phy80211",NULL);
+        if(!g_file_test(phy,G_FILE_TEST_EXISTS))continue;
+        g_autofree char *info=RUN("/usr/sbin/iw","dev",name,"info");
+        if(!info)continue;
+        g_auto(GStrv) rows=g_strsplit(info,"\n",-1);
+        const char *mode=NULL;
+        for(int i=0;rows[i];i++){
+            char *s=g_strstrip(rows[i]);if(g_str_has_prefix(s,"type ")){mode=g_strstrip(s+5);break;}
+        }
+        if(!mode||(strcmp(mode,"managed")&&strcmp(mode,"monitor")))continue;
+        g_autofree char *label=g_strdup_printf("%s (%s)",name,mode);
+        option("adapter",name,label);count++;
+        if(!*first){g_strlcpy(first,name,sizeof first);g_strlcpy(first_mode,mode,sizeof first_mode);}
+        if(requested&&!strcmp(requested,name)){g_strlcpy(selected,name,sizeof selected);g_strlcpy(selected_mode,mode,sizeof selected_mode);}
+    }
+    g_dir_close(dir);
+    if(!*first){
+        option("adapter","none","Unavailable / Недоступно");
+        puts("disabled\tmode\tmanaged\ndisabled\tmode\tmonitor");
+        value("adapter","none");value("mode","managed");return true;
+    }
+    value("adapter",*selected?selected:first);value("mode",*selected?selected_mode:first_mode);return true;
+}
+static bool pb_battery_read(void){
+    g_autofree char *out=PB_READ("battery-status");int warning,critical;char extra;
+    if(!out||sscanf(out,"%d %d %c",&warning,&critical,&extra)!=2||warning<5||warning>30||critical<2||critical>10||critical>=warning)return false;
+    number("warning",warning);number("critical",critical);return true;
+}
+static bool pb_eink_read(void){
+    g_autofree char *config=PB_READ("desktop-status");if(!config)return false;
+    const char *keys[]={"PB626_EPD_GRAY_PROFILE","PB626_XORG_DEPTH","PB626_EPD_FAST_MODE","PB626_EPD_TONE","PB626_EPD_GAMMA"};
+    const char *fields[]={"gray","depth","fast","tone","gamma"},*defaults[]={"balanced","16","du","srgb","1.0"};
+    for(int i=0;i<5;i++){g_autofree char *v=property(config,keys[i],'=');value(fields[i],*v?v:defaults[i]);}
+    g_autofree char *preview=property(config,"PB626_EPD_APPROX_PREVIEW",'='),*mixed=property(config,"PB626_EPD_MIXED",'=');
+    value("render",!strcmp(mixed,"1")?"mixed":!strcmp(preview,"1")?"preview":"exact");return true;
+}
+static bool pb_led_read(void){
+    g_autofree char *mode=PB_READ("led-status");
+    if(!mode||!listed("heartbeat on off",g_strstrip(mode)))return false;
+    value("mode",mode);return true;
+}
+static bool pb_touch_read(void){
+    g_autofree char *info=RUN("/usr/bin/timeout","-k","1s","3s","/usr/bin/xinput","list","--long");
+    int max=0;bool direct=false;
+    if(info){
+        g_auto(GStrv) rows=g_strsplit(info,"\n",-1);
+        for(int i=0;rows[i];i++){
+            char *s=g_strstrip(rows[i]);int n;
+            if(g_str_has_prefix(s,"Touch mode:"))direct=!strcmp(g_strstrip(s+11),"direct");
+            if(direct&&sscanf(s,"Max number of touches: %d",&n)==1){if(n>max)max=n;direct=false;}
+        }
+    }
+    if(max>0)number("contacts",max);else value("contacts","-");
+    glob_t paths={0};int state=-1;
+    if(glob("/sys/bus/i2c/drivers/ektf2227/*/touch_enabled",GLOB_NOSORT,NULL,&paths)==0&&paths.gl_pathc==1){
+        g_autofree char *v=file(paths.gl_pathv[0]);
+        if(!strcmp(v,"0")||!strcmp(v,"1"))state=v[0]-'0';
+    }
+    globfree(&paths);
+    option("power","0","Off / Выкл.");option("power","1","On / Вкл.");
+    if(state<0){
+        option("power","unknown","Unavailable / Недоступно");
+        puts("disabled\tpower\t0\ndisabled\tpower\t1");value("power","unknown");
+    }else value("power",state?"1":"0");
+    return true;
+}
+static bool pb_ssh_read(void){
+    /* is-enabled prints disabled/masked with a nonzero exit status. */
+    const char *units[]={"ssh.service","ssh.socket"};
+    bool enabled=false;int inactive=0;
+    for(int i=0;i<2;i++){
+        const char *args[]={"/usr/bin/systemctl","is-enabled",units[i],NULL};
+        GSubprocess *p=g_subprocess_newv(args,G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_SILENCE,NULL);
+        if(!p)return false;
+        char *out=NULL;bool ok=g_subprocess_communicate_utf8(p,NULL,NULL,&out,NULL,NULL);
+        g_object_unref(p);
+        if(!ok||!out){g_free(out);return false;}
+        g_strstrip(out);
+        if(!strcmp(out,"enabled"))enabled=true;
+        else if(!strcmp(out,"disabled")||!strcmp(out,"masked"))inactive++;
+        g_free(out);
+    }
+    if(!enabled&&inactive!=2)return false;
+    value("enabled",enabled?"1":"0");return true;
+}
+static bool pb_diagnostics_read(void){
+    struct utsname u;if(uname(&u))return false;value("kernel",u.release);
+    GDir *dir=g_dir_open("/sys/class/power_supply",0,NULL);const char *name;
+    g_autofree char *battery=NULL;
+    if(dir){
+        while((name=g_dir_read_name(dir))){
+            g_autofree char *type=g_build_filename("/sys/class/power_supply",name,"type",NULL),*v=file(type);
+            if(!strcmp(v,"Battery")){battery=g_build_filename("/sys/class/power_supply",name,NULL);break;}
+        }
+        g_dir_close(dir);
+    }
+    const char *attrs[]={"capacity","status","voltage_now"},*fields[]={"battery","battery_state","battery_voltage"};
+    for(int i=0;i<3;i++){
+        g_autofree char *path=battery?g_build_filename(battery,attrs[i],NULL):NULL;
+        g_autofree char *v=path?pb_attr(path):g_strdup("-");value(fields[i],v);
+    }
+    g_autofree char *temp=pb_attr("/sys/class/thermal/thermal_zone0/temp");
+    value("temperature",temp);
+    g_autofree char *date=pb_attr("/sys/class/rtc/rtc0/date"),*time=pb_attr("/sys/class/rtc/rtc0/time"),*rtc=g_strdup_printf("%s %s",date,time);
+    value("rtc",rtc);
+    g_autofree char *mem=file("/proc/meminfo"),*avail=property(mem,"MemAvailable",':');
+    char *space=strchr(avail,' ');if(space)*space=0;value("memory",*avail?avail:"-");
+    struct statvfs fs;
+    if(!statvfs("/",&fs)){g_autofree char *v=g_strdup_printf("%llu",(unsigned long long)fs.f_bavail*fs.f_frsize/1024);value("disk",v);}else value("disk","-");
+    g_autofree char *failed=RUN("/usr/bin/systemctl","--no-legend","--plain","--failed","list-units");
+    if(failed){g_auto(GStrv) rows=g_strsplit(failed,"\n",-1);int n=0;for(int i=0;rows[i];i++)if(*g_strstrip(rows[i]))n++;number("failed",n);}else value("failed","-");
+    g_autofree char *usb=PB_READ("usb-mode-status");value("usb",usb?g_strstrip(usb):"-");return true;
+}
+/* argv construction is pure, so the mapping is testable without root or hardware.
+ * The root controller independently validates operation names and parameters. */
+static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **args){
+    args[0]=PB_DOAS;args[1]="-n";args[2]=PB_CONTROL;args[3]="operation";
+    if(invoke){
+        if(strcmp(page,"pb626.eink")||n!=1||strcmp(v[0],"restart"))return false;
+        args[4]="restart-desktop";args[5]=NULL;return true;
+    }
+    if(!strcmp(page,"pb626.usb")&&EXACT("mode")&&listed("Charge Console MTP Tethering",v[1])){args[4]="usb-mode";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.wifi-mode")&&EXACT("adapter","mode")&&pb_name(v[1])&&strcmp(v[1],"none")&&listed("managed monitor",v[3])){args[4]="wifi-mode";args[5]=v[1];args[6]=v[3];args[7]=NULL;}
+    else if(!strcmp(page,"pb626.battery")&&EXACT("warning","critical")){
+        int w,c;if(!integer(v[1],5,30,&w)||!integer(v[3],2,10,&c)||c>=w)return false;
+        args[4]="battery-settings";args[5]=v[1];args[6]=v[3];args[7]=NULL;
+    }
+    else if(!strcmp(page,"pb626.eink")&&EXACT("gray","depth","fast","tone","gamma","render")){
+        if(!listed("balanced ui photo legacy mono",v[1])||!listed("16 24",v[3])||
+           !listed("du auto a2 du4",v[5])||!listed("srgb cie-lstar",v[7])||
+           !listed("0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0",v[9])||
+           !listed("exact preview mixed",v[11]))return false;
+        args[4]="desktop-display";for(int i=0;i<5;i++)args[5+i]=v[2*i+1];
+        args[10]=!strcmp(v[11],"preview")?"1":"0";args[11]=!strcmp(v[11],"mixed")?"1":"0";args[12]=NULL;
+    }
+    else if(!strcmp(page,"pb626.led")&&EXACT("mode")&&listed("heartbeat on off",v[1])){args[4]="led";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.touch")&&EXACT("power")&&listed("0 1",v[1])){args[4]="touch-set";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.ssh")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="ssh-access";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.applications")&&EXACT("package")&&*v[1]&&strcmp(v[1],"none")){
+        args[2]=PB_PACKAGES;args[3]="remove";args[4]=v[1];args[5]=NULL;
+    }else return false;
+    return true;
+}
+static int pb_settings(const char *verb,const char *page,int n,char **v){
+    if(!strcmp(verb,"settings-write")||!strcmp(verb,"settings-invoke")){
+        char *args[13]={0};
+        if(!pb_write_args(page,n,v,!strcmp(verb,"settings-invoke"),args))return 2;
+        execv(args[0],args);return 1;
+    }
+    if(strcmp(verb,"settings-read"))return 2;
+    if(!strcmp(page,"pb626.wifi-mode")){
+        if(n==0)return pb_wifi_mode_read(NULL)?0:1;
+        if(EXACT("adapter")&&pb_name(v[1]))return pb_wifi_mode_read(v[1])?0:1;
+        return 2;
+    }
+    if(n)return 2;
+    bool ok=false;
+    if(!strcmp(page,"pb626.usb"))ok=pb_usb_read();
+    else if(!strcmp(page,"pb626.battery"))ok=pb_battery_read();
+    else if(!strcmp(page,"pb626.eink"))ok=pb_eink_read();
+    else if(!strcmp(page,"pb626.led"))ok=pb_led_read();
+    else if(!strcmp(page,"pb626.touch"))ok=pb_touch_read();
+    else if(!strcmp(page,"pb626.ssh"))ok=pb_ssh_read();
+    else if(!strcmp(page,"pb626.diagnostics"))ok=pb_diagnostics_read();
+    else if(!strcmp(page,"pb626.applications")){
+        char *args[]={PB_PACKAGES,"inventory",NULL};execv(args[0],args);return 1;
+    }else return 2;
+    return ok&&fflush(stdout)==0?0:1;
+}
+static int pb_self_test(void){
+    char *args[13]={0};
+    char *touch[]={"power","0"},*led[]={"mode","heartbeat"},*usb[]={"mode","MTP"};
+    char *wifi[]={"adapter","wlan0","mode","monitor"},*battery[]={"warning","15","critical","5"};
+    char *eink[]={"gray","photo","depth","16","fast","du","tone","srgb","gamma","1.2","render","mixed"};
+    char *ssh[]={"enabled","1"},*package[]={"package","example|1.0|20"},*restart[]={"restart"};
+    if(!pb_write_args("pb626.touch",2,touch,false,args)||strcmp(args[0],PB_DOAS)||strcmp(args[2],PB_CONTROL)||strcmp(args[4],"touch-set")||strcmp(args[5],"0")||args[6])return 1;
+    if(!pb_write_args("pb626.led",2,led,false,args)||strcmp(args[4],"led")||strcmp(args[5],"heartbeat"))return 1;
+    if(!pb_write_args("pb626.usb",2,usb,false,args)||strcmp(args[4],"usb-mode")||strcmp(args[5],"MTP"))return 1;
+    if(!pb_write_args("pb626.wifi-mode",4,wifi,false,args)||strcmp(args[4],"wifi-mode")||strcmp(args[6],"monitor"))return 1;
+    if(!pb_write_args("pb626.battery",4,battery,false,args)||strcmp(args[4],"battery-settings")||strcmp(args[6],"5"))return 1;
+    if(!pb_write_args("pb626.eink",12,eink,false,args)||strcmp(args[4],"desktop-display")||strcmp(args[10],"0")||strcmp(args[11],"1")||args[12])return 1;
+    if(!pb_write_args("pb626.ssh",2,ssh,false,args)||strcmp(args[4],"ssh-access"))return 1;
+    if(!pb_write_args("pb626.applications",2,package,false,args)||strcmp(args[2],PB_PACKAGES)||strcmp(args[3],"remove"))return 1;
+    if(!pb_write_args("pb626.eink",1,restart,true,args)||strcmp(args[4],"restart-desktop")||args[5])return 1;
+    touch[1]="unknown";battery[3]="20";wifi[1]="../wlan0";eink[11]="unknown";usb[1]="invalid";
+    if(pb_write_args("pb626.touch",2,touch,false,args)||pb_write_args("pb626.battery",4,battery,false,args)||
+       pb_write_args("pb626.wifi-mode",4,wifi,false,args)||pb_write_args("pb626.eink",12,eink,false,args)||
+       pb_write_args("pb626.usb",2,usb,false,args)||pb_write_args("pb626.restart",1,restart,true,args)||
+       pb_write_args("pb626.diagnostics",2,ssh,false,args))return 1;
+    puts("PB626 fixed settings commands: OK");return 0;
+}
+
+int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"--pb626-self-test"))return pb_self_test();
+    if(argc==4&&!strcmp(argv[1],"--list-files")){
+        if(!*argv[3]||strlen(argv[3])>63||strspn(argv[3],"abcdefghijklmnopqrstuvwxyz0123456789,")!=strlen(argv[3]))return 2;
+        KsField f={.type=KS_FILE,.suffixes=argv[3]};
+        if(!ks_file_list(&f,argv[2]))return 1;
+        for(int i=0;i<f.option_count;i++)printf("%s\t%s\t%s\n",f.options[i].directory?"dir":"file",f.options[i].id,f.options[i].label);
+        ks_file_close(&f);return fflush(stdout)==0?0:1;
+    }
+    if(argc==2&&!strcmp(argv[1],"--apply-xkb"))return restore_xkb()?0:1;
+    if(argc==2&&!strcmp(argv[1],"--apply-dpi")){g_autofree char *v=pref("application-dpi");return !*v||dpi_apply(v)?0:1;}
+    if(argc==3&&g_str_has_suffix(argv[0],"poweroff-frame")){
+        int w,h;return integer(argv[1],1,4096,&w)&&integer(argv[2],1,4096,&h)&&frame(w,h)?0:1;
+    }
+    if(argc<3)return 2;
+    const char *page=argv[2];int n=argc-3;char **v=argv+3;
+    if(!strncmp(page,"pb626.",6))return pb_settings(argv[1],page,n,v);
+    bool read=!strcmp(argv[1],"settings-read"),write=!strcmp(argv[1],"settings-write"),ok=false;
+    if(read&&n==0){
+        if(!strcmp(page,"kaarne.keyboard"))ok=keyboard_read();
+        else if(!strcmp(page,"kaarne.clock"))ok=clock_read();
+        else if(!strcmp(page,"kaarne.identity"))ok=identity_read();
+        else if(!strcmp(page,"kaarne.cpu"))ok=cpu(false,NULL);
+        else if(!strcmp(page,"kaarne.storage"))ok=storage_read();
+        else if(!strcmp(page,"kaarne.dpi")){g_autofree char *p=pref("application-dpi");value("dpi",dpi_valid(p)?p:"auto");ok=true;}
+        else if(!strcmp(page,"kaarne.icons"))ok=icon_read();
+        else if(!strcmp(page,"kaarne.font")){g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;value("current",*p?p:"System default");value("path","");value("operation","none");ok=true;}
+        else if(!strcmp(page,"kaarne.about"))ok=about();
+        else if(!strcmp(page,"kaarne.actions")){option("action","none","No action");system_options("action",true);value("action","none");ok=true;}
+        else if(!strcmp(page,"kaarne.wifi"))ok=wifi_read(NULL);
+        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_read(NULL);
+        else if(!strcmp(page,"kaarne.buttons"))ok=buttons_read(false);
+        else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_read(true);
+        else if(!strcmp(page,"kaarne.poweroff")){value("path","");value("rotation","0");number("zoom",100);number("x",50);number("y",50);value("operation","none");ok=true;}
+    }else if(read&&n==2){
+        if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=wifi_read(v[1]);
+        else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=profiles_read(v[1]);
+    }else if(write){
+        if(!strcmp(page,"kaarne.keyboard"))ok=keyboard_write(n,v);
+        else if(!strcmp(page,"kaarne.clock"))ok=clock_write(n,v);
+        else if(!strcmp(page,"kaarne.identity")&&EXACT("hostname")&&*v[1]&&strlen(v[1])<=63&&v[1][0]!='-'&&v[1][strlen(v[1])-1]!='-'&&strspn(v[1],"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")==strlen(v[1]))ok=system_set("hostname",v[1]);
+        else if(!strcmp(page,"kaarne.cpu")&&EXACT("governor"))ok=cpu(true,v[1]);
+        else if(!strcmp(page,"kaarne.storage")&&EXACT("device","operation"))ok=storage_write(v[1],v[3]);
+        else if(!strcmp(page,"kaarne.dpi")&&EXACT("dpi")&&dpi_valid(v[1])){
+            g_autofree char *old=RUN("xrdb","-query"),*p=g_strdup_printf("%s\n",v[1]);
+            if(old){
+                ok=dpi_apply(v[1])&&save("application-dpi",p);
+                if(!ok&&!execv_ok((const char *const[]){"xrdb","-nocpp","-load",NULL},old))return 3;
+            }
+        }
+        else if(!strcmp(page,"kaarne.icons")&&EXACT("theme"))ok=icon_write(v[1]);
+        else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation"))ok=font_write(v[1],v[3]);
+        else if(!strcmp(page,"kaarne.actions")&&EXACT("action")&&platform()&&allowed_system(v[1],true))ok=DO(platform(),"button-action",v[1]);
+        else if(!strcmp(page,"kaarne.wifi"))ok=wifi_write(n,v);
+        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_write(n,v);
+        else if(!strcmp(page,"kaarne.buttons"))ok=buttons_write(n,v,false);
+        else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_write(n,v,true);
+        else if(!strcmp(page,"kaarne.poweroff"))ok=image_write(n,v);
+    }
+    return ok?0:uncertain?3:1;
+}

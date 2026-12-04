@@ -111,9 +111,6 @@ sudo install -m 755 display/pb626-open-document "$pkg/usr/bin/"
 sudo install -D -m 755 display/pb626-session-event "$pkg/usr/libexec/pb626/session-event"
 sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-desktop | sudo tee "$pkg/usr/bin/pb626-desktop" >/dev/null
 sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
-sudo install -D -m 755 display/pb626-settings-provider "$pkg/usr/libexec/pb626/settings-provider"
-sudo install -D -m 644 display/pb626-settings.tsv "$pkg/usr/share/pb626/kaarne-settings.tsv"
-sudo install -D -m 644 display/pb626-settings.conf "$pkg/usr/share/kaarne/providers.d/pb626.conf"
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
 sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/storage-provider"
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
@@ -133,8 +130,8 @@ sudo install -m 644 display/native/*.desktop "$pkg/usr/share/applications/"
 sudo install -m 644 display/matchbox/htop.desktop "$pkg/usr/share/applications/pb626-monitor.desktop"
 sudo tic -x -o "$pkg/etc/terminfo" display/matchbox/pb626-mono.terminfo
 
-# Separate the optional settings provider and patched Matchbox integration from
-# the board runtime. The stock reader image still installs both add-ons.
+# Package administration and patched Matchbox are separate from the board runtime.
+# The stock image installs both; neither provides settings pages.
 settings_pkg="$work/pkg-settings"
 matchbox_pkg="$work/pkg-matchbox"
 move_payload() {
@@ -142,9 +139,6 @@ move_payload() {
     sudo install -d "$dest/$(dirname "$rel")"
     sudo mv "$pkg/$rel" "$dest/$rel"
 }
-for rel in usr/libexec/pb626/settings-provider usr/share/pb626/kaarne-settings.tsv usr/share/kaarne/providers.d/pb626.conf; do
-    move_payload "$settings_pkg" "$rel"
-done
 for rel in usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm; do
     move_payload "$matchbox_pkg" "$rel"
 done
@@ -212,7 +206,7 @@ sudo install -m 644 display/pb626-package-control.c "$build/tmp/pb626-package-co
 in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-package-control.c $(pkg-config --cflags --libs glib-2.0) -o /tmp/pb626-package-control'
 in_build /tmp/pb626-package-control --self-test
 sudo install -D -m 755 "$build/tmp/pb626-package-control" "$settings_pkg/usr/libexec/pb626/package-control"
-build_addon "$settings_pkg" pb626-settings "libglib2.0-0t64, dpkg" "PocketBook settings provider and package administration"
+build_addon "$settings_pkg" pb626-settings "libglib2.0-0t64, dpkg" "PocketBook package administration"
 build_addon "$matchbox_pkg" pb626-x11-clients "matchbox-window-manager, matchbox-common, libmatchbox1, libx11-6" "Reader-tuned X11 window manager"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$root/tmp/$package.deb"
@@ -231,8 +225,9 @@ test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
-sudo install -m 644 "$repo/display/pb626-kaarne-platform.c" "$build/tmp/kaarne/pb626-platform.c"
-in_build /bin/bash -euc 'cd /tmp/kaarne; export PLATFORM_SRC=/tmp/kaarne/pb626-platform.c PLATFORM_CFLAGS="$(pkg-config --cflags xi)" PLATFORM_LIBS="$(pkg-config --libs xi)"; make -j2 all test-binaries; build/kaarne --features | grep -Fxq native-platform-settings-v1; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
+sudo install -m 644 "$repo/display/kaarne/settings-pages.inc" "$build/tmp/kaarne/src/settings-pages.inc"
+sudo install -m 644 "$repo/display/kaarne/settings-backend.c" "$build/tmp/kaarne/src/settings-backend.c"
+in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
 test -f "${kaarne_debs[0]}"
@@ -482,11 +477,12 @@ for unit in iwd.service ssh.socket man-db.timer e2scrub_all.timer e2scrub_reap.s
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked
 test ! -e "$root/usr/bin/qemu-arm-static"
-in_root sh -n /usr/libexec/pb626/settings-provider
-in_root test -r /usr/share/pb626/kaarne-settings.tsv
-in_root test -r /usr/share/kaarne/providers.d/pb626.conf
-in_root sh -c 'kaarne --features | grep -Fxq native-builtin-settings-v1'
-in_root sh -c 'kaarne --features | grep -Fxq native-platform-settings-v1'
+in_root test ! -e /usr/libexec/pb626/settings-provider
+in_root test ! -e /usr/share/pb626/kaarne-settings.tsv
+in_root test ! -e /usr/share/kaarne/providers.d/pb626.conf
+in_root test ! -e /usr/share/kaarne/builtin-settings.tsv
+in_root sh -c 'kaarne --features | grep -Fxq monolithic-settings-v1'
+in_root /usr/libexec/kaarne/settings-backend --pb626-self-test
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
 mkdir -p "$out"

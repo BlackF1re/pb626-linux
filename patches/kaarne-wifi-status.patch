@@ -14,7 +14,7 @@ diff --git a/Makefile b/Makefile
  
  $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h src/settings-provider.h
  $(BUILD)/shell.o: src/visual.h src/buttons.h src/settings-view.h
- $(BUILD)/settings-provider.o: src/buttons.h
+ $(BUILD)/settings-provider.o: src/buttons.h src/settings-pages.inc
 +$(BUILD)/shell.o: CPPFLAGS += $(WIFI_FLAGS)
  $(BUILD)/visual.o: src/visual.h
  $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\"
@@ -22,9 +22,9 @@ diff --git a/Makefile b/Makefile
 @@ -36,14 +39,15 @@
  	$(AR) rcs $@ $^
  
- $(BUILD)/kaarne: $(SHELL_OBJS) $(PLATFORM_OBJS) $(BUILD)/libkaarne-ui.a
--	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) $(PLATFORM_LIBS) -o $@
-+	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) $(WIFI_LIBS) $(PLATFORM_LIBS) -o $@
+ $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
+-	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
++	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) $(WIFI_LIBS) -o $@
  
  # Isolated shell fixture, never used by all/install/package.
 +$(BUILD)/test-idle-shell.o: CPPFLAGS += $(WIFI_FLAGS)
