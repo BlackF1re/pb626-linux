@@ -17,13 +17,13 @@
         { .id="hid-settings", .type=KS_ACTION, .en="Device settings", .ru="Настройки устройств", .visible_source=1, .visible_value="HID" },
       } },
 
-    { .id="pb626.hid-settings", .group=0, .slot="-", .parent="pb626.usb", .icon="preferences-system", .en="HID settings", .ru="Настройки HID", .section=true },
-    { .id="pb626.hid-keyboard", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="input-keyboard", .en="Keyboard", .ru="Клавиатура", .autosave=true,
+    { .id="pb626.hid-settings", .group=0, .slot="-", .parent="pb626.usb", .icon="preferences-system", .en="HID settings", .ru="Настройки HID", .confirm_en="", .confirm_ru="", .section=true },
+    { .id="pb626.hid-keyboard", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="input-keyboard", .en="Keyboard", .ru="Клавиатура", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=2, .fields=(const FieldDef[]){
         { .id="pages", .type=KS_CHOICE, .en="Physical previous/next buttons", .ru="Физические кнопки назад/вперёд", .option_count=3, .options=(const OptionDef[]){{"0","Disabled","Отключены"},{"1","Page Up / Down","Page Up / Down"},{"2","Left / Right","Влево / вправо"}} },
         { .id="layout", .type=KS_STATUS, .en="Layout and size", .ru="Раскладка и размер" },
       } },
-    { .id="pb626.hid-touchpad", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="video-display", .en="Touchpad", .ru="Тачпад", .autosave=true,
+    { .id="pb626.hid-touchpad", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="video-display", .en="Touchpad", .ru="Тачпад", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=5, .fields=(const FieldDef[]){
         { .id="sensitivity", .type=KS_SLIDER, .en="Sensitivity (%)", .ru="Чувствительность (%)", .min=25, .max=300, .step=25 },
         { .id="acceleration", .type=KS_SLIDER, .en="Acceleration (%)", .ru="Ускорение (%)", .min=0, .max=200, .step=25 },
@@ -31,7 +31,7 @@
         { .id="pinch", .type=KS_SWITCH, .en="Pinch to zoom", .ru="Масштабирование двумя пальцами" },
         { .id="pages", .type=KS_CHOICE, .en="Physical previous/next buttons", .ru="Физические кнопки назад/вперёд", .option_count=4, .options=(const OptionDef[]){{"0","Disabled","Отключены"},{"1","Left / right click","ЛКМ / ПКМ"},{"2","Scroll up / down","Прокрутка вверх / вниз"},{"3","Back / forward","Назад / вперёд"}} },
       } },
-    { .id="pb626.hid-controller", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="view-app-grid", .en="Controller", .ru="Контроллер", .autosave=true,
+    { .id="pb626.hid-controller", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="view-app-grid", .en="Controller", .ru="Контроллер", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=10, .fields=(const FieldDef[]){
         { .id="button0", .type=KS_NUMBER, .en="A (0 = disabled)", .ru="A (0 = выкл.)", .min=0, .max=16, .step=1 },
         { .id="button1", .type=KS_NUMBER, .en="B (0 = disabled)", .ru="B (0 = выкл.)", .min=0, .max=16, .step=1 },

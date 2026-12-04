@@ -1,0 +1,38 @@
+# USB input peripherals (experimental)
+
+Settings / USB / Input device (HID) disconnects the previous data session.
+The device list appears only in HID mode. Choose Keyboard, Touchpad or
+Controller to launch a native full-screen interface. Graphics tablet is
+explicitly not implemented. Device settings contains the keyboard page
+button behavior, touchpad sensitivity/acceleration/scroll/pinch and physical
+button behavior, and controller button mappings (0 disabled, 1–16 HID button).
+The existing system keyboard's layout and height preferences are reused.
+Portrait keyboard is at the bottom, landscape uses the full area below the
+exit header. The touchpad surface and controller are static during gestures.
+The Home or Menu physical button exits on press; alternatively hold the
+muted back control for 650 ms, starting inside it and remaining inside.
+No keyboard data is accepted from scripts, no macro engine or autorun.
+
+One fixed HID function is enumerated at a time, to stay within the MUSB
+endpoint budget. Keyboard uses standard physical usages: the host layout
+must match the reader layout; Unicode-only symbols without a physical
+mapping are not transmitted. Touchpad sends relative mouse events, with
+two-finger scroll and pinch represented by Ctrl+wheel (application support
+varies); not a Windows Precision Touchpad. Controller uses two digital
+axes and 16 generic buttons, not XInput/Xbox emulation. It supports two
+simultaneous contacts, matching the ELAN driver's hardware limit.
+
+The existing privileged USB controller serializes gadget operations.
+An on-demand session lease owns the function and authorizes the reader's
+temporary HID character node. The UI is unprivileged; the root helper
+does not accept commands through the lease pipe. EOF restores the idle
+HID selection, including after GUI termination. Other USB modes require
+the session to be closed first. Boot defaults to authenticated ACM and
+never automatically starts HID. Recovery gadget unchanged. On loss of
+focus, disconnect, or exit the UI stops, attempts neutral reports and
+closes the lease. Physical power behavior stays system-owned.
+
+The build checks the actual pinned keyboard adapter, descriptor generator,
+compiled settings schema and UI self-test. Physical MUSB enumeration,
+two-touch gestures, button routing, hot-unplug, sleep/lock and host
+compatibility still require on-device qualification.

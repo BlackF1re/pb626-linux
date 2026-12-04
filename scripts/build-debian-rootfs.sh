@@ -112,6 +112,9 @@ sudo install -m 644 display/pb626-rotate-screen.c "$build/tmp/pb626-rotate-scree
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rotate-screen.c -lX11 -lXrandr -lXi -o /tmp/pb626-rotate-screen
 in_build /tmp/pb626-rotate-screen --self-test
 sudo install -D -m 755 "$build/tmp/pb626-rotate-screen" "$pkg/usr/libexec/pb626/rotate-screen"
+sudo install -m 644 boot/debian/pb626-hid-descriptor.c "$build/tmp/pb626-hid-descriptor.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-hid-descriptor.c -o /tmp/pb626-hid-descriptor
+sudo install -D -m 755 "$build/tmp/pb626-hid-descriptor" "$pkg/usr/libexec/pb626/hid-descriptor"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution
@@ -237,11 +240,16 @@ sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-rotation.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid.patch"
+sudo cp "$build/tmp/kaarne/src/keyboard.c" "$build/tmp/kaarne/src/hid-keyboard.c"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid-keyboard.patch"
+sudo install -m 644 "$repo/display/hid/pb626-hid-ui.c" "$build/tmp/kaarne/src/pb626-hid-ui.c"
+sudo tee -a "$build/tmp/kaarne/Makefile" < "$repo/display/hid/Makefile.inc" >/dev/null
 sudo install -m 644 "$repo/display/native/icons/object-rotate-right-symbolic.svg" "$build/tmp/kaarne/data/icons/KaarneUI/scalable/actions/object-rotate-right-symbolic.svg"
 printf '\nmsgid "Rotate screen"\nmsgstr "Поворот экрана"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 sudo install -m 644 "$repo/display/kaarne/settings-pages.inc" "$build/tmp/kaarne/src/settings-pages.inc"
 sudo install -m 644 "$repo/display/kaarne/settings-backend.c" "$build/tmp/kaarne/src/settings-backend.c"
-in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
+in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/pb626-hid-ui --self-test; strip --strip-unneeded build/pb626-hid-ui; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
 test -f "${kaarne_debs[0]}"
@@ -253,6 +261,7 @@ test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
 sudo install -m 755 tests/run-x11-test.sh "$build/tmp/pb626-run-x11-test"
 in_x11_test /tmp/kaarne/build/test-render
+in_build /usr/libexec/pb626/hid-ui --self-test
 # Audit all real compiled PB626 settings forms using the same source-level
 # X11 fixture as Kaarne, including both display orientations. No test binaries
 # or build dependencies are installed into the reader rootfs.

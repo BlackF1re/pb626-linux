@@ -1,0 +1,32 @@
+diff --git a/src/hid-keyboard.c b/src/hid-keyboard.c
+--- a/src/hid-keyboard.c
++++ b/src/hid-keyboard.c
+@@ -55,7 +55,8 @@
+     AtspiAccessible *field;
+     guint hide_timer, spare_timer;
+     KeySym spare_symbols[256]; /* Leases of previously empty keycodes. */
+-    bool disconnected;
++    bool disconnected;
++    bool hid_mode;int hid_fd;
+     GMainLoop *loop;
+ } Keyboard;
+ 
+@@ -724,7 +725,7 @@
+ static void type_symbol(Keyboard *k, KeySym sym) {
+     if (!sym || k->preview) return;
+     XkbGetState(k->display, XkbUseCoreKbd, &k->state);
+-    unsigned mods = k->state.mods & (ShiftMask | LockMask | k->level3_mask);
++    unsigned mods = k->hid_mode?0:k->state.mods & (ShiftMask | LockMask | k->level3_mask);
+     unsigned levels[] = {0, ShiftMask, k->level3_mask, ShiftMask | k->level3_mask};
+     KeyCode code = 0;
+     unsigned add = 0;
+@@ -740,7 +741,8 @@
+             }
+         }
+     }
+-    if (!code) code = spare_key(k, sym);
++    if(k->hid_mode){if(code)pb_keyboard_key(k->hid_fd,code,add&ShiftMask,add&k->level3_mask);return;}
++    if (!code) code = spare_key(k, sym);
+     if (!code) return;
+     if(k->spare_symbols[code])spare_touch(k);
+     if (add & ShiftMask) XTestFakeKeyEvent(k->display, k->shift_code, True, CurrentTime);
