@@ -114,6 +114,11 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
           git -C /tmp/pb626-kaarne-patch-check apply --check "$PWD/patches/kaarne-wifi-status.patch"
           python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/pb626-settings.tsv"
+          if ! pkg-config --exists xi x11; then bash scripts/install-ubuntu-build-tools.sh libxi-dev libx11-dev; fi
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/pb626-kaarne-patch-check/src \
+            display/pb626-kaarne-platform.c tests/test-static-platform.c \
+            /tmp/pb626-kaarne-patch-check/src/settings-provider.c $(pkg-config --cflags --libs xi x11) -o /tmp/pb626-static-platform
+          /tmp/pb626-static-platform
           sh -n boot/debian/pb626-usb-tether
           sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb

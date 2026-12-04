@@ -231,7 +231,8 @@ test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
-in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
+sudo install -m 644 "$repo/display/pb626-kaarne-platform.c" "$build/tmp/kaarne/pb626-platform.c"
+in_build /bin/bash -euc 'cd /tmp/kaarne; export PLATFORM_SRC=/tmp/kaarne/pb626-platform.c PLATFORM_CFLAGS="$(pkg-config --cflags xi)" PLATFORM_LIBS="$(pkg-config --libs xi)"; make -j2 all test-binaries; build/kaarne --features | grep -Fxq native-platform-settings-v1; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
 test -f "${kaarne_debs[0]}"
@@ -485,6 +486,7 @@ in_root sh -n /usr/libexec/pb626/settings-provider
 in_root test -r /usr/share/pb626/kaarne-settings.tsv
 in_root test -r /usr/share/kaarne/providers.d/pb626.conf
 in_root sh -c 'kaarne --features | grep -Fxq native-builtin-settings-v1'
+in_root sh -c 'kaarne --features | grep -Fxq native-platform-settings-v1'
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
 mkdir -p "$out"
