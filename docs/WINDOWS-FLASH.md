@@ -41,8 +41,9 @@ offline behavior.
    handshake, and removes the temporary address on exit. No firewall
    exceptions, default routes or Internet sharing are created.
 5. The installer validates the model, CID, partition layout, random
-   4 MiB TCP transfer, waveform, VCOM and sleep artwork; enter a
-   new Linux root password (minimum four characters) and confirm the operation with y (default: cancel). Every
+   4 MiB TCP transfer, factory waveform and VCOM. Password entry and the
+   destructive-operation approval (y, default cancel) happen at startup,
+   before package verification and FEL. Every
    written chunk is synced, relocked and read back with SHA256.
    Rootfs first, kernel/DTB second, BT0 last only if requested.
    No automatic retry after a failed write.
@@ -99,8 +100,27 @@ only for a reader that already lost power. No extra typed risk phrase is needed.
 a partially flashed reader. The same session pins CID, operation and input
 manifest. Each firmware or restore chunk is compared to actual eMMC data;
 matching chunks are skipped, even if the final acknowledgement was lost.
-A rootfs install may redo changed personalization metadata and requires the
-root password again. Partial backup files are synced per chunk and checked
+A rootfs install may redo changed personalization metadata. During the
+same launcher session reconnects reuse the salted password hash in memory;
+a new launcher invocation requests it again. Partial backup files are synced per chunk and checked
 against live hashes before reuse. ResumeBackup accepts an incomplete dump
 folder; a SHA256SUMS completion marker is written only after all regions
 are verified. A validation/hash failure is not automatically retried.
+
+## Indexed installation
+
+FEL RAM upload remains strictly 64 KiB per transfer, with exact byte
+readback. The rootfs gzip now consists of independent 4 MiB members,
+including free zero chunks, so conventional gzip tools still decode the
+full image. Map v3 indexes only required members, with SHA-256 per extent.
+Windows compares these extents in read-only batches of at most 32 adjacent
+chunks, then validates and sends only changed members. Source hash,
+CID/layout, paired kernel/modules, locked media between writes, per-write
+sync/relock/readback and final BT0 ordering are unchanged. No retries of
+failed writes are automatic. The independent Linux installer retains its
+streaming path. Validation checks every indexed member. Per-stage scan,
+write, payload and package timings are printed. Changes to filesystem file
+placement are intentionally not forced: a rebuilt ext4 image may still
+move unchanged file data, and a future file-level upgrade must be separately
+qualified. Prompts in the Windows console beep; success and error use
+distinct tones. Sound depends on Windows audio/console availability.

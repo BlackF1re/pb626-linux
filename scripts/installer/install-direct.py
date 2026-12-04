@@ -93,7 +93,20 @@ def pin_session(path, identity):
     os.replace(tmp,target)
 
 
+def prompt_beep():
+    if os.name=="nt":
+        try:
+            import winsound
+            try:
+                winsound.Beep(880,120)
+            except RuntimeError:
+                winsound.MessageBeep()
+        except (ImportError,OSError,RuntimeError):
+            pass
+
+
 def confirm(prompt, expected):
+    prompt_beep()
     if input(prompt).strip() != expected:
         raise Cancelled("Cancelled by user; no additional writes requested")
 
@@ -106,6 +119,7 @@ def bootloader_warning(backup):
 def confirm_write(description, cid, windows, verb):
     print(f"{description}. CID={cid}", flush=True)
     if windows:
+        prompt_beep()
         if input(f"{verb}? [y/N]: ").strip().lower() != "y":
             raise Cancelled("Cancelled")
     else:
@@ -599,10 +613,12 @@ def hash_password(openssl=None):
     require(os.name != 'nt' or openssl is not None, 'Windows requires the bundled OpenSSL')
     require(sys.stdin.isatty(), 'Interactive terminal required for password entry')
     while True:
+        prompt_beep()
         password = getpass.getpass('Root password (min 4): ')
         if len(password) < 4 or any(c in password for c in ('\n','\r','\0')):
             print('Use at least 4 characters, no line breaks.',flush=True)
             continue
+        prompt_beep()
         if password == getpass.getpass('Confirm root password: '):
             break
         print('Passwords differ.',flush=True)
@@ -611,6 +627,14 @@ def hash_password(openssl=None):
     require(re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}', result),
             'Invalid SHA-512 crypt output')
     return result+b'\n'
+
+
+def prepared_password(stream):
+    # One bounded, already salted SHA-512 crypt value from the launcher.
+    data=stream.read(256)
+    require(re.fullmatch(rb'\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}\r?\n',data),
+            "Invalid prepared personalization input")
+    return data.rstrip(b'\r\n')+b'\n'
 
 
 def main():
@@ -627,7 +651,13 @@ def main():
     ap.add_argument('--journal',type=Path,help='Local write-state record')
     ap.add_argument('--allow-no-backup', action='store_true',
                     help='Allow Windows BT0 update without a dump')
+    ap.add_argument('--prepared-password-stdin',action='store_true',
+                    help='Windows launcher: approved password hash on stdin, not arguments')
     args = ap.parse_args()
+    require(not args.prepared_password_stdin or (args.windows and args.spl=='resume'
+            and not (args.spl_only or args.rootfs_only or args.kernel_only)),
+            'Prepared input requires a paired Windows install')
+    prepared=prepared_password(sys.stdin.buffer) if args.prepared_password_stdin else None
     kit = args.kit.resolve()
     require(not args.spl_only or args.spl != 'keep', 'No SPL selected')
     require(not (args.rootfs_only or args.kernel_only) or (args.windows and args.spl=='keep'),
@@ -733,13 +763,16 @@ def main():
         print('Reading factory waveform, VCOM and sleep artwork over TCP...', flush=True)
         personal = {'default.wbf': waveform if waveform is not None else get_wbf(r)}
         require('CID='+cid in r.lines('probe'), 'CID changed')
-        personal['password'] = hash_password(kit/'host/openssl.exe' if args.windows else None)
+        personal['password'] = prepared if prepared is not None else hash_password(kit/'host/openssl.exe' if args.windows else None)
         description = 'Replace p1 (all files)' if args.rootfs_only else 'Replace p1 (all files) and kernel/DTB'
         if spl is not None:
             description += ' and BT0'
         if args.spl == 'resume':
             description += bootloader_warning(args.bootloader_backup)
-        confirm_write(description,cid,args.windows,'FLASH')
+        if prepared is not None:
+            print(f'{description}. CID={cid}; approved at launcher startup.',flush=True)
+        else:
+            confirm_write(description,cid,args.windows,'FLASH')
         # Verify recovery supports the new protocol before any write. This operation
         # only creates a private directory in RAM, not on eMMC.
         r.run('{} reset-data {}'.format(REMOTE, cid))

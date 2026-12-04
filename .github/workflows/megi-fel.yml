@@ -22,7 +22,7 @@ on:
   workflow_call:
 
 concurrency:
-  group: megi-fel-${{ github.ref }}
+  group: megi-fel-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:

@@ -127,6 +127,14 @@ class Tests(unittest.TestCase):
             self.assertEqual(direct.hash_password("openssl.exe"),hashed+b"\n")
             self.assertEqual(ask.call_count,3)
             self.assertEqual(crypt.call_args.kwargs["input"],b"abcd\n")
+    def test_prepared_password(self):
+        import io
+        value=b"$6$testsalt$"+b"a"*86
+        for end in (b"\n",b"\r\n"):
+            self.assertEqual(direct.prepared_password(io.BytesIO(value+end)),value+b"\n")
+        for bad in (b"",value,value+b"\nextra\n",b"password\n",value+b"\0\n",value+b"\n"+b"a"*256):
+            with self.assertRaises(RuntimeError):
+                direct.prepared_password(io.BytesIO(bad))
     def test_windows_confirmation(self):
         for value in ("", "n", "no", "FLASH", "yes"):
             with patch("builtins.input",return_value=value), self.assertRaises(direct.Cancelled):
