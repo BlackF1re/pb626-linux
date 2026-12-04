@@ -3,11 +3,16 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
-    KsCatalog *c=ks_builtin(false);assert(c&&c->count==28);
+    KsCatalog *c=ks_builtin(false);assert(c&&c->count==32);
     const char *ids[]={"pb626.usb","pb626.wifi-mode","pb626.battery","pb626.eink","pb626.led","pb626.touch","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={1,2,2,7,1,2,1,10,3};
+    const int fields[]={6,2,2,7,1,2,1,10,3};
     for(int i=0;i<9;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
+    KsPage *u=c->pages[ks_find(c,"pb626.usb")];
+    const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\n";
+    assert(ks_state(u,hid,strlen(hid))&&ks_visible(u,1)&&ks_visible(u,5));
+    const char *charge="value\tmode\tCharge\nvalue\ttablet\tUnavailable\n";
+    assert(ks_state(u,charge,strlen(charge))&&!ks_visible(u,1)&&!ks_visible(u,5));
     KsPage *p=c->pages[ks_find(c,"pb626.eink")];assert(p->autosave&&p->restart_field==7&&!ks_visible(p,6));
     const char *state="value\tgray\tphoto\nvalue\tdepth\t16\nvalue\tfast\tdu\nvalue\ttone\tsrgb\nvalue\tgamma\t1.2\nvalue\trender\tmixed\n";
     assert(ks_state(p,state,strlen(state)));

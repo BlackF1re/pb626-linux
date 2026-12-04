@@ -1,0 +1,23 @@
+diff --git a/src/shell.c b/src/shell.c
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -2570,7 +2570,18 @@
+         }
+         p->fields[i].draft=arg;ks_apply_conditions(p);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};extension_save(s);}break;}
+     case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v)){f->draft=v;ks_apply_conditions(p);extension_save(s);}}break;}
+-    case EXT_APPLY:case EXT_INVOKE:{KsPage *p=extension_page(s);int field=a==EXT_APPLY?-1:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=field;s->confirm=6;}else extension_submit(s,field);}break;}
++    case EXT_INVOKE:{
++        KsPage *p=extension_page(s);
++        if(p&&!strcmp(p->id,"pb626.usb")&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>0&&arg<p->count&&ks_interactive(p,arg)&&!ks_changed(p)){
++            const char *id=p->fields[arg].id;
++            if(!strcmp(id,"hid-settings")){open_extension(s,ks_find(s->extensions,"pb626.hid-settings"));break;}
++            const char *profile=!strcmp(id,"start-keyboard")?"keyboard":!strcmp(id,"start-touchpad")?"touchpad":!strcmp(id,"start-controller")?"controller":NULL;
++            if(profile){spawn_command(s,"/usr/libexec/pb626/hid-ui",profile);break;}
++        }
++        /* Other actions retain the normal confirmation/worker path. */
++        if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=arg;s->confirm=6;}else extension_submit(s,arg);}break;
++    }
++    case EXT_APPLY:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=-1;s->confirm=6;}else extension_submit(s,-1);}break;}
+     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
+     case BACK:if(dropdown)close_dropdown(s);else back_to(s,HOME);break;
+     case PREV:case NEXT:{int delta=a==NEXT?1:-1;if(s->quick){quick_page=clamp(quick_page+delta,0,quick_page_max);s->input.focus=0;quick_draw(s);return;}if(s->view==HOME||s->view==EDIT){s->page=clamp(s->page+delta,0,page_count(s)-1);if(!editing)config_save(s);}else s->app_page=clamp(s->app_page+delta,0,body_page_max);break;}

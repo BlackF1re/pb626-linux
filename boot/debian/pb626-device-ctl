@@ -778,12 +778,20 @@ usb-mode-status)
     [ "$#" -eq 1 ] || exit 2
     exec /usr/libexec/pb626-usb mode
     ;;
-usb-mode)
+hid-session)
     [ "$#" -eq 2 ] || exit 2
-    case "$2" in Charge|Console|MTP|Tethering) ;; *) exit 2 ;; esac
+    case "$2" in keyboard|touchpad|controller) ;; *) exit 2 ;; esac
     [ -e /run/pb626-normal-boot ] || exit 1
     exec 8>/run/lock/pb626-usb-mode.lock
-    flock -x 8
+    flock -n -x 8 || exit 1
+    exec /usr/libexec/pb626-usb hid-session "$2"
+    ;;
+usb-mode)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in Charge|Console|MTP|Tethering|HID) ;; *) exit 2 ;; esac
+    [ -e /run/pb626-normal-boot ] || exit 1
+    exec 8>/run/lock/pb626-usb-mode.lock
+    flock -n -x 8 || exit 1
     gadget=/usr/libexec/pb626-usb
     current=$("$gadget" mode) || exit 1
     [ "$current" != "$2" ] || exit 0
@@ -794,6 +802,7 @@ usb-mode)
     fi
     systemctl stop pb626-usb-mtp.service pb626-usb-tether.service
     case "$2" in
+        HID) "$gadget" hid-select ;;
         Charge) "$gadget" charge-only ;;
         Console) "$gadget" console ;;
         MTP|Tethering)

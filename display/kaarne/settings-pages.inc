@@ -1,14 +1,48 @@
 /* Complete fixed page list for the PocketBook build. Edit this source, not an installed manifest. */
     { .id="pb626.usb", .group=0, .slot="usb", .parent="root", .icon="drive-removable-media",
       .en="USB", .ru="USB", .confirm_en="Switching mode disconnects existing USB data sessions. Continue?", .confirm_ru="Смена режима прервёт текущие USB-соединения. Продолжить?", .autosave=true,
-      .count=1, .fields=(const FieldDef[]){
+      .count=6, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Connection mode", .ru="Режим подключения",
-          .option_count=4, .options=(const OptionDef[]){
+          .option_count=5, .options=(const OptionDef[]){
             {"Charge","Charging only","Только зарядка"},
             {"Console","Serial console (CDC ACM)","Последовательная консоль"},
             {"MTP","File transfer (MTP)","Передача файлов (MTP)"},
-            {"Tethering","USB tethering (requires Wi-Fi)","USB-модем (нужен Wi-Fi)"},
+            {"Tethering","USB tethering","USB-модем"},
+            {"HID","Input device (HID)","Устройство ввода (HID)"},
           }, },
+        { .id="start-keyboard", .type=KS_ACTION, .en="Keyboard", .ru="Клавиатура", .visible_source=1, .visible_value="HID" },
+        { .id="start-touchpad", .type=KS_ACTION, .en="Touchpad", .ru="Тачпад", .visible_source=1, .visible_value="HID" },
+        { .id="start-controller", .type=KS_ACTION, .en="Controller", .ru="Контроллер", .visible_source=1, .visible_value="HID" },
+        { .id="tablet", .type=KS_STATUS, .en="Graphics tablet", .ru="Графический планшет", .visible_source=1, .visible_value="HID" },
+        { .id="hid-settings", .type=KS_ACTION, .en="Device settings", .ru="Настройки устройств", .visible_source=1, .visible_value="HID" },
+      } },
+
+    { .id="pb626.hid-settings", .group=0, .slot="-", .parent="pb626.usb", .icon="preferences-system", .en="HID settings", .ru="Настройки HID", .section=true },
+    { .id="pb626.hid-keyboard", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="input-keyboard", .en="Keyboard", .ru="Клавиатура", .autosave=true,
+      .count=2, .fields=(const FieldDef[]){
+        { .id="pages", .type=KS_CHOICE, .en="Physical previous/next buttons", .ru="Физические кнопки назад/вперёд", .option_count=3, .options=(const OptionDef[]){{"0","Disabled","Отключены"},{"1","Page Up / Down","Page Up / Down"},{"2","Left / Right","Влево / вправо"}} },
+        { .id="layout", .type=KS_STATUS, .en="Layout and size", .ru="Раскладка и размер" },
+      } },
+    { .id="pb626.hid-touchpad", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="video-display", .en="Touchpad", .ru="Тачпад", .autosave=true,
+      .count=5, .fields=(const FieldDef[]){
+        { .id="sensitivity", .type=KS_SLIDER, .en="Sensitivity (%)", .ru="Чувствительность (%)", .min=25, .max=300, .step=25 },
+        { .id="acceleration", .type=KS_SLIDER, .en="Acceleration (%)", .ru="Ускорение (%)", .min=0, .max=200, .step=25 },
+        { .id="scroll", .type=KS_NUMBER, .en="Scroll sensitivity", .ru="Чувствительность прокрутки", .min=1, .max=10, .step=1 },
+        { .id="pinch", .type=KS_SWITCH, .en="Pinch to zoom", .ru="Масштабирование двумя пальцами" },
+        { .id="pages", .type=KS_CHOICE, .en="Physical previous/next buttons", .ru="Физические кнопки назад/вперёд", .option_count=4, .options=(const OptionDef[]){{"0","Disabled","Отключены"},{"1","Left / right click","ЛКМ / ПКМ"},{"2","Scroll up / down","Прокрутка вверх / вниз"},{"3","Back / forward","Назад / вперёд"}} },
+      } },
+    { .id="pb626.hid-controller", .group=0, .slot="-", .parent="pb626.hid-settings", .icon="view-app-grid", .en="Controller", .ru="Контроллер", .autosave=true,
+      .count=10, .fields=(const FieldDef[]){
+        { .id="button0", .type=KS_NUMBER, .en="A (0 = disabled)", .ru="A (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button1", .type=KS_NUMBER, .en="B (0 = disabled)", .ru="B (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button2", .type=KS_NUMBER, .en="X (0 = disabled)", .ru="X (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button3", .type=KS_NUMBER, .en="Y (0 = disabled)", .ru="Y (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button4", .type=KS_NUMBER, .en="L (0 = disabled)", .ru="L (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button5", .type=KS_NUMBER, .en="R (0 = disabled)", .ru="R (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button6", .type=KS_NUMBER, .en="Start (0 = disabled)", .ru="Start (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button7", .type=KS_NUMBER, .en="Select (0 = disabled)", .ru="Select (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button8", .type=KS_NUMBER, .en="Previous (0 = disabled)", .ru="Назад (0 = выкл.)", .min=0, .max=16, .step=1 },
+        { .id="button9", .type=KS_NUMBER, .en="Next (0 = disabled)", .ru="Вперёд (0 = выкл.)", .min=0, .max=16, .step=1 },
       } },
 
     { .id="pb626.wifi-mode", .group=0, .slot="-", .parent="network", .icon="network-wireless",

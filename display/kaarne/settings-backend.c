@@ -500,8 +500,9 @@ static char *pb_usb_mode(void){
 }
 static bool pb_usb_read(void){
     g_autofree char *mode=pb_usb_mode();
-    if(!mode||!listed("Charge Console MTP Tethering",g_strstrip(mode)))return false;
+    if(!mode||!listed("Charge Console MTP Tethering HID",g_strstrip(mode)))return false;
     value("mode",mode);
+    value("tablet","Not implemented / Не реализован");
     if(strcmp(mode,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
     return true;
 }
@@ -732,7 +733,7 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         if(strcmp(page,"pb626.eink")||n!=1||strcmp(v[0],"restart"))return false;
         args[4]="restart-desktop";args[5]=NULL;return true;
     }
-    if(!strcmp(page,"pb626.usb")&&EXACT("mode")&&listed("Charge Console MTP Tethering",v[1])){args[4]="usb-mode";args[5]=v[1];args[6]=NULL;}
+    if(!strcmp(page,"pb626.usb")&&EXACT("mode")&&listed("Charge Console MTP Tethering HID",v[1])){args[4]="usb-mode";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.wifi-mode")&&EXACT("adapter","mode")&&pb_name(v[1])&&strcmp(v[1],"none")&&listed("managed monitor",v[3])){args[4]="wifi-mode";args[5]=v[1];args[6]=v[3];args[7]=NULL;}
     else if(!strcmp(page,"pb626.battery")&&EXACT("warning","critical")){
         int w,c;if(!integer(v[1],5,30,&w)||!integer(v[3],2,10,&c)||c>=w)return false;
@@ -765,7 +766,40 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
     }else return false;
     return true;
 }
+static int pb_hid_settings(const char *verb,const char *page,int n,char **v){
+    const char *names[10];int lo[10],hi[10],defaults[10],steps[10],count=0;
+    char key[10][16];const char *file_name;
+    bool keyboard=!strcmp(page,"pb626.hid-keyboard");
+    if(keyboard){
+        file_name="hid-keyboard";names[0]="pages";lo[0]=0;hi[0]=2;defaults[0]=1;steps[0]=1;count=1;
+    }else if(!strcmp(page,"pb626.hid-touchpad")){
+        file_name="hid-touchpad";const char *ids[]={"sensitivity","acceleration","scroll","pinch","pages"};
+        const int low[]={25,0,1,0,0},high[]={300,200,10,1,3},def[]={100,50,4,1,1},step[]={25,25,1,1,1};
+        count=5;for(int i=0;i<count;i++){names[i]=ids[i];lo[i]=low[i];hi[i]=high[i];defaults[i]=def[i];steps[i]=step[i];}
+    }else if(!strcmp(page,"pb626.hid-controller")){
+        file_name="hid-controller";count=10;
+        for(int i=0;i<count;i++){snprintf(key[i],sizeof key[i],"button%d",i);names[i]=key[i];lo[i]=0;hi[i]=16;defaults[i]=i+1;steps[i]=1;}
+    }else return 2;
+    if(!strcmp(verb,"settings-read")&&!n){
+        g_autofree char *stored=pref(file_name);g_auto(GStrv) vals=g_strsplit_set(stored," \t\r\n",-1);
+        int have=g_strv_length(vals);
+        for(int i=0;i<count;i++){
+            int x=defaults[i];if(i<have){int parsed;if(integer(vals[i],lo[i],hi[i],&parsed)&&(parsed-lo[i])%steps[i]==0)x=parsed;}
+            char s[16];snprintf(s,sizeof s,"%d",x);value(names[i],s);
+        }
+        if(keyboard)value("layout","System keyboard / Системная клавиатура");
+        return fflush(stdout)==0?0:1;
+    }
+    if(strcmp(verb,"settings-write")||n!=count*2)return 2;
+    GString *out=g_string_new("");
+    for(int i=0;i<count;i++){
+        int x;if(strcmp(v[i*2],names[i])||!integer(v[i*2+1],lo[i],hi[i],&x)||(x-lo[i])%steps[i]){g_string_free(out,TRUE);return 2;}
+        g_string_append_printf(out,"%s%d",i?" ":"",x);
+    }
+    g_string_append_c(out,'\n');bool ok=save(file_name,out->str);g_string_free(out,TRUE);return ok?0:1;
+}
 static int pb_settings(const char *verb,const char *page,int n,char **v){
+    if(!strncmp(page,"pb626.hid-",10))return pb_hid_settings(verb,page,n,v);
     if(!strcmp(verb,"settings-write")||!strcmp(verb,"settings-invoke")){
         char *args[13]={0};
         if(!pb_write_args(page,n,v,!strcmp(verb,"settings-invoke"),args))return 2;

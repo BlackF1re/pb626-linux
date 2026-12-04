@@ -45,6 +45,7 @@ operation	battery-status	0	0
 operation	battery-settings	2	2
 operation	usb-mode-status	0	0
 operation	usb-mode	1	1
+operation	hid-session	1	1
 operation	usb-tether-on	0	0
 operation	usb-tether-off	0	0
 operation	usb-mtp-on	0	0

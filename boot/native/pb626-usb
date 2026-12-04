@@ -5,6 +5,8 @@ g=/sys/kernel/config/usb_gadget/pb626
 fn="$g/functions/rndis.tether"
 mtp="$g/functions/ffs.mtp"
 cfg="$g/configs/c.1"
+hid="$g/functions/hid.input"
+hid_selected=/run/pb626-hid-mode
 device_name() {
     read -r name </proc/sys/kernel/hostname
     case "$name" in
@@ -44,7 +46,67 @@ remove_rndis() {
     echo 0 >"$g/os_desc/use"
     [ ! -d "$fn" ] || rmdir "$fn"
 }
+hid_cleanup() {
+    [ -d "$g" ] || return 0
+    unbind
+    rm -f "$cfg/hid.input"
+    [ ! -d "$hid" ] || rmdir "$hid"
+}
+hid_idle() {
+    hid_cleanup
+    acm_config
+}
 case "${1:-}" in
+hid-select)
+    [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
+    unbind
+    : >"$hid_selected"
+    ;;
+hid-session)
+    [ "$#" -eq 2 ] && [ -f "$hid_selected" ] && [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
+    case "$2" in
+        keyboard) pid=0xa4ac; length=8; subclass=1; protocol=1 ;;
+        touchpad) pid=0xa4ad; length=9; subclass=0; protocol=0 ;;
+        controller) pid=0xa4ae; length=4; subclass=0; protocol=0 ;;
+        *) exit 2 ;;
+    esac
+    # The device exists only while this process owns the session pipe.
+    # EOF, a signal or failed setup rolls back to the selected idle HID mode.
+    trap 'hid_idle || : ' EXIT
+    trap 'exit 1' HUP INT TERM
+    unbind
+    rm -f "$cfg/acm.usb0"
+    mkdir "$hid"
+    echo "$subclass" >"$hid/subclass"
+    echo "$protocol" >"$hid/protocol"
+    echo "$length" >"$hid/report_length"
+    echo 1 >"$hid/no_out_endpoint"
+    /usr/libexec/pb626/hid-descriptor "$2" >"$hid/report_desc"
+    echo "$pid" >"$g/idProduct"
+    echo 0x00 >"$g/bDeviceClass"
+    echo 0x00 >"$g/bDeviceSubClass"
+    echo 0x00 >"$g/bDeviceProtocol"
+    printf 'PB626HID-%s\n' "$2" >"$g/strings/0x409/serialnumber"
+    printf 'PocketBook %s\n' "$2" >"$g/strings/0x409/product"
+    echo HID >"$cfg/strings/0x409/configuration"
+    ln -s "$hid" "$cfg/hid.input"
+    bind
+    dev=$(cat "$hid/dev")
+    minor=${dev#*:}
+    case "$minor" in ''|*[!0-9]*) exit 1;; esac
+    node=/dev/hidg$minor
+    for i in $(seq 1 30); do [ ! -c "$node" ] || break; sleep 0.1; done
+    [ -c "$node" ] || exit 1
+    # Only the reader account can write the temporarily created node.
+    udevadm settle --timeout=3 || :
+    chown reader:reader "$node"
+    chmod 600 "$node"
+    udc=$(cat "$g/UDC")
+    case "$udc" in ''|*[!a-zA-Z0-9_.:-]*) exit 1;; esac
+    printf '%s %s\n' "$node" "/sys/class/udc/$udc/state"
+    # No commands are accepted through the pipe. Closing it ends the session.
+    IFS= read -r unused || :
+    ;;
 hostname)
     device_name
     ;;
@@ -53,24 +115,29 @@ start)
         mount -t configfs configfs /sys/kernel/config
     mkdir -p "$g/strings/0x409" "$cfg/strings/0x409" "$g/functions/acm.usb0"
     [ -z "$(cat "$g/UDC")" ] || exit 0
+    rm -f "$hid_selected"
     remove_rndis
     acm_config
     bind
     ;;
 charge-only)
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] || exit 1
+    [ ! -d "$hid" ] || exit 1
+    rm -f "$hid_selected"
     # Keep console configuration but do not enumerate. A reboot restores it.
     unbind
     ;;
 console)
-    [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] || exit 1
+    [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
+    rm -f "$hid_selected"
     unbind
     acm_config
     bind
     ;;
 mode)
     [ -r "$g/UDC" ] || { echo Unknown; exit 1; }
-    if [ -z "$(cat "$g/UDC")" ]; then echo Charge
+    if [ -f "$hid_selected" ]; then echo HID
+    elif [ -z "$(cat "$g/UDC")" ]; then echo Charge
     elif [ -L "$cfg/ffs.mtp" ]; then echo MTP
     elif [ -L "$cfg/rndis.tether" ]; then echo Tethering
     elif [ -L "$cfg/acm.usb0" ]; then echo Console
@@ -78,6 +145,7 @@ mode)
     fi
     ;;
 tether-on)
+    [ ! -f "$hid_selected" ] || exit 1
     [ -d "$g/functions/acm.usb0" ] || exit 1
     [ ! -d "$fn" ] || exit 1
     [ ! -d "$mtp" ] || exit 1
@@ -113,6 +181,7 @@ tether-off)
     bind
     ;;
 mtp-prepare)
+    [ ! -f "$hid_selected" ] || exit 1
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] || exit 1
     mkdir "$mtp"
     ;;
@@ -147,6 +216,8 @@ mtp-release)
     ;;
 stop)
     [ -d "$g" ] || exit 0
+    hid_cleanup
+    rm -f "$hid_selected"
     unbind
     remove_rndis
     rm -f "$cfg/acm.usb0"
