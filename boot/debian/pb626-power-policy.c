@@ -1,0 +1,243 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* On-demand board policy: standard Linux power_supply, wakeup, backlight
+ * and systemd APIs. Called by the existing locked board controller. */
+#define _POSIX_C_SOURCE 200809L
+#include <glib.h>
+#include <stdbool.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <glob.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#define STATE "/var/lib/pb626/"
+#define BAT "/sys/class/power_supply/axp20x-battery/"
+#define CHARGE BAT "charge_behaviour"
+#define WAKE "/sys/class/power_supply/axp20x-usb/power/wakeup"
+static char *read_text(const char *path){
+    char *s=NULL;gsize n=0;
+    if(!g_file_get_contents(path,&s,&n,NULL)||n>4096){g_free(s);return NULL;}
+    return g_strstrip(s);
+}
+static bool integer(const char *s,int lo,int hi,int *out){
+    if(!s||!*s||strspn(s,"0123456789")!=strlen(s))return false;
+    errno=0;char *end;long n=strtol(s,&end,10);
+    if(errno||*end||n<lo||n>hi)return false;
+    *out=(int)n;return true;
+}
+static bool read_int(const char *p,int lo,int hi,int *out){
+    g_autofree char *s=read_text(p);return integer(s,lo,hi,out);
+}
+static bool write_text(const char *p,const char *s){
+    int fd=open(p,O_WRONLY|O_CLOEXEC);if(fd<0)return false;
+    size_t len=strlen(s);ssize_t n;
+    do n=write(fd,s,len);while(n<0&&errno==EINTR);
+    int rc=close(fd);return n==(ssize_t)len&&rc==0;
+}
+static bool write_int(const char *p,int n){
+    char s[32];snprintf(s,sizeof s,"%d\n",n);return write_text(p,s);
+}
+static bool save(const char *name,const char *s){
+    if(g_mkdir_with_parents(STATE,0700))return false;
+    g_autofree char *p=g_strconcat(STATE,name,NULL);
+    return g_file_set_contents_full(p,s,-1,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL);
+}
+enum Mode { AUTO,LIMIT,BYPASS };
+static const char *const modes[]={"auto","limit","bypass"};
+typedef struct {enum Mode mode;int limit,mah;} Charge;
+static bool parse_charge(const char *m,const char *l,const char *mah,Charge *c){
+    int i=0;for(;i<3;i++)if(!strcmp(m,modes[i]))break;
+    if(i==3||!integer(l,50,100,&c->limit)||!integer(mah,0,10000,&c->mah))return false;
+    c->mode=(enum Mode)i;return true;
+}
+static bool charge_config(Charge *c){
+    *c=(Charge){AUTO,80,0};
+    g_autofree char *s=read_text(STATE "charge-policy");
+    if(!s)return !g_file_test(STATE "charge-policy",G_FILE_TEST_EXISTS);
+    char m[16],l[16],mah[16],extra;
+    return sscanf(s,"%15s %15s %15s %c",m,l,mah,&extra)==3&&parse_charge(m,l,mah,c);
+}
+static int inhibited(const char *s){
+    if(!s)return -1;
+    if(strstr(s,"[inhibit-charge]")||!strcmp(s,"inhibit-charge"))return 1;
+    if(strstr(s,"[auto]")||!strcmp(s,"auto"))return 0;
+    return -1;
+}
+static int charge_state(void){
+    g_autofree char *s=read_text(CHARGE);return inhibited(s);
+}
+static bool charge_write(bool disable){
+    int old=charge_state();
+    return old>=0&&(old==(int)disable||(write_text(CHARGE,disable?"inhibit-charge\n":"auto\n")&&charge_state()==(int)disable));
+}
+static bool charge_target(Charge c,int cap,bool old){
+    return c.mode==BYPASS||(c.mode==LIMIT&&(cap>=c.limit||(old&&cap>c.limit-3)));
+}
+static bool charge_apply(Charge c,bool sleep){
+    if(c.mode==AUTO)return charge_write(false);
+    int present,cap,old=charge_state();
+    if(old<0||!read_int(BAT "present",0,1,&present)||present!=1||!read_int(BAT "capacity",0,100,&cap))return false;
+    /* A sleeping userspace cannot enforce a percentage cutoff. Keep charging
+     * inhibited in limit mode until resume; USB wake can resume on insertion. */
+    return charge_write((sleep&&c.mode==LIMIT)||charge_target(c,cap,old));
+}
+static bool charge_set(Charge c){
+    int old=charge_state();if(old<0||!charge_apply(c,false))return false;
+    g_autofree char *s=g_strdup_printf("%s %d %d\n",modes[c.mode],c.limit,c.mah);
+    if(save("charge-policy",s))return true;
+    (void)charge_write(old);return false;
+}
+static int wake_state(void){
+    g_autofree char *s=read_text(WAKE);
+    return !s?-1:!strcmp(s,"enabled")?1:!strcmp(s,"disabled")?0:-1;
+}
+static bool wake_write(int e){
+    return wake_state()==e||(write_text(WAKE,e?"enabled\n":"disabled\n")&&wake_state()==e);
+}
+static bool wake_set(int e){
+    int old=wake_state();if(old<0||!wake_write(e))return false;
+    if(save("usb-wake",e?"1\n":"0\n"))return true;
+    (void)wake_write(old);return false;
+}
+static bool light_transition(int enabled,int level){
+    glob_t paths={0};bool ok=false;
+    g_autofree char *dir=NULL,*power=NULL,*brightness=NULL;
+    int maximum,current,p,stored,target,from;
+    if(glob("/sys/class/backlight/*/max_brightness",GLOB_NOSORT,NULL,&paths)||paths.gl_pathc!=1)goto done;
+    if(!read_int(paths.gl_pathv[0],1,1000000,&maximum))goto done;
+    dir=g_path_get_dirname(paths.gl_pathv[0]);power=g_build_filename(dir,"bl_power",NULL);
+    brightness=g_build_filename(dir,"brightness",NULL);
+    if(!read_int(power,0,4,&p)||!read_int(brightness,0,maximum,&current))goto done;
+    stored=(maximum*level+50)/100;if(stored<1)stored=1;
+    if(!enabled&&p!=0){ok=current==stored||write_int(brightness,stored);goto done;}
+    if(enabled&&p!=0){if(!write_int(brightness,1)||!write_int(power,0))goto done;current=1;}
+    target=enabled?stored:1;from=current;
+    for(int i=1;i<=12&&current!=target;i++){
+        int next=from+(target-from)*i/12;
+        if(next==current)continue;
+        if(!write_int(brightness,next))goto done;
+        current=next;
+        if(current!=target){struct timespec d={0,20000000};while(nanosleep(&d,&d)&&errno==EINTR){}}
+    }
+    if(!enabled&&(!write_int(power,4)||!write_int(brightness,stored)))goto done;
+    ok=true;
+done:globfree(&paths);return ok;
+}
+typedef struct {int enabled,level;double lat,lon;} Solar;
+static bool coordinate(const char *s,double min,double max,double *v){
+    if(!s||!*s||strlen(s)>24||strspn(s,"0123456789.-+")!=strlen(s))return false;
+    char *end;double n=g_ascii_strtod(s,&end);
+    if(*end||end==s||!isfinite(n)||n<min||n>max)return false;
+    *v=n;return true;
+}
+static bool solar_parse(const char *e,const char *lat,const char *lon,const char *l,Solar *s){
+    return integer(e,0,1,&s->enabled)&&coordinate(lat,-90,90,&s->lat)&&coordinate(lon,-180,180,&s->lon)&&integer(l,1,100,&s->level);
+}
+static bool solar_config(Solar *s){
+    *s=(Solar){.level=30};
+    g_autofree char *v=read_text(STATE "solar-light");if(!v)return !g_file_test(STATE "solar-light",G_FILE_TEST_EXISTS);
+    char a[16],b[25],c[25],d[16],extra;
+    return sscanf(v,"%15s %24s %24s %15s %c",a,b,c,d,&extra)==4&&solar_parse(a,b,c,d,s);
+}
+static char *solar_string(Solar s){
+    char lat[G_ASCII_DTOSTR_BUF_SIZE],lon[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_formatd(lat,sizeof lat,"%.5f",s.lat);g_ascii_formatd(lon,sizeof lon,"%.5f",s.lon);
+    return g_strdup_printf("%d %s %s %d\n",s.enabled,lat,lon,s.level);
+}
+/* NOAA fractional-year approximation. UTC and longitude account for DST
+ * automatically; polar day/night is represented by the solar elevation. */
+static bool solar_night(Solar s,int day,int days,double minutes){
+    double gamma=2*G_PI/days*(day-1+(minutes/60-12)/24);
+    double eq=229.18*(0.000075+0.001868*cos(gamma)-0.032077*sin(gamma)-0.014615*cos(2*gamma)-0.040849*sin(2*gamma));
+    double dec=0.006918-0.399912*cos(gamma)+0.070257*sin(gamma)-0.006758*cos(2*gamma)+0.000907*sin(2*gamma)-0.002697*cos(3*gamma)+0.00148*sin(3*gamma);
+    double ha=(minutes+eq+4*s.lon-720)*G_PI/720,lat=s.lat*G_PI/180;
+    return sin(lat)*sin(dec)+cos(lat)*cos(dec)*cos(ha)<sin(-0.833*G_PI/180);
+}
+static bool solar_now(Solar s,bool *night){
+    g_autoptr(GDateTime) t=g_date_time_new_now_utc();if(!t||g_date_time_get_year(t)<2020)return false;
+    int year=g_date_time_get_year(t),day=g_date_time_get_day_of_year(t);
+    double minutes=g_date_time_get_hour(t)*60+g_date_time_get_minute(t)+g_date_time_get_second(t)/60.0;
+    *night=solar_night(s,day,g_date_is_leap_year((GDateYear)year)?366:365,minutes);return true;
+}
+static bool time_valid(const char *s){
+    return strlen(s)==5&&s[2]==':'&&g_ascii_isdigit(s[0])&&g_ascii_isdigit(s[1])&&g_ascii_isdigit(s[3])&&g_ascii_isdigit(s[4])&&
+        (s[0]-'0')*10+s[1]-'0'<24&&(s[3]-'0')*10+s[4]-'0'<60;
+}
+static bool systemctl(const char *verb,const char *unit){
+    char *args[]={"/usr/bin/systemctl",(char *)verb,(char *)unit,NULL};gint status=0;
+    return g_spawn_sync(NULL,args,NULL,G_SPAWN_STDOUT_TO_DEV_NULL|G_SPAWN_STDERR_TO_DEV_NULL,NULL,NULL,NULL,NULL,&status,NULL)&&g_spawn_check_wait_status(status,NULL);
+}
+#define TIMER "pb626-scheduled-poweroff.timer"
+#define DROP "/etc/systemd/system/" TIMER ".d"
+static bool schedule_config(int *e,char time[6]){
+    *e=0;memcpy(time,"23:00",6);
+    g_autofree char *s=read_text(STATE "poweroff-schedule");if(!s)return !g_file_test(STATE "poweroff-schedule",G_FILE_TEST_EXISTS);
+    char a[16],t[16],extra;if(sscanf(s,"%15s %15s %c",a,t,&extra)!=2||!integer(a,0,1,e)||!time_valid(t))return false;
+    memcpy(time,t,6);return true;
+}
+static bool schedule_apply(int e,const char *time){
+    if(!e)return systemctl("stop",TIMER);
+    if(g_mkdir_with_parents(DROP,0755))return false;
+    g_autofree char *d=g_strdup_printf("[Timer]\nOnCalendar=\nOnCalendar=*-*-* %s:00\n",time);
+    if(!g_file_set_contents_full(DROP "/schedule.conf",d,-1,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0644,NULL))return false;
+    return systemctl("daemon-reload",NULL)&&systemctl("restart",TIMER);
+}
+static bool schedule_set(int e,const char *time){
+    int old;char previous[6];
+    if(!schedule_config(&old,previous))return false;
+    if(!schedule_apply(e,time)){(void)schedule_apply(old,previous);return false;}
+    g_autofree char *s=g_strdup_printf("%d %s\n",e,time);
+    if(save("poweroff-schedule",s))return true;
+    (void)schedule_apply(old,previous);return false;
+}
+static int self_test(void){
+    Charge c;Solar s;
+    if(!parse_charge("limit","80","1500",&c)||!charge_target(c,80,false)||!charge_target(c,78,true)||charge_target(c,77,true)||charge_target(c,79,false)||
+       !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))return 1;
+    if(inhibited("[auto] inhibit-charge")!=0||inhibited("auto [inhibit-charge]")!=1||inhibited("unknown")!=-1)return 1;
+    if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))return 1;
+    if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))return 1;
+    if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))return 1;
+    puts("Power policy, solar horizon and schedule validation: OK");return 0;
+}
+int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
+    if(geteuid()!=0||argc<2)return 2;
+    const char *op=argv[1];Charge c;Solar s;int e,l;char time[6];
+    if(!strcmp(op,"charge-read")&&argc==2){
+        if(!charge_config(&c)||charge_state()<0)return 1;
+        printf("%s %d %d\n",modes[c.mode],c.limit,c.mah);return 0;
+    }
+    if(!strcmp(op,"charge-set")&&argc==5)return parse_charge(argv[2],argv[3],argv[4],&c)&&charge_set(c)?0:1;
+    if((!strcmp(op,"charge-apply")||!strcmp(op,"charge-suspend")||!strcmp(op,"charge-reset"))&&argc==2){
+        if(!g_file_test(STATE "charge-policy",G_FILE_TEST_EXISTS))return 0;
+        if(!strcmp(op,"charge-reset"))return charge_write(false)?0:1;
+        return charge_config(&c)&&charge_apply(c,!strcmp(op,"charge-suspend"))?0:1;
+    }
+    if(!strcmp(op,"wake-read")&&argc==2){e=wake_state();if(e<0)return 1;printf("%d\n",e);return 0;}
+    if(!strcmp(op,"wake-set")&&argc==3)return integer(argv[2],0,1,&e)&&wake_set(e)?0:1;
+    if(!strcmp(op,"wake-restore")&&argc==2){
+        if(!g_file_test(STATE "usb-wake",G_FILE_TEST_EXISTS))return 0;
+        return read_int(STATE "usb-wake",0,1,&e)&&wake_write(e)?0:1;
+    }
+    if(!strcmp(op,"light-transition")&&argc==4)return integer(argv[2],0,1,&e)&&integer(argv[3],1,100,&l)&&light_transition(e,l)?0:1;
+    if(!strcmp(op,"solar-read")&&argc==2){if(!solar_config(&s))return 1;g_autofree char *v=solar_string(s);fputs(v,stdout);return 0;}
+    if(!strcmp(op,"solar-set")&&argc==6){
+        if(!solar_parse(argv[2],argv[3],argv[4],argv[5],&s))return 2;
+        g_autofree char *v=solar_string(s);return save("solar-light",v)?0:1;
+    }
+    if(!strcmp(op,"solar-phase")&&argc==2){
+        bool night;if(!solar_config(&s)||!s.enabled||!solar_now(s,&night))return 1;
+        printf("%d %d\n",night?1:0,s.level);return 0;
+    }
+    if(!strcmp(op,"schedule-read")&&argc==2){if(!schedule_config(&e,time))return 1;printf("%d %s\n",e,time);return 0;}
+    if(!strcmp(op,"schedule-set")&&argc==4)return integer(argv[2],0,1,&e)&&time_valid(argv[3])&&schedule_set(e,argv[3])?0:1;
+    if(!strcmp(op,"schedule-restore")&&argc==2){
+        if(!g_file_test(STATE "poweroff-schedule",G_FILE_TEST_EXISTS))return 0;
+        return schedule_config(&e,time)&&schedule_apply(e,time)?0:1;
+    }
+    return 2;
+}
