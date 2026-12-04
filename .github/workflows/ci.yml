@@ -113,7 +113,7 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
           git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
           git -C /tmp/pb626-kaarne-patch-check apply "$PWD/patches/kaarne-wifi-status.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --check "$PWD/patches/kaarne-rotation.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-rotation.patch"
           python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/kaarne/settings-pages.inc"
           cp display/kaarne/settings-pages.inc /tmp/pb626-kaarne-patch-check/src/settings-pages.inc
           cp display/kaarne/settings-backend.c /tmp/pb626-kaarne-patch-check/src/settings-backend.c
@@ -127,6 +127,13 @@ jobs:
             src/settings-backend.c src/settings-network.c src/settings-provider.c \
             $(pkg-config --cflags --libs gio-unix-2.0 gdk-pixbuf-2.0 fontconfig x11) -o /tmp/pb626-fixed-backend)
           /tmp/pb626-fixed-backend --pb626-self-test
+          # Compile and link the actual specialized shell, not only the patches
+          # and settings backend; catches C declaration/ABI/link failures here.
+          if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0; then
+            bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
+          fi
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne
+          test -x /tmp/pb626-kaarne-patch-check/build/kaarne
           sh -n boot/debian/pb626-usb-tether
           sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb

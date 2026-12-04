@@ -10,7 +10,15 @@ diff --git a/src/shell.c b/src/shell.c
  };
  enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
  static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
-@@ -1972,7 +1972,9 @@
+@@ -54,6 +54,7 @@
+ static bool quick_outside_pressed;
+ static void quick_close(Shell *,bool);
+ static bool light_busy(Shell *);
++static bool navigation_busy(Shell *);
+ static Window tab_press;
+ static unsigned long tab_press_time;
+ static int tab_icon_apps[ICON_CACHE],tab_icon_count;
+@@ -1972,7 +1973,9 @@
          out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
      if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@display-brightness",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
      if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_LOCK,POWER_ACTION,1,false,true};
@@ -21,7 +29,7 @@ diff --git a/src/shell.c b/src/shell.c
      out[n++]=(QuickItem){_("Power"),"@system-shutdown",KU_POWER,GO,POWER,false,true};
      if(!s->status_visible||panel_mode||fullscreen_active)out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
      if(!s->panel_visible||panel_mode||fullscreen_active){
-@@ -2727,7 +2729,13 @@
+@@ -2727,7 +2730,13 @@
          commit_slider(s,LIGHT,value);break;}
      case SYSTEM_SETTINGS:go(s,SETTINGS);break;
      case KEYBOARD:keyboard_message(s,1);break;
