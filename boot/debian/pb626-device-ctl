@@ -4,6 +4,7 @@ set -eu
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 umask 077
 state=/var/lib/pb626
+policy=/usr/libexec/pb626/power-policy
 valid_percent() {
     case "$1" in 0|[1-9]|[1-9][0-9]|100) return 0 ;; *) return 2 ;; esac
 }
@@ -20,22 +21,24 @@ read_light() {
     fi
 }
 apply_light() {
-    for light in /sys/class/backlight/*; do
-        [ -r "$light/max_brightness" ] || continue
-        max=$(cat "$light/max_brightness")
-        [ "$max" -gt 0 ] || return 1
-        if [ "$enabled" = 0 ]; then
-            # Power gate first; remember the selected brightness in sysfs too.
-            printf '4\n' >"$light/bl_power" || return 1
-        fi
-        raw=$(( (max * level + 50) / 100 ))
-        [ "$raw" -gt 0 ] || raw=1
-        printf '%s\n' "$raw" >"$light/brightness" || return 1
-        if [ "$enabled" = 1 ]; then printf '0\n' >"$light/bl_power" || return 1; fi
-        return 0
-    done
-    echo "No frontlight device" >&2
-    return 1
+    "$policy" light-transition "$enabled" "$level"
+}
+# Use the existing battery timer/uevents, not another resident process.
+solar_tick() {
+    [ -r "$state/solar-light" ] || return 0
+    [ ! -e /run/pb626-sleep-indicator ] && [ ! -e /run/pb626-light-dim ] || return 0
+    phase=$("$policy" solar-phase) || return 0
+    [ ! -r /run/pb626-solar-phase ] || [ "$(cat /run/pb626-solar-phase)" != "$phase" ] || return 0
+    read_light
+    previous_enabled=$enabled; previous_level=$level
+    enabled=${phase% *}
+    if [ "$enabled" = 1 ]; then level=${phase#* }; fi
+    if ! apply_light || ! atomic_save frontlight "$enabled $level"; then
+        enabled=$previous_enabled; level=$previous_level
+        apply_light || :
+        return 1
+    fi
+    printf '%s\n' "$phase" >/run/pb626-solar-phase
 }
 atomic_save() {
     file=$1; shift
@@ -245,6 +248,34 @@ touch_control() {
     case "$(cat "$touch_attr")" in 0|1) ;; *) return 1 ;; esac
 }
 case "${1:-}" in
+charge-policy-read|usb-wake-read|solar-light-read|poweroff-schedule-read)
+    [ "$#" -eq 1 ] || exit 2
+    case "$1" in
+        charge-policy-read) exec "$policy" charge-read;;
+        usb-wake-read) exec "$policy" wake-read;;
+        solar-light-read) exec "$policy" solar-read;;
+        poweroff-schedule-read) exec "$policy" schedule-read;;
+    esac
+    ;;
+charge-policy-set|usb-wake-set|solar-light-set|poweroff-schedule-set)
+    lock_state
+    case "$1" in
+        charge-policy-set) [ "$#" -eq 4 ] || exit 2; shift; exec "$policy" charge-set "$@";;
+        usb-wake-set) [ "$#" -eq 2 ] || exit 2; shift; exec "$policy" wake-set "$@";;
+        solar-light-set)
+            [ "$#" -eq 5 ] || exit 2; shift
+            "$policy" solar-set "$@" || exit $?
+            rm -f /run/pb626-solar-phase
+            solar_tick || exit 3
+            ;;
+        poweroff-schedule-set) [ "$#" -eq 3 ] || exit 2; shift; exec "$policy" schedule-set "$@";;
+    esac
+    ;;
+reset-charge-policy)
+    [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
+    lock_state
+    exec "$policy" charge-reset
+    ;;
 touch-toggle|touch-set)
     if [ "$1" = touch-set ]; then
         [ "$#" -eq 2 ] || exit 2
@@ -332,6 +363,10 @@ restore-board|restore-light)
     if [ "$1" = restore-board ]; then
         restore_cpu_policy
         tune_ondemand
+        "$policy" charge-apply || echo "Charge policy restore failed" >&2
+        "$policy" wake-restore || echo "USB wake restore failed" >&2
+        "$policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
+        solar_tick || echo "Solar frontlight restore failed" >&2
     fi
     if [ "$1" = restore-board ]; then
         led_mode=heartbeat
@@ -534,10 +569,15 @@ sleep-indicator)
     case "$2" in
     sleep)
         : > /run/pb626-sleep-indicator
-        for light in /sys/class/backlight/*; do
-            [ -w "$light/bl_power" ] || continue
-            printf '4\n' >"$light/bl_power"
-        done
+        read_light
+        enabled=0
+        if [ -r "$state/frontlight" ]; then apply_light || exit 1
+        else
+            for light in /sys/class/backlight/*; do
+                [ -w "$light/bl_power" ] || continue
+                printf '4\n' >"$light/bl_power"
+            done
+        fi
         if led_path >/dev/null; then apply_led off || exit 1; fi
         ;;
     awake)
@@ -556,6 +596,7 @@ sleep-indicator)
         if led_path >/dev/null; then apply_led "$led_mode" || restore_error=1; fi
         [ "$restore_error" = 0 ] || exit 1
         rm -f /run/pb626-sleep-indicator
+        solar_tick || :
         ;;
     *) exit 2 ;;
     esac
@@ -591,6 +632,7 @@ system-sleep-prepare|system-sleep-finish)
     alarm=$rtc/wakealarm
     if [ "$1" = system-sleep-finish ]; then
         rm -f /run/pb626-sleep-request /run/pb626-sleep-active
+        "$policy" charge-apply || echo "Charge policy resume failed" >&2
         if [ -r /run/pb626-sleep-alarm ]; then
             read -r target delay before < /run/pb626-sleep-alarm
             rm -f /run/pb626-sleep-alarm
@@ -618,6 +660,7 @@ system-sleep-prepare|system-sleep-finish)
     rm -f /run/pb626-idle-resume
     usb_unplugged || exit 1
     : >/run/pb626-sleep-active
+    "$policy" charge-suspend || exit 1
     printf '%s\n' "$mode" >/sys/power/mem_sleep
     if [ "$delay" -gt 0 ]; then
         mkdir -p "$state/suspend-test"
@@ -798,6 +841,10 @@ battery-settings)
 battery-check)
     [ "$#" -eq 1 ] || exit 2
     lock_state
+    if [ ! -e /run/pb626-sleep-active ]; then
+        "$policy" charge-apply || echo "Charge policy update failed" >&2
+        solar_tick || echo "Solar frontlight update failed" >&2
+    fi
     read_battery
     if ! capacity=$(battery_capacity); then
         rm -f /run/pb626-battery-warning

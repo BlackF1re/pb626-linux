@@ -1,0 +1,6 @@
+[Unit]
+Description=Scheduled reader poweroff
+ConditionPathExists=/run/pb626-normal-boot
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block --check-inhibitors=yes poweroff

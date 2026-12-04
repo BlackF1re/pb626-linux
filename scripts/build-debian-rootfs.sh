@@ -101,6 +101,10 @@ sudo install -m 644 boot/debian/pb626-wifi-profile.c "$build/tmp/pb626-wifi-prof
 in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/pb626-wifi-profile'
 in_build /tmp/pb626-wifi-profile --self-test
 sudo install -D -m 755 "$build/tmp/pb626-wifi-profile" "$pkg/usr/libexec/pb626/wifi-profile"
+sudo install -m 644 boot/debian/pb626-power-policy.c "$build/tmp/pb626-power-policy.c"
+in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy'
+in_build /tmp/pb626-power-policy --self-test
+sudo install -D -m 755 "$build/tmp/pb626-power-policy" "$pkg/usr/libexec/pb626/power-policy"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution

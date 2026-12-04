@@ -13,6 +13,7 @@ RemainAfterExit=yes
 StateDirectory=pb626
 StateDirectoryMode=0700
 ExecStart=/usr/sbin/pb626-device-ctl restore-board
+ExecStop=/usr/sbin/pb626-device-ctl reset-charge-policy
 
 [Install]
 WantedBy=multi-user.target

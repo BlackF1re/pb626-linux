@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily scheduled reader poweroff
+ConditionPathExists=/run/pb626-normal-boot
+[Timer]
+OnCalendar=*-*-* 23:00:00
+AccuracySec=1min
+Persistent=false
+Unit=pb626-scheduled-poweroff.service
