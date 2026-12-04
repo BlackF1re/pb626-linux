@@ -57,6 +57,12 @@ for dtb in "$out"/pb626-*.dtb; do
   fdtget "$dtb" /reserved-memory/default-pool reusable >/dev/null
   test "$(fdtget -t s "$dtb" /display-engine status)" = disabled
   test "$(fdtget -t s "$dtb" /soc/video-codec@1c0e000 status)" = disabled
+  gpadc=/soc/rtp@1c25000
+  test "$(fdtget -t s "$dtb" "$gpadc" compatible)" = allwinner,sun5i-a13-ts
+  test "$(fdtget -t s -d okay "$dtb" "$gpadc" status)" = okay
+  test "$(fdtget -t u "$dtb" "$gpadc" '#thermal-sensor-cells')" = 0
+  gpadc_phandle=$(fdtget -t x "$dtb" "$gpadc" phandle)
+  test "$(fdtget -t x "$dtb" /thermal-zones/cpu-thermal thermal-sensors)" = "$gpadc_phandle"
   host_status=okay
   usb_status=okay
   gpu_status=okay
