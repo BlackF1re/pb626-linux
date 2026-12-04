@@ -81,6 +81,30 @@ function Get-InstallHash([Security.SecureString]$Secret,[string]$OpenSSL) {
         if ($process) { $process.Dispose() }
     }
 }
+function Invoke-PreparedPython([string]$Executable,[string[]]$Arguments,[string]$Hash) {
+    if ($Hash -cnotmatch '^\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$') { throw 'Invalid prepared hash' }
+    $info=New-Object Diagnostics.ProcessStartInfo
+    $info.FileName=$Executable
+    # Standard Windows argument quoting, with trailing backslash escaping.
+    $quoted=@(foreach ($arg in $Arguments) {
+        '"' + (($arg -replace '(\\*)"', '$1$1\"') -replace '(\\+)$','$1$1') + '"'
+    })
+    $info.Arguments=$quoted -join ' '
+    $info.UseShellExecute=$false
+    $info.RedirectStandardInput=$true
+    $process=[Diagnostics.Process]::Start($info)
+    $bytes=[Text.Encoding]::ASCII.GetBytes($Hash+[char]10)
+    try {
+        $process.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
+        $process.StandardInput.BaseStream.Flush()
+        $process.StandardInput.BaseStream.Close()
+        $process.WaitForExit()
+        return $process.ExitCode
+    } finally {
+        [Array]::Clear($bytes,0,$bytes.Length)
+        $process.Dispose()
+    }
+}
 function Cancel-Operation { throw [OperationCanceledException]::new('Cancelled by user') }
 function Main {
 $kit=$PSScriptRoot
@@ -362,11 +386,8 @@ function Invoke-Transfer([string[]]$Arguments) {
             $ErrorActionPreference='Continue'
             if ($Action -eq 'Install') {
                 if (!$script:InstallHash) { throw 'Missing approved personalization' }
-                $priorEncoding=$OutputEncoding
-                try { $OutputEncoding=[Text.Encoding]::ASCII; $script:InstallHash | & $python @Arguments }
-                finally { $OutputEncoding=$priorEncoding }
-            } else { & $python @Arguments }
-            $code=$LASTEXITCODE
+                $code=Invoke-PreparedPython $python $Arguments $script:InstallHash
+            } else { & $python @Arguments; $code=$LASTEXITCODE }
         } finally { $ErrorActionPreference=$previous }
         if ($code -eq 0) { return }
         if ($code -eq 2) { Cancel-Operation }

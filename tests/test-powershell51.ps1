@@ -62,6 +62,9 @@ if ($KitDir) {
     $hashFunction=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-InstallHash'},$true)
     if (!$hashFunction) { throw 'Missing hash preparation function' }
     . ([scriptblock]::Create($hashFunction.Extent.Text))
+    $pipeFunction=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PreparedPython'},$true)
+    if (!$pipeFunction) { throw 'Missing byte-exact stdin transport' }
+    . ([scriptblock]::Create($pipeFunction.Extent.Text))
     $fixture='PB626-test-'+[char]0x044F
     $secure=ConvertTo-SecureString $fixture -AsPlainText -Force
     try { $hash=Get-InstallHash $secure (Join-Path $kit 'host\openssl.exe') }
@@ -74,8 +77,8 @@ if ($KitDir) {
         # native quoting for Python -c varies between host versions.
         $tmp=Join-Path ([IO.Path]::GetTempPath()) ('pb626-prepared-'+[guid]::NewGuid().ToString('N')+'.py')
         [IO.File]::WriteAllText($tmp,$code,[Text.Encoding]::ASCII)
-        $hash | & (Join-Path $kit 'host\python\python.exe') $tmp $kit
-        if ($LASTEXITCODE -ne 0) { throw 'Actual prepared-password handoff failed.' }
+        $codeResult=Invoke-PreparedPython (Join-Path $kit 'host\python\python.exe') @($tmp,$kit) $hash
+        if ($codeResult -ne 0) { throw 'Actual prepared-password handoff failed.' }
     } finally {
         $OutputEncoding=$oldEncoding
         $hash=$null
