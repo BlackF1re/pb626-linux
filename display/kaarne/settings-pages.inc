@@ -5,10 +5,10 @@
         { .id="mode", .type=KS_CHOICE, .en="Connection mode", .ru="Режим подключения",
           .option_count=5, .options=(const OptionDef[]){
             {"Charge","Charging only","Только зарядка"},
-            {"Console","Serial console (CDC ACM)","Последовательная консоль"},
-            {"MTP","File transfer (MTP)","Передача файлов (MTP)"},
+            {"Console","Console (ACM)","Консоль (ACM)"},
+            {"MTP","Files (MTP)","Файлы (MTP)"},
             {"Tethering","USB tethering","USB-модем"},
-            {"HID","Input device (HID)","Устройство ввода (HID)"},
+            {"HID","HID input","Ввод (HID)"},
           }, },
         { .id="start-keyboard", .type=KS_ACTION, .en="Keyboard", .ru="Клавиатура", .visible_source=1, .visible_value="HID" },
         { .id="start-touchpad", .type=KS_ACTION, .en="Touchpad", .ru="Тачпад", .visible_source=1, .visible_value="HID" },

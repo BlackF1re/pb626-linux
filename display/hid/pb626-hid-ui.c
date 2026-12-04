@@ -35,7 +35,8 @@ typedef struct {
     KuRect exit,pad,left,right,dpad,game[8]; Contact t[2];
     int sensitivity,acceleration,scroll,pinch,pages,map[10];
     unsigned phys,mouse_buttons,game_buttons; int gx,gy,gesture;
-    double dx,dy,wheel;
+    double dx,dy,wheel,pair_y,pair_dist;
+    uint64_t pair_at;
 } Hid;
 static volatile sig_atomic_t stopped;
 static bool write_failed;
@@ -187,8 +188,13 @@ static void pad_motion(Hid *h,int n,double x,double y,double dist,double nx,doub
         h->dx+=dx*scale;h->dy+=dy*scale;
         int a=take_delta(&h->dx),b=take_delta(&h->dy);if(a||b)mouse(h,h->mouse_buttons,a,b,0);
     }else if(n==2){
-        if(!h->gesture&&fabs(dd)+fabs(dy)>2.0)h->gesture=h->pinch&&fabs(dd)>fabs(dy)*1.3?2:1;
-        if(!h->gesture)return;
+        if(!h->gesture){
+            /* Let both contacts update before deciding; sequential XI events
+               from a single frame otherwise look like a false pinch. */
+            dy=ny-h->pair_y;dd=nd-h->pair_dist;
+            if(now()-h->pair_at<40||fabs(dd)+fabs(dy)<6.0)return;
+            h->gesture=h->pinch&&fabs(dd)>fabs(dy)*1.6?2:1;
+        }
         h->wheel+=(h->gesture==2?dd:-dy)*h->scroll/80.0;
         int w=take_delta(&h->wheel);if(!w)return;
         if(h->gesture==2){
@@ -219,7 +225,9 @@ static void touch(Hid *h,unsigned id,int kind,double x,double y){
         if(!h->configured&&region(h,x,y)!=AREA_EXIT)return;
         h->t[j]=(Contact){.active=true,.id=id,.area=region(h,x,y),.x=x,.y=y,.sx=x,.sy=y,.at=now(),.tap=true};
         if(h->t[1-j].active){h->t[j].tap=h->t[1-j].tap=false;}
-        h->dx=h->dy=h->wheel=0;h->gesture=0;sync_buttons(h);return;
+        h->dx=h->dy=h->wheel=0;h->gesture=0;
+        double cx;if(pad_points(h,&cx,&h->pair_y,&h->pair_dist)==2)h->pair_at=now();
+        sync_buttons(h);return;
     }
     if(j<0)return;
     Contact *t=&h->t[j];double ox,oy,od,nx,ny,nd;
@@ -356,7 +364,7 @@ static void events(Hid *h){
                 XMoveResizeWindow(h->d,h->win,0,0,(unsigned)h->w,(unsigned)h->h);layout(h);render(h);
             }
         }else if(e.type==ClientMessage&&e.xclient.message_type==h->physical&&e.xclient.format==32)physical(h,e.xclient.data.l[0],e.xclient.data.l[1]);
-        else if(e.type==FocusOut&&e.xfocus.window==h->win&&e.xfocus.mode==NotifyNormal)h->quit=true;
+        else if(e.type==FocusOut&&e.xfocus.window==h->win)h->quit=true;
         else if(e.type==UnmapNotify&&e.xunmap.window==h->win)h->quit=true;
         else if(e.type==KeyPress){KeySym sym=XLookupKeysym(&e.xkey,0);
             if(sym==XK_Escape||sym==XK_Home||sym==XK_Menu)h->quit=true;
@@ -406,7 +414,20 @@ static int selftest(void){
     h.mode=MODE_PAD;layout(&h);
     if(region(&h,h.left.x+1,h.left.y+1)!=AREA_LEFT||region(&h,h.right.x+1,h.right.y+1)!=AREA_RIGHT)return 1;
     double a=200.5;if(take_delta(&a)!=127||take_delta(&a)!=73)return 1;
-    return 0;
+    /* Test actual report encoding via a local pipe, never a real USB host. */
+    int f[2];if(pipe(f))return 1;
+    unsigned char buf[32];h.fd=f[1];h.configured=true;
+    h.sensitivity=100;h.acceleration=0;h.scroll=4;h.pinch=1;
+    pad_motion(&h,1,0,0,0,20,-10,0);
+    if(read(f[0],buf,5)!=5||buf[0]!=1||buf[2]!=20||buf[3]!=(unsigned char)-10)return 1;
+    h.gesture=0;h.pair_at=now()-50;h.pair_y=100;h.pair_dist=50;
+    pad_motion(&h,2,0,100,50,0,140,50);
+    if(read(f[0],buf,5)!=5||h.gesture!=1||buf[4]!=(unsigned char)-2)return 1;
+    h.gesture=0;h.wheel=0;h.pair_at=now()-50;h.pair_y=100;h.pair_dist=50;
+    pad_motion(&h,2,0,100,50,0,100,90);
+    if(read(f[0],buf,23)!=23||h.gesture!=2||buf[0]!=2||buf[1]!=1||buf[9]!=1||buf[13]!=2||buf[14]!=2||buf[15]!=0)return 1;
+    if(!key_tap(f[1],4,2)||read(f[0],buf,16)!=16||buf[0]!=2||buf[2]!=4||buf[8]!=0)return 1;
+    close(f[0]);close(f[1]);return 0;
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return selftest();

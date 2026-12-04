@@ -43,3 +43,5 @@ widget placement, status-bar behavior, icon policy and the exact upstream pin.
 The ARM package build audits the actual compiled settings catalog in both
 orientations, at normal and reduced work area and 120% text scale. This is a
 geometry/interaction qualification, not a physical E Ink visual test.
+
+USB now includes an opt-in HID input mode with conditional device actions and a separate device settings section. See [USB HID](USB-HID.md).

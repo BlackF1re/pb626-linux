@@ -1,7 +1,14 @@
 diff --git a/src/shell.c b/src/shell.c
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -2570,7 +2570,18 @@
+@@ -2356,5 +2356,6 @@
+         if(parent>=0){
+             if((s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_FILE_JOB))settings_job_cancel(s);
+             ks_unload(p);s->extensions->read_value[0]=0;s->extensions->current=parent;s->extensions->edit_field=s->extensions->choice=s->extensions->gesture_key=-1;
++            s->extensions->pages[parent]->refresh=!s->extensions->pages[parent]->section;
+             s->app_page=s->extensions->parent_pages[parent];s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;
+         }
+@@ -2570,7 +2571,18 @@
          }
          p->fields[i].draft=arg;ks_apply_conditions(p);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};extension_save(s);}break;}
      case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v)){f->draft=v;ks_apply_conditions(p);extension_save(s);}}break;}
@@ -21,18 +28,18 @@ diff --git a/src/shell.c b/src/shell.c
      case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
      case BACK:if(dropdown)close_dropdown(s);else back_to(s,HOME);break;
      case PREV:case NEXT:{int delta=a==NEXT?1:-1;if(s->quick){quick_page=clamp(quick_page+delta,0,quick_page_max);s->input.focus=0;quick_draw(s);return;}if(s->view==HOME||s->view==EDIT){s->page=clamp(s->page+delta,0,page_count(s)-1);if(!editing)config_save(s);}else s->app_page=clamp(s->app_page+delta,0,body_page_max);break;}
-@@ -3123,4 +3134,15 @@
+@@ -3123,4 +3135,15 @@
  static void physical_edge(Shell *s,const XClientMessageEvent *e){
      if(!physical_enabled)return;
 +    /* The foreground native HID window owns previous/next and Home/Menu.
 +       Power remains a system action. No background input forwarding. */
-+    if(e->data.l[0]>=-1&&e->data.l[0]<4){
++    if(!session_suspending&&!s->blank.window&&e->data.l[0]>=-1&&e->data.l[0]<4){
 +        Window focus;int revert;XGetInputFocus(s->d,&focus,&revert);
 +        if(focus>PointerRoot){
 +            unsigned long n=0;unsigned long *tag=(unsigned long *)property(s,focus,atom(s,"_PB626_HID_ACTIVE"),XA_CARDINAL,1,&n);
 +            bool hid=tag&&n==1&&tag[0]==1;if(tag)XFree(tag);
 +            if(hid){XEvent forward={0};forward.xclient=*e;forward.xclient.window=focus;
-+                ka_buttons_cancel(&physical_keys);XSendEvent(s->d,focus,False,NoEventMask,&forward);XFlush(s->d);return;}
++                XResetScreenSaver(s->d);ka_buttons_cancel(&physical_keys);XSendEvent(s->d,focus,False,NoEventMask,&forward);XFlush(s->d);return;}
 +        }
 +    }
      long k=e->data.l[0],v=e->data.l[1];

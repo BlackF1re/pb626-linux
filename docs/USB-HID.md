@@ -36,3 +36,5 @@ The build checks the actual pinned keyboard adapter, descriptor generator,
 compiled settings schema and UI self-test. Physical MUSB enumeration,
 two-touch gestures, button routing, hot-unplug, sleep/lock and host
 compatibility still require on-device qualification.
+
+The full-screen surface intentionally hides the regular desktop panels, avoiding accidental navigation and making room for the controller and keyboard. A muted back control and physical Home/Menu provide exit. The gesture classifier waits for both sequential contact updates before choosing scroll versus pinch.

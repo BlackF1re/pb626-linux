@@ -54,3 +54,5 @@ Matchbox dock/keyboard tests in an isolated Xvfb environment.
 Hardware-specific action safety is independently tested by the board
 controller. These checks do not certify visual quality, touch behavior,
 or power behavior on the physical e-paper panel.
+
+The [USB HID peripherals](USB-HID.md) mode uses the same UI controls and keyboard layout, with individual reader-specific settings.

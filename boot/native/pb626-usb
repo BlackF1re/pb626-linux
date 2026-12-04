@@ -73,7 +73,7 @@ hid-session)
     # The device exists only while this process owns the session pipe.
     # EOF, a signal or failed setup rolls back to the selected idle HID mode.
     trap 'hid_idle || : ' EXIT
-    trap 'exit 1' HUP INT TERM
+    trap 'exit 1' HUP INT TERM PIPE
     unbind
     rm -f "$cfg/acm.usb0"
     mkdir "$hid"
@@ -173,6 +173,7 @@ tether-on)
     bind
     ;;
 tether-off)
+    [ ! -f "$hid_selected" ] || exit 0
     [ -d "$g/functions/acm.usb0" ] || exit 0
     [ ! -d "$mtp" ] || exit 0
     unbind

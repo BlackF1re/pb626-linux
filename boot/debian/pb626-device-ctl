@@ -756,6 +756,7 @@ wifi-on)
 usb-tether-on|usb-tether-off)
     [ "$#" -eq 1 ] || exit 2
     if [ "$1" = usb-tether-on ]; then
+        [ ! -e /run/pb626-hid-mode ] || exit 1
         # Enforce the mutual exclusion at the privileged boundary too.
         mode=$(systemctl show -p ActiveState --value pb626-usb-mtp.service) || exit 1
         [ "$mode" = inactive ] || { echo "Disable USB file transfer before enabling tethering." >&2; exit 1; }
@@ -767,6 +768,7 @@ usb-tether-on|usb-tether-off)
 usb-mtp-on|usb-mtp-off)
     [ "$#" -eq 1 ] || exit 2
     if [ "$1" = usb-mtp-on ]; then
+        [ ! -e /run/pb626-hid-mode ] || exit 1
         mode=$(systemctl show -p ActiveState --value pb626-usb-tether.service) || exit 1
         [ "$mode" = inactive ] || { echo "Disable USB tethering before enabling file transfer." >&2; exit 1; }
         exec systemctl --no-block start pb626-usb-mtp.service
