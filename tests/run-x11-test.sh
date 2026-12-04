@@ -8,7 +8,8 @@ set -eu
 [ "$#" -gt 0 ] || exit 2
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-if xvfb-run -a -e "$log" -s '-screen 0 760x1024x16 -nolisten tcp -noreset' \
+case ${PB626_TEST_SCREEN:-760x1024} in 760x1024|1024x760) screen=${PB626_TEST_SCREEN:-760x1024};; *) exit 2;; esac
+if xvfb-run -a -e "$log" -s "-screen 0 ${screen}x16 -nolisten tcp -noreset" \
     /bin/sh -ec '
         n=0
         until timeout 3 xset q >/dev/null 2>&1; do

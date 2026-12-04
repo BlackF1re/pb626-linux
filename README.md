@@ -39,3 +39,5 @@ GPL-2.0-or-later unless marked otherwise; Linux changes follow Linux
 GPL-2.0-only terms and bundled upstream components retain their licenses.
 Thanks to [Ondřej Jirman (megi)](https://xnux.eu/), linux-sunxi, PocketBook
 A13 sources, Debian and Matchbox. See [LICENSE](LICENSE).
+
+The reader-specific desktop implementation and UX are described in [Kaarne on PocketBook](docs/kaarne.md).

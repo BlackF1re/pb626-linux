@@ -35,3 +35,11 @@ The density changes preserve 64px touch targets and avoid unnecessary
 navigation/refreshes. Device-specific pages and capabilities remain
 distribution source, not generic Kaarne plugins. Full physical E Ink,
 touch calibration and readability testing are still required.
+
+## Specialized desktop layout and assets
+
+See [the firmware Kaarne guide](kaarne.md) for the installed build, fixed grid,
+widget placement, status-bar behavior, icon policy and the exact upstream pin.
+The ARM package build audits the actual compiled settings catalog in both
+orientations, at normal and reduced work area and 120% text scale. This is a
+geometry/interaction qualification, not a physical E Ink visual test.

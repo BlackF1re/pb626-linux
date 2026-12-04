@@ -57,3 +57,5 @@ hardware qualification. No additional resident service or GUI is installed.
 The standard hardware interfaces do not imply unrestricted root access.
 Keep the validated controller for writes that require privilege, persistence,
 rollback, service coordination or board-specific safety checks.
+
+For the user-facing behavior of this specialized build see [Kaarne on PocketBook](kaarne.md).

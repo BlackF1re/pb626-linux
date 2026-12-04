@@ -48,7 +48,7 @@
       .count=1, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="Wake from sleep on USB", .ru="Пробуждать при подключении USB" },
       } },
-    { .id="pb626.solar-light", .group=0, .slot="-", .parent="display", .icon="display-brightness",
+    { .id="pb626.solar-light", .group=0, .slot="-", .parent="display", .icon="kaarne-frontlight-on",
       .en="Automatic frontlight", .ru="Автоматическая подсветка", .confirm_en="", .confirm_ru="",
       .count=4, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="Sunset to sunrise", .ru="От заката до восхода" },
@@ -119,7 +119,7 @@
         { .id="restart", .type=KS_ACTION, .en="Restart desktop", .ru="Перезапустить рабочий стол", },
       } },
 
-    { .id="pb626.led", .group=0, .slot="-", .parent="power", .icon="display-brightness",
+    { .id="pb626.led", .group=0, .slot="-", .parent="power", .icon="system-shutdown",
       .en="Power indicator", .ru="Индикатор питания", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=1, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="LED mode", .ru="Режим светодиода",

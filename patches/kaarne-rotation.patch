@@ -19,8 +19,8 @@ diff --git a/src/shell.c b/src/shell.c
  static unsigned long tab_press_time;
  static int tab_icon_apps[ICON_CACHE],tab_icon_count;
 @@ -1972,7 +1973,9 @@
-         out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
-     if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@display-brightness",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
+         out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@kaarne-frontlight-on":"@kaarne-frontlight-off",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
+     if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@kaarne-frontlight-on",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
      if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_LOCK,POWER_ACTION,1,false,true};
 -    if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
 +    if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
@@ -37,7 +37,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    case ROTATE_SCREEN:
 +        if(s->quick)quick_close(s,true);
 +        if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
-+        else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
++        else if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
 +        if(!run_command(s,"/usr/libexec/pb626/rotate-screen","next",NULL))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 +        break;
 +    case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;

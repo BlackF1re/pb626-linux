@@ -253,6 +253,20 @@ test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
 sudo install -m 755 tests/run-x11-test.sh "$build/tmp/pb626-run-x11-test"
 in_x11_test /tmp/kaarne/build/test-render
+# Audit all real compiled PB626 settings forms using the same source-level
+# X11 fixture as Kaarne, including both display orientations. No test binaries
+# or build dependencies are installed into the reader rootfs.
+in_build /bin/bash -euc 'cd /tmp/kaarne
+  cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 -DKAARNE_HELPER=\"/usr/libexec/kaarne/desktop\" -DKAARNE_WIFI_HELPER=\"/usr/libexec/kaarne/wifi\" -DLOCALEDIR=\"/usr/share/locale\" \
+    $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0) \
+    tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c \
+    src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c \
+    $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0) -o build/audit-compiled
+  /usr/libexec/kaarne/desktop banner-gray /usr/share/kaarne/banner.svg > build/banner-test
+  test "$(wc -c < build/banner-test)" -eq 46080'
+in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled
+# Xvfb uses the same authenticated runner for the rotated work area.
+sudo unshare --net -- chroot "$build" env PB626_TEST_SCREEN=1024x760 /tmp/pb626-run-x11-test /tmp/kaarne/build/audit-compiled --audit-compiled
 in_x11_test python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 in_x11_test dbus-run-session -- \
     python3 /tmp/kaarne/tests/keyboard.py /usr/bin/kaarne-keyboard /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
