@@ -19,7 +19,7 @@ source board/megi/mmc0.sh
 
 # Fail before the expensive foreign-architecture bootstrap if a host
 # tool needed to package the final boot image is missing.
-for tool in mmdebstrap clang ld.lld fdtget depmod tic git curl patch python3; do
+for tool in mmdebstrap clang ld.lld fdtget depmod tic git curl patch python3 unshare; do
     command -v "$tool" >/dev/null || { echo "Missing host tool: $tool" >&2; exit 1; }
 done
 
@@ -45,6 +45,9 @@ for d in "$root" "$build"; do
 done
 in_root() { sudo chroot "$root" "$@"; }
 in_build() { sudo chroot "$build" "$@"; }
+# X11 abstract sockets are network-namespace scoped, not chroot scoped.
+# Keep each test's display separate from the host and preceding tests.
+in_x11_test() { sudo unshare --net -- chroot "$build" /tmp/pb626-run-x11-test "$@"; }
 test "$(in_root dpkg --print-architecture)" = armhf
 in_root grep -qx 'VERSION_CODENAME=trixie' /etc/os-release
 
@@ -164,7 +167,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, x11-apps, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
+Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.
@@ -248,9 +251,10 @@ test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 # a mocked settings provider or an Openbox-only geometry model. The build chroot
 # is disposable; these test dependencies never enter the device image.
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
-in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" /tmp/kaarne/build/test-render
-in_build xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
-in_build dbus-run-session -- xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" \
+sudo install -m 755 tests/run-x11-test.sh "$build/tmp/pb626-run-x11-test"
+in_x11_test /tmp/kaarne/build/test-render
+in_x11_test python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
+in_x11_test dbus-run-session -- \
     python3 /tmp/kaarne/tests/keyboard.py /usr/bin/kaarne-keyboard /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
@@ -441,7 +445,7 @@ in_root /bin/bash -euo pipefail -c '
   fi
   sh -n /usr/sbin/pb626-diagnostics
   /usr/sbin/pb626-diag-clock resolution
-  for exe in /usr/bin/pb626-epd /usr/libexec/pb626-epd-packed /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
+  for exe in /usr/bin/pb626-epd /usr/libexec/pb626-epd-packed /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/power-policy /usr/libexec/pb626/rotate-screen /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
     ldd "$exe" > /tmp/pb626-ldd
     cat /tmp/pb626-ldd
     if grep -q "not found" /tmp/pb626-ldd; then
@@ -468,12 +472,15 @@ in_root /bin/bash -euo pipefail -c '
   done
   test -x /usr/bin/dbus-run-session
   /usr/libexec/pb626-charge --self-test
+  /usr/libexec/pb626/power-policy --self-test
+  /usr/libexec/pb626/rotate-screen --self-test
   # Validate the installed target units/drop-ins with the target Debian
   # systemd version instead of the host version. No services are started.
   systemd-analyze --man=no --generators=no --recursive-errors=one verify \
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
     pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-usb-mtp.service pb626-sd@mmcblk0p1.service \
     pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
+    pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
     serial-getty@ttyGS0.service ssh.service ssh.socket

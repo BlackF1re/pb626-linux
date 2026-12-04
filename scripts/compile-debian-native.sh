@@ -85,5 +85,7 @@ in_build /bin/bash -euc '
   dpkg-deb -x matchbox-window-manager_1.2.2+git20200512-2_armhf.deb wm-install
   test -x wm-install/usr/bin/matchbox-window-manager
   native_cc -O2 test-matchbox-wm.c -o test-matchbox-wm -lX11
-  xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" ./test-matchbox-wm "$PWD/wm-install/usr/bin/matchbox-window-manager"
 '
+sudo install -m 755 tests/run-x11-test.sh "$build/tmp/pb626-run-x11-test"
+sudo unshare --net -- chroot "$build" /tmp/pb626-run-x11-test \
+    /tmp/pb626-build/test-matchbox-wm /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager

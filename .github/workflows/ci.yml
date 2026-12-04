@@ -134,6 +134,13 @@ jobs:
           fi
           make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
+          # Check the same authenticated, isolated X11 runner used by the ARM
+          # package integration tests. Keep a failed command's exit status.
+          sh -n tests/run-x11-test.sh
+          bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils
+          sudo unshare --net -- sh tests/run-x11-test.sh xset q
+          rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
+          test "$rc" = 7
           sh -n boot/debian/pb626-usb-tether
           sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb
