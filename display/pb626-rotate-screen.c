@@ -11,7 +11,6 @@
 #include <string.h>
 #include <math.h>
 #define MAX_TOUCH 32
-static const Rotation rotations[]={RR_Rotate_0,RR_Rotate_90,RR_Rotate_180,RR_Rotate_270};
 static const float matrix[4][9]={
     {1,0,0,0,1,0,0,0,1},
     {0,1,0,-1,0,1,0,0,1},
@@ -25,10 +24,6 @@ static void multiply(float out[9],const float a[9],const float b[9]){
 }
 static void touch_matrix(float out[9],int old,int next,const float original[9]){
     float delta[9];multiply(delta,matrix[next],matrix[(4-old)%4]);multiply(out,delta,original);
-}
-static int rotation_index(Rotation r){
-    for(int i=0;i<4;i++)if(r==rotations[i])return i;
-    return -1;
 }
 static int xerror;
 static int on_error(Display *d,XErrorEvent *e){(void)d;xerror=e->error_code;return 0;}
@@ -74,36 +69,32 @@ static bool set_touch(Display *d,const Touch *t,int count,Atom prop,Atom floatin
     }
     XSync(d,False);return !xerror;
 }
-typedef struct {RRCrtc crtc;RROutput output;RRMode mode;int w,h,mmw,mmh,old;Rotation supported;} ScreenState;
+typedef struct {RRCrtc crtc;RROutput output;RRMode modes[2];int old;} ScreenState;
 static bool get_screen(Display *d,Window root,ScreenState *s){
     XRRScreenResources *res=XRRGetScreenResourcesCurrent(d,root);
     if(!res)return false;
-    int count=0;bool ok=false;*s=(ScreenState){0};
+    int count=0;*s=(ScreenState){.old=-1};
     for(int i=0;i<res->ncrtc;i++){
         XRRCrtcInfo *ci=XRRGetCrtcInfo(d,res,res->crtcs[i]);if(!ci)continue;
         if(ci->mode!=None&&ci->noutput){
             count++;
-            if(ci->noutput==1&&ci->x==0&&ci->y==0){
-                s->crtc=res->crtcs[i];s->output=ci->outputs[0];s->mode=ci->mode;
-                s->old=rotation_index(ci->rotation);s->supported=ci->rotations;
-                for(int m=0;m<res->nmode;m++)if(res->modes[m].id==ci->mode){
-                    s->w=(int)res->modes[m].width;s->h=(int)res->modes[m].height;
+            if(ci->noutput==1&&ci->x==0&&ci->y==0&&ci->rotation==RR_Rotate_0){
+                s->crtc=res->crtcs[i];s->output=ci->outputs[0];
+                XRROutputInfo *o=XRRGetOutputInfo(d,res,s->output);
+                if(o){
+                    for(int k=0;k<o->nmode;k++)for(int m=0;m<res->nmode;m++)if(o->modes[k]==res->modes[m].id){
+                        XRRModeInfo *mode=&res->modes[m];
+                        int n=mode->width==760&&mode->height==1024?0:mode->width==1024&&mode->height==760?1:-1;
+                        if(n>=0){s->modes[n]=mode->id;if(ci->mode==mode->id)s->old=n;}
+                    }
+                    XRRFreeOutputInfo(o);
                 }
             }
         }
         XRRFreeCrtcInfo(ci);
     }
     XRRFreeScreenResources(res);
-    int screen=DefaultScreen(d);XWindowAttributes wa;
-    if(count==1&&s->crtc&&s->old>=0&&s->w==760&&s->h==1024&&XGetWindowAttributes(d,root,&wa)){
-        int expected_w=s->old%2?s->h:s->w,expected_h=s->old%2?s->w:s->h;
-        if(wa.width==expected_w&&wa.height==expected_h){
-            s->mmw=DisplayWidthMM(d,screen);s->mmh=DisplayHeightMM(d,screen);
-            if(s->mmw<=0||s->mmh<=0){s->mmw=s->old%2?122:90;s->mmh=s->old%2?90:122;}
-            ok=true;
-        }
-    }
-    return ok;
+    return count==1&&s->crtc&&s->old>=0&&s->modes[0]&&s->modes[1];
 }
 static bool configure(Display *d,Window root,const ScreenState *s,int rotation){
     XRRScreenResources *r=XRRGetScreenResourcesCurrent(d,root);if(!r)return false;
@@ -111,17 +102,16 @@ static bool configure(Display *d,Window root,const ScreenState *s,int rotation){
     Status status=XRRSetCrtcConfig(d,r,s->crtc,CurrentTime,0,0,None,RR_Rotate_0,NULL,0);
     XRRFreeScreenResources(r);XSync(d,False);
     if(status!=RRSetConfigSuccess||xerror)return false;
-    int w=rotation%2?s->h:s->w,h=rotation%2?s->w:s->h;
-    bool swap=(rotation%2)!=(s->old%2);
-    XRRSetScreenSize(d,root,w,h,swap?s->mmh:s->mmw,swap?s->mmw:s->mmh);
+    int w=rotation?1024:760,h=rotation?760:1024;
+    XRRSetScreenSize(d,root,w,h,rotation?122:90,rotation?90:122);
     XSync(d,False);if(xerror)return false;
     r=XRRGetScreenResourcesCurrent(d,root);if(!r)return false;
     RROutput out=s->output;
-    status=XRRSetCrtcConfig(d,r,s->crtc,CurrentTime,0,0,s->mode,rotations[rotation],&out,1);
+    status=XRRSetCrtcConfig(d,r,s->crtc,CurrentTime,0,0,s->modes[rotation],RR_Rotate_0,&out,1);
     XRRFreeScreenResources(r);XSync(d,False);
     if(status!=RRSetConfigSuccess||xerror)return false;
-    ScreenState after;
-    return get_screen(d,root,&after)&&after.old==rotation;
+    ScreenState after;XWindowAttributes wa;
+    return get_screen(d,root,&after)&&after.old==rotation&&XGetWindowAttributes(d,root,&wa)&&wa.width==w&&wa.height==h;
 }
 static int self_test(void){
     for(int a=0;a<4;a++)for(int b=0;b<4;b++){
@@ -137,15 +127,16 @@ static int self_test(void){
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
-    if(argc!=2||strcmp(argv[1],"next"))return 2;
+    if(argc!=2||(strcmp(argv[1],"next")&&strcmp(argv[1],"portrait")&&strcmp(argv[1],"landscape")))return 2;
     Display *d=XOpenDisplay(NULL);if(!d)return 1;
     Window root=DefaultRootWindow(d);ScreenState state;
     int event,error,major=1,minor=3,rc=1;
     if(!XRRQueryExtension(d,&event,&error)||!XRRQueryVersion(d,&major,&minor)||major<1||(major==1&&minor<2)){XCloseDisplay(d);return 1;}
     XSetErrorHandler(on_error);XGrabServer(d);
     if(!get_screen(d,root,&state))goto done;
-    int next=(state.old+1)%4;
-    if(!(state.supported&rotations[next]))goto done;
+    int next=!strcmp(argv[1],"next")?1-state.old:!strcmp(argv[1],"landscape");
+    XWindowAttributes wa;
+    if(next==state.old&&XGetWindowAttributes(d,root,&wa)&&wa.width==(next?1024:760)&&wa.height==(next?760:1024)){rc=0;goto done;}
     Touch touches[MAX_TOUCH];int count=0;Atom prop,floating;
     if(!collect_touch(d,state.old,next,touches,&count,&prop,&floating))goto done;
     if(!configure(d,root,&state,next)||!set_touch(d,touches,count,prop,floating,false)){

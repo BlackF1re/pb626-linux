@@ -55,7 +55,7 @@ static int screen_geometry(Display *display, Window root, int *offset)
 	if (!XGetWindowAttributes(display, root, &a))
 		return -1;
 	Rotation rr = RR_Rotate_0;
-	int have_rotation = 0, major = 1, minor = 3;
+	int major = 1, minor = 3;
 	if (XRRQueryVersion(display, &major, &minor) && (major > 1 || minor >= 3)) {
 		XRRScreenResources *res = XRRGetScreenResourcesCurrent(display, root);
 		if (res) {
@@ -64,7 +64,6 @@ static int screen_geometry(Display *display, Window root, int *offset)
 				if (!ci) continue;
 				if (ci->mode != None && ci->noutput) {
 					rr = ci->rotation;
-					have_rotation = 1;
 					XRRFreeCrtcInfo(ci);
 					break;
 				}
@@ -79,7 +78,7 @@ static int screen_geometry(Display *display, Window root, int *offset)
 	if (rr & RR_Rotate_90) r = PB_ROT_90;
 	else if (rr & RR_Rotate_180) r = PB_ROT_180;
 	else if (rr & RR_Rotate_270) r = PB_ROT_270;
-	else if (!have_rotation && a.width > a.height) r = PB_ROT_90;
+	else if (a.width > a.height) r = PB_ROT_90;
 	int w = logical_width(r), h = logical_height(r);
 	if (a.width < w || a.width > w + 2 || a.height < h || a.height > h + 2)
 		return -1;
