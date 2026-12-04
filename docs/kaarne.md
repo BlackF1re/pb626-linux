@@ -1,7 +1,7 @@
 # Kaarne on PocketBook 626 Plus
 
 This repository is authoritative for the reader's specialized desktop.
-It is built from [Kaarne bbdda2a5006d](https://github.com/BlackF1re/kaarne/commit/bbdda2a5006d8ad3082a5c5d1356854f98dd86f7),
+It is built from [Kaarne 9fc9b8c207d4](https://github.com/BlackF1re/kaarne/commit/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb),
 the revision stored in [scripts/kaarne-revision](../scripts/kaarne-revision).
 The reader-specific fixed pages and worker are maintained under
 [display/kaarne](../display/kaarne), with [Wi-Fi](../patches/kaarne-wifi-status.patch)
@@ -13,8 +13,8 @@ or resident customization service.
 
 The reader's canonical menu and all hardware settings are documented in
 [interface review](interface-review.md) and [settings ownership](settings-ownership.md).
-The generic [design system](https://github.com/BlackF1re/kaarne/blob/bbdda2a5006d8ad3082a5c5d1356854f98dd86f7/docs/design-system.md)
-remains upstream. Its [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/bbdda2a5006d8ad3082a5c5d1356854f98dd86f7/docs/kaarne.penpot)
+The generic [design system](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/design-system.md)
+remains upstream. Its [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/kaarne.penpot)
 is an earlier editable design, not a synchronized drawing of all PB626
 settings. The reader's compiled source and real layout checks take
 precedence. Do not duplicate the 48 MB baseline as if it were an updated
