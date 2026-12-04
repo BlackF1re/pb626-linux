@@ -112,7 +112,8 @@ jobs:
           git init -q /tmp/pb626-kaarne-patch-check
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
           git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
-          git -C /tmp/pb626-kaarne-patch-check apply --check "$PWD/patches/kaarne-wifi-status.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply "$PWD/patches/kaarne-wifi-status.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --check "$PWD/patches/kaarne-rotation.patch"
           python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/kaarne/settings-pages.inc"
           cp display/kaarne/settings-pages.inc /tmp/pb626-kaarne-patch-check/src/settings-pages.inc
           cp display/kaarne/settings-backend.c /tmp/pb626-kaarne-patch-check/src/settings-backend.c
@@ -301,6 +302,10 @@ jobs:
           test "$(git -C /tmp/pb626-ddx rev-parse HEAD)" = 68e02860d9ee6d65733457e689d180653fc9829f
           cp display/pb626-ddx-fb.h /tmp/pb626-ddx/src/
           patch --fuzz=0 -d /tmp/pb626-ddx -p1 < display/xorg-dummy-pb626-shared.patch
+          patch --fuzz=0 -d /tmp/pb626-ddx -p1 < display/xorg-dummy-pb626-rotation.patch
+          bash scripts/install-ubuntu-build-tools.sh libxi-dev libxrandr-dev libx11-dev
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rotate-screen.c -lX11 -lXrandr -lXi -o /tmp/pb626-rotate-screen
+          /tmp/pb626-rotate-screen --self-test
           cd /tmp/pb626-ddx
           autoreconf -fi
           ./configure --prefix=/usr

@@ -10,7 +10,7 @@ sudo install -d "$build/tmp/pb626-build"
 sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-rotation.h,pb626-ddx-fb.h,pb626-x11-epd.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
 sudo cp -a "$kernel/uapi" "$build/tmp/pb626-build/uapi"
 sudo install -m 644 boot/debian/pb626-charge.c "$build/tmp/pb626-build/"
-sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,xorg-dummy-pb626-shared.patch} "$build/tmp/pb626-build/"
+sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,xorg-dummy-pb626-shared.patch,xorg-dummy-pb626-rotation.patch} "$build/tmp/pb626-build/"
 
 in_build /bin/bash -euc '
   cd /tmp/pb626-build
@@ -69,6 +69,7 @@ in_build /bin/bash -euc '
   cd xserver-xorg-video-dummy-0.4.0
   cp ../pb626-ddx-fb.h src/
   patch --fuzz=0 -p1 < ../xorg-dummy-pb626-shared.patch
+  patch --fuzz=0 -p1 < ../xorg-dummy-pb626-rotation.patch
   autoreconf -fi
   ./configure --prefix=/usr
   make -j2

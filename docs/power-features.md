@@ -36,3 +36,10 @@ Daily shutdown uses a systemd OnCalendar timer (local time, not persistent
 catch-up), respecting logind inhibitors. RTC alarm from a fully powered-off
 board is not qualified; the UI does not pretend that WakeSystem or resume
 can power on a switched-off PMIC. No power-on alarm is armed.
+
+Screen rotation uses RandR on the dummy output; the existing E Ink bridge
+performs physical scanout rotation without a second shadow framebuffer.
+The unprivileged action changes the root dimensions and absolute input CTMs
+under one X server grab and rolls both back on failure. The shade button
+cycles normal, left, inverted, right; rotation is session-local. Actual
+panel and touch alignment require device testing.

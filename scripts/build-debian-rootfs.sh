@@ -105,6 +105,10 @@ sudo install -m 644 boot/debian/pb626-power-policy.c "$build/tmp/pb626-power-pol
 in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy'
 in_build /tmp/pb626-power-policy --self-test
 sudo install -D -m 755 "$build/tmp/pb626-power-policy" "$pkg/usr/libexec/pb626/power-policy"
+sudo install -m 644 display/pb626-rotate-screen.c "$build/tmp/pb626-rotate-screen.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rotate-screen.c -lX11 -lXrandr -lXi -o /tmp/pb626-rotate-screen
+in_build /tmp/pb626-rotate-screen --self-test
+sudo install -D -m 755 "$build/tmp/pb626-rotate-screen" "$pkg/usr/libexec/pb626/rotate-screen"
 sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.c"
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution
@@ -229,6 +233,9 @@ test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-rotation.patch"
+sudo install -m 644 "$repo/display/native/icons/object-rotate-right-symbolic.svg" "$build/tmp/kaarne/data/icons/KaarneUI/scalable/actions/object-rotate-right-symbolic.svg"
+printf '\nmsgid "Rotate screen"\nmsgstr "Поворот экрана"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 sudo install -m 644 "$repo/display/kaarne/settings-pages.inc" "$build/tmp/kaarne/src/settings-pages.inc"
 sudo install -m 644 "$repo/display/kaarne/settings-backend.c" "$build/tmp/kaarne/src/settings-backend.c"
 in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'

@@ -1,0 +1,50 @@
+diff --git a/src/dummy_driver.c b/src/dummy_driver.c
+--- a/src/dummy_driver.c
++++ b/src/dummy_driver.c
+@@ -29,7 +29,8 @@
+ 
+ #include "picturestr.h"
+ 
+-#include "xf86Crtc.h"
++#include "xf86Crtc.h"
++#include "xf86RandR12.h"
+ 
+ /*
+  * Driver data structures.
+@@ -163,11 +164,15 @@
+ }
+ 
+ static Bool
+-dummy_crtc_mode_fixup (xf86CrtcPtr crtc, DisplayModePtr mode,
+-                              DisplayModePtr adjusted_mode)
+-{
+-    return TRUE;
+-}
++dummy_crtc_mode_fixup (xf86CrtcPtr crtc, DisplayModePtr mode,
++                              DisplayModePtr adjusted_mode)
++{
++    /* The PB626 scanout bridge rotates the logical root pixmap directly. */
++    if (crtc->transformPresent || (crtc->rotation & (RR_Reflect_X | RR_Reflect_Y)))
++        return FALSE;
++    crtc->driverIsPerformingTransform = XF86DriverTransformOutput;
++    return TRUE;
++}
+ 
+ static void
+ dummy_crtc_stub (xf86CrtcPtr crtc)
+@@ -877,10 +882,11 @@
+     /* Initialise randr 1.2 mode-setting functions and set first mode.
+      * Note that the mode won't be usable until the server has resized the
+      * framebuffer to something reasonable. */
+-    if (!xf86CrtcScreenInit(pScreen)) {
+-        return FALSE;
+-    }
+-    if (!xf86SetDesiredModes(pScrn)) {
++    if (!xf86CrtcScreenInit(pScreen)) {
++        return FALSE;
++    }
++    xf86RandR12SetRotations(pScreen, RR_Rotate_0 | RR_Rotate_90 | RR_Rotate_180 | RR_Rotate_270);
++    if (!xf86SetDesiredModes(pScrn)) {
+         return FALSE;
+     }
+ 
