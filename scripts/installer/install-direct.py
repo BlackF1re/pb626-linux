@@ -364,14 +364,14 @@ def mapped_chunks(path, total=P1_BYTES):
 def rootfs_map(path, total=P1_BYTES, require_hashes=False):
     data = json.loads(path.read_text())
     count = (total+CHUNK-1)//CHUNK
-    require(data.get("version") in (1,2) and data.get("image_bytes")==total
+    require(data.get("version") in (1,2,3) and data.get("image_bytes")==total
             and data.get("chunk_bytes")==CHUNK, "Invalid rootfs map geometry")
     values = data.get("mapped")
     require(isinstance(values,list) and values and values[0]==0
             and all(type(x) is int and 0<=x<count for x in values)
             and values==sorted(set(values)), "Invalid rootfs map entries")
     hashes=data.get("sha256")
-    if data["version"]==2:
+    if data["version"] in (2,3):
         require(isinstance(hashes,dict) and set(hashes)=={str(i) for i in values}
                 and all(isinstance(h,str) and re.fullmatch(r"[0-9a-f]{64}",h) for h in hashes.values()),
                 "Invalid rootfs chunk hashes")
@@ -379,6 +379,76 @@ def rootfs_map(path, total=P1_BYTES, require_hashes=False):
         require(not require_hashes,"This Windows bundle requires a version-2 hashed rootfs map")
         hashes={}
     return values,{int(i):h for i,h in hashes.items()}
+
+
+def indexed_members(map_path, archive, total=P1_BYTES):
+    """Return a validated map for independently compressed chunks, or None
+    for a legacy image. The outer/native manifests bind both files."""
+    mapped, _ = rootfs_map(map_path,total)
+    data=json.loads(map_path.read_text())
+    if data["version"]!=3:
+        return None
+    size=archive.stat().st_size
+    members=data.get("members")
+    require(type(data.get("archive_bytes")) is int and data["archive_bytes"]==size
+            and isinstance(members,dict) and set(members)=={str(i) for i in mapped},
+            "Invalid indexed rootfs archive")
+    previous=0
+    for i in mapped:
+        entry=members[str(i)]
+        require(isinstance(entry,list) and len(entry)==2 and all(type(v) is int for v in entry),
+                "Invalid gzip member index")
+        offset,length=entry
+        require(previous<=offset and 18<=length<=CHUNK+65536 and offset+length<=size,
+                "Invalid gzip member extent")
+        previous=offset+length
+    require(members["0"][0]==0,"Invalid first gzip member")
+    return {int(i):tuple(v) for i,v in members.items()}
+
+
+def indexed_block(image, entry, size, expected):
+    offset,length=entry
+    image.seek(offset)
+    packed=image.read(length)
+    require(len(packed)==length,"Short indexed gzip member")
+    decoder=zlib.decompressobj(16+zlib.MAX_WBITS)
+    try:
+        data=decoder.decompress(packed,size+1)
+    except zlib.error as exc:
+        raise RuntimeError("Corrupt indexed gzip member") from exc
+    require(len(data)==size and decoder.eof and not decoder.unconsumed_tail
+            and not decoder.unused_data and sha(data)==expected,
+            "Indexed rootfs source chunk differs from the verified bundle")
+    return data,packed
+
+
+def scan_ranges(mapped):
+    """Only contiguous required chunks, at most 128 MiB per request."""
+    start=None
+    count=0
+    for index in mapped:
+        if start is not None and (index!=start+count or count==32):
+            yield start,count
+            start=None
+        if start is None:
+            start=index
+            count=0
+        count+=1
+    if start is not None:
+        yield start,count
+
+
+def scan_rootfs(r,cid,mapped):
+    actual={}
+    for start,count in scan_ranges(mapped):
+        rows=r.run(f"{REMOTE} rootfs-scan {cid} {start} {count}",timeout=300)
+        require(len(rows)==count,"Incomplete rootfs scan")
+        for i,row in enumerate(rows,start):
+            match=re.fullmatch(r"BLOCK "+str(i)+r" ([0-9a-f]{64})",row)
+            require(match is not None,"Invalid rootfs scan acknowledgement")
+            actual[i]=match[1]
+    require(list(actual)==list(mapped),"Incomplete rootfs scan coverage")
+    return actual
 
 
 def get_wbf(r):
@@ -499,8 +569,9 @@ def image_blocks(stream, total):
         yield i, data
 
 
-def send_block(r, cid, kind, i, data):
-    packed = gzip.compress(data, compresslevel=1)
+def send_block(r, cid, kind, i, data, packed=None):
+    if packed is None:
+        packed = gzip.compress(data, compresslevel=1)
     fmt, payload = ('gzip', packed) if len(packed) < len(data) else ('raw', data)
     rows = r.run('{} write {} {} {} {} {} {} {}'.format(
         REMOTE, cid, kind, i, fmt, len(payload), sha(data), len(data)), payload, timeout=240)
@@ -570,7 +641,10 @@ def main():
     rev, raw, spl = checked_inputs(kit, args.spl)
     journal(args.journal,'preflight')
     print('Paired flashable firmware:', rev, flush=True)
-    mapped_list,expected_chunks=rootfs_map(kit/'native/pb626-rootfs.bmap.json',require_hashes=args.windows)
+    map_path=kit/'native/pb626-rootfs.bmap.json'
+    archive=kit/'native/pb626-rootfs.ext4.gz'
+    mapped_list,expected_chunks=rootfs_map(map_path,require_hashes=args.windows)
+    members=indexed_members(map_path,archive)
     mapped=set(mapped_list)
     r = EthernetRecovery(windows=args.windows)
     try:
@@ -676,22 +750,48 @@ def main():
         require('PB626_DATA_VERIFIED' in r.run('{} check-data {}'.format(REMOTE,cid)),
                 'Personalization input verification failed')
         print('Streaming sparse ext4: {} mapped chunks of 1741'.format(len(mapped)),flush=True)
-        done = written = 0
-        if args.windows:
-            print('Comparing mapped chunks with the actual eMMC; matching chunks are not written again.',flush=True)
-        started=time.monotonic()
-        with gzip.open(str(kit/'native/pb626-rootfs.ext4.gz'), 'rb') as image:
-            for i, data in image_blocks(image, P1_BYTES):
-                if i not in mapped:
-                    require(data == bytes(len(data)), 'Nonzero omitted rootfs chunk')
-                    continue
-                require(not expected_chunks or sha(data)==expected_chunks[i],
-                        f'Rootfs source chunk {i} differs from the verified bundle')
-                written += write_if_different(r,cid,'rootfs',i,data,args.journal,args.windows)
-                done += 1
-                progress('Rootfs',done,len(mapped),started)
+        done = written = sent_bytes = written_bytes = 0
+        if args.windows and members is not None:
+            # Scan before writes. Offline recovery checks identity and locks
+            # for every bounded range; no mounted filesystem or concurrent
+            # writer is permitted. Reconnect always repeats the actual scan.
+            start_scan=time.monotonic()
+            actual=scan_rootfs(r,cid,mapped_list)
+            pending=[i for i in mapped_list if actual[i]!=expected_chunks[i]]
+            done=len(mapped)-len(pending)
+            print(f'Rootfs scan: {time.monotonic()-start_scan:.1f}s; {done} matching, {len(pending)} changed.',flush=True)
+            started=time.monotonic()
+            with archive.open('rb') as image:
+                for i in pending:
+                    length=min(CHUNK,P1_BYTES-i*CHUNK)
+                    data,packed=indexed_block(image,members[i],length,expected_chunks[i])
+                    journal(args.journal,'writing',f'rootfs chunk {i}')
+                    send_block(r,cid,'rootfs',i,data,packed)
+                    written+=1
+                    written_bytes+=length
+                    sent_bytes+=min(length,len(packed))
+                    done+=1
+                    progress('Rootfs write',written,len(pending),started)
+        else:
+            # Legacy kits and the independent Linux installer retain their
+            # conventional gzip streaming and original comparison policy.
+            started=time.monotonic()
+            with gzip.open(str(archive), 'rb') as image:
+                for i, data in image_blocks(image, P1_BYTES):
+                    if i not in mapped:
+                        require(data == bytes(len(data)), 'Nonzero omitted rootfs chunk')
+                        continue
+                    require(not expected_chunks or sha(data)==expected_chunks[i],
+                            f'Rootfs source chunk {i} differs from the verified bundle')
+                    changed=write_if_different(r,cid,'rootfs',i,data,args.journal,args.windows)
+                    written+=changed
+                    if changed: written_bytes+=len(data)
+                    done += 1
+                    progress('Rootfs',done,len(mapped),started)
         require(done==len(mapped), 'Incomplete sparse rootfs')
-        print(f'Rootfs: {written} written, {done-written} already matching.',flush=True)
+        print(f'Rootfs: {written} written, {done-written} already matching; {written_bytes/1048576:.1f} MiB written in {time.monotonic()-started:.1f}s.',flush=True)
+        if members is not None and args.windows:
+            print(f'Rootfs USB payload: {sent_bytes/1048576:.1f} MiB (headers excluded).',flush=True)
         print('Personalizing rootfs on device...', flush=True)
         journal(args.journal,'writing','rootfs personalization')
         require('PB626_PERSONALIZED' in r.run('{} personalize {}'.format(REMOTE,cid), timeout=240),

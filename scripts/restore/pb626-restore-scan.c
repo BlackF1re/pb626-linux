@@ -92,28 +92,43 @@ int main(int argc, char **argv)
     };
     char *end;
 
-    if ((argc != 4 && argc != 5) || (strcmp(argv[1], "scan") && strcmp(argv[1], "verify"))) {
-        fprintf(stderr, "Usage: %s scan|verify device blocks [last-block-bytes]\n", argv[0]);
+    bool range = argc == 6 && !strcmp(argv[1], "scan-range");
+    if (!range && ((argc != 4 && argc != 5) || (strcmp(argv[1], "scan") && strcmp(argv[1], "verify")))) {
+        fprintf(stderr, "Usage: %s scan|verify device blocks [last-block-bytes]; scan-range device start blocks last-block-bytes\n", argv[0]);
         return EXIT_FAILURE;
     }
-    long blocks = strtol(argv[3], &end, 10);
-    if (*end || blocks < 1 || blocks > (argc == 5 ? 262144 : 1864)) {
+    long start = 0;
+    if (range) {
+        errno = 0;
+        start = strtol(argv[3], &end, 10);
+        if (errno || *end || start < 0 || start >= 1741) {
+            fprintf(stderr, "Invalid range start\n");
+            return EXIT_FAILURE;
+        }
+    }
+    errno = 0;
+    long blocks = strtol(argv[range ? 4 : 3], &end, 10);
+    if (errno || *end || blocks < 1 || blocks > (range ? 32 : argc == 5 ? 262144 : 1864) ||
+        (range && start + blocks > 1741)) {
         fprintf(stderr, "Invalid block count\n");
         return EXIT_FAILURE;
     }
     long tail = BLOCK_SIZE;
-    if (argc == 5) {
-        tail = strtol(argv[4], &end, 10);
-        if (*end || tail < 512 || tail > BLOCK_SIZE || tail % 512) {
+    if (argc == 5 || range) {
+        errno = 0;
+        tail = strtol(argv[range ? 5 : 4], &end, 10);
+        if (errno || *end || tail < 512 || tail > BLOCK_SIZE || tail % 512) {
             fprintf(stderr, "Invalid final block length\n");
             return EXIT_FAILURE;
         }
     }
-    bool scan = !strcmp(argv[1], "scan");
+    bool scan = range || !strcmp(argv[1], "scan");
 
     int disk = open(argv[2], O_RDONLY | O_CLOEXEC);
     if (disk < 0)
         fail("open image device");
+    if (range && lseek(disk, (off_t)start * BLOCK_SIZE, SEEK_SET) != (off_t)start * BLOCK_SIZE)
+        fail("Seek image range");
     int algorithm = socket(AF_ALG, SOCK_SEQPACKET, 0);
     if (algorithm < 0)
         fail("AF_ALG socket");
@@ -130,7 +145,7 @@ int main(int argc, char **argv)
         read_exact(disk, buffer, length);
         hash_block(session, buffer, length, scan || index + 1 == blocks);
         if (scan) {
-            printf("BLOCK %ld ", index);
+            printf("BLOCK %ld ", start + index);
             print_digest(session);
         } else if ((index + 1) % 8 == 0 || index + 1 == blocks) {
             printf("PROGRESS %ld\n", index + 1);

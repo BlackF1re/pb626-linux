@@ -45,6 +45,9 @@ jobs:
             dd if=sample.img bs=4M skip="$index" count=1 status=none | sha256sum | cut -d ' ' -f1
           done >expected-scan
           qemu-arm ./pb626-restore-scan scan sample.img 2 | diff -u expected-scan -
+          qemu-arm ./pb626-restore-scan scan-range sample.img 1 1 4194304 | diff -u <(tail -n1 expected-scan) -
+          if qemu-arm ./pb626-restore-scan scan-range sample.img 1740 2 4194304; then exit 1; fi
+          if qemu-arm ./pb626-restore-scan scan-range sample.img 0 33 4194304; then exit 1; fi
           {
             printf 'PROGRESS 2\nSHA256 '
             sha256sum sample.img | cut -d ' ' -f1

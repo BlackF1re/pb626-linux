@@ -46,6 +46,52 @@ class Tests(unittest.TestCase):
                 p.write_text(json.dumps(m))
                 with self.assertRaises(RuntimeError):
                     d.mapped_chunks(p,d.CHUNK*3)
+    def test_indexed_archive(self):
+        import gzip,json,hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"image"; archive=Path(tmp)/"image.gz"; index=Path(tmp)/"map.json"
+            with p.open("wb") as f: f.truncate(64*1024*1024)
+            subprocess.check_call(["mke2fs","-q","-F","-t","ext4","-b","4096",
+                                   "-E","lazy_itable_init=0,lazy_journal_init=0",str(p)])
+            m=b.build_map(p,archive)
+            self.assertEqual(m["version"],3)
+            index.write_text(json.dumps(m))
+            mapped,hashes=d.rootfs_map(index,p.stat().st_size,require_hashes=True)
+            members=d.indexed_members(index,archive,p.stat().st_size)
+            with gzip.open(archive,"rb") as a,p.open("rb") as raw:
+                while True:
+                    expected=raw.read(d.CHUNK)
+                    self.assertEqual(a.read(d.CHUNK),expected)
+                    if not expected: break
+            with archive.open("rb") as a,p.open("rb") as raw:
+                for i in reversed(mapped):
+                    data,packed=d.indexed_block(a,members[i],d.CHUNK,hashes[i])
+                    raw.seek(i*d.CHUNK)
+                    self.assertEqual(data,raw.read(d.CHUNK))
+                    self.assertEqual(gzip.decompress(packed),data)
+                with self.assertRaises(RuntimeError):
+                    d.indexed_block(a,members[0],d.CHUNK,"0"*64)
+            for entry in ([True,20],[-1,20],[0,17],[0,archive.stat().st_size+1]):
+                bad=dict(m);bad["members"]=dict(m["members"]);bad["members"]["0"]=entry
+                index.write_text(json.dumps(bad))
+                with self.assertRaises(RuntimeError): d.indexed_members(index,archive,p.stat().st_size)
+    def test_batched_scan(self):
+        mapped=[0,1,3,*range(10,46),1740]
+        self.assertEqual(list(d.scan_ranges(mapped)),[(0,2),(3,1),(10,32),(42,4),(1740,1)])
+        class Device:
+            calls=[]
+            def run(self,cmd,timeout):
+                _,_,op,cid,start,count=cmd.split()
+                assert op=="rootfs-scan" and cid=="a"*32
+                self.calls.append((int(start),int(count)))
+                return [f"BLOCK {i} "+f"{i:064x}" for i in range(int(start),int(start)+int(count))]
+        dev=Device()
+        self.assertEqual(list(d.scan_rootfs(dev,"a"*32,mapped)),mapped)
+        self.assertEqual(dev.calls,list(d.scan_ranges(mapped)))
+        for rows in ([],["BLOCK 2 "+"0"*64],["BLOCK 0 "+"z"*64],["BLOCK 0 "+"0"*64]*2):
+            from unittest.mock import patch
+            with patch.object(dev,"run",return_value=rows),self.assertRaises(RuntimeError):
+                d.scan_rootfs(dev,"a"*32,[0])
     def test_timeout_names_command(self):
         from unittest.mock import patch
         r=d.EthernetRecovery(configure=False)

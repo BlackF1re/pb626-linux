@@ -187,7 +187,16 @@ def main():
         import importlib
         direct=importlib.import_module("install-direct")
         rev, raw, spl=direct.checked_inputs(kit,"resume")
-        mapped, hashes=direct.rootfs_map(kit/"native/pb626-rootfs.bmap.json",require_hashes=True)
+        map_path=kit/"native/pb626-rootfs.bmap.json"
+        archive=kit/"native/pb626-rootfs.ext4.gz"
+        mapped, hashes=direct.rootfs_map(map_path,require_hashes=True)
+        members=direct.indexed_members(map_path,archive)
+        direct.require(members is not None,"Missing indexed Windows rootfs archive")
+        # Offline qualification checks every indexed member, not merely its
+        # compressed-file hash and offsets.
+        with archive.open("rb") as image:
+            for index in mapped:
+                direct.indexed_block(image,members[index],min(direct.CHUNK,direct.P1_BYTES-index*direct.CHUNK),hashes[index])
         root=kit/"recovery"
         size=(root/"pb626-megi-initramfs.cpio.gz").stat().st_size
         for profile, name in (("ncm","pb626-elan-emmc-backup.dtb"),

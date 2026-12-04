@@ -81,6 +81,20 @@ extent() {
 
 }
 case "$operation" in
+    rootfs-scan)
+        # Bounded read-only batch, same identity and exact extents as writes.
+        start=$1; blocks=$2
+        number "$start"; number "$blocks"
+        test "$start" -ge 0 && test "$start" -lt 1741
+        test "$blocks" -ge 1 && test "$blocks" -le 32
+        end=$((start+blocks))
+        test "$end" -le 1741
+        tail=4194304
+        if test "$end" = 1741; then tail=3145728; fi
+        blockdev --flushbufs "$P"
+        /usr/libexec/pb626-restore-scan scan-range "$P" "$start" "$blocks" "$tail"
+        identity
+        ;;
     chunk-hash)
         kind=$1; idx=$2; length=$3
         extent

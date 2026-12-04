@@ -5,6 +5,7 @@ dumpe2fs enumerates filesystem-free blocks, not merely zero bytes or host
 file holes. A chunk is omitted only if every block is free AND the source
 chunk is zero. The target's free space need not be zero (not a secure erase).
 """
+import gzip
 import hashlib
 import json
 import os
@@ -15,7 +16,7 @@ import sys
 
 CHUNK = 4194304
 
-def build_map(image):
+def build_map(image, packed=None):
     env = dict(os.environ, LC_ALL="C")
     info = subprocess.check_output(["dumpe2fs", str(image)], env=env,
                                    text=True, stderr=subprocess.DEVNULL)
@@ -56,7 +57,10 @@ def build_map(image):
     mapped = []
     hashes = {}
     cursor = 0
-    with image.open("rb") as f:
+    index = {}
+    # Every chunk is an independent gzip member, including omitted zero
+    # chunks. A traditional gzip reader still reconstructs the exact image.
+    with image.open("rb") as f, (packed.open("xb") if packed else open(os.devnull,"wb")) as out:
         for idx, start in enumerate(range(0,size,CHUNK)):
             end = min(start+CHUNK,size)
             a,b = start//block,end//block
@@ -67,14 +71,27 @@ def build_map(image):
             data = f.read(end-start)
             if len(data)!=end-start:
                 raise ValueError("Short ext4 chunk")
-            if free and idx != 0 and data == bytes(end-start):
+            omit = free and idx != 0 and data == bytes(end-start)
+            if packed:
+                member = gzip.compress(data, compresslevel=1, mtime=0)
+                offset = out.tell()
+                out.write(member)
+                if not omit:
+                    index[str(idx)] = [offset, len(member)]
+            if omit:
                 continue
             mapped.append(idx)
             hashes[str(idx)]=hashlib.sha256(data).hexdigest()
-    return {"version":2,"image_bytes":size,"chunk_bytes":CHUNK,"mapped":mapped,"sha256":hashes}
+        archive_bytes = out.tell() if packed else 0
+    result={"version":3 if packed else 2,"image_bytes":size,"chunk_bytes":CHUNK,"mapped":mapped,"sha256":hashes}
+    if packed:
+        result.update(archive_bytes=archive_bytes,members=index)
+    return result
 
 if __name__ == "__main__":
-    result = build_map(Path(sys.argv[1]))
+    if len(sys.argv) not in (3,4):
+        raise SystemExit("Usage: build-rootfs-bmap.py IMAGE MAP [INDEXED-GZIP]")
+    result = build_map(Path(sys.argv[1]),Path(sys.argv[3]) if len(sys.argv)==4 else None)
     Path(sys.argv[2]).write_text(json.dumps(result,separators=(",",":"))+"\n")
     print("Allocated/required ext4 chunks: %d of %d" %
           (len(result["mapped"]), (result["image_bytes"]+CHUNK-1)//CHUNK))
