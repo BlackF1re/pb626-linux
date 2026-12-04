@@ -1,13 +1,14 @@
 diff --git a/src/shell.c b/src/shell.c
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -46,7 +46,7 @@
+@@ -46,8 +46,8 @@
      FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
      FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
      PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
 -    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, TETHER_ACTION, NETWORK_REFRESH, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK, EXT_FILE, EXT_SLIDER, EXT_DIRECT_OPTION
 +    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, TETHER_ACTION, NETWORK_REFRESH, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK, EXT_FILE, EXT_SLIDER, EXT_DIRECT_OPTION, ROTATE_SCREEN
  };
+ enum { WIFI_UI_OP=1000,WIFI_UI_PICK };
  enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
  static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
 @@ -54,6 +54,7 @@
@@ -25,7 +26,7 @@ diff --git a/src/shell.c b/src/shell.c
 -    if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
 +    if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
 +    if(access("/usr/libexec/pb626/rotate-screen",X_OK)==0)
-+        out[n++]=(QuickItem){_("Rotate screen"),"@object-rotate-right",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)};
++        out[n++]=(QuickItem){root_w>root_h?_("Portrait"):_("Landscape"),root_w>root_h?"@kaarne-orientation-portrait":"@kaarne-orientation-landscape",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)};
      out[n++]=(QuickItem){_("Power"),"@system-shutdown",KU_POWER,GO,POWER,false,true};
      out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
      if(!s->panel_visible||panel_mode||fullscreen_active){

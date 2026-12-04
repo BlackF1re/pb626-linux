@@ -240,13 +240,13 @@ sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-rotation.patch"
+printf '\nmsgid "Landscape"\nmsgstr "Альбомная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
+printf '\nmsgid "Portrait"\nmsgstr "Портретная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid.patch"
 sudo cp "$build/tmp/kaarne/src/keyboard.c" "$build/tmp/kaarne/src/hid-keyboard.c"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid-keyboard.patch"
 sudo install -m 644 "$repo/display/hid/pb626-hid-ui.c" "$build/tmp/kaarne/src/pb626-hid-ui.c"
 sudo tee -a "$build/tmp/kaarne/Makefile" < "$repo/display/hid/Makefile.inc" >/dev/null
-sudo install -m 644 "$repo/display/native/icons/object-rotate-right-symbolic.svg" "$build/tmp/kaarne/data/icons/KaarneUI/scalable/actions/object-rotate-right-symbolic.svg"
-printf '\nmsgid "Rotate screen"\nmsgstr "Поворот экрана"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 sudo install -m 644 "$repo/display/kaarne/settings-pages.inc" "$build/tmp/kaarne/src/settings-pages.inc"
 sudo install -m 644 "$repo/display/kaarne/settings-backend.c" "$build/tmp/kaarne/src/settings-backend.c"
 in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/pb626-hid-ui --self-test; strip --strip-unneeded build/pb626-hid-ui; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'

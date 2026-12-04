@@ -1,13 +1,6 @@
 diff --git a/src/shell.c b/src/shell.c
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -2356,5 +2356,6 @@
-         if(parent>=0){
-             if((s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_FILE_JOB))settings_job_cancel(s);
-             ks_unload(p);s->extensions->read_value[0]=0;s->extensions->current=parent;s->extensions->edit_field=s->extensions->choice=s->extensions->gesture_key=-1;
-+            s->extensions->pages[parent]->refresh=!s->extensions->pages[parent]->section;
-             s->app_page=s->extensions->parent_pages[parent];s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;
-         }
 @@ -2570,7 +2571,18 @@
          }
          p->fields[i].draft=arg;ks_apply_conditions(p);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};extension_save(s);}break;}
@@ -25,7 +18,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=arg;s->confirm=6;}else extension_submit(s,arg);}break;
 +    }
 +    case EXT_APPLY:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=-1;s->confirm=6;}else extension_submit(s,-1);}break;}
-     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
+     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else if(arg==NETWORK_SETTINGS&&ks_slot(s->extensions,"wifi")>=0)open_slot(s,"wifi");else go(s,arg);break;
      case BACK:if(dropdown)close_dropdown(s);else back_to(s,HOME);break;
      case PREV:case NEXT:{int delta=a==NEXT?1:-1;if(s->quick){quick_page=clamp(quick_page+delta,0,quick_page_max);s->input.focus=0;quick_draw(s);return;}if(s->view==HOME||s->view==EDIT){s->page=clamp(s->page+delta,0,page_count(s)-1);if(!editing)config_save(s);}else s->app_page=clamp(s->app_page+delta,0,body_page_max);break;}
 @@ -3123,4 +3135,15 @@
@@ -47,9 +40,9 @@ diff --git a/src/shell.c b/src/shell.c
 diff --git a/src/settings-view.h b/src/settings-view.h
 --- a/src/settings-view.h
 +++ b/src/settings-view.h
-@@ -19,12 +19,51 @@
-     int rows=(f->option_count+cols-1)/cols;
-     return 40+rows*68<=height?cols:0;
+@@ -62,13 +62,52 @@
+     if(!ready&&y+40<=s->body_h)text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));
+     return true;
  }
 +/* The specialized USB selector keeps device actions immediately below the
 + * five native radio choices when space permits. On very short/narrow work
@@ -95,6 +88,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(p->section){provider_section(s,p);return;}
      int w=s->w-48;
      bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
+     if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&wifi_page(s,p,busy))return;
 +    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&pb_usb_view(s,p,busy))return;
      bool gesture=c->gesture_key>=0;
      bool choice=c->choice>=0&&c->choice<p->count&&p->fields[c->choice].type==KS_CHOICE;
