@@ -15,6 +15,72 @@ $script:HandedOff=$false
 $script:ChildExit=0
 $script:Mutex=$null
 $script:OwnMutex=$false
+$script:InstallHash=$null
+$script:InstallSecret=$null
+function Signal-Console([int]$Frequency=880,[int]$Duration=120) {
+    try { [Console]::Beep($Frequency,$Duration) }
+    catch { try { [System.Media.SystemSounds]::Asterisk.Play() } catch {} }
+}
+function Read-Prompt([string]$Prompt,[switch]$AsSecureString) {
+    Signal-Console
+    if ($AsSecureString) { Read-Host $Prompt -AsSecureString }
+    else { Read-Host $Prompt }
+}
+function Read-InstallSecret {
+    while ($true) {
+        $first=Read-Prompt 'Root password (min 4 characters)' -AsSecureString
+        if ($first.Length -lt 4) { $first.Dispose(); Write-Warning 'Use at least 4 characters.'; continue }
+        $second=Read-Prompt 'Confirm root password' -AsSecureString
+        $a=[IntPtr]::Zero; $b=[IntPtr]::Zero
+        try {
+            $a=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($first)
+            $b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($second)
+            $one=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($a)
+            $two=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)
+            $valid=($one.Length -ge 4 -and $one -cnotmatch '[\r\n\x00]' -and [string]::Equals($one,$two,[StringComparison]::Ordinal))
+        } finally {
+            $one=$null; $two=$null
+            if ($a -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($a) }
+            if ($b -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
+            $second.Dispose()
+        }
+        if ($valid) { return $first }
+        $first.Dispose()
+        Write-Warning 'Passwords differ or contain an invalid character.'
+    }
+}
+function Get-InstallHash([Security.SecureString]$Secret,[string]$OpenSSL) {
+    # Verify-Kit checks the executable before use. No plaintext or hash
+    # on a command line, in the environment, or in a journal.
+    $ptr=[IntPtr]::Zero; $bytes=$null; $process=$null
+    try {
+        $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secret)
+        $plain=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+        $bytes=[Text.Encoding]::UTF8.GetBytes($plain+[char]10)
+        $plain=$null
+        $info=New-Object Diagnostics.ProcessStartInfo
+        $info.FileName=$OpenSSL
+        $info.Arguments='passwd -6 -stdin'
+        $info.UseShellExecute=$false
+        $info.CreateNoWindow=$true
+        $info.RedirectStandardInput=$true
+        $info.RedirectStandardOutput=$true
+        $info.RedirectStandardError=$true
+        $process=[Diagnostics.Process]::Start($info)
+        $process.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
+        $process.StandardInput.Close()
+        $hash=$process.StandardOutput.ReadToEnd().Trim()
+        $null=$process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0 -or $hash -cnotmatch '^\$6\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$') { throw 'Root password hashing failed.' }
+        return $hash
+    } finally {
+        $plain=$null
+        if ($bytes) { [Array]::Clear($bytes,0,$bytes.Length) }
+        if ($ptr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+        if ($process) { $process.Dispose() }
+    }
+}
 function Cancel-Operation { throw [OperationCanceledException]::new('Cancelled by user') }
 function Main {
 $kit=$PSScriptRoot
@@ -46,7 +112,7 @@ function Invoke-Probe([string[]]$Arguments) {
 function Read-Directory([string]$Prompt,[string]$Default='') {
     while ($true) {
         $hint=if ($Default) { " [$Default]" } else { '' }
-        $answer=(Read-Host "$Prompt$hint (0 = cancel)").Trim()
+        $answer=(Read-Prompt "$Prompt$hint (0 = cancel)").Trim()
         if ($answer -eq '0') { Cancel-Operation }
         if (!$answer) { $answer=$Default }
         $answer=$answer.Trim('"')
@@ -89,7 +155,7 @@ function Offer-Zadig {
     Write-Host 'FEL is not accessible. Power off, unplug, hold Menu, reconnect USB.' -ForegroundColor Yellow
     Write-Host 'For device USB ID 1F3A:EFE8 only, use Zadig: Options > List All Devices, select the FEL device, choose WinUSB, Install Driver.'
     Write-Host 'Do NOT replace the recovery Ethernet/serial driver or any other USB driver.' -ForegroundColor Yellow
-    if ((Read-Host 'Open Zadig 2.9 (official download if missing)? [y/N]') -notmatch '^[yY]$') { return }
+    if ((Read-Prompt 'Open Zadig 2.9 (official download if missing)? [y/N]') -notmatch '^[yY]$') { return }
     $zadig=Join-Path $kit 'zadig-2.9.exe'
     if (!(Test-Path -LiteralPath $zadig -PathType Leaf)) {
         $dir=Join-Path $kit 'fel-inputs'
@@ -106,6 +172,7 @@ function Offer-Zadig {
         }
     }
     if ((Get-FileHash -LiteralPath $zadig).Hash -ne '4ecaa95df3da3621486a043aef8b3050b8bafe7c901402871e816229ef82039b') { throw 'Unrecognized Zadig binary' }
+    Signal-Console
     Start-Process -FilePath $zadig -Verb RunAs -Wait
 }
 function Find-Adapter {
@@ -186,7 +253,7 @@ if (!$Action) {
     }
     Write-Host '   0   Exit'
     while (!$Action) {
-        $choice=(Read-Host 'Select operation').Trim()
+        $choice=(Read-Prompt 'Select operation').Trim()
         if ($choice -eq '0' -or !$choice) { Cancel-Operation }
         if ($menu.Contains($choice)) { $Action=$menu[$choice][0] }
         else { Write-Host 'Invalid choice. Enter a listed number.' -ForegroundColor Yellow }
@@ -214,6 +281,7 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         if ($fullBackup.Contains('"')) { throw 'Invalid backup directory' }
         $launch+=' -BackupDir "'+$fullBackup+'"'
     }
+    Signal-Console
     $child=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -ArgumentList $launch -Wait -PassThru
     $script:HandedOff=$true
     $script:ChildExit=$child.ExitCode
@@ -228,7 +296,24 @@ $script:Mutex=[Threading.Mutex]::new($false,'Global\PB626-Windows-Flasher')
 try { $script:OwnMutex=$script:Mutex.WaitOne(0) }
 catch [Threading.AbandonedMutexException] { $script:OwnMutex=$true }
 if (!$script:OwnMutex) { throw 'Another PB626 flasher is running.' }
+$operationWatch=[Diagnostics.Stopwatch]::StartNew()
+if ($Action -eq 'Install') {
+    if ($BackupDir -and !(Test-Path -LiteralPath (Join-Path $BackupDir 'SHA256SUMS') -PathType Leaf)) { throw 'Backup manifest missing' }
+    Say 'STEP 0 / Personalization and approval'
+    $script:InstallSecret=Read-InstallSecret
+    Write-Warning 'Install replaces the native rootfs (all files), kernel/DTB and, if different, BT0. A failed BT0 update may prevent Menu/FEL recovery.'
+    if ($BackupDir) { Write-Host 'The supplied backup must pass complete same-CID verification before any write.' }
+    else { Write-Warning 'NO BACKUP. No full recovery dump was supplied.' }
+    if ((Read-Prompt 'Proceed only with the intended PocketBook 626 Plus? [y/N]') -notmatch '^[yY]$') { Cancel-Operation }
+}
+$verifyWatch=[Diagnostics.Stopwatch]::StartNew()
 Verify-Kit
+$verifyWatch.Stop()
+Write-Host ('Package verification: {0:F1}s' -f $verifyWatch.Elapsed.TotalSeconds)
+if ($Action -eq 'Install') {
+    try { $script:InstallHash=Get-InstallHash $script:InstallSecret (Join-Path $kit 'host\openssl.exe') }
+    finally { $script:InstallSecret.Dispose(); $script:InstallSecret=$null }
+}
 $journalDir=Join-Path $DataDir 'sessions'
 $null=New-Item -ItemType Directory -Force -Path $journalDir
 $script:JournalPath=Join-Path $journalDir ((Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'-'+$PID+'.txt')
@@ -243,7 +328,7 @@ function Start-ColdRecovery {
     Invoke-Python @((Join-Path $kit 'windows-fel.py'),'prepare')
     Say 'STEP 1 / Cold FEL'
     while ($true) {
-        $answer=Read-Host 'Cold FEL: power off, hold Menu, reconnect USB. Enter / 0=cancel'
+        $answer=Read-Prompt 'Cold FEL: power off, hold Menu, reconnect USB. Enter / 0=cancel'
         if ($answer -eq '0') { Cancel-Operation }
         $fel=@(Find-Fel)
         if ($fel.Count -gt 1) { throw 'Multiple FEL devices. Disconnect other readers.' }
@@ -258,7 +343,7 @@ function Start-ColdRecovery {
             Offer-Zadig
         } else {
             Write-Host 'FEL not found (1F3A:EFE8). Check cable and Menu.' -ForegroundColor Yellow
-            if ((Read-Host 'Open driver instructions anyway? [y/N]') -match '^[yY]$') { Offer-Zadig }
+            if ((Read-Prompt 'Open driver instructions anyway? [y/N]') -match '^[yY]$') { Offer-Zadig }
         }
     }
     $profile=$UsbProfile.ToLowerInvariant()
@@ -275,7 +360,10 @@ function Invoke-Transfer([string[]]$Arguments) {
         $previous=$ErrorActionPreference
         try {
             $ErrorActionPreference='Continue'
-            & $python @Arguments
+            if ($Action -eq 'Install') {
+                if (!$script:InstallHash) { throw 'Missing approved personalization' }
+                $script:InstallHash | & $python @Arguments
+            } else { & $python @Arguments }
             $code=$LASTEXITCODE
         } finally { $ErrorActionPreference=$previous }
         if ($code -eq 0) { return }
@@ -286,7 +374,7 @@ function Invoke-Transfer([string[]]$Arguments) {
         $script:AddedAddress=$false
         $script:RestoreDhcp=$false
         while ($true) {
-            $answer=(Read-Host 'R=running recovery, F=already powered off (cold FEL), 0=stop').Trim()
+            $answer=(Read-Prompt 'R=running recovery, F=already powered off (cold FEL), 0=stop').Trim()
             if ($answer -eq '0' -or !$answer) { Cancel-Operation }
             if ($answer -notin @('R','F')) { Write-Host 'Choose R, F or 0.' -ForegroundColor Yellow; continue }
             if ($answer -eq 'F') {
@@ -317,7 +405,7 @@ try {
     }
     Say 'STEP 4 / Device and data verification'
     if ($Action -eq 'Install') {
-        $argsList=@((Join-Path $kit 'install-direct.py'),'--kit',$kit,'--windows','--spl','resume','--journal',$script:JournalPath)
+        $argsList=@((Join-Path $kit 'install-direct.py'),'--kit',$kit,'--windows','--spl','resume','--journal',$script:JournalPath,'--prepared-password-stdin')
         if ($BackupDir) { $argsList+=@('--bootloader-backup',[IO.Path]::GetFullPath($BackupDir)) }
         else { $argsList+='--allow-no-backup' }
         Invoke-Transfer $argsList
@@ -338,6 +426,8 @@ try {
         $verb=if ($Action -eq 'ResumeBackup') {'backup'} else {$Action.ToLowerInvariant()}
         Invoke-Transfer @((Join-Path $kit 'dump-network.py'),$verb,$target,'--windows','--journal',$script:JournalPath)
     }
+    $operationWatch.Stop()
+    Write-Host ('Total session: {0:F1}s' -f $operationWatch.Elapsed.TotalSeconds)
     Write-Host 'SUCCESS / Verified.' -ForegroundColor Green
     if ($Action -in @('Install','Restore')) {
         Write-Host 'Power off, boot normally, then check Menu/FEL.' -ForegroundColor Green
@@ -355,6 +445,8 @@ try {
     Write-Host "ERROR / $($_.Exception.Message)" -ForegroundColor Red
     $exitCode=1
 } finally {
+    $script:InstallHash=$null
+    if ($script:InstallSecret) { $script:InstallSecret.Dispose(); $script:InstallSecret=$null }
     if ($script:OwnMutex) { $script:Mutex.ReleaseMutex() }
     if ($script:Mutex) { $script:Mutex.Dispose() }
     if (!$script:HandedOff) {
@@ -371,7 +463,10 @@ try {
             } else { Write-Host 'No eMMC write was started in this session.' }
             if ($script:JournalPath -and (Test-Path -LiteralPath $script:JournalPath)) { Write-Host "Session record: $script:JournalPath" }
         }
-        if ($PauseOnExit) { $null=Read-Host 'Press Enter to close' }
+        if ($exitCode -eq 0) { Signal-Console 1047 140; Signal-Console 1319 200 }
+        elseif ($exitCode -ne 2) { Signal-Console 330 280; Signal-Console 330 280 }
+        else { Signal-Console 440 120 }
+        if ($PauseOnExit) { $null=Read-Prompt 'Press Enter to close' }
     }
 }
 exit $exitCode
