@@ -66,8 +66,12 @@ static bool collect_touch(Display *d,int old,int next,Touch touches[MAX_TOUCH],i
 }
 static bool set_touch(Display *d,const Touch *t,int count,Atom prop,Atom floating,bool restore){
     xerror=0;
-    for(int i=0;i<count;i++)XIChangeProperty(d,t[i].id,prop,floating,32,PropModeReplace,
-        (const unsigned char *)(restore?t[i].before:t[i].after),9);
+    for(int i=0;i<count;i++){
+        /* XInput2's API takes a mutable buffer even for a property write. */
+        float values[9];
+        memcpy(values,restore?t[i].before:t[i].after,sizeof values);
+        XIChangeProperty(d,t[i].id,prop,floating,32,PropModeReplace,(unsigned char *)values,9);
+    }
     XSync(d,False);return !xerror;
 }
 typedef struct {RRCrtc crtc;RROutput output;RRMode mode;int w,h,mmw,mmh,old;Rotation supported;} ScreenState;
