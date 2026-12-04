@@ -362,7 +362,9 @@ function Invoke-Transfer([string[]]$Arguments) {
             $ErrorActionPreference='Continue'
             if ($Action -eq 'Install') {
                 if (!$script:InstallHash) { throw 'Missing approved personalization' }
-                $script:InstallHash | & $python @Arguments
+                $priorEncoding=$OutputEncoding
+                try { $OutputEncoding=[Text.Encoding]::ASCII; $script:InstallHash | & $python @Arguments }
+                finally { $OutputEncoding=$priorEncoding }
             } else { & $python @Arguments }
             $code=$LASTEXITCODE
         } finally { $ErrorActionPreference=$previous }

@@ -390,7 +390,7 @@ def rootfs_map(path, total=P1_BYTES, require_hashes=False):
                 and all(isinstance(h,str) and re.fullmatch(r"[0-9a-f]{64}",h) for h in hashes.values()),
                 "Invalid rootfs chunk hashes")
     else:
-        require(not require_hashes,"This Windows bundle requires a version-2 hashed rootfs map")
+        require(not require_hashes,"This Windows bundle requires a hashed rootfs map")
         hashes={}
     return values,{int(i):h for i,h in hashes.items()}
 
@@ -454,6 +454,7 @@ def scan_ranges(mapped):
 
 def scan_rootfs(r,cid,mapped):
     actual={}
+    started=time.monotonic()
     for start,count in scan_ranges(mapped):
         rows=r.run(f"{REMOTE} rootfs-scan {cid} {start} {count}",timeout=300)
         require(len(rows)==count,"Incomplete rootfs scan")
@@ -461,6 +462,7 @@ def scan_rootfs(r,cid,mapped):
             match=re.fullmatch(r"BLOCK "+str(i)+r" ([0-9a-f]{64})",row)
             require(match is not None,"Invalid rootfs scan acknowledgement")
             actual[i]=match[1]
+        progress("Rootfs scan",len(actual),len(mapped),started)
     require(list(actual)==list(mapped),"Incomplete rootfs scan coverage")
     return actual
 

@@ -124,3 +124,5 @@ placement are intentionally not forced: a rebuilt ext4 image may still
 move unchanged file data, and a future file-level upgrade must be separately
 qualified. Prompts in the Windows console beep; success and error use
 distinct tones. Sound depends on Windows audio/console availability.
+
+The launcher and direct Python entry point retain separate package checks as defense against a changed bundle; the large archive is not decompressed in the normal Windows install path except for selected changed members. Offline validation deliberately exercises all indexed members. No fixed speedup is claimed without physical timing data.

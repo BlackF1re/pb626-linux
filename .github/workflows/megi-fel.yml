@@ -509,6 +509,8 @@ jobs:
           if ($errors.Count) { throw ($errors -join '; ') }
           & .\windows-kit\PB626.ps1 -Action Validate
           if ($LASTEXITCODE -ne 0) { throw 'Actual Windows package validation failed' }
+          & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File .\tests\test-powershell51.ps1 -KitDir .\windows-kit
+          if ($LASTEXITCODE -ne 0) { throw 'Prepared password pipeline failed' }
           & .\windows-kit\host\python\python.exe .\tests\test-windows-flasher.py
           if ($LASTEXITCODE -ne 0) { throw 'Windows transport model failed' }
 
