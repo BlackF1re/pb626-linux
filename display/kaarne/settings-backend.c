@@ -563,31 +563,6 @@ static bool pb_led_read(void){
     if(!mode)return false;
     value("mode",mode);return true;
 }
-static bool pb_touch_read(void){
-    g_autofree char *info=RUN("/usr/bin/timeout","-k","1s","3s","/usr/bin/xinput","list","--long");
-    int max=0;bool direct=false;
-    if(info){
-        g_auto(GStrv) rows=g_strsplit(info,"\n",-1);
-        for(int i=0;rows[i];i++){
-            char *s=g_strstrip(rows[i]);int n;
-            if(g_str_has_prefix(s,"Touch mode:"))direct=!strcmp(g_strstrip(s+11),"direct");
-            if(direct&&sscanf(s,"Max number of touches: %d",&n)==1){if(n>max)max=n;direct=false;}
-        }
-    }
-    if(max>0)number("contacts",max);else value("contacts","-");
-    glob_t paths={0};int state=-1;
-    if(glob("/sys/bus/i2c/drivers/ektf2227/*/touch_enabled",GLOB_NOSORT,NULL,&paths)==0&&paths.gl_pathc==1){
-        g_autofree char *v=file(paths.gl_pathv[0]);
-        if(!strcmp(v,"0")||!strcmp(v,"1"))state=v[0]-'0';
-    }
-    globfree(&paths);
-    option("power","0","Off / Выкл.");option("power","1","On / Вкл.");
-    if(state<0){
-        option("power","unknown","Unavailable / Недоступно");
-        puts("disabled\tpower\t0\ndisabled\tpower\t1");value("power","unknown");
-    }else value("power",state?"1":"0");
-    return true;
-}
 static bool pb_ssh_read(void){
     /* is-enabled prints disabled/masked with a nonzero exit status. */
     const char *units[]={"ssh.service","ssh.socket"};
@@ -759,7 +734,6 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         args[4]="poweroff-schedule-set";args[5]=v[1];args[6]=v[3];args[7]=NULL;
     }
     else if(!strcmp(page,"pb626.led")&&EXACT("mode")&&listed("heartbeat on off",v[1])){args[4]="led";args[5]=v[1];args[6]=NULL;}
-    else if(!strcmp(page,"pb626.touch")&&EXACT("power")&&listed("0 1",v[1])){args[4]="touch-set";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.ssh")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="ssh-access";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.applications")&&EXACT("package")&&*v[1]&&strcmp(v[1],"none")){
         args[2]=PB_PACKAGES;args[3]="remove";args[4]=v[1];args[5]=NULL;
@@ -821,7 +795,6 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
     else if(!strcmp(page,"pb626.power-schedule"))ok=pb_schedule_read();
     else if(!strcmp(page,"pb626.eink"))ok=pb_eink_read();
     else if(!strcmp(page,"pb626.led"))ok=pb_led_read();
-    else if(!strcmp(page,"pb626.touch"))ok=pb_touch_read();
     else if(!strcmp(page,"pb626.ssh"))ok=pb_ssh_read();
     else if(!strcmp(page,"pb626.diagnostics"))ok=pb_diagnostics_read();
     else if(!strcmp(page,"pb626.applications")){
@@ -865,7 +838,7 @@ static int pb_self_test(void){
     char *wifi[]={"adapter","wlan0","mode","monitor"},*battery[]={"warning","15","critical","5"};
     char *eink[]={"gray","photo","depth","16","fast","du","tone","srgb","gamma","1.2","render","mixed"};
     char *ssh[]={"enabled","1"},*package[]={"package","example|1.0|20"},*restart[]={"restart"};
-    if(!pb_write_args("pb626.touch",2,touch,false,args)||strcmp(args[0],PB_DOAS)||strcmp(args[2],PB_CONTROL)||strcmp(args[4],"touch-set")||strcmp(args[5],"0")||args[6])return 1;
+    if(pb_write_args("pb626.touch",2,touch,false,args))return 1;
     if(!pb_write_args("pb626.led",2,led,false,args)||strcmp(args[4],"led")||strcmp(args[5],"heartbeat"))return 1;
     if(!pb_write_args("pb626.usb",2,usb,false,args)||strcmp(args[4],"usb-mode")||strcmp(args[5],"MTP"))return 1;
     if(!pb_write_args("pb626.wifi-mode",4,wifi,false,args)||strcmp(args[4],"wifi-mode")||strcmp(args[6],"monitor"))return 1;

@@ -3,7 +3,7 @@ button	1	Right	Вправо	press
 button	2	Home	Домой	press
 button	3	Menu	Меню	press
 button	4	Power	Питание	release
-action	sys-touch-power	Toggle touchscreen power	Питание тачскрина
+action	sys-touch-power	Toggle touchscreen	Переключить тачскрин
 action	sys-reboot	Restart system	Перезагрузить систему	confirm
 action	sys-wifi-on	Turn Wi-Fi on	Включить Wi-Fi	settings
 action	sys-wifi-off	Turn Wi-Fi off	Выключить Wi-Fi	confirm
@@ -28,7 +28,6 @@ operation	light-off	0	0
 operation	light-dim	1	1
 operation	light-undim	0	0
 operation	touch-toggle	0	0
-operation	touch-set	1	1
 operation	wifi-profile-read	1	1
 operation	wifi-profile	6	6
 operation	wifi-mode	2	2

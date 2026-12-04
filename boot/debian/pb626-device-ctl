@@ -276,22 +276,15 @@ reset-charge-policy)
     lock_state
     exec "$policy" charge-reset
     ;;
-touch-toggle|touch-set)
-    if [ "$1" = touch-set ]; then
-        [ "$#" -eq 2 ] || exit 2
-        case "$2" in 0|1) next=$2;; *) exit 2;; esac
-    else
-        [ "$#" -eq 1 ] || exit 2
-    fi
+touch-toggle)
+    [ "$#" -eq 1 ] || exit 2
     lock_state
     touch_control
-    if [ "$1" = touch-toggle ]; then
-        case "$(cat "$touch_attr")" in
-            1) next=0 ;;
-            0) next=1 ;;
-            *) exit 1 ;;
-        esac
-    fi
+    case "$(cat "$touch_attr")" in
+        1) next=0 ;;
+        0) next=1 ;;
+        *) exit 1 ;;
+    esac
     printf '%s\n' "$next" >"$touch_attr"
     [ "$(cat "$touch_attr")" = "$next" ]
     ;;
@@ -519,6 +512,7 @@ locale)
     update-locale --locale-file "$tmp" "LANG=$2"
     chmod 644 "$tmp"
     mv -f "$tmp" "$locale_file"
+    systemctl --no-block restart pb626-desktop.service
     ;;
 timezone)
     [ "$#" -eq 2 ] || exit 2

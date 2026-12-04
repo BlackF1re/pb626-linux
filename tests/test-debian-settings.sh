@@ -142,12 +142,11 @@ test "$(cat "$PB626_TEST_MODE")" = managed
 if PB626_TEST_TETHER_ACTIVE=0 admin wifi-mode wlan-test monitor; then exit 1; fi
 if admin wifi-mode ../wlan-test monitor || admin wifi-mode wlan-test nonsense; then exit 1; fi
 : >"$PB626_TEST_SYSTEMCTL_LOG"
-admin touch-set 0
-test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
-admin touch-set 0
+admin touch-toggle
 test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
 admin touch-toggle
 test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 1
+if admin touch-set 0; then exit 1; fi
 if admin touch-set 2; then exit 1; fi
 admin frontlight 95
 admin light-up

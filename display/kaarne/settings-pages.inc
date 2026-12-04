@@ -45,7 +45,7 @@
         { .id="button9", .type=KS_NUMBER, .en="Next (0 = disabled)", .ru="Вперёд (0 = выкл.)", .min=0, .max=16, .step=1 },
       } },
 
-    { .id="pb626.wifi-mode", .group=0, .slot="-", .parent="network", .icon="network-wireless",
+    { .id="pb626.wifi-mode", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Wi-Fi adapter mode", .ru="Режим Wi-Fi", .confirm_en="Switching mode disconnects wireless networking. Continue?", .confirm_ru="Смена режима прервёт беспроводное соединение. Продолжить?", .autosave=true, .refresh_field=1,
       .count=2, .fields=(const FieldDef[]){
         { .id="adapter", .type=KS_CHOICE, .en="Wireless adapter / current mode", .ru="Wi-Fi адаптер / текущий режим", .dynamic=true, },
@@ -164,14 +164,7 @@
           }, },
       } },
 
-    { .id="pb626.touch", .group=2, .slot="-", .parent="input", .icon="input-keyboard",
-      .en="Touchscreen", .ru="Тачскрин", .confirm_en="Change touchscreen power? Turn it off only if a physical button can turn it back on.", .confirm_ru="Изменить питание тачскрина? Отключай его только при наличии физической кнопки для обратного включения.", .autosave=true,
-      .count=2, .fields=(const FieldDef[]){
-        { .id="contacts", .type=KS_STATUS, .en="Simultaneous touch contacts", .ru="Одновременные касания", },
-        { .id="power", .type=KS_CHOICE, .en="Touchscreen power", .ru="Питание тачскрина", .dynamic=true, },
-      } },
-
-    { .id="pb626.ssh", .group=0, .slot="-", .parent="network", .icon="network-wireless",
+    { .id="pb626.ssh", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
       .en="SSH access", .ru="Доступ по SSH", .confirm_en="Change SSH service availability?", .confirm_ru="Изменить доступность службы SSH?", .autosave=true,
       .count=1, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="Allow SSH connections", .ru="Разрешить подключения по SSH", },
@@ -320,7 +313,7 @@
           }, },
       } },
 
-    { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="network", .icon="network-wireless",
+    { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Saved networks", .ru="Сохранённые сети", .confirm_en="Apply this profile operation? Address changes apply on reconnect.", .confirm_ru="Выполнить операцию с профилем? Адреса изменятся после переподключения.", .refresh_field=1,
       .count=7, .fields=(const FieldDef[]){
         { .id="profile", .type=KS_CHOICE, .en="Saved network", .ru="Сохранённая сеть", .dynamic=true, },
