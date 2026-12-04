@@ -97,7 +97,18 @@ cat >"$tmp/bin/ip" <<'MOCK'
 test "$1" = link && test "$2" = set && test "$3" = dev && test "$4" = wlan-test
 MOCK
 chmod 755 "$tmp/bin/"*
-sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
+# Compile the native helper against the disposable sysfs fixture only.
+sed -e "s|/var/lib/pb626/|$tmp/state/|g" \
+    -e "s|/sys/class/backlight/|$tmp/backlight/|g" \
+    -e "s|/sys/class/power_supply/axp20x-battery/|$tmp/power_supply/battery/|g" \
+    -e "s|/sys/class/power_supply/axp20x-usb/|$tmp/power_supply/usb/|g" \
+    -e 's/O_WRONLY|O_CLOEXEC/O_WRONLY|O_CLOEXEC|O_TRUNC/' \
+    -e 's/if(geteuid()!=0||argc<2)/if(argc<2)/' \
+    boot/debian/pb626-power-policy.c >"$tmp/power-policy.c"
+cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy"
+sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
+    -e "s|/run/pb626-solar-phase|$tmp/run/pb626-solar-phase|g" \
+    -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
     -e "s|/sys/class/power_supply|$tmp/power_supply|g" \
     -e "s|/sys/class/net|$tmp/net|g" \
     -e "s|/proc/uptime|$tmp/uptime|g" \
@@ -331,7 +342,7 @@ if admin sleep-indicator awake; then exit 1; fi
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 test -e "$tmp/indicator"
 rmdir "$tmp/backlight/panel/brightness"
-touch "$tmp/backlight/panel/brightness"
+printf '72\n' >"$tmp/backlight/panel/brightness"
 admin sleep-indicator awake
 test ! -e "$tmp/indicator"
 if admin power-key suspend; then exit 1; fi

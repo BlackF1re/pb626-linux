@@ -662,6 +662,70 @@ static bool pb_diagnostics_read(void){
 }
 /* argv construction is pure, so the mapping is testable without root or hardware.
  * The root controller independently validates operation names and parameters. */
+static bool pb_read_int64(const char *path,long long *out){
+    g_autofree char *s=file(path);if(!*s)return false;
+    char *end;errno=0;long long n=strtoll(s,&end,10);
+    if(errno||*end||end==s)return false;
+    *out=n;return true;
+}
+#define PB_BAT "/sys/class/power_supply/axp20x-battery/"
+static void pb_charge_telemetry(const char *mode,int limit,int nominal){
+    g_autofree char *state=file(PB_BAT "status"),*behaviour=file(PB_BAT "charge_behaviour");
+    g_autofree char *label=g_strdup_printf("%s / %s",*state?state:"-",*behaviour?behaviour:"-");
+    value("actual",label);
+    long long current=0,voltage=0,ocv=0,cap=0,r=0;
+    bool have_current=pb_read_int64(PB_BAT "current_now",&current)&&current>=-10000000&&current<=10000000;
+    bool have_voltage=pb_read_int64(PB_BAT "voltage_now",&voltage)&&voltage>=2000000&&voltage<=5000000;
+    if(pb_read_int64(PB_BAT "internal_resistance",&r)&&r>0&&r<=2000000){
+        g_autofree char *v=g_strdup_printf("%.1f",r/1000.0);value("resistance",v);
+    }else if(have_current&&have_voltage&&llabs(current)>=50000&&pb_read_int64(PB_BAT "voltage_ocv",&ocv)&&
+              ocv>=2000000&&ocv<=5000000&&((current>0&&voltage>ocv)||(current<0&&voltage<ocv))){
+        double estimate=1000.0*(voltage-ocv)/current;
+        if(estimate>0&&estimate<=2000){g_autofree char *v=g_strdup_printf("~%.0f (OCV)",estimate);value("resistance",v);}
+        else value("resistance","-");
+    }else value("resistance","-");
+    if(!strcmp(mode,"bypass")){value("remaining","-");return;}
+    int target=!strcmp(mode,"limit")?limit:100;
+    if(!pb_read_int64(PB_BAT "capacity",&cap)||cap<0||cap>100){value("remaining","-");return;}
+    if(cap>=target){value("remaining","0 min");return;}
+    if(strcmp(state,"Charging")||!have_current||current<=0){value("remaining","-");return;}
+    long long seconds=0,full=0;
+    if(target==100&&pb_read_int64(PB_BAT "time_to_full_now",&seconds)&&seconds>0&&seconds<604800){}
+    else{
+        double hours=0;
+        if(((pb_read_int64(PB_BAT "charge_full",&full)&&full>0)||(pb_read_int64(PB_BAT "charge_full_design",&full)&&full>0))&&full<=100000000)
+            hours=(double)full*(target-cap)/100/current;
+        else if(nominal>0)hours=(double)nominal*1000*(target-cap)/100/current;
+        else if(have_voltage&&pb_read_int64(PB_BAT "energy_full_design",&full)&&full>0&&full<=100000000)
+            hours=(double)full*1000000*(target-cap)/100/current/voltage;
+        if(hours<=0||hours>168){value("remaining","-");return;}
+        seconds=(long long)(hours*3600);
+    }
+    g_autofree char *v=g_strdup_printf("~%lld h %02lld min",seconds/3600,seconds%3600/60);
+    value("remaining",v);
+}
+static bool pb_charging_read(void){
+    g_autofree char *out=PB_READ("charge-policy-read");char mode[16],extra;int limit,nominal;
+    if(!out||sscanf(out,"%15s %d %d %c",mode,&limit,&nominal,&extra)!=3||
+       !listed("auto limit bypass",mode)||limit<50||limit>100||nominal<0||nominal>10000)return false;
+    value("mode",mode);number("limit",limit);number("nominal",nominal);pb_charge_telemetry(mode,limit,nominal);return true;
+}
+static bool pb_usb_wake_read(void){
+    g_autofree char *v=PB_READ("usb-wake-read");
+    if(!v||!listed("0 1",g_strstrip(v)))return false;
+    value("enabled",v);return true;
+}
+static bool pb_solar_read(void){
+    g_autofree char *out=PB_READ("solar-light-read");int enabled,level;char lat[25],lon[25],extra;
+    if(!out||sscanf(out,"%d %24s %24s %d %c",&enabled,lat,lon,&level,&extra)!=4||enabled<0||enabled>1||level<1||level>100)return false;
+    number("enabled",enabled);value("latitude",lat);value("longitude",lon);number("level",level);return true;
+}
+static bool pb_schedule_read(void){
+    g_autofree char *out=PB_READ("poweroff-schedule-read");int enabled;char time[6],extra;
+    if(!out||sscanf(out,"%d %5s %c",&enabled,time,&extra)!=2||enabled<0||enabled>1)return false;
+    number("enabled",enabled);value("time",time);
+    value("poweron","Not hardware-qualified / Не подтверждено аппаратно");return true;
+}
 static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **args){
     args[0]=PB_DOAS;args[1]="-n";args[2]=PB_CONTROL;args[3]="operation";
     if(invoke){
@@ -681,6 +745,17 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
            !listed("exact preview mixed",v[11]))return false;
         args[4]="desktop-display";for(int i=0;i<5;i++)args[5+i]=v[2*i+1];
         args[10]=!strcmp(v[11],"preview")?"1":"0";args[11]=!strcmp(v[11],"mixed")?"1":"0";args[12]=NULL;
+    }
+    else if(!strcmp(page,"pb626.charging")&&EXACT("mode","limit","nominal")&&listed("auto limit bypass",v[1])){
+        int limit,nominal;if(!integer(v[3],50,100,&limit)||!integer(v[5],0,10000,&nominal))return false;
+        args[4]="charge-policy-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=NULL;
+    }
+    else if(!strcmp(page,"pb626.usb-wake")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="usb-wake-set";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.solar-light")&&EXACT("enabled","latitude","longitude","level")&&listed("0 1",v[1])){
+        args[4]="solar-light-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=v[7];args[9]=NULL;
+    }
+    else if(!strcmp(page,"pb626.power-schedule")&&EXACT("enabled","time")&&listed("0 1",v[1])){
+        args[4]="poweroff-schedule-set";args[5]=v[1];args[6]=v[3];args[7]=NULL;
     }
     else if(!strcmp(page,"pb626.led")&&EXACT("mode")&&listed("heartbeat on off",v[1])){args[4]="led";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.touch")&&EXACT("power")&&listed("0 1",v[1])){args[4]="touch-set";args[5]=v[1];args[6]=NULL;}
@@ -706,6 +781,10 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
     bool ok=false;
     if(!strcmp(page,"pb626.usb"))ok=pb_usb_read();
     else if(!strcmp(page,"pb626.battery"))ok=pb_battery_read();
+    else if(!strcmp(page,"pb626.charging"))ok=pb_charging_read();
+    else if(!strcmp(page,"pb626.usb-wake"))ok=pb_usb_wake_read();
+    else if(!strcmp(page,"pb626.solar-light"))ok=pb_solar_read();
+    else if(!strcmp(page,"pb626.power-schedule"))ok=pb_schedule_read();
     else if(!strcmp(page,"pb626.eink"))ok=pb_eink_read();
     else if(!strcmp(page,"pb626.led"))ok=pb_led_read();
     else if(!strcmp(page,"pb626.touch"))ok=pb_touch_read();

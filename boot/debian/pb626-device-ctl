@@ -842,7 +842,9 @@ battery-check)
     [ "$#" -eq 1 ] || exit 2
     lock_state
     if [ ! -e /run/pb626-sleep-active ]; then
-        "$policy" charge-apply || echo "Charge policy update failed" >&2
+        if [ -r "$state/charge-policy" ]; then
+            "$policy" charge-apply || echo "Charge policy update failed" >&2
+        fi
         solar_tick || echo "Solar frontlight update failed" >&2
     fi
     read_battery
