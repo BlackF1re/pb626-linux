@@ -639,6 +639,17 @@ def prepared_password(stream):
     return data.rstrip(b'\r\n')+b'\n'
 
 
+def finish_install(r, cid, journal_path, detail):
+    require('CID='+cid in r.lines('probe'), 'Final identity check failed')
+    journal(journal_path, 'verified', detail)
+    try:
+        rows = r.run(f'{REMOTE} poweroff {cid}')
+        require(rows == ['PB626_POWEROFF_SCHEDULED'], 'Missing shutdown confirmation')
+    except (RuntimeError, OSError) as exc:
+        # An interrupted shutdown must not prompt the launcher to repeat the install.
+        raise RuntimeError(f'Firmware verified, but shutdown could not be confirmed: {exc}') from exc
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--kit', type=Path, default=Path(__file__).resolve().parent)
@@ -740,8 +751,7 @@ def main():
             confirm_write('Replace kernel/DTB only',cid,args.windows,'KERNEL')
             for i,offset in enumerate(range(0,len(raw),CHUNK)):
                 write_if_different(r,cid,'kernel',i,raw[offset:offset+CHUNK],args.journal)
-            require('CID='+cid in r.lines('probe'),'Final identity check failed')
-            journal(args.journal,'verified','kernel only')
+            finish_install(r,cid,args.journal,'kernel only')
             print('SUCCESS: kernel/DTB verified; rootfs and BT0 unchanged.',flush=True)
             return
         if args.spl_only:
@@ -758,8 +768,7 @@ def main():
                 description += bootloader_warning(args.bootloader_backup)
             confirm_write(description,cid,args.windows,'BOOTLOADER')
             write_if_different(r,cid,'spl-candidate' if args.spl == 'resume' else 'spl',0,spl,args.journal,args.windows)
-            require('CID='+cid in r.lines('probe'), 'Final identity check failed')
-            journal(args.journal,'verified','BT0 only')
+            finish_install(r,cid,args.journal,'BT0 only')
             print('SUCCESS: BT0 alone written and read back; rootfs and kernel unchanged.', flush=True)
             return
         print('Reading factory waveform, VCOM and sleep artwork over TCP...', flush=True)
@@ -841,9 +850,7 @@ def main():
             for i, offset in enumerate(range(0,len(image),CHUNK)):
                 write_if_different(r,cid,kind,i,image[offset:offset+CHUNK],args.journal,args.windows)
                 progress(kind,i+1,total,started)
-        require('CID='+cid in r.lines('probe'),
-                'Final identity check failed')
-        journal(args.journal,'verified','firmware')
+        finish_install(r,cid,args.journal,'firmware')
         print(('SUCCESS: p1 written; kernel preserved; BT0 ' if args.rootfs_only else
                'SUCCESS: p1 and kernel written; BT0 ')+('preserved' if spl is None else 'written and verified')+
               '; all other eMMC regions preserved.', flush=True)

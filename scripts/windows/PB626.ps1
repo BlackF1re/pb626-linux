@@ -463,7 +463,9 @@ try {
     $operationWatch.Stop()
     Write-Host ('Total session: {0:F1}s' -f $operationWatch.Elapsed.TotalSeconds)
     Write-Host 'SUCCESS / Verified.' -ForegroundColor Green
-    if ($Action -in @('Install','Restore')) {
+    if ($Action -eq 'Install') {
+        Write-Host 'The reader is shutting down. Once off, boot normally and check Menu/FEL.' -ForegroundColor Green
+    } elseif ($Action -eq 'Restore') {
         Write-Host 'Power off, boot normally, then check Menu/FEL.' -ForegroundColor Green
     } else { Write-Host 'No device writes requested. Recovery remains running.' }
 } finally { Disconnect-Recovery }

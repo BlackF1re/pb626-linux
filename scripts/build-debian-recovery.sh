@@ -43,6 +43,7 @@ for applet in sh ash awk base64 basename blockdev cat chmod cp dd find grep gzip
     grep -Fxq "$applet" <<<"$applets"
     sudo ln -s busybox "$root/bin/$applet"
 done
+grep -Fxq poweroff <<<"$applets"
 sudo ln -s ../bin/busybox "$root/sbin/poweroff"
 sudo ln -s ../bin/busybox "$root/sbin/reboot"
 sudo install -m 755 boot/recovery/init "$root/init"
