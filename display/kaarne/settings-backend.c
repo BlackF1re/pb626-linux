@@ -13,6 +13,7 @@
 #include <string.h>
 #include <errno.h>
 #include <glob.h>
+#include <time.h>
 #include "buttons.h"
 #include "settings-provider.h"
 #include "settings-network.h"
@@ -645,46 +646,123 @@ static bool pb_read_int64(const char *path,long long *out){
     *out=n;return true;
 }
 #define PB_BAT "/sys/class/power_supply/axp20x-battery/"
-static void pb_charge_telemetry(const char *mode,int limit,int nominal){
-    g_autofree char *state=file(PB_BAT "status"),*behaviour=file(PB_BAT "charge_behaviour");
-    g_autofree char *label=g_strdup_printf("%s / %s",*state?state:"-",*behaviour?behaviour:"-");
-    value("actual",label);
-    long long current=0,voltage=0,ocv=0,cap=0,r=0;
-    bool have_current=pb_read_int64(PB_BAT "current_now",&current)&&current>=-10000000&&current<=10000000;
-    bool have_voltage=pb_read_int64(PB_BAT "voltage_now",&voltage)&&voltage>=2000000&&voltage<=5000000;
-    if(pb_read_int64(PB_BAT "internal_resistance",&r)&&r>0&&r<=2000000){
-        g_autofree char *v=g_strdup_printf("%.1f",r/1000.0);value("resistance",v);
-    }else if(have_current&&have_voltage&&llabs(current)>=50000&&pb_read_int64(PB_BAT "voltage_ocv",&ocv)&&
-              ocv>=2000000&&ocv<=5000000&&((current>0&&voltage>ocv)||(current<0&&voltage<ocv))){
-        double estimate=1000.0*(voltage-ocv)/current;
-        if(estimate>0&&estimate<=2000){g_autofree char *v=g_strdup_printf("~%.0f (OCV)",estimate);value("resistance",v);}
-        else value("resistance","-");
-    }else value("resistance","-");
-    if(!strcmp(mode,"bypass")){value("remaining","-");return;}
-    int target=!strcmp(mode,"limit")?limit:100;
-    if(!pb_read_int64(PB_BAT "capacity",&cap)||cap<0||cap>100){value("remaining","-");return;}
-    if(cap>=target){value("remaining","0 min");return;}
-    if(strcmp(state,"Charging")||!have_current||current<=0){value("remaining","-");return;}
-    long long seconds=0,full=0;
-    if(target==100&&pb_read_int64(PB_BAT "time_to_full_now",&seconds)&&seconds>0&&seconds<604800){}
-    else{
-        double hours=0;
-        if(((pb_read_int64(PB_BAT "charge_full",&full)&&full>0)||(pb_read_int64(PB_BAT "charge_full_design",&full)&&full>0))&&full<=100000000)
-            hours=(double)full*(target-cap)/100/current;
-        else if(nominal>0)hours=(double)nominal*1000*(target-cap)/100/current;
-        else if(have_voltage&&pb_read_int64(PB_BAT "energy_full_design",&full)&&full>0&&full<=100000000)
-            hours=(double)full*1000000*(target-cap)/100/current/voltage;
-        if(hours<=0||hours>168){value("remaining","-");return;}
-        seconds=(long long)(hours*3600);
+#define PB_VBUS "/sys/class/power_supply/axp20x-usb/online"
+
+typedef struct {
+    int full, soc, average, window, flow, usb;
+} PbBatterySample;
+
+static bool pb_battery_sample(PbBatterySample *sample)
+{
+    g_autofree char *text = file("/run/pb626-battery-sample");
+    struct timespec now;
+    long long boot, active;
+    unsigned int counter;
+    int rate;
+    char extra;
+
+    return sscanf(text, "%lld %lld %u %d %d %d %d %d %d %d %c",
+                  &boot, &active, &counter, &rate, &sample->full, &sample->soc,
+                  &sample->average, &sample->window, &sample->flow, &sample->usb, &extra) == 10 &&
+           !clock_gettime(CLOCK_BOOTTIME, &now) && boot >= active && active >= 0 &&
+           now.tv_sec >= boot && now.tv_sec - boot <= 150 &&
+           sample->full >= 50000 && sample->full <= 10000000 &&
+           sample->soc >= 0 && sample->soc <= 100000 &&
+           sample->average >= -2000000 && sample->average <= 2000000 &&
+           sample->window >= 45 && sample->window <= 180 &&
+           sample->flow >= -1 && sample->flow <= 1 && (sample->usb == 0 || sample->usb == 1);
+}
+
+static void pb_battery_duration(const char *field, const PbBatterySample *sample,
+                                int difference, int current, bool ru)
+{
+    long long minutes = 0;
+    if (difference > 0 && current >= 10000) {
+        long long numerator = (long long)sample->full * difference * 60;
+        long long denominator = 100000LL * current;
+        minutes = (numerator + denominator - 1) / denominator;
     }
-    g_autofree char *v=g_strdup_printf("~%lld h %02lld min",seconds/3600,seconds%3600/60);
-    value("remaining",v);
+    if (minutes < 1 || minutes > 168 * 60) {
+        value(field, "-");
+        return;
+    }
+    g_autofree char *label = g_strdup_printf(ru ? "~%lld ч %02lld мин" : "~%lld h %02lld min",
+                                             minutes / 60, minutes % 60);
+    value(field, label);
+}
+
+static void pb_charge_telemetry(const char *mode, int limit)
+{
+    g_autofree char *state = file(PB_BAT "status"), *behaviour = file(PB_BAT "charge_behaviour");
+    g_autofree char *label = g_strdup_printf("%s / %s", *state ? state : "-", *behaviour ? behaviour : "-");
+    value("actual", label);
+
+    long long online = 0, current = 0, rdc, percent, present;
+    bool usb_known = pb_read_int64(PB_VBUS, &online) && (online == 0 || online == 1);
+    bool battery = pb_read_int64(PB_BAT "present", &present) && present == 1;
+    bool measured = battery && pb_read_int64(PB_BAT "current_now", &current) &&
+                    current >= -2000000 && current <= 2000000;
+    if (battery && pb_read_int64(PB_BAT "axp209_rdc_microohms", &rdc) && rdc > 0 && rdc <= 9000000) {
+        g_autofree char *resistance = g_strdup_printf("%.0f", rdc / 1000.0);
+        value("resistance", resistance);
+    } else {
+        value("resistance", "-");
+    }
+
+    const char *lang = g_getenv("LANGUAGE");
+    if (!lang || !*lang)
+        lang = g_getenv("LANG");
+    bool ru = lang && !strncmp(lang, "ru", 2);
+    bool bypass = !strcmp(mode, "bypass");
+    bool inhibited = strstr(behaviour, "[inhibit-charge]") || !strcmp(behaviour, "inhibit-charge");
+    bool charger_auto = strstr(behaviour, "[auto]") || !strcmp(behaviour, "auto");
+    bool charging = !strcmp(state, "Charging");
+    PbBatterySample sample = {0};
+    bool stable = usb_known && measured && pb_battery_sample(&sample) && sample.usb == online;
+
+    const char *source = "-";
+    if (usb_known && !online && battery)
+        source = ru ? "Аккумулятор" : "Battery";
+    else if (usb_known && online && measured && current <= -10000)
+        source = ru ? "USB + аккумулятор" : "USB + battery";
+    else if (usb_known && online && measured && charging && !bypass && current >= 10000)
+        source = "USB";
+    else if (usb_known && online && measured && !charging && llabs(current) < 10000 &&
+             stable && sample.flow == 0 && llabs(sample.average) < 10000 && (!bypass || inhibited))
+        source = "USB";
+    value("source", source);
+
+    int target = !strcmp(mode, "limit") ? limit : 100;
+    bool reached = false;
+    if (!bypass && usb_known && online && measured && !charging &&
+        pb_read_int64(PB_BAT "capacity", &percent) && percent >= target && percent <= 100) {
+        reached = target < 100 ? inhibited :
+                  charger_auto && !strcmp(state, "Full") && llabs(current) < 10000;
+    }
+    if (reached)
+        value("remaining", ru ? "Цель достигнута" : "Target reached");
+    else if (!bypass && stable && online && charging && current >= 10000 && sample.flow == 1)
+        pb_battery_duration("remaining", &sample, target * 1000 - sample.soc, sample.average, ru);
+    else
+        value("remaining", "-");
+
+    int warning, critical;
+    char extra;
+    int minimum_discharge = online ? 50000 : 10000;
+    g_autofree char *thresholds = stable && !strcmp(state, "Discharging") &&
+                                  current <= -minimum_discharge && sample.flow == -1 ?
+                                  PB_READ("battery-status") : NULL;
+    if (thresholds && sscanf(thresholds, "%d %d %c", &warning, &critical, &extra) == 2 &&
+        warning >= 5 && warning <= 30 && critical >= 2 && critical <= 10 && critical < warning)
+        pb_battery_duration("runtime", &sample, sample.soc - critical * 1000, -sample.average, ru);
+    else
+        value("runtime", "-");
 }
 static bool pb_charging_read(void){
     g_autofree char *out=PB_READ("charge-policy-read");char mode[16],extra;int limit,nominal;
     if(!out||sscanf(out,"%15s %d %d %c",mode,&limit,&nominal,&extra)!=3||
        !listed("auto limit bypass",mode)||limit<50||limit>100||nominal<0||nominal>10000)return false;
-    value("mode",mode);number("limit",limit);number("nominal",nominal);pb_charge_telemetry(mode,limit,nominal);return true;
+    value("mode",mode);number("limit",limit);number("nominal",nominal);pb_charge_telemetry(mode,limit);return true;
 }
 static bool pb_usb_wake_read(void){
     g_autofree char *v=PB_READ("usb-wake-read");

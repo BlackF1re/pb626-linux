@@ -58,7 +58,7 @@
 
     { .id="pb626.charging", .group=0, .slot="-", .parent="power", .icon="battery",
       .en="Charging & battery status", .ru="Зарядка и состояние АКБ", .confirm_en="Apply charging policy? Bypass inhibits charging, but a weak USB supply may still draw from the battery.", .confirm_ru="Применить политику зарядки? В обходном режиме зарядка отключена, но слабый USB-источник может не покрывать нагрузку.",
-      .count=6, .fields=(const FieldDef[]){
+      .count=8, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Charging mode", .ru="Режим зарядки", .option_count=3, .options=(const OptionDef[]){
             {"auto","Normal","Обычный"},
             {"limit","Limit","Лимит"},
@@ -68,7 +68,9 @@
         { .id="nominal", .type=KS_NUMBER, .en="Battery capacity (mAh, 0 = auto)", .ru="Ёмкость АКБ (мА·ч, 0 = авто)", .min=0, .max=10000, .step=50 },
         { .id="actual", .type=KS_STATUS, .en="Charger state", .ru="Состояние зарядки" },
         { .id="remaining", .type=KS_STATUS, .en="Estimated time to charge target", .ru="Примерное время до цели зарядки" },
-        { .id="resistance", .type=KS_STATUS, .en="Estimated internal resistance (mΩ)", .ru="Оценка внутреннего сопротивления (мОм)" },
+        { .id="runtime", .type=KS_STATUS, .en="Estimated time to safe shutdown", .ru="Примерное время до выключения" },
+        { .id="source", .type=KS_STATUS, .en="Power source", .ru="Источник питания" },
+        { .id="resistance", .type=KS_STATUS, .en="AXP209 compensation resistance (mΩ)", .ru="Сопротивление коррекции AXP209 (мОм)" },
       } },
     { .id="pb626.battery", .group=0, .slot="battery", .parent="power", .icon="battery",
       .en="Battery protection", .ru="Защита аккумулятора", .confirm_en="", .confirm_ru="", .autosave=true,

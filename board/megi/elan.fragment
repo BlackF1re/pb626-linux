@@ -37,3 +37,16 @@
 &{/soc/display-controller@1c0c000} {
   vcom-microvolt = <2440000>;
 };
+
+/* Stock ELAN PB626 nominal capacity and the current firmware's 300 mA setting. */
+/ {
+  pb626_battery: battery {
+    compatible = "simple-battery";
+    charge-full-design-microamp-hours = <1500000>;
+    constant-charge-current-max-microamp = <300000>;
+  };
+};
+
+&battery_power_supply {
+  monitored-battery = <&pb626_battery>;
+};

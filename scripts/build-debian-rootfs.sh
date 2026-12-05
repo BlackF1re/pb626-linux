@@ -239,6 +239,7 @@ test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
 sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-battery-capacity.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-rotation.patch"
 printf '\nmsgid "Landscape"\nmsgstr "Альбомная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 printf '\nmsgid "Portrait"\nmsgstr "Портретная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null

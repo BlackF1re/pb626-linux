@@ -98,7 +98,8 @@ test "$1" = link && test "$2" = set && test "$3" = dev && test "$4" = wlan-test
 MOCK
 chmod 755 "$tmp/bin/"*
 # Compile the native helper against the disposable sysfs fixture only.
-sed -e "s|/var/lib/pb626/|$tmp/state/|g" \
+sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
+    -e "s|/var/lib/pb626/|$tmp/state/|g" \
     -e "s|/sys/class/backlight/|$tmp/backlight/|g" \
     -e "s|/sys/class/power_supply/axp20x-battery/|$tmp/power_supply/battery/|g" \
     -e "s|/sys/class/power_supply/axp20x-usb/|$tmp/power_supply/usb/|g" \
@@ -443,7 +444,7 @@ platform poweroff-idle
 grep -Fxq -- '--no-block --check-inhibitors=yes poweroff' "$PB626_TEST_SYSTEMCTL_LOG"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 # Exercise the actual critical-battery transaction without the host's
-# power supplies or PID 1. No shutdown on a single sample or a charger.
+# power supplies or PID 1. Require repeated discharge before shutdown.
 printf 'Battery\n' >"$tmp/power_supply/battery/type"
 printf '1\n' >"$tmp/power_supply/battery/present"
 printf 'Discharging\n' >"$tmp/power_supply/battery/status"
@@ -473,6 +474,21 @@ if grep -Fxq -- '--no-block poweroff' "$PB626_TEST_SYSTEMCTL_LOG"; then
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
+# A connected source with significant drain must still trigger protection.
+printf '%s\n' -30000 >"$tmp/power_supply/battery/current_now"
+admin battery-check
+test ! -e "$tmp/run/pb626-battery-critical"
+printf '%s\n' -210000 >"$tmp/power_supply/battery/current_now"
+admin battery-check
+test -e "$tmp/run/pb626-battery-critical"
+printf '124.00 0.00\n' >"$tmp/uptime"
+admin battery-check
+grep -Fxq -- '--no-block poweroff' "$PB626_TEST_SYSTEMCTL_LOG"
+printf '0\n' >"$tmp/power_supply/battery/current_now"
+admin battery-check
+test ! -e "$tmp/run/pb626-battery-critical"
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+printf '112.00 0.00\n' >"$tmp/uptime"
 # Missing battery presence also fails closed.
 printf '0\n' >"$tmp/power_supply/battery/present"
 printf '0\n' >"$tmp/power_supply/usb/online"
@@ -488,6 +504,16 @@ admin battery-check
 printf '124.00 0.00\n' >"$tmp/uptime"
 admin battery-check
 grep -Fxq -- '--no-block poweroff' "$PB626_TEST_SYSTEMCTL_LOG"
+
+# Publish usable telemetry and preserve its anchor at orderly shutdown.
+printf '99\n' >"$tmp/power_supply/battery/capacity"
+printf '1500000\n' >"$tmp/power_supply/battery/charge_full_design"
+printf '10000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
+admin battery-check
+test "$(cut -d' ' -f3-6 "$tmp/run/pb626-battery-sample")" = '10000 100 1500000 99000'
+"$tmp/power-policy" charge-reset
+test "$(cut -d' ' -f3-6 "$tmp/state/battery-sample")" = '10000 100 1500000 99000'
 
 # Session appearance is no longer part of the privileged board interface.
 if admin shutdown-image-status; then exit 1; fi

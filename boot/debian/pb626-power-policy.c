@@ -4,6 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <glib.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
@@ -16,6 +17,9 @@
 #define STATE "/var/lib/pb626/"
 #define BAT "/sys/class/power_supply/axp20x-battery/"
 #define CHARGE BAT "charge_behaviour"
+#define USB "/sys/class/power_supply/axp20x-usb/"
+#define SAMPLE "/run/pb626-battery-sample"
+#define CHECKPOINT "battery-sample"
 #define WAKE "/sys/class/power_supply/axp20x-usb/power/wakeup"
 static char *read_text(const char *path){
     char *s=NULL;gsize n=0;
@@ -73,16 +77,155 @@ static bool charge_write(bool disable){
     int old=charge_state();
     return old>=0&&(old==(int)disable||(write_text(CHARGE,disable?"inhibit-charge\n":"auto\n")&&charge_state()==(int)disable));
 }
-static bool charge_target(Charge c,int cap,bool old){
-    return c.mode==BYPASS||(c.mode==LIMIT&&(cap>=c.limit||(old&&cap>c.limit-3)));
+/* SOC in thousandths of a percentage point. The counter is mod 2^32. */
+typedef struct {
+    long long boot, active;
+    unsigned int counter;
+    int rate, full, soc, average, window, flow, usb;
+} BatterySample;
+
+static long long seconds(clockid_t clock)
+{
+    struct timespec ts;
+    return clock_gettime(clock, &ts) ? -1 : ts.tv_sec;
 }
-static bool charge_apply(Charge c,bool sleep){
-    if(c.mode==AUTO)return charge_write(false);
-    int present,cap,old=charge_state();
-    if(old<0||!read_int(BAT "present",0,1,&present)||present!=1||!read_int(BAT "capacity",0,100,&cap))return false;
-    /* A sleeping userspace cannot enforce a percentage cutoff. Keep charging
-     * inhibited in limit mode until resume; USB wake can resume on insertion. */
-    return charge_write((sleep&&c.mode==LIMIT)||charge_target(c,cap,old));
+
+static bool counter_rate(int rate)
+{
+    return rate == 25 || rate == 50 || rate == 100 || rate == 200;
+}
+
+static bool parse_sample(const char *text, BatterySample *s)
+{
+    char extra;
+    return text && sscanf(text, "%lld %lld %u %d %d %d %d %d %d %d %c",
+                          &s->boot, &s->active, &s->counter, &s->rate, &s->full,
+                          &s->soc, &s->average, &s->window, &s->flow, &s->usb, &extra) == 10 &&
+           s->boot >= s->active && s->active >= 0 && counter_rate(s->rate) &&
+           s->full >= 50000 && s->full <= 10000000 && s->soc >= 0 && s->soc <= 100000 &&
+           s->average >= -2000000 && s->average <= 2000000 && s->window >= 0 && s->window <= 180 &&
+           s->flow >= -1 && s->flow <= 1 && (s->usb == 0 || s->usb == 1);
+}
+
+static int displayed_percent(int soc)
+{
+    return (soc + 500) / 1000;
+}
+
+/* Preserve the gauge as a reference and use coulombs to reject voltage
+ * rebound. A wide disagreement invalidates the anchor (e.g. cell change). */
+static void estimate_battery(BatterySample *next, const BatterySample *old,
+                             int raw, bool same_boot, bool full)
+{
+    next->soc = raw * 1000;
+    if (!old || old->full != next->full || old->rate != next->rate)
+        return;
+
+    long long elapsed = same_boot ? next->boot - old->boot : 0;
+    long long active = same_boot ? next->active - old->active : 0;
+    uint32_t wrapped = next->counter - old->counter;
+    long long counts = wrapped;
+    if (wrapped > INT32_MAX)
+        counts -= 1LL << 32;
+    /* X-Powers AXP209: 65536 * 0.5 mA / (3600 * ADC Hz), in microAh. */
+    long long delta = counts * 32768000 / (3600 * next->rate);
+    long long max_delta = same_boot ? MIN(elapsed, 86400) * 2000000 / 3600 + 300
+                                    : next->full / 33;
+    if (elapsed < 0 || active < 0 || active > elapsed + 1 || llabs(delta) > max_delta)
+        return;
+
+    long long soc = old->soc + delta * 100000 / next->full;
+    if (!full && llabs(soc - next->soc) <= 3000 && raw > 2)
+        next->soc = (int)CLAMP(soc, MAX(next->soc - 1500, 0), MIN(next->soc + 1500, 100000));
+
+    /* Only active time at the same power source and flow feeds the ETA. */
+    if (!same_boot || elapsed - active > 2 || elapsed > 150 ||
+        next->usb != old->usb || next->flow != old->flow)
+        return;
+    if (active < 10) {
+        next->average = old->average;
+        next->window = old->window;
+        return;
+    }
+    long long rate = delta * 3600 / active;
+    if (llabs(rate) > 2000000 || (next->flow && rate * next->flow <= 0))
+        return;
+    long long window = old->window + active;
+    next->window = (int)MIN(window, 180);
+    next->average = (int)((old->average * (long long)old->window + rate * active) / window);
+}
+
+static bool battery_sample(Charge c, bool checkpoint)
+{
+    int present, raw, current, full;
+    char extra;
+    BatterySample next = {0}, old;
+    g_autofree char *counter = read_text(BAT "axp209_coulomb");
+    g_autofree char *current_text = read_text(BAT "current_now");
+    g_autofree char *status = read_text(BAT "status");
+    if (!read_int(BAT "present", 1, 1, &present) || !read_int(BAT "capacity", 0, 100, &raw) ||
+        !read_int(USB "online", 0, 1, &next.usb) || !status || !counter ||
+        sscanf(counter, "%u %d %c", &next.counter, &next.rate, &extra) != 2 ||
+        !counter_rate(next.rate) || !current_text || sscanf(current_text, "%d %c", &current, &extra) != 1 ||
+        current < -2000000 || current > 2000000) {
+        unlink(SAMPLE);
+        if (checkpoint)
+            (void)unlink(STATE CHECKPOINT);
+        return true;
+    }
+
+    next.boot = seconds(CLOCK_BOOTTIME);
+    next.active = seconds(CLOCK_MONOTONIC);
+    if (next.boot < 0 || next.active < 0)
+        return false;
+    if (c.mah)
+        full = c.mah * 1000;
+    else if (!read_int(BAT "charge_full", 50000, 10000000, &full) &&
+             !read_int(BAT "charge_full_design", 50000, 10000000, &full)) {
+        unlink(SAMPLE);
+        if (checkpoint)
+            (void)unlink(STATE CHECKPOINT);
+        return true;
+    }
+    next.full = full;
+    next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
+    bool is_full = raw == 100 && next.usb && next.flow == 0 &&
+                   !strcmp(status, "Full") && charge_state() == 0;
+    g_autofree char *previous = read_text(SAMPLE);
+    bool same_boot = parse_sample(previous, &old) && old.boot <= next.boot && old.active <= next.active;
+    /* Uevents can arrive in bursts. Keep one integration baseline. */
+    if (same_boot && !checkpoint && next.active - old.active < 10 &&
+        next.boot - old.boot - (next.active - old.active) <= 2 && next.rate == old.rate &&
+        next.usb == old.usb && next.flow == old.flow && full == old.full && !is_full)
+        return true;
+    g_autofree char *stored = same_boot ? NULL : read_text(STATE CHECKPOINT);
+    bool have_old = same_boot || parse_sample(stored, &old);
+    estimate_battery(&next, have_old ? &old : NULL, raw, same_boot, is_full);
+    g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d\n",
+                                           next.boot, next.active, next.counter, next.rate, next.full,
+                                           next.soc, next.average, next.window, next.flow, next.usb);
+    return checkpoint ? save(CHECKPOINT, line)
+                      : g_file_set_contents_full(SAMPLE, line, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, NULL);
+}
+
+static bool charge_target(Charge c,int cap,bool old){
+    return c.mode==BYPASS||(c.mode==LIMIT&&c.limit<100&&(cap>=c.limit||(old&&cap>c.limit-3)));
+}
+static bool charge_apply(Charge c,bool sleep)
+{
+    if (c.mode == BYPASS)
+        return charge_write(true);
+    if (c.mode == AUTO || c.limit == 100)
+        return charge_write(false);
+    /* Limit charging while userspace is asleep and cannot monitor capacity. */
+    if (sleep)
+        return charge_write(true);
+
+    int present, cap, old = charge_state();
+    if (old < 0 || !read_int(BAT "present", 1, 1, &present) ||
+        !read_int(BAT "capacity", 0, 100, &cap))
+        return false;
+    return charge_write(charge_target(c, cap, old));
 }
 static bool charge_set(Charge c){
     int old=charge_state();if(old<0||!charge_apply(c,false))return false;
@@ -197,6 +340,22 @@ static int self_test(void){
     Charge c;Solar s;
     if(!parse_charge("limit","80","1500",&c)||!charge_target(c,80,false)||!charge_target(c,78,true)||charge_target(c,77,true)||charge_target(c,79,false)||
        !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))return 1;
+    BatterySample old = {.boot=100, .active=100, .counter=100, .rate=100,
+                         .full=1500000, .soc=99000, .flow=-1};
+    BatterySample next = {.boot=160, .active=160, .counter=UINT32_MAX-18210, .rate=100,
+                          .full=1500000, .flow=-1};
+    estimate_battery(&next, &old, 100, true, false);
+    if (displayed_percent(next.soc) != 99 || next.average > -99000 ||
+        next.average < -101000 || next.window != 60) return 1;
+    next = (BatterySample){.boot=10, .active=10, .counter=100, .rate=100, .full=1500000};
+    estimate_battery(&next, &old, 100, false, false);
+    if (next.soc != old.soc || next.window != 0) return 1;
+    estimate_battery(&next, &old, 100, false, true);
+    if (next.soc != 100000) return 1;
+    next = (BatterySample){.boot=160, .active=103, .counter=100, .rate=100, .full=1500000};
+    estimate_battery(&next, &old, 100, true, false);
+    if (next.soc != old.soc || next.window != 0) return 1;
+    if (!parse_charge("limit","100","0",&c) || charge_target(c,100,false)) return 1;
     if(inhibited("[auto] inhibit-charge")!=0||inhibited("auto [inhibit-charge]")!=1||inhibited("unknown")!=-1)return 1;
     if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))return 1;
     if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))return 1;
@@ -212,7 +371,11 @@ int main(int argc,char **argv){
         printf("%s %d %d\n",modes[c.mode],c.limit,c.mah);return 0;
     }
     if(!strcmp(op,"charge-set")&&argc==5)return parse_charge(argv[2],argv[3],argv[4],&c)&&charge_set(c)?0:1;
+    if (!strcmp(op,"battery-tick") && argc == 2)
+        return charge_config(&c) && battery_sample(c, false) ? 0 : 1;
     if((!strcmp(op,"charge-apply")||!strcmp(op,"charge-suspend")||!strcmp(op,"charge-reset"))&&argc==2){
+        if(!strcmp(op,"charge-reset") && charge_config(&c) && !battery_sample(c, true))
+            fputs("Battery checkpoint failed\n", stderr);
         if(!g_file_test(STATE "charge-policy",G_FILE_TEST_EXISTS))return 0;
         if(!strcmp(op,"charge-reset"))return charge_write(false)?0:1;
         return charge_config(&c)&&charge_apply(c,!strcmp(op,"charge-suspend"))?0:1;

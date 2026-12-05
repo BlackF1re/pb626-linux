@@ -19,8 +19,8 @@ int main(void){
     assert(ks_find(c,"pb626.touch")<0);
     p=c->pages[ks_find(c,"pb626.wifi-mode")];assert(p->refresh_field==1&&*p->confirm);
     p=c->pages[ks_find(c,"pb626.applications")];assert(*p->confirm&&p->fields[0].dynamic);
-    p=c->pages[ks_find(c,"pb626.charging")];assert(p->count==6&&*p->confirm);
-    state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\tresistance\t-\n";
+    p=c->pages[ks_find(c,"pb626.charging")];assert(p->count==8&&*p->confirm);
+    state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\n";
     assert(ks_state(p,state,strlen(state))&&ks_visible(p,1));
     assert(ks_find(c,"pb626.charging")<ks_find(c,"pb626.battery"));
     assert(!strcmp(c->pages[ks_find(c,"pb626.ssh")]->parent,"kaarne.wifi"));

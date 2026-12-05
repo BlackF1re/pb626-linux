@@ -1,0 +1,173 @@
+diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
+index fffaa47..f91fe81 100644
+--- a/drivers/mfd/axp20x.c
++++ b/drivers/mfd/axp20x.c
+@@ -85,7 +85,7 @@ static const struct regmap_range axp20x_volatile_ranges[] = {
+ 	regmap_reg_range(AXP20X_IRQ1_EN, AXP20X_IRQ5_STATE),
+ 	regmap_reg_range(AXP20X_ACIN_V_ADC_H, AXP20X_IPSOUT_V_HIGH_L),
+ 	regmap_reg_range(AXP20X_GPIO20_SS, AXP20X_GPIO3_CTRL),
+-	regmap_reg_range(AXP20X_FG_RES, AXP20X_RDC_L),
++	regmap_reg_range(AXP20X_CHRG_CC_31_24, AXP288_FG_OCVL_REG),
+ };
+ 
+ static const struct regmap_access_table axp20x_writeable_table = {
+diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
+index d16ef16..662f083 100644
+--- a/drivers/power/supply/axp20x_battery.c
++++ b/drivers/power/supply/axp20x_battery.c
+@@ -28,6 +28,7 @@
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
+ #include <linux/time.h>
++#include <linux/unaligned.h>
+ #include <linux/iio/iio.h>
+ #include <linux/iio/consumer.h>
+ #include <linux/mfd/axp20x.h>
+@@ -287,19 +288,13 @@ static int axp717_get_constant_charge_current(struct axp20x_batt_ps *axp,
+ static int axp20x_get_ocv_voltage(struct axp20x_batt_ps *axp, int *val)
+ {
+ 	int ret;
+-	unsigned int ocvh, ocvl, ocv;
++	u8 ocv[2];
+ 
+-	ret = regmap_read(axp->regmap, AXP288_FG_OCVH_REG, &ocvh);
++	ret = regmap_bulk_read(axp->regmap, AXP288_FG_OCVH_REG, ocv, sizeof(ocv));
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = regmap_read(axp->regmap, AXP288_FG_OCVL_REG, &ocvl);
+-	if (ret)
+-		return ret;
+-
+-	ocv = ocvh << 4 | (ocvl & 0xf);
+-
+-	*val = ocv * 1100;
++	*val = ((ocv[0] << 4) | (ocv[1] & 0xf)) * 1100;
+ 	return 0;
+ }
+ 
+@@ -1254,6 +1249,61 @@ static void axp20x_put_battery_info(void *data)
+ 	power_supply_put_battery_info(axp20x_batt->batt, axp20x_batt->info);
+ }
+ 
++/* The two running counters use the battery current ADC sample rate. */
++static ssize_t axp209_coulomb_show(struct device *dev,
++				  struct device_attribute *attr, char *buf)
++{
++	struct axp20x_batt_ps *batt = power_supply_get_drvdata(to_power_supply(dev));
++	unsigned int ctl, rate;
++	u8 data[8];
++	u32 net;
++	int ret;
++
++	ret = regmap_read(batt->regmap, AXP20X_CC_CTRL, &ctl);
++	if (ret)
++		return ret;
++	if ((ctl & GENMASK(7, 6)) != BIT(7))
++		return -ENODATA;
++
++	ret = regmap_read(batt->regmap, AXP20X_ADC_RATE, &rate);
++	if (ret)
++		return ret;
++	ret = regmap_bulk_read(batt->regmap, AXP20X_CHRG_CC_31_24, data, sizeof(data));
++	if (ret)
++		return ret;
++
++	net = get_unaligned_be32(data) - get_unaligned_be32(data + 4);
++	return sysfs_emit(buf, "%u %u\n", net, 25U << FIELD_GET(GENMASK(7, 6), rate));
++}
++static DEVICE_ATTR_RO(axp209_coulomb);
++
++static ssize_t axp209_rdc_microohms_show(struct device *dev,
++					struct device_attribute *attr, char *buf)
++{
++	struct axp20x_batt_ps *batt = power_supply_get_drvdata(to_power_supply(dev));
++	unsigned int rdc;
++	u8 data[2];
++	int ret;
++
++	ret = regmap_bulk_read(batt->regmap, AXP20X_RDC_H, data, sizeof(data));
++	if (ret)
++		return ret;
++
++	/* OCV compensation coefficient, about 1.0742 milliohms per LSB. */
++	rdc = ((data[0] & GENMASK(4, 0)) << 8) | data[1];
++	if (!rdc)
++		return -ENODATA;
++	return sysfs_emit(buf, "%u\n", DIV_ROUND_CLOSEST(rdc * 10742, 10));
++}
++static DEVICE_ATTR_RO(axp209_rdc_microohms);
++
++static struct attribute *axp209_attrs[] = {
++	&dev_attr_axp209_coulomb.attr,
++	&dev_attr_axp209_rdc_microohms.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(axp209);
++
+ static int axp20x_power_probe(struct platform_device *pdev)
+ {
+ 	struct axp20x_dev *axp20x = dev_get_drvdata(pdev->dev.parent);
+@@ -1278,6 +1328,14 @@ static int axp20x_power_probe(struct platform_device *pdev)
+ 
+ 	psy_cfg.drv_data = axp20x_batt;
+ 	psy_cfg.fwnode = dev_fwnode(&pdev->dev);
++	if (axp20x->variant == AXP209_ID) {
++		/* Enable counting without asserting the self-clearing reset bit. */
++		ret = regmap_update_bits(axp20x_batt->regmap, AXP20X_CC_CTRL,
++					 GENMASK(7, 5), BIT(7));
++		if (ret)
++			dev_warn(dev, "failed to enable coulomb counter: %d\n", ret);
++		psy_cfg.attr_grp = axp209_groups;
++	}
+ 
+ 	axp20x_batt->data = (struct axp_data *)of_device_get_match_data(dev);
+ 
+diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp20x_usb_power.c
+index 20c9c04..342d1e7 100644
+--- a/drivers/power/supply/axp20x_usb_power.c
++++ b/drivers/power/supply/axp20x_usb_power.c
+@@ -445,10 +445,11 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
+ 						    int intval)
+ {
+ 	int ret;
+-	unsigned int reg;
++	unsigned int i, reg = 0;
++	int best = 0;
+ 	const unsigned int max = power->axp_data->curr_lim_table_size;
+ 
+-	if (intval == -1)
++	if (intval <= 0)
+ 		return -EINVAL;
+ 
+ 	if (power->max_input_cur && (intval > power->max_input_cur)) {
+@@ -458,6 +459,18 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
+ 		intval = power->max_input_cur;
+ 	}
+ 
++	/* Tables can be ascending or descending and use -1 for no limit. */
++	for (i = 0; i < max; i++) {
++		int limit = power->axp_data->curr_lim_table[i];
++
++		if (limit > best && limit <= intval) {
++			best = limit;
++			reg = i;
++		}
++	}
++	if (!best)
++		return -EINVAL;
++
+ 	/*
+ 	 * BC1.2 detection can cause a race condition if we try to set a current
+ 	 * limit while it's in progress. When it finishes it will overwrite the
+@@ -471,10 +484,6 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
+ 			return ret;
+ 	}
+ 
+-	for (reg = max - 1; reg > 0; reg--)
+-		if (power->axp_data->curr_lim_table[reg] <= intval)
+-			break;
+-
+ 	dev_dbg(power->dev, "setting input current limit reg to %d (%d uA), requested %d uA",
+ 		reg, power->axp_data->curr_lim_table[reg], intval);
+ 

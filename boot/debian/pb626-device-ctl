@@ -200,17 +200,22 @@ valid_desktop() {
     case "$6" in 0|5|10|15|30|60) ;; *) return 2 ;; esac
     return 0
 }
-# A single real battery, sane integer capacity, and confirmed discharge.
-# Unknown or contradictory charger telemetry must never trigger shutdown.
+# Idle/scheduled policy requires unplugged power. The low-battery guard
+# also handles significant, independently confirmed discharge on weak USB.
 battery_capacity() {
     battery=
     charger_seen=0
+    charger_online=0
     for p in /sys/class/power_supply/*; do
         [ -r "$p/type" ] || continue
         case "$(cat "$p/type")" in
             Battery) [ -z "$battery" ] || return 1; battery=$p ;;
             *) if [ -r "$p/online" ]; then
-                   [ "$(cat "$p/online")" = 0 ] || return 1
+                   case "$(cat "$p/online")" in
+                       0) ;;
+                       1) [ "${1:-}" = guard ] || return 1; charger_online=1 ;;
+                       *) return 1 ;;
+                   esac
                    charger_seen=1
                fi ;;
         esac
@@ -218,6 +223,16 @@ battery_capacity() {
     [ "$charger_seen" = 1 ] && [ -n "$battery" ] &&
         [ "$(cat "$battery/present" 2>/dev/null)" = 1 ] &&
         [ "$(cat "$battery/status")" = Discharging ] || return 1
+    if [ "$charger_online" = 1 ]; then
+        discharge=$(cat "$battery/current_now" 2>/dev/null) || return 1
+        case "$discharge" in
+            -*) discharge=${discharge#-};;
+            *) return 1;;
+        esac
+        case "$discharge" in ''|*[!0-9]*) return 1;; esac
+        [ "${#discharge}" -le 7 ] && [ "$discharge" -ge 50000 ] &&
+            [ "$discharge" -le 2000000 ] || return 1
+    fi
     capacity=$(cat "$battery/capacity") || return 1
     valid_percent "$capacity" || return 1
     printf '%s\n' "$capacity"
@@ -357,6 +372,7 @@ restore-board|restore-light)
         restore_cpu_policy
         tune_ondemand
         "$policy" charge-apply || echo "Charge policy restore failed" >&2
+        "$policy" battery-tick || echo "Battery telemetry update failed" >&2
         "$policy" wake-restore || echo "USB wake restore failed" >&2
         "$policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
         solar_tick || echo "Solar frontlight restore failed" >&2
@@ -627,6 +643,7 @@ system-sleep-prepare|system-sleep-finish)
     if [ "$1" = system-sleep-finish ]; then
         rm -f /run/pb626-sleep-request /run/pb626-sleep-active
         "$policy" charge-apply || echo "Charge policy resume failed" >&2
+        systemctl --no-block start pb626-battery.service || :
         if [ -r /run/pb626-sleep-alarm ]; then
             read -r target delay before < /run/pb626-sleep-alarm
             rm -f /run/pb626-sleep-alarm
@@ -850,10 +867,11 @@ battery-check)
         if [ -r "$state/charge-policy" ]; then
             "$policy" charge-apply || echo "Charge policy update failed" >&2
         fi
+        "$policy" battery-tick || echo "Battery telemetry update failed" >&2
         solar_tick || echo "Solar frontlight update failed" >&2
     fi
     read_battery
-    if ! capacity=$(battery_capacity); then
+    if ! capacity=$(battery_capacity guard); then
         rm -f /run/pb626-battery-warning
         if [ -e /run/pb626-battery-critical ]; then
             rm -f /run/pb626-battery-critical
@@ -889,7 +907,7 @@ battery-check)
                 ;;
             *) if [ "$now" -ge "$((first+10))" ]; then
                    # Recheck charger state immediately before asking PID 1.
-                   if current=$(battery_capacity) && [ "$current" -le "$critical" ]; then
+                   if current=$(battery_capacity guard) && [ "$current" -le "$critical" ]; then
                        systemctl --no-block poweroff
                    fi
                fi ;;
