@@ -1,0 +1,48 @@
+diff --git a/src/catalog.c b/src/catalog.c
+--- a/src/catalog.c
++++ b/src/catalog.c
+@@ -183,6 +183,7 @@
+     }else if(kind==KS_READ_JOB){
+         if(p->refresh_field&&s->extensions->read_value[0]){
+             args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
++            if(field==-2&&!strcmp(p->id,"kaarne.wifi")){args[n++]="scan";args[n++]="1";}
+         }
+     }else return 0;
+     args[n]=NULL;
+@@ -222,7 +223,23 @@
+             if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
+         }
+     }
+-    else{if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
++    else{
++        if(ok&&c->current>=0&&c->pages[c->current]==p&&
++           !strcmp(p->id,"pb626.wifi-network")){
++            int parent=ks_find(c,p->parent);
++            if(parent>=0){
++                ks_unload(p);c->current=parent;c->read_value[0]=0;c->choice=c->edit_field=c->gesture_key=-1;
++                c->pages[parent]->refresh=true;s->app_page=c->parent_pages[parent];s->input=(KuInput){0};
++                return;
++            }
++        }
++        if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)
++            c->restart_pending=c->current+1;
++        if(ok&&!strcmp(p->id,"pb626.macbook")){snprintf(c->read_value,sizeof c->read_value,"list");s->app_page=0;}
++        p->loaded=false;p->refresh=true;p->failed=!ok;
++        if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;
++        if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));
++    }
+ }
+ int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
+     if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;
+diff --git a/tests/settings-provider.c b/tests/settings-provider.c
+--- a/tests/settings-provider.c
++++ b/tests/settings-provider.c
+@@ -22,7 +22,7 @@
+     assert(p->fields[0].option_count==2&&!ks_file_state(&p->fields[0],"bad",3));
+     ks_unload(p);assert(p->fields[2].max==400&&!p->fields[0].options);
+     i=ks_find(c,"kaarne.wifi");assert(i>=0);p=c->pages[i];
+-    state="option\tstation\twlan0\tWi-Fi\nvalue\tstation\twlan0\noption\tnetwork\tx\tNetwork\nvalue\tnetwork\tx\nvalue\toperation\tconnect\n";
++    state="option\tstation\twlan0\tWi-Fi\nvalue\tstation\twlan0\noption\tnetwork\tx\tNetwork\nvalue\tnetwork\tx\nvalue\toperation\tconnect\nvalue\tscan-interval\t15\n";
+     assert(ks_state(p,state,strlen(state)));assert(p->refresh_field==1&&ks_visible(p,2));
+     strcpy(p->fields[2].input,"secret");assert(ks_changed(p));ks_clear_input(p);assert(!ks_changed(p));
+     p->fields[3].draft=0;ks_apply_conditions(p);assert(!ks_visible(p,2));

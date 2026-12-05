@@ -251,12 +251,22 @@ sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-l
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-docks-test.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-personalization-live.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-signal.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-macbook.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-scan.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-network.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-dialog-view.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-dialog-shell.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-list-dividers.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-list-polish.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-device-feedback.patch"
 sudo cp "$build/tmp/kaarne/src/keyboard.c" "$build/tmp/kaarne/src/hid-keyboard.c"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid-keyboard.patch"
 sudo install -m 644 "$repo/display/hid/pb626-hid-ui.c" "$build/tmp/kaarne/src/pb626-hid-ui.c"
 sudo tee -a "$build/tmp/kaarne/Makefile" < "$repo/display/hid/Makefile.inc" >/dev/null
 sudo install -m 644 "$repo/display/kaarne/settings-pages.inc" "$build/tmp/kaarne/src/settings-pages.inc"
 sudo install -m 644 "$repo/display/kaarne/settings-backend.c" "$build/tmp/kaarne/src/settings-backend.c"
+sudo install -m 644 "$repo/display/kaarne/pb626-wifi-network.inc" "$build/tmp/kaarne/src/pb626-wifi-network.inc"
 in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries build/test-idle-shell; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/pb626-hid-ui --self-test; strip --strip-unneeded build/pb626-hid-ui; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
@@ -525,7 +535,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service ssh.service ssh.socket
+    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket
   udevadm verify /usr/lib/udev/rules.d/7*-pb626-*.rules
 '
 test "$(ctl get-default)" = pb626-boot.target

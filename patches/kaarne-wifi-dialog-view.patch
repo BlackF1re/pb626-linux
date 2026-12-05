@@ -1,0 +1,177 @@
+diff --git a/src/settings-view.h b/src/settings-view.h
+--- a/src/settings-view.h
++++ b/src/settings-view.h
+@@ -13,6 +13,7 @@
+ }
+ static int extension_columns(Shell *s,const KsField *f,int width,int height){
+     if(f->type!=KS_CHOICE||f->option_count<2||f->option_count>16)return 0;
++    if(!strcmp(f->id,"mac")||!strcmp(f->id,"mac-mode")||!strcmp(f->id,"entry")||!strcmp(f->id,"method"))return 0;
+     int longest=0;
+     for(int i=0;i<f->option_count;i++)longest=max(longest,ku_text_width(&s->ui,KU_BODY,f->options[i].label));
+     int cols=clamp((width+8)/max(100,longest+48),1,min(4,f->option_count));
+@@ -25,6 +26,7 @@
+     KsField *station=&p->fields[0],*net=&p->fields[1],*secret=&p->fields[2],*op=&p->fields[3];
+     bool ready=p->loaded&&!busy,radio_busy=s->job.kind==4||s->job.kind==KA_WIFI_JOB;
+     bool connected=s->wifi==1&&s->wifi_enabled!=0;
++    for(int i=1;i<net->option_count;i++)if(net->options[i].wifi&&net->options[i].connected)connected=false;
+     int required=BACK_HEADER+(connected?72:0)+(s->wifi_enabled>=0?72:0)+(station->option_count>2&&ready?72:0)+(ready&&op->draft==1&&net->draft>0?108:0);
+     if(s->body_h<required+PAGE_FOOTER+64)return false;
+     int w=s->w-48,y=BACK_HEADER;
+@@ -55,7 +57,8 @@
+         extension_button(s,(KuRect){24+pw,y,w-pw,64},_("Connect"),KU_PRIMARY,WIFI_UI_OP,1,!radio_busy);y+=72;
+     }
+     int ids[KS_PAGES],n=provider_children(s,"kaarne.wifi",ids),extra=0;
+-    for(int i=0;i<n;i++)if(ids[i]!=settings&&strcmp(s->extensions->pages[ids[i]]->id,p->id))extra++;
++    int detail=ks_find(s->extensions,"pb626.wifi-network");
++    for(int i=0;i<n;i++)if(ids[i]!=settings&&ids[i]!=detail&&strcmp(s->extensions->pages[ids[i]]->id,p->id))extra++;
+     int networks=ready&&s->wifi_enabled!=0?max(0,net->option_count-1):0;
+     int per=max(1,(s->body_h-y-PAGE_FOOTER-8)/72);
+     if(networks+extra<=max(0,(s->body_h-y)/72))per=max(1,networks+extra);
+@@ -83,7 +86,7 @@
+             target_enabled(s,r,WIFI_UI_PICK,item,!radio_busy&&ks_valid(net,item));
+         }else{
+             int pos=i-networks;
+-            for(int j=0;j<n;j++)if(ids[j]!=settings&&strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
++            for(int j=0;j<n;j++)if(ids[j]!=settings&&ids[j]!=detail&&strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
+         }
+         if(i+1<last&&i+1<networks+extra)ku_surface(&s->ui,(KuRect){r.x+16,r.y+r.h+3,r.w-32,1},0,KU_LINE,KU_LINE,0);
+     }
+@@ -134,6 +137,10 @@
+     KsCatalog *c=s->extensions;
+     if(p->section){provider_section(s,p);return;}
+     int w=s->w-48;
++    bool wifi_detail=!strcmp(p->id,"pb626.wifi-network")&&p->count==20;
++    bool wifi_adapter=!strcmp(p->id,"pb626.wifi-settings")&&p->count==9;
++    bool wifi_known=wifi_detail&&p->loaded&&(!strcmp(p->fields[2].status,"connected")||!strcmp(p->fields[2].status,"saved"));
++    bool wifi_connected=wifi_known&&!strcmp(p->fields[2].status,"connected");
+     bool busy=(extension_busy(s)&&!s->settings_poll)||p->refresh,ready=p->loaded&&!busy;
+     if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&wifi_page(s,p,busy))return;
+     if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&pb_usb_view(s,p,busy))return;
+@@ -172,13 +179,23 @@
+         KsField *f=&p->fields[c->edit_field];int y=heading(s,f->label,1);
+         KuRect r={24,y,w,64};
+         char masked[KS_VALUE];const char *shown=f->input;
+-        if(f->type==KS_SECRET){size_t n=strlen(f->input);memset(masked,'*',n);masked[n]=0;shown=masked;}
++        if(f->type==KS_SECRET&&(!wifi_detail||!wifi_password_visible)){size_t n=strlen(f->input);memset(masked,'*',n);masked[n]=0;shown=masked;}
++        if(wifi_detail&&f->type==KS_SECRET)r.w-=72;
+         ku_edit_field(&s->ui,r,shown,s->form_edit.cursor,KU_FOCUSED);
+         target(s,r,EXT_TEXT,c->edit_field);
++        if(wifi_detail&&f->type==KS_SECRET){
++            KuRect eye={r.x+r.w+8,r.y,64,64};
++            themed_icon(s,(KuRect){eye.x+12,eye.y+12,40,40},wifi_password_visible?"@view-conceal":"@view-reveal",KU_LOCK,KU_PAPER,KU_INK);
++            target(s,eye,WIFI_SECRET_TOGGLE,0);
++        }
+         if(y+136<=s->body_h)button(s,(KuRect){24,y+72,w,64},_("Done"),KU_PRIMARY,EXT_TEXT_DONE,0);
+         return;
+     }
+-    int y=heading(s,p->label,1);
++    int y;
++    if(wifi_detail||wifi_adapter){
++        text(s,(KuRect){24,8,w,48},KU_TITLE,KU_INK,wifi_detail&&p->loaded?p->fields[1].status:p->label);
++        y=64;
++    }else y=heading(s,p->label,1);
+     if(!strcmp(p->id,"kaarne.about"))y=about_banner(s,y,w);
+     if(!p->loaded||busy||p->failed){
+         const char *msg=busy?(s->settings_job.kind==KS_WRITE_JOB?_("Applying…"):_("Loading…")):
+@@ -199,6 +216,7 @@
+         if(!bindings){
+             KsField *f=&p->fields[field_rows[row]];
+             if(f->type==KS_STATUS||f->type==KS_SWITCH||f->type==KS_ACTION)h=80;
++            if(wifi_adapter||(wifi_detail&&f->type==KS_STATUS))h=72;
+-            int cols=extension_columns(s,f,w,available);
++            int cols=wifi_adapter?0:extension_columns(s,f,w,available);
+             /* Staged forms expose short choices directly if they fit one row.
+                Longer lists retain the dropdown, so the form stays compact. */
+@@ -227,6 +245,32 @@
+         int i=bindings?3*keys+row-keys:field_rows[row];
+         bool field_ready=ready&&ks_interactive(p,i);
+         KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
++        if(wifi_adapter){
++            KuRect line={24,y,w,64};int left=w/2;
++            KuRect control={24+left,y,w-left,64};
++            if(f->type==KS_CHOICE||f->type==KS_NUMBER){
++                text(s,(KuRect){24,y,left-8,64},KU_BODY,KU_INK,f->label);
++                if(f->type==KS_CHOICE){ku_dropdown(&s->ui,control,p->loaded?f->options[f->draft].label:_("Unknown"),false,field_ready?flags(s):KU_UNAVAILABLE);target_enabled(s,control,EXT_CHOICE,i,field_ready);}
++                else{char value[32];if(p->loaded)snprintf(value,sizeof value,"≤ %d",f->draft);else snprintf(value,sizeof value,"—");ku_field(&s->ui,control,value,field_ready?flags(s):KU_UNAVAILABLE);target_enabled(s,control,EXT_TEXT,i,field_ready);}
++            }else if(f->type==KS_SWITCH)check_enabled(s,line,f->label,f->draft,EXT_SWITCH,i,field_ready);
++            else if(f->type==KS_STATUS){text(s,(KuRect){24,y,left-8,64},KU_BODY,KU_MUTED,f->label);text(s,control,KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));}
++            else if(f->type==KS_ACTION){
++                const char *id=!strcmp(f->id,"macbook")?"pb626.macbook":!strcmp(f->id,"saved-networks")?"kaarne.profiles":"pb626.ssh";
++                int page=ks_find(c,id);bool enabled=field_ready&&page>=0&&!ks_changed(p);
++                ku_row(&s->ui,line,f->label,"",enabled?flags(s):KU_UNAVAILABLE);
++                ku_icon(&s->ui,(KuRect){line.x+line.w-40,y+20,24,24},KU_RIGHT,KU_MUTED);
++                target_enabled(s,line,EXT_OPEN,page,enabled);
++            }
++            if(row+1<last)ku_surface(&s->ui,(KuRect){40,y+67,w-32,1},0,KU_LINE,KU_LINE,0);
++            continue;
++        }
++        if(wifi_detail&&f->type==KS_STATUS){
++            int right=min(w/2,max(80,ku_text_width(&s->ui,KU_BODY,f->status)));
++            text(s,(KuRect){24,y,w-right-8,64},KU_BODY,KU_MUTED,f->label);
++            text(s,(KuRect){24+w-right,y,right,64},KU_BODY,KU_INK,f->status);
++            ku_surface(&s->ui,(KuRect){40,y+67,w-32,1},0,KU_LINE,KU_LINE,0);
++            continue;
++        }
+         if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,f->type==KS_SLIDER?w/2:w,32},KU_SECONDARY,KU_INK,f->label);
+         if(f->type==KS_CHOICE&&columns[row]){
+             int cols=columns[row],bw=(w-(cols-1)*8)/cols;
+@@ -263,16 +307,39 @@
+             ku_field(&s->ui,entry,field_ready?f->input:_("Unknown"),field_ready?flags(s):KU_UNAVAILABLE);target_enabled(s,entry,EXT_TEXT,i,field_ready);
+             ku_icon_button(&s->ui,browse,KU_FOLDER,field_ready?flags(s):KU_UNAVAILABLE);target_enabled(s,browse,EXT_FILE,i,field_ready);
+         }else if(f->type==KS_TEXT||f->type==KS_SECRET){
+-            const char *label=f->type==KS_SECRET?(f->input&&f->input[0]?"********":""):f->input;
++            const char *label=f->type==KS_SECRET&&(!wifi_detail||!wifi_password_visible)?(f->input&&f->input[0]?"********":""):f->input;
++            if(wifi_detail&&f->type==KS_SECRET)r.w-=72;
+             ku_field(&s->ui,r,field_ready?label:_("Unknown"),field_ready?flags(s):KU_UNAVAILABLE);
+             target_enabled(s,r,EXT_TEXT,i,field_ready);
++            if(wifi_detail&&f->type==KS_SECRET){
++                KuRect eye={r.x+r.w+8,r.y,64,64};
++                themed_icon(s,(KuRect){eye.x+12,eye.y+12,40,40},wifi_password_visible?"@view-conceal":"@view-reveal",KU_LOCK,KU_PAPER,KU_INK);
++                target_enabled(s,eye,WIFI_SECRET_TOGGLE,0,field_ready);
++            }
+         }else if(f->type==KS_STATUS){
+             text(s,(KuRect){24,y+32,w,40},KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));
+         }else if(f->type==KS_ACTION){
+             extension_button(s,(KuRect){24,y+8,w,64},f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,field_ready&&!ks_changed(p));
+         }
+     }
+-    if(apply)extension_button(s,(KuRect){24,s->body_h-(pages>1?PAGE_FOOTER+76:68),w,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
++    if(wifi_detail){
++        int by=s->body_h-(pages>1?PAGE_FOOTER+76:68);
++        if(wifi_known){
++            int bw=(w-16)/3;
++            extension_button(s,(KuRect){24,by,bw,64},_("Forget"),KU_QUIET,WIFI_DETAIL_ACTION,4,ready);
++            extension_button(s,(KuRect){32+bw,by,bw,64},wifi_connected?_("Disconnect"):_("Connect"),KU_SECONDARY_BUTTON,WIFI_DETAIL_ACTION,wifi_connected?3:1,ready&&!ks_changed(p));
++            extension_button(s,(KuRect){40+2*bw,by,w-2*bw-16,64},_("Done"),KU_PRIMARY,WIFI_DETAIL_ACTION,2,ready);
++        }else{
++            int bw=(w-8)/2;
++            extension_button(s,(KuRect){24,by,bw,64},_("Cancel"),KU_SECONDARY_BUTTON,WIFI_DETAIL_ACTION,0,!busy);
++            bool supported=ready&&(!strcmp(p->fields[2].status,"new-open")||!strcmp(p->fields[2].status,"new-psk"));
++            extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Connect"),KU_PRIMARY,WIFI_DETAIL_ACTION,1,supported);
++        }
++    }else if(wifi_adapter){
++        int by=s->body_h-(pages>1?PAGE_FOOTER+76:68),bw=(w-8)/2;
++        extension_button(s,(KuRect){24,by,bw,64},_("Cancel"),KU_SECONDARY_BUTTON,BACK,0,!busy);
++        extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
++    }else if(apply)extension_button(s,(KuRect){24,s->body_h-(pages>1?PAGE_FOOTER+76:68),w,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
+     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+     if(!gesture&&!choice)return;
+ 
+@@ -287,7 +354,7 @@
+         if(gesture||!*c->filter||contains_fold(name,c->filter)||contains_fold(field->options[i].id,c->filter))
+             indices[visible++]=i;
+     }
+-    bool search=choice&&(field->option_count>8||(!strcmp(p->id,"pb626.macbook")&&!strcmp(field->id,"entry"))||(!strcmp(p->id,"kaarne.profiles")&&!strcmp(field->id,"mac")));
++    bool search=choice&&(field->option_count>8||(!strcmp(p->id,"pb626.macbook")&&!strcmp(field->id,"entry"))||((wifi_detail||!strcmp(p->id,"kaarne.profiles"))&&!strcmp(field->id,"mac")));
+     int open_action=gesture?EXT_GESTURE:EXT_CHOICE,open_arg=gesture?c->gesture_key:c->choice;
+     KuRect anchor={24,BACK_HEADER,w,64};
+     for(int i=0;i<s->target_count;i++)if(s->targets[i].action==open_action&&s->targets[i].arg==open_arg){anchor=s->targets[i].rect;break;}
+@@ -302,7 +369,7 @@
+     /* While the keyboard reserves most of a short work area, keep the
+        search control usable and show the results after Enter hides it. */
+     int py=clamp(anchor.y,BACK_HEADER,max(BACK_HEADER,s->body_h-ph));
+-    s->target_count=1;body_page_max=0;
++    s->target_count=(wifi_detail||wifi_adapter)?0:1;body_page_max=0;
+     if(avail<64)return;
+     ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
+     const char *label=selected>=0&&selected<count?(gesture?gestures[selected]:field->options[selected].label):_("Unknown");

@@ -1,0 +1,235 @@
+diff --git a/src/shell.c b/src/shell.c
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -459,6 +459,11 @@
+ static void icon_button(Shell *s,KuRect r,KuIcon icon,int action,int arg){
+     ku_icon_button(&s->ui,r,icon,flags(s));target(s,r,action,arg);
+ }
++/* One-pixel themed divider, inset from the row rather than the screen.
++ * List renderers call this only when another visible row follows. */
++static void list_divider(Shell *s,KuRect r,int gap){
++    if(r.w>32)ku_surface(&s->ui,(KuRect){r.x+16,r.y+r.h+(gap?gap/2:-1),r.w-32,1},0,KU_LINE,KU_LINE,0);
++}
+ static void row(Shell *s,KuRect r,const char *name,const char *detail,int action,int arg){
+     ku_row(&s->ui,r,name,detail,flags(s));target(s,r,action,arg);
+ }
+@@ -788,6 +793,7 @@
+             text(s,(KuRect){r.x+72,r.y+36,r.w-152,32},KU_SECONDARY,KU_MUTED,s->apps[i].detail);
+             target(s,(KuRect){r.x,r.y,r.w-72,r.h},picking?FOLDER_ADD:APP,i);
+             icon_button(s,(KuRect){r.x+r.w-64,r.y+4,64,64},picking?KU_PLUS:KU_SETTINGS,picking?FOLDER_ADD:APP_MENU,i);
++            if(index+1<count&&shown+1<per)list_divider(s,r,8);
+         }else{
+             int tw=(s->w-48-(columns-1)*8)/columns;
+             tile(s,(KuRect){24+(shown%columns)*(tw+8),y+(shown/columns)*112,tw,104},i,APP,i,0);
+@@ -815,6 +821,7 @@
+         text(s,(KuRect){r.x+56,r.y+40,r.w-72,36},KU_SECONDARY,KU_MUTED,title);
+         target(s,r,WINDOW,(int)(uint32_t)win);
+         icon_button(s,(KuRect){s->w-88,r.y+8,64,64},KU_CLOSE,CLOSE_WINDOW,(int)(uint32_t)win);
++        if(i+1<per&&index+1<s->window_count)list_divider(s,(KuRect){r.x,r.y,s->w-48,r.h},8);
+     }
+     if(!s->window_count)ku_text(&s->ui,(KuRect){24,96,s->w-48,96},KU_BODY,KU_MUTED,_("No open windows"),true);
+     pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+@@ -1110,14 +1117,14 @@
+     int start=s->app_page?first+(s->app_page-1)*full:0;
+     int count=s->app_page?full:first;
+     if(s->app_page)y=BACK_HEADER;
+-    for(int i=start;i<n&&i<start+count;i++,y+=72)provider_row(s,(KuRect){24,y,s->w-48,64},ids[i]);
++    for(int i=start;i<n&&i<start+count;i++,y+=72){KuRect r={24,y,s->w-48,64};provider_row(s,r,ids[i]);if(i+1<n&&i+1<start+count)list_divider(s,r,8);}
+     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+ }
+ static void provider_section(Shell *s,KsPage *p){
+     int y=heading(s,p->label,1),ids[KS_PAGES],n=provider_children(s,p->id,ids);
+     int per=max(1,(s->body_h-y-PAGE_FOOTER-8)/72),pages=max(1,(n+per-1)/per);
+     s->app_page=clamp(s->app_page,0,pages-1);
+-    for(int i=s->app_page*per;i<n&&i<(s->app_page+1)*per;i++,y+=72)provider_row(s,(KuRect){24,y,s->w-48,64},ids[i]);
++    for(int i=s->app_page*per;i<n&&i<(s->app_page+1)*per;i++,y+=72){KuRect r={24,y,s->w-48,64};provider_row(s,r,ids[i]);if(i+1<n&&i+1<(s->app_page+1)*per)list_divider(s,r,8);}
+     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+ }
+ static void settings(Shell *s){
+@@ -1161,7 +1168,12 @@
+     for(int i=0;i<count;i++)if(layout[i].page==s->app_page){
+         int n=layout[i].item,x=layout[i].x,yy=layout[i].y;
+         if(layout[i].header)text(s,(KuRect){24,yy,s->w-48,24},KU_META,KU_MUTED,groups[n]);
+-        else settings_row(s,(KuRect){x,yy,w,64},v[n].name,v[n].tag,v[n].icon,v[n].action,v[n].arg);
++        else{
++            KuRect r={x,yy,w,64};
++            settings_row(s,r,v[n].name,v[n].tag,v[n].icon,v[n].action,v[n].arg);
++            for(int j=i+1;j<count&&layout[j].page==s->app_page&&!layout[j].header;j++)
++                if(layout[j].x==x&&layout[j].y==yy+72){list_divider(s,r,8);break;}
++        }
+     }
+     if(page)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,page+1);
+ }
+@@ -1280,6 +1292,7 @@
+         KuRect r={24,y,s->w-48,64};
+         if(saving&&i==0)settings_row(s,r,_("Power saving"),"@battery",KU_BATTERY,GO,POWERSAVE);
+         else provider_row(s,r,ids[i-saving]);
++        if(i+1<count&&i+1<start+per)list_divider(s,r,8);
+     }
+     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+ }
+@@ -1322,7 +1335,8 @@
+         char value[64];
+         if(stages[i].minutes>0)snprintf(value,sizeof value,_("%d min"),stages[i].minutes);
+         else snprintf(value,sizeof value,"%s",stages[i].minutes==0?_("Never"):_("Warning and shutdown thresholds"));
+-        row(s,(KuRect){24,y+n*88,s->w-48,80},stages[i].name,value,stages[i].action,stages[i].arg);
++        KuRect r={24,y+n*88,s->w-48,80};row(s,r,stages[i].name,value,stages[i].action,stages[i].arg);
++        if(n+1<per&&index<count)list_divider(s,r,8);
+     }
+     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+ }
+@@ -1432,6 +1446,7 @@
+         KuRect r={24,y+i*72,s->w-48-72,64};
+         ku_row(&s->ui,r,name,n==s->start_page?_("Start page"):NULL,flags(s)|(n==selected_page?KU_SELECTED:0));target(s,r,SELECT_PAGE,n);
+         icon_button(s,(KuRect){s->w-88,r.y,64,64},KU_CLOSE,DELETE_PAGE,n);
++        if(i+1<per&&n+1<count)list_divider(s,(KuRect){24,r.y,s->w-48,r.h},8);
+     }
+     pagination(s,s->body_h-PAGE_FOOTER-144,s->app_page,max(1,(count+per-1)/per));
+     int w=(s->w-64)/3;
+@@ -1443,7 +1458,7 @@
+     int y=heading(s,_("Categories"),1),per=max(1,(s->body_h-y-PAGE_FOOTER-72)/64),n=(int)(sizeof categories/sizeof categories[0]);
+     s->app_page=clamp(s->app_page,0,(n-1)/per);
+     int start=s->app_page*per;
+-    for(int i=0;i<per&&start+i<n;i++)row(s,(KuRect){24,y+i*64,s->w-48,64},category_name(start+i),NULL,CATEGORY,start+i);
++    for(int i=0;i<per&&start+i<n;i++){KuRect r={24,y+i*64,s->w-48,64};row(s,r,category_name(start+i),NULL,CATEGORY,start+i);if(i+1<per&&start+i+1<n)list_divider(s,r,0);}
+     pagination(s,s->body_h-PAGE_FOOTER-72,s->app_page,max(1,(n+per-1)/per));
+     button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("Hidden applications"),KU_SECONDARY_BUTTON,GO,HIDDEN);
+ }
+@@ -1452,8 +1467,11 @@
+     for(int i=0;i<s->app_count;i++)if(hidden(s,s->apps[i].id))n++;
+     s->app_page=clamp(s->app_page,0,max(0,(n-1)/per));n=0;
+     for(int i=0;i<s->app_count;i++)if(hidden(s,s->apps[i].id)){
+-        if(n>=s->app_page*per&&n<(s->app_page+1)*per)
+-            row(s,(KuRect){24,y+(n%per)*80,s->w-48,72},s->apps[i].name,_("Restore"),RESTORE_APP,i);
++        if(n>=s->app_page*per&&n<(s->app_page+1)*per){
++            KuRect r={24,y+(n%per)*80,s->w-48,72};
++            if(n%per)list_divider(s,(KuRect){r.x,r.y-80,r.w,72},8);
++            row(s,r,s->apps[i].name,_("Restore"),RESTORE_APP,i);
++        }
+         n++;
+     }
+     if(!n)text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("No hidden applications"));
+@@ -1605,7 +1623,7 @@
+     const char *names[]={_("Application tabs"),_("Status bar"),_("Navigation panel")};
+     const char *tags[]={"@kaarne-application-tabs","@view-top-panel","@view-bottom-panel"};
+     int views[]={TABS_SETTINGS,STATUS_LABEL_SETTINGS,NAV_SETTINGS};
+-    for(int i=0;i<3;i++)settings_row(s,(KuRect){24,y+i*72,s->w-48,64},names[i],tags[i],KU_WINDOWS,GO,views[i]);
++    for(int i=0;i<3;i++){KuRect r={24,y+i*72,s->w-48,64};settings_row(s,r,names[i],tags[i],KU_WINDOWS,GO,views[i]);if(i<2)list_divider(s,r,8);}
+ }
+ static void navigation_settings(Shell *s){
+     int y=heading(s,_("Navigation panel"),1);
+@@ -1714,7 +1732,7 @@
+     const char *names[]={_("Memory"),_("Storage"),_("Battery"),_("Wi-Fi"),_("Frontlight")};
+     const char *values[]={memory_text,storage_text,battery,s->wifi<0?_("Unknown"):s->wifi?_("Connected"):_("Disconnected"),light};
+     int count=s->light>=0?5:4,cols=s->body_h-y<count*88&&s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
+-    for(int i=0;i<count;i++)ku_row(&s->ui,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*88,w,80},names[i],values[i],0);
++    for(int i=0;i<count;i++){KuRect r={24+(i%cols)*(w+8),y+(i/cols)*88,w,80};ku_row(&s->ui,r,names[i],values[i],0);if(i+cols<count)list_divider(s,r,8);}
+ }
+ static void properties(Shell *s){
+     int y=heading(s,_("Application"),1);
+@@ -1761,8 +1779,11 @@
+     for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i])n++;
+     s->app_page=clamp(s->app_page,0,max(0,(n-1)/per));n=0;
+     for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i]){
+-        if(n>=s->app_page*per&&n<(s->app_page+1)*per)
+-            row(s,(KuRect){24,y+(n%per)*72,s->w-48,64},s->folder_names[i],NULL,FOLDER_SELECT,i+1);
++        if(n>=s->app_page*per&&n<(s->app_page+1)*per){
++            KuRect r={24,y+(n%per)*72,s->w-48,64};
++            if(n%per)list_divider(s,(KuRect){r.x,r.y-72,r.w,64},8);
++            row(s,r,s->folder_names[i],NULL,FOLDER_SELECT,i+1);
++        }
+         n++;
+     }
+     if(!n)text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Create a folder in desktop settings"));
+@@ -1823,7 +1844,7 @@
+     names[n]=_("Power off");details[n]=NULL;args[n++]=3;
+     names[n]=_("Log out");details[n]=NULL;args[n++]=6;
+     int cols=s->body_h-y<n*88&&s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
+-    for(int i=0;i<n;i++)row(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*88,w,80},names[i],details[i],POWER_ACTION,args[i]);
++    for(int i=0;i<n;i++){KuRect r={24+(i%cols)*(w+8),y+(i/cols)*88,w,80};row(s,r,names[i],details[i],POWER_ACTION,args[i]);if(i+cols<n)list_divider(s,r,8);}
+ }
+ static void body(Shell *s){
+     KuInput prior=s->input;if(s->quick)s->input=(KuInput){0};
+diff --git a/tests/export-shell.c b/tests/export-shell.c
+--- a/tests/export-shell.c
++++ b/tests/export-shell.c
+@@ -386,6 +386,70 @@
+     XDestroyWindow(s->d,probe);
+     fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
+ }
++static void audit_wifi_modal_targets(Shell *s){
++    XSync(s->d,False);
++    XWindowAttributes a;assert(wifi_form_mapped&&wifi_form_window&&XGetWindowAttributes(s->d,wifi_form_window,&a));
++    assert(a.map_state==IsViewable&&a.width<=root_w&&a.height<=root_h);
++    audit_targets(s,"Wi-Fi modal",s->targets,s->target_count,a.width,a.height);
++}
++static void audit_wifi_modal_pages(Shell *s){
++    s->app_page=0;modal_draw(s);audit_wifi_modal_targets(s);
++    int last=body_page_max;assert(last>=0&&last<32);
++    for(int page=1;page<=last;page++){
++        s->app_page=page;modal_draw(s);audit_wifi_modal_targets(s);
++    }
++}
++static void audit_wifi_modals(Shell *s){
++    KsCatalog *old=s->extensions,*c=ks_builtin(false);assert(c);s->extensions=c;
++    int ov=s->view,op=s->app_page;s->view=EXT_SETTINGS_VIEW;s->app_page=0;
++    s->confirm=0;s->message[0]=0;
++    const char *adapter_state="option\tadapter\twlan0\twlan0\nvalue\tadapter\twlan0\nvalue\tstatus\tConnected\nvalue\tmonitor\t0\nvalue\tfrequency\t2412 MHz\nvalue\tinterval\t15\nvalue\tthreshold\t-90\n";
++    c->current=ks_find(c,"pb626.wifi-settings");assert(c->current>=0);
++    KsPage *p=c->pages[c->current];assert(ks_state(p,adapter_state,strlen(adapter_state)));
++    modal_open(s);assert(modal);audit_wifi_modal_pages(s);modal_close(s);
++    ks_unload(p);
++    const char *network_state="option\tnetwork\t/net/connman/iwd/test\tTest\nvalue\tnetwork\t/net/connman/iwd/test\nvalue\ttitle\tTest\nvalue\tstate\tnew-psk\nvalue\tstatus\tNot connected\nvalue\trate\t-\nvalue\tfrequency\t-\nvalue\tsecurity\tWPA-Personal\nvalue\tsignal\t-70 dBm\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\nvalue\tmac-mode\tstable\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\noption\tmac\t02:aa:bb:cc:dd:02\tOffice — 02:aa:bb:cc:dd:02\nvalue\tmac\tnone\nvalue\tautoconnect\t1\nvalue\tadvanced\t0\nvalue\toperation\tnone\nvalue\teditable\t1\nvalue\tssh\t0\n";
++    c->current=ks_find(c,"pb626.wifi-network");assert(c->current>=0);p=c->pages[c->current];
++    assert(ks_state(p,network_state,strlen(network_state)));
++    s->app_page=0;modal_open(s);assert(modal);audit_wifi_modal_pages(s);
++    assert(ks_visible(p,8));
++    action(s,WIFI_SECRET_TOGGLE,0,(KuRect){0},0);assert(wifi_password_visible);
++    p->fields[9].draft=1;p->fields[13].draft=2;ks_apply_conditions(p);
++    audit_wifi_modal_pages(s);
++    /* Force the existing searchable selector to open at the page containing
++       the MAC field, then check the actual visible targets for both queries. */
++    int mac_page=-1;
++    for(int page=0;page<=body_page_max;page++){
++        s->app_page=page;modal_draw(s);
++        for(int i=0;i<s->target_count;i++)if(s->targets[i].action==EXT_CHOICE&&s->targets[i].arg==14)mac_page=page;
++        if(mac_page>=0)break;
++    }
++    assert(mac_page>=0);s->app_page=mac_page;
++    action(s,EXT_CHOICE,14,(KuRect){0},0);assert(c->choice==14);
++    const char *queries[]={"hOmE","02:AA:BB:CC:DD:01"};
++    for(int q=0;q<2;q++){
++        snprintf(c->filter,sizeof c->filter,"%s",queries[q]);s->app_page=0;modal_draw(s);audit_wifi_modal_targets(s);
++        int matches=0,search=0;
++        for(int i=0;i<s->target_count;i++){
++            if(s->targets[i].action==EXT_FILTER)search++;
++            if(s->targets[i].action==EXT_OPTION){assert(s->targets[i].arg==1);matches++;}
++        }
++        assert(search==1&&matches==1);
++    }
++    modal_close(s);assert(!wifi_password_visible&&!wifi_form_window);
++    c->choice=c->edit_field=c->gesture_key=-1;c->filter[0]=0;ks_unload(p);
++    /* A known connected network exposes real detail rows and advanced settings. */
++    char *known=strdup(network_state);assert(known);
++    char *st=strstr(known,"new-psk");assert(st);
++    /* Keep the rest of the protocol exact, including field names and lengths. */
++    char buffer[4096];int len=snprintf(buffer,sizeof buffer,"%.*sconnected%s",(int)(st-known),known,st+7);
++    free(known);assert(len>0&&(size_t)len<sizeof buffer);
++    assert(ks_state(p,buffer,(size_t)len)&&ks_visible(p,4)&&ks_visible(p,5)&&!ks_visible(p,8));
++    s->app_page=0;modal_open(s);assert(modal);audit_wifi_modal_pages(s);
++    p->fields[16].draft=1;ks_apply_conditions(p);audit_wifi_modal_pages(s);
++    modal_close(s);ks_free(c);s->extensions=old;s->view=ov;s->app_page=op;
++    fprintf(stderr,"UX audit: actual Wi-Fi modal geometry, secret visibility and MAC/name search OK\n");
++}
+ int main(int argc,char **argv){
+     bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
+     if(argc!=3&&!compiled_only)return 2;
+@@ -395,7 +459,7 @@
+     config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
+     assert(setup(s));XSync(s->d,False);
+     fixture_icons(s);
+-    if(compiled_only){audit_compiled_pages(s);XCloseDisplay(s->d);return 0;}
++    if(compiled_only){audit_compiled_pages(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
+     trace_open(argv[1],argv[2]);
+     render(s,"Рабочий стол",HOME,0);
+     s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;

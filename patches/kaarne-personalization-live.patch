@@ -575,40 +575,6 @@ index b9e90fd..e72bfdc 100644
          g_auto(GStrv) aps=nm_paths(bus,owner,devices[i],NM_WIRELESS,"GetAccessPoints");
          for(int j=0;aps&&aps[j]&&total<900;j++){
              g_autoptr(GVariant) ap=nm_props(bus,owner,aps[j],NM_AP);
-@@ -159,6 +170,8 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
-     const char *profile,*active;g_variant_get(ret,"(&o&o)",&profile,&active);(void)profile;
-     return nm_wait_active(bus,owner,active);
- }
-+#define IWD "net.connman.iwd"
-+static char *iwd_owner(GDBusConnection *bus);
- bool wifi_read(const char *requested){
-     option("station","none","Select adapter");option("network","none","Select network");
-     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);g_autofree char *owner=nm_owner(bus);
-@@ -181,6 +194,16 @@ bool wifi_read(const char *requested){
-             option("network",f[1],label);
-         }
-     }
-+    if(station&&g_variant_is_object_path(station)){
-+        g_autofree char *iwd=iwd_owner(bus);
-+        if(iwd){
-+            g_autoptr(GVariant) props=nm_props(bus,iwd,station,IWD ".Station");
-+            gboolean scanning=FALSE;
-+            if(props&&g_variant_lookup(props,"Scanning","b",&scanning)&&!scanning){
-+                g_autoptr(GVariant) scan=nm_call(bus,iwd,station,IWD ".Station","Scan",NULL,G_VARIANT_TYPE("()"),2000);
-+            }
-+        }
-+    }
-     value("station",station?station:"none");g_free(station);value("network","none");value("operation","none");return true;
- }
- bool wifi_write(int n,char **v){
-@@ -194,7 +217,6 @@ bool wifi_write(int n,char **v){
-     execl(KAARNE_WIFI_HELPER,KAARNE_WIFI_HELPER,"connect",v[1],v[3],(char *)NULL);return false;
- }
- 
--#define IWD "net.connman.iwd"
- #define KNOWN IWD ".KnownNetwork"
- static char *iwd_owner(GDBusConnection *bus){
-     if(!bus)return NULL;
 diff --git a/src/settings-pages.inc b/src/settings-pages.inc
 index fa135e4..6d1f62c 100644
 --- a/src/settings-pages.inc
@@ -629,14 +595,15 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 index 6fa4e14..2b48036 100644
 --- a/src/settings-view.h
 +++ b/src/settings-view.h
-@@ -19,19 +19,23 @@ static int extension_columns(Shell *s,const KsField *f,int width,int height){
+@@ -19,19 +19,33 @@ static int extension_columns(Shell *s,const KsField *f,int width,int height){
      int rows=(f->option_count+cols-1)/cols;
      return 40+rows*68<=height?cols:0;
  }
 -/* Common Wi-Fi path: power, scan, disconnect and visible network rows. */
 +/* Keep radio controls and visible networks on the same page. */
  static bool wifi_page(Shell *s,KsPage *p,bool busy){
-     if(strcmp(p->id,"kaarne.wifi")||p->count!=4)return false;
+-    if(strcmp(p->id,"kaarne.wifi")||p->count!=4)return false;
++    if(strcmp(p->id,"kaarne.wifi")||p->count!=5)return false;
      KsField *station=&p->fields[0],*net=&p->fields[1],*secret=&p->fields[2],*op=&p->fields[3];
      bool ready=p->loaded&&!busy,radio_busy=s->job.kind==4||s->job.kind==KA_WIFI_JOB;
 -    int required=88+72+(s->wifi_enabled>=0?72:0)+(station->option_count>2&&ready?72:0)+(ready&&op->draft==1&&net->draft>0?108:0);
@@ -644,7 +611,18 @@ index 6fa4e14..2b48036 100644
 +    bool connected=s->wifi==1&&s->wifi_enabled!=0;
 +    int required=BACK_HEADER+(connected?72:0)+(s->wifi_enabled>=0?72:0)+(station->option_count>2&&ready?72:0)+(ready&&op->draft==1&&net->draft>0?108:0);
 +    if(s->body_h<required+PAGE_FOOTER+64)return false;
-     int w=s->w-48,y=heading(s,p->label,1);
+-    int w=s->w-48,y=heading(s,p->label,1);
++    int w=s->w-48,y=BACK_HEADER;
++    icon_button(s,(KuRect){24,8,KU_NAV_TARGET,KU_NAV_TARGET},KU_LEFT,BACK,0);
++    int settings=ks_find(s->extensions,"pb626.wifi-settings");
++    int right=s->w-24-KU_NAV_TARGET;
++    text(s,(KuRect){136,8,max(0,right-KU_NAV_TARGET-144),KU_NAV_TARGET},KU_TITLE,KU_INK,p->label);
++    KuRect gear={right-KU_NAV_TARGET-8,8,KU_NAV_TARGET,KU_NAV_TARGET};
++    KuRect scan={right,8,KU_NAV_TARGET,KU_NAV_TARGET};
++    themed_icon(s,(KuRect){gear.x+28,gear.y+28,40,40},"@preferences-system",KU_SETTINGS,KU_PAPER,KU_INK);
++    target_enabled(s,gear,EXT_OPEN,settings,settings>=0&&!radio_busy);
++    themed_icon(s,(KuRect){scan.x+28,scan.y+28,40,40},"@view-refresh",KU_REFRESH,KU_PAPER,ready&&!radio_busy?KU_INK:KU_DISABLED);
++    target_enabled(s,scan,WIFI_UI_OP,3,ready&&!radio_busy&&station->draft>0&&s->wifi_enabled!=0);
      if(s->wifi_enabled>=0){check_enabled(s,(KuRect){24,y,w,64},_("Wi-Fi"),s->wifi_enabled,WIFI,0,!busy&&!radio_busy);y+=72;}
 -    int half=(w-8)/2;
 -    extension_button(s,(KuRect){24,y,half,64},_("Scan"),KU_SECONDARY_BUTTON,WIFI_UI_OP,2,ready&&!radio_busy&&station->draft>0);
@@ -660,25 +638,50 @@ index 6fa4e14..2b48036 100644
      if(station->option_count>2&&ready){ku_dropdown(&s->ui,(KuRect){24,y,w,64},station->options[station->draft].label,false,flags(s));target(s,(KuRect){24,y,w,64},EXT_CHOICE,0);y+=72;}
      if(ready&&op->draft==1&&net->draft>0&&net->draft<net->option_count){
          text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,net->options[net->draft].label);y+=36;
-@@ -43,7 +47,7 @@ static bool wifi_page(Shell *s,KsPage *p,bool busy){
+@@ -43,7 +57,7 @@ static bool wifi_page(Shell *s,KsPage *p,bool busy){
      int ids[KS_PAGES],n=provider_children(s,"kaarne.wifi",ids),extra=0;
-     for(int i=0;i<n;i++)if(strcmp(s->extensions->pages[ids[i]]->id,p->id))extra++;
-     int networks=ready?max(0,net->option_count-1):0;
+-    for(int i=0;i<n;i++)if(strcmp(s->extensions->pages[ids[i]]->id,p->id))extra++;
++    for(int i=0;i<n;i++)if(ids[i]!=settings&&strcmp(s->extensions->pages[ids[i]]->id,p->id))extra++;
+-    int networks=ready?max(0,net->option_count-1):0;
++    int networks=ready&&s->wifi_enabled!=0?max(0,net->option_count-1):0;
 -    int per=max(1,(s->body_h-y-76)/72);
 +    int per=max(1,(s->body_h-y-PAGE_FOOTER-8)/72);
      if(networks+extra<=max(0,(s->body_h-y)/72))per=max(1,networks+extra);
      int pages=max(1,(networks+extra+per-1)/per);
      s->app_page=clamp(s->app_page,0,pages-1);
-@@ -58,7 +62,7 @@ static bool wifi_page(Shell *s,KsPage *p,bool busy){
-             for(int j=0;j<n;j++)if(strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
+@@ -52,13 +66,28 @@ static bool wifi_page(Shell *s,KsPage *p,bool busy){
+         KuRect r={24,y,w,64};
+         if(i<networks){
+-            int item=i+1;ku_option(&s->ui,r,net->options[item].label,(net->draft==item?KU_SELECTED:0)|(radio_busy?KU_UNAVAILABLE:flags(s)));
++            int item=i+1;KsOption *network=&net->options[item];
++            unsigned f=(net->draft==item?KU_SELECTED:0)|(radio_busy?KU_UNAVAILABLE:flags(s));
++            if(network->wifi){
++                int strength=network->strength;
++                int bars=strength < -10000?0:strength>=-5500?4:strength>=-6700?3:strength>=-8000?2:1;
++                if(f&KU_FOCUSED)ku_surface(&s->ui,r,8,KU_PAPER,KU_INK,3);
++                ku_wifi_status(&s->ui,(KuRect){r.x+12,r.y+12,40,40},bars,0);
++                char signal[32]="";if(strength>=-10000)snprintf(signal,sizeof signal,"%d dBm",strength/100);
++                int right=signal[0]?max(112,ku_text_width(&s->ui,KU_META,signal)+16):0;
++                const char *sub=network->connected?_("Connected"):network->saved?_("Saved network"):"";
++                KuRect label={r.x+56,r.y,r.w-64-right,r.h};
++                if(*sub){text(s,(KuRect){label.x,label.y,label.w,32},KU_BODY,KU_INK,network->label);text(s,(KuRect){label.x,label.y+32,label.w,28},KU_SECONDARY,KU_MUTED,sub);}
++                else text(s,label,KU_BODY,KU_INK,network->label);
++                if(right)text(s,(KuRect){r.x+r.w-right,r.y,right,r.h},KU_META,KU_MUTED,signal);
++            }else ku_option(&s->ui,r,network->label,f);
+             target_enabled(s,r,WIFI_UI_PICK,item,!radio_busy&&ks_valid(net,item));
+         }else{
+             int pos=i-networks;
+-            for(int j=0;j<n;j++)if(strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
++            for(int j=0;j<n;j++)if(ids[j]!=settings&&strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
          }
++        if(i+1<last&&i+1<networks+extra)ku_surface(&s->ui,(KuRect){r.x+16,r.y+r.h+3,r.w-32,1},0,KU_LINE,KU_LINE,0);
      }
 -    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
      if(!ready&&y+40<=s->body_h)text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));
      return true;
  }
-@@ -73,15 +77,16 @@ static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
+@@ -73,15 +102,16 @@ static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
      for(int i=0;i<5;i++)longest=max(longest,ku_text_width(&s->ui,KU_BODY,f->options[i].label));
      int cols=clamp((w+8)/max(140,longest+64),1,s->body_h<700?3:2);
      int action_cols=s->body_h<760&&w>=440?2:1;
@@ -698,7 +701,7 @@ index 6fa4e14..2b48036 100644
          bool enabled=p->loaded&&!busy&&ks_valid(f,i)&&!f->options[i].disabled;
          ku_radio(&s->ui,item,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(p->loaded&&f->draft==i?KU_SELECTED:0));
          target_enabled(s,item,EXT_DIRECT_OPTION,i,enabled);
-@@ -97,7 +102,6 @@ static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
+@@ -97,7 +127,6 @@ static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
              }else extension_button(s,item,d->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,!busy&&p->loaded&&ks_interactive(p,i)&&!ks_changed(p));
          }
      }
@@ -706,7 +709,7 @@ index 6fa4e14..2b48036 100644
      return true;
  }
  static void extension_view(Shell *s){
-@@ -105,7 +109,7 @@ static void extension_view(Shell *s){
+@@ -105,7 +134,7 @@ static void extension_view(Shell *s){
      KsCatalog *c=s->extensions;
      if(p->section){provider_section(s,p);return;}
      int w=s->w-48;
@@ -715,7 +718,7 @@ index 6fa4e14..2b48036 100644
      if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&wifi_page(s,p,busy))return;
      if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&pb_usb_view(s,p,busy))return;
      bool gesture=c->gesture_key>=0;
-@@ -125,7 +129,7 @@ static void extension_view(Shell *s){
+@@ -125,7 +154,7 @@ static void extension_view(Shell *s){
          for(int i=0;i<f->option_count;i++)if(!*c->filter||contains_fold(f->options[i].label,c->filter)||contains_fold(f->options[i].id,c->filter))indices[count++]=i;
          if(s->body_h-y<72)return;
          int per=max(1,(s->body_h-y)/72);
@@ -724,7 +727,7 @@ index 6fa4e14..2b48036 100644
          int pages=max(1,(count+per-1)/per);
          s->app_page=clamp(s->app_page,0,pages-1);
          for(int j=s->app_page*per;j<count&&j<(s->app_page+1)*per;j++){
-@@ -136,7 +140,7 @@ static void extension_view(Shell *s){
+@@ -136,7 +165,7 @@ static void extension_view(Shell *s){
              else ku_option(&s->ui,r,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
              target_enabled(s,r,EXT_OPTION,i,enabled);y+=72;
          }
@@ -733,7 +736,7 @@ index 6fa4e14..2b48036 100644
          return;
      }
      if(c->edit_field>=0&&c->edit_field<p->count){
-@@ -162,7 +166,9 @@ static void extension_view(Shell *s){
+@@ -162,7 +191,9 @@ static void extension_view(Shell *s){
      if(bindings)rows=keys+2;
      else for(int i=0;i<p->count;i++)if(ks_visible(p,i))field_rows[rows++]=i;
      int columns[KS_FIELDS]={0},heights[KS_FIELDS],starts[KS_FIELDS+1]={0};
@@ -744,7 +747,7 @@ index 6fa4e14..2b48036 100644
      for(int row=0;row<rows;row++){
          int h=112;
          if(!bindings){
-@@ -241,11 +247,8 @@ static void extension_view(Shell *s){
+@@ -241,11 +272,8 @@ static void extension_view(Shell *s){
              extension_button(s,(KuRect){24,y+8,w,64},f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,field_ready&&!ks_changed(p));
          }
      }
@@ -758,9 +761,10 @@ index 6fa4e14..2b48036 100644
      if(!gesture&&!choice)return;
  
      /* An expanded selector is a transient control on the current form, not
-@@ -261,19 +264,19 @@ static void extension_view(Shell *s){
+@@ -261,19 +289,19 @@ static void extension_view(Shell *s){
      }
-     bool search=choice&&field->option_count>8;
+-    bool search=choice&&field->option_count>8;
++    bool search=choice&&(field->option_count>8||(!strcmp(p->id,"pb626.macbook")&&!strcmp(field->id,"entry"))||(!strcmp(p->id,"kaarne.profiles")&&!strcmp(field->id,"mac")));
      int open_action=gesture?EXT_GESTURE:EXT_CHOICE,open_arg=gesture?c->gesture_key:c->choice;
 -    KuRect anchor={24,88,w,64};
 +    KuRect anchor={24,BACK_HEADER,w,64};
@@ -784,9 +788,10 @@ index 6fa4e14..2b48036 100644
      s->target_count=1;body_page_max=0;
      if(avail<64)return;
      ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
-@@ -294,5 +297,5 @@ static void extension_view(Shell *s){
+@@ -294,5 +322,6 @@ static void extension_view(Shell *s){
              (enabled?flags(s):KU_UNAVAILABLE)|(i==selected?KU_SELECTED:0));
          target_enabled(s,item,gesture?EXT_GESTURE_PICK:EXT_OPTION,i,enabled);
++        if(j+1<shown&&py+64<s->body_h)ku_surface(&s->ui,(KuRect){item.x+16,item.y+item.h-1,item.w-32,1},0,KU_LINE,KU_LINE,0);
      }
 -    if(np>1&&py+64<=s->body_h)pagination(s,py,s->app_page,np);
 +    if(np>1&&py+KU_NAV_TARGET<=s->body_h)pagination(s,py,s->app_page,np);
@@ -1904,9 +1909,10 @@ index 05d5429..8344743 100644
      switch(a){
      case WIFI_UI_OP:case WIFI_UI_PICK:{
          KsPage *p=extension_page(s);
-         if(!p||strcmp(p->id,"kaarne.wifi")||!p->loaded||p->refresh||extension_busy(s)||p->count!=4)break;
+-        if(!p||strcmp(p->id,"kaarne.wifi")||!p->loaded||p->refresh||extension_busy(s)||p->count!=4)break;
++        if(!p||strcmp(p->id,"kaarne.wifi")||!p->loaded||p->refresh||extension_busy(s)||p->count!=5)break;
 -        if(a==WIFI_UI_OP&&arg>=1&&arg<=3){p->fields[3].draft=arg;ks_apply_conditions(p);extension_submit(s,-1);}
-+        if(a==WIFI_UI_OP&&arg>=1&&arg<=2){p->fields[3].draft=arg;ks_apply_conditions(p);extension_submit(s,-1);}
++        if(a==WIFI_UI_OP&&arg>=1&&arg<=3){p->fields[3].draft=arg;ks_apply_conditions(p);extension_submit(s,-1);}
          else if(a==WIFI_UI_PICK&&arg>0&&ks_valid(&p->fields[1],arg)){
              p->fields[1].draft=arg;p->fields[3].draft=1;ks_apply_conditions(p);
              s->app_page=0;s->extensions->edit_field=-1;
@@ -1999,7 +2005,7 @@ index 05d5429..8344743 100644
      while(s->running){
          while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
          tab_tick(s);quick_hold_tick(s);light_tick(s);reload_settings_style(s);
-@@ -3538,7 +3624,34 @@ int main(int argc,char **argv){
+@@ -3538,7 +3624,38 @@ int main(int argc,char **argv){
          if(s->view==EXT_SETTINGS_VIEW&&s->visible&&s->settings_job.fd<0&&!session_suspending){
              KsPage *p=extension_page(s);if(p&&p->refresh){p->refresh=false;p->failed=false;if(!extension_command(s,KS_READ_JOB,s->extensions->current,-1)){p->loaded=false;p->failed=true;s->extensions->restart_pending=0;}s->dirty=1;s->damage=(KuRect){0};}
          }
@@ -2013,8 +2019,12 @@ index 05d5429..8344743 100644
 +                bool wifi=!strcmp(p->id,"kaarne.wifi");
 +                bool live=wifi||!strcmp(p->id,"pb626.usb");
 +                for(int i=0;i<p->count;i++)if(p->fields[i].type==KS_STATUS)live=true;
-+                s->settings_poll_at=now+(wifi?12000ul:15000ul);
-+                if(live&&strcmp(p->id,"kaarne.about")&&!p->refresh&&extension_command(s,KS_READ_JOB,c->current,-1))s->settings_poll=p->loaded;
++                int interval=15;
++                if(wifi&&p->loaded&&p->count==5&&p->fields[4].status)interval=clamp(atoi(p->fields[4].status),0,60);
++                bool auto_scan=wifi&&interval>0&&s->wifi_enabled>0&&!s->wifi_monitor&&p->loaded&&*c->read_value&&strcmp(c->read_value,"none");
++                s->settings_poll_at=now+(wifi?(unsigned long)(interval?interval:15)*1000ul:15000ul);
++                if(wifi&&!auto_scan)live=false;
++                if(live&&strcmp(p->id,"kaarne.about")&&!p->refresh&&extension_command(s,KS_READ_JOB,c->current,auto_scan?-2:-1))s->settings_poll=p->loaded;
 +            }
 +        }
 +        if(now>=resource_at){
@@ -2035,7 +2045,7 @@ index 05d5429..8344743 100644
          if(!about){
              if(s->job.kind==KA_BANNER_JOB)job_cancel(s);
              free(s->banner);s->banner=NULL;s->banner_failed=false;
-@@ -3555,9 +3668,10 @@ int main(int argc,char **argv){
+@@ -3555,9 +3672,10 @@ int main(int argc,char **argv){
          }
          /* SSID is a presentation detail, queried only while relevant. Do
           * not run on synthetic sysfs or preempt pending hardware actions. */
@@ -2048,7 +2058,7 @@ index 05d5429..8344743 100644
              ssid_due=monotonic_ms()+30000ul;ssid_command(s);
          }
          bool wants_modal=s->confirm||*s->message;
-@@ -3594,8 +3708,8 @@ int main(int argc,char **argv){
+@@ -3594,8 +3712,8 @@ int main(int argc,char **argv){
          int hold_delay=quick_hold_wait(s);if(hold_delay>=0&&(timeout<0||hold_delay<timeout))timeout=hold_delay;
          int light_delay=light_wait(s);if(light_delay>=0&&(timeout<0||light_delay<timeout))timeout=light_delay;
          int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
@@ -2059,7 +2069,7 @@ index 05d5429..8344743 100644
              unsigned long now=monotonic_ms();int retry=ssid_due<=now?0:(int)(ssid_due-now);
              if(timeout<0||retry<timeout)timeout=retry;
          }
-@@ -3618,8 +3732,9 @@ int main(int argc,char **argv){
+@@ -3618,8 +3736,9 @@ int main(int argc,char **argv){
              int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==KA_WIFI_JOB&&s->view==EXT_SETTINGS_VIEW){KsPage *page=extension_page(s);if(page&&!strcmp(page->id,"kaarne.wifi"))page->refresh=true;}if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
          }
          if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
@@ -2070,7 +2080,7 @@ index 05d5429..8344743 100644
          }
          if((p[6].revents&(POLLIN|POLLHUP|POLLERR))||(s->light_job.eof&&s->light_job.reaped)){
              light_job_read(s);
-@@ -3646,7 +3761,7 @@ int main(int argc,char **argv){
+@@ -3646,7 +3765,7 @@ int main(int argc,char **argv){
          if((link_event||mode_event)&&sample_wifi(s)){
              draw_panels(s,1,0);
              if(s->quick&&!modal)quick_update(s);

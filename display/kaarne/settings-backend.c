@@ -510,35 +510,46 @@ static bool pb_usb_read(void){
     if(strcmp(mode,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
     return true;
 }
-static bool pb_wifi_mode_read(const char *requested){
+static bool pb_adapter_info(const char *name,char mode[16],char frequency[64]){
+    if(!pb_name(name)||strlen(name)>15)return false;
+    g_autofree char *phy=g_build_filename("/sys/class/net",name,"phy80211",NULL);
+    if(!g_file_test(phy,G_FILE_TEST_EXISTS))return false;
+    g_autofree char *info=RUN("/usr/sbin/iw","dev",name,"info");
+    if(!info)return false;
+    g_auto(GStrv) rows=g_strsplit(info,"\n",-1);
+    mode[0]=0;g_strlcpy(frequency,"—",64);
+    for(int i=0;rows[i];i++){
+        char *s=g_strstrip(rows[i]);int channel,mhz;
+        if(g_str_has_prefix(s,"type "))g_strlcpy(mode,g_strstrip(s+5),16);
+        if(sscanf(s,"channel %d (%d MHz",&channel,&mhz)==2&&channel>0&&mhz>=2000&&mhz<=8000)
+            snprintf(frequency,64,"%d MHz",mhz);
+    }
+    return !strcmp(mode,"managed")||!strcmp(mode,"monitor");
+}
+static bool pb_adapter_read(const char *requested){
     GDir *dir=g_dir_open("/sys/class/net",0,NULL);
     if(!dir)return false;
-    char first[64]="",selected[64]="",first_mode[16]="",selected_mode[16]="";
+    char first[16]="",selected[16]="",first_mode[16]="",selected_mode[16]="",first_freq[64]="",selected_freq[64]="";
     const char *name;int count=0;
     while((name=g_dir_read_name(dir))&&count<KS_OPTIONS-1){
-        if(!pb_name(name))continue;
-        g_autofree char *phy=g_build_filename("/sys/class/net",name,"phy80211",NULL);
-        if(!g_file_test(phy,G_FILE_TEST_EXISTS))continue;
-        g_autofree char *info=RUN("/usr/sbin/iw","dev",name,"info");
-        if(!info)continue;
-        g_auto(GStrv) rows=g_strsplit(info,"\n",-1);
-        const char *mode=NULL;
-        for(int i=0;rows[i];i++){
-            char *s=g_strstrip(rows[i]);if(g_str_has_prefix(s,"type ")){mode=g_strstrip(s+5);break;}
-        }
-        if(!mode||(strcmp(mode,"managed")&&strcmp(mode,"monitor")))continue;
-        g_autofree char *label=g_strdup_printf("%s (%s)",name,mode);
-        option("adapter",name,label);count++;
-        if(!*first){g_strlcpy(first,name,sizeof first);g_strlcpy(first_mode,mode,sizeof first_mode);}
-        if(requested&&!strcmp(requested,name)){g_strlcpy(selected,name,sizeof selected);g_strlcpy(selected_mode,mode,sizeof selected_mode);}
+        char mode[16],freq[64];
+        if(!pb_adapter_info(name,mode,freq))continue;
+        option("adapter",name,name);count++;
+        if(!*first){g_strlcpy(first,name,sizeof first);g_strlcpy(first_mode,mode,sizeof first_mode);g_strlcpy(first_freq,freq,sizeof first_freq);}
+        if(requested&&!strcmp(requested,name)){g_strlcpy(selected,name,sizeof selected);g_strlcpy(selected_mode,mode,sizeof selected_mode);g_strlcpy(selected_freq,freq,sizeof selected_freq);}
     }
     g_dir_close(dir);
     if(!*first){
         option("adapter","none","Unavailable / Недоступно");
-        puts("disabled\tmode\tmanaged\ndisabled\tmode\tmonitor");
-        value("adapter","none");value("mode","managed");return true;
+        value("adapter","none");value("status","Unavailable / Недоступно");
+        value("monitor","0");value("frequency","—");return true;
     }
-    value("adapter",*selected?selected:first);value("mode",*selected?selected_mode:first_mode);return true;
+    const char *id=*selected?selected:first,*mode=*selected?selected_mode:first_mode,*freq=*selected?selected_freq:first_freq;
+    bool monitor=!strcmp(mode,"monitor");
+    g_autofree char *link=monitor?NULL:RUN("/usr/sbin/iw","dev",id,"link");
+    const char *status=monitor?"Monitor / Мониторинг":!link?"Unknown / Неизвестно":
+        g_str_has_prefix(link,"Connected to ")?"Connected / Подключено":"Not connected / Не подключено";
+    value("adapter",id);value("status",status);value("monitor",monitor?"1":"0");value("frequency",freq);return true;
 }
 static bool pb_battery_read(void){
     g_autofree char *out=PB_READ("battery-status");int warning,critical;char extra;
@@ -865,7 +876,231 @@ static int pb_hid_settings(const char *verb,const char *page,int n,char **v){
     }
     g_string_append_c(out,'\n');bool ok=save(file_name,out->str);g_string_free(out,TRUE);return ok?0:1;
 }
+/* The address book belongs to the desktop user, not to the privileged
+ * network service. Profiles copy an address rather than reference a record. */
+#define PB_MACBOOK "wifi-macs.conf"
+#define PB_MAC_GROUP "Addresses"
+#define PB_MAC_LIMIT 128
+static bool pb_mac_address(const char *s){
+    if(!s||strlen(s)!=17||!strcmp(s,"00:00:00:00:00:00"))return false;
+    for(int i=0;i<17;i++)if(i%3==2?s[i]!=':':!g_ascii_isxdigit(s[i]))return false;
+    return !(g_ascii_xdigit_value(s[1])&1);
+}
+static GKeyFile *pb_macbook_load(void){
+    g_autoptr(GKeyFile) k=g_key_file_new();
+    g_autofree char *path=cfg(PB_MACBOOK),*data=NULL;
+    gsize len=0;GError *err=NULL;
+    if(!g_file_get_contents(path,&data,&len,&err)){
+        bool missing=g_error_matches(err,G_FILE_ERROR,G_FILE_ERROR_NOENT);
+        g_clear_error(&err);
+        return missing?g_steal_pointer(&k):NULL;
+    }
+    if(len>65536||memchr(data,0,len)||!g_key_file_load_from_data(k,data,len,G_KEY_FILE_NONE,NULL))return NULL;
+    gsize count=0;g_auto(GStrv) keys=g_key_file_get_keys(k,PB_MAC_GROUP,&count,NULL);
+    if(count>PB_MAC_LIMIT)return NULL;
+    for(gsize i=0;i<count;i++){
+        g_autofree char *name=g_key_file_get_string(k,PB_MAC_GROUP,keys[i],NULL);
+        g_autofree char *lower=g_ascii_strdown(keys[i],-1);
+        if(!pb_mac_address(keys[i])||strcmp(lower,keys[i])||!plain(name)||strlen(name)>96)return NULL;
+    }
+    return g_steal_pointer(&k);
+}
+static void pb_macbook_options(GKeyFile *k,const char *field){
+    gsize count=0;g_auto(GStrv) keys=g_key_file_get_keys(k,PB_MAC_GROUP,&count,NULL);
+    for(gsize i=0;i<count;i++){
+        g_autofree char *name=g_key_file_get_string(k,PB_MAC_GROUP,keys[i],NULL);
+        g_autofree char *label=name&&*name?g_strdup_printf("%s — %s",name,keys[i]):g_strdup(keys[i]);
+        option(field,keys[i],label);
+    }
+}
+static bool pb_macbook_change(GKeyFile *k,const char *entry,const char *operation,const char *address,const char *name){
+    bool fresh=!strcmp(entry,"new");
+    if(!fresh&&(!pb_mac_address(entry)||!g_key_file_has_key(k,PB_MAC_GROUP,entry,NULL)))return false;
+    if(!strcmp(operation,"delete"))return !fresh&&g_key_file_remove_key(k,PB_MAC_GROUP,entry,NULL);
+    if(strcmp(operation,"save")||!pb_mac_address(address)||!plain(name)||strlen(name)>96)return false;
+    g_autofree char *key=g_ascii_strdown(address,-1);
+    if((fresh||strcmp(entry,key))&&g_key_file_has_key(k,PB_MAC_GROUP,key,NULL))return false;
+    gsize count=0;g_auto(GStrv) keys=g_key_file_get_keys(k,PB_MAC_GROUP,&count,NULL);
+    if(fresh&&count>=PB_MAC_LIMIT)return false;
+    if(!fresh&&strcmp(entry,key))g_key_file_remove_key(k,PB_MAC_GROUP,entry,NULL);
+    g_key_file_set_string(k,PB_MAC_GROUP,key,name);return true;
+}
+static int pb_macbook_settings(const char *verb,int n,char **v){
+    g_autoptr(GKeyFile) k=pb_macbook_load();if(!k)return 1;
+    if(!strcmp(verb,"settings-read")){
+        if(n&&!EXACT("entry"))return 2;
+        const char *entry=n?v[1]:"list";
+        bool fresh=!strcmp(entry,"new")||!strcmp(entry,"list");
+        if(!fresh&&!g_key_file_has_key(k,PB_MAC_GROUP,entry,NULL))return 1;
+        option("entry","list","MAC addresses / MAC-адреса");
+        option("entry","new","Add address / Добавить адрес");
+        pb_macbook_options(k,"entry");
+        value("entry",entry);value("operation","save");
+        if(fresh)puts("disabled\toperation\tdelete");
+        g_autofree char *name=fresh?g_strdup(""):g_key_file_get_string(k,PB_MAC_GROUP,entry,NULL);
+        value("address",fresh?"":entry);value("name",name);
+        return fflush(stdout)==0?0:1;
+    }
+    if(strcmp(verb,"settings-write")||!EXACT("entry","operation","address","name"))return 2;
+    if(!strcmp(v[1],"list")||!pb_macbook_change(k,v[1],v[3],v[5],v[7]))return 2;
+    g_autofree char *data=g_key_file_to_data(k,NULL,NULL);
+    return data&&save(PB_MACBOOK,data)?0:1;
+}
+/* Called by the adapted existing profile reader before its final value rows. */
+bool pb_mac_profile_options(const char *hardware){
+    g_autoptr(GKeyFile) k=pb_macbook_load();if(!k)return false;
+    bool custom=pb_mac_address(hardware);
+    g_autofree char *key=custom?g_ascii_strdown(hardware,-1):g_strdup("none");
+    option("mac","none","Select address / Выбрать адрес");
+    pb_macbook_options(k,"mac");
+    /* Deleting an address-book entry never changes an existing profile. */
+    if(custom&&!g_key_file_has_key(k,PB_MAC_GROUP,key,NULL))option("mac",key,key);
+    value("mac-mode",custom?"saved":hardware);
+    value("mac",key);
+    return true;
+}
+static bool pb_profiles_write(int n,char **v){
+    if(!EXACT("profile","operation","method","address","gateway","dns","mac-mode","mac"))return false;
+    const char *mode=v[13],*address=v[15],*hardware=mode;
+    if(!strcmp(mode,"saved")){
+        if(!pb_mac_address(address)){
+            if(!strcmp(v[3],"configure"))return false;
+            hardware="default";
+        }else hardware=address;
+    }else if(strcmp(mode,"default")&&strcmp(mode,"stable")&&strcmp(mode,"random"))return false;
+    char *args[14];memcpy(args,v,12*sizeof *args);
+    args[12]="mac";args[13]=(char *)hardware;
+    return profiles_write(14,args);
+}
+static bool pb_macbook_self_test(void){
+    g_autoptr(GKeyFile) k=g_key_file_new();
+    const char *a="02:aa:bb:cc:dd:01",*b="02:aa:bb:cc:dd:02";
+    if(!pb_macbook_change(k,"new","save","02:AA:BB:CC:DD:01","Home")||
+       pb_macbook_change(k,"new","save",a,"Duplicate")||
+       pb_macbook_change(k,"new","save","01:aa:bb:cc:dd:01","Multicast")||
+       pb_macbook_change(k,"new","save","00:00:00:00:00:00","Zero")||
+       !pb_macbook_change(k,a,"save",b,"Office")||
+       g_key_file_has_key(k,PB_MAC_GROUP,a,NULL)||
+       !g_key_file_has_key(k,PB_MAC_GROUP,b,NULL)||
+       !pb_macbook_change(k,b,"delete","","")||
+       g_key_file_has_key(k,PB_MAC_GROUP,b,NULL))return false;
+    return true;
+}
+/* Scan preferences are user-owned and share the desktop's atomic writer.
+ * 0 denotes manual refresh. No scanning service is installed. */
+static bool pb_scan_interval(const char *s,int *out){
+    return integer(s,0,60,out)&&(*out==0||*out==1||*out==5||*out==15||*out==30||*out==60);
+}
+static bool pb_scan_threshold(const char *s,int *out){
+    int v;if(!s||*s!='-'||!integer(s+1,20,100,&v))return false;
+    *out=-v;return true;
+}
+static void pb_scan_preferences(int *interval,int *threshold){
+    *interval=15;*threshold=-90;
+    g_autofree char *saved=pref("wifi-scan.conf");char a[16],b[16],extra;
+    int i,t;
+    if(sscanf(saved,"%15s %15s %c",a,b,&extra)==2&&pb_scan_interval(a,&i)&&pb_scan_threshold(b,&t)){
+        *interval=i;*threshold=t;
+    }
+}
+int pb_wifi_threshold(void){
+    int interval,threshold;pb_scan_preferences(&interval,&threshold);return threshold;
+}
+/* A deliberately stopped iwd or monitor-mode adapter is a valid empty
+ * network list, not a provider error. Never activate iwd just to list it. */
+static bool pb_radio_inactive(void){
+    if(g_file_test("/run/pb626-wifi-disabled",G_FILE_TEST_EXISTS))return true;
+    GDir *dir=g_dir_open("/sys/class/rfkill",0,NULL);
+    if(dir){
+        const char *name;bool seen=false,enabled=false;
+        while((name=g_dir_read_name(dir))){
+            g_autofree char *type_path=g_build_filename("/sys/class/rfkill",name,"type",NULL),*type=NULL;
+            if(!g_file_get_contents(type_path,&type,NULL,NULL)||strcmp(g_strstrip(type),"wlan"))continue;
+            g_autofree char *soft_path=g_build_filename("/sys/class/rfkill",name,"soft",NULL),*soft=NULL;
+            g_autofree char *hard_path=g_build_filename("/sys/class/rfkill",name,"hard",NULL),*hard=NULL;
+            if(g_file_get_contents(soft_path,&soft,NULL,NULL)&&g_file_get_contents(hard_path,&hard,NULL,NULL)){
+                seen=true;if(!strcmp(g_strstrip(soft),"0")&&!strcmp(g_strstrip(hard),"0"))enabled=true;
+            }
+        }
+        g_dir_close(dir);if(seen&&!enabled)return true;
+    }
+    dir=g_dir_open("/sys/class/net",0,NULL);
+    if(dir){
+        const char *name;bool monitor=false;
+        while((name=g_dir_read_name(dir))){
+            g_autofree char *path=g_build_filename("/sys/class/net",name,"type",NULL),*type=NULL;
+            if(g_file_get_contents(path,&type,NULL,NULL)&&!strcmp(g_strstrip(type),"803")){monitor=true;break;}
+        }
+        g_dir_close(dir);if(monitor)return true;
+    }
+    return false;
+}
+static bool pb_wifi_read(const char *station,bool scan){
+    if(pb_radio_inactive()){
+        int interval,threshold;pb_scan_preferences(&interval,&threshold);
+        char a[16];snprintf(a,sizeof a,"%d",interval);
+        option("station","none","Select adapter");option("network","none","Select network");
+        value("station","none");value("network","none");value("operation","none");value("scan-interval",a);return true;
+    }
+    /* iwd completes a scheduled scan asynchronously. */
+    if(scan&&station&&g_variant_is_object_path(station)&&g_str_has_prefix(station,"/net/connman/iwd/")){
+        g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);
+        if(bus){
+            g_autoptr(GVariant) owner=g_dbus_connection_call_sync(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)","net.connman.iwd"),G_VARIANT_TYPE("(s)"),G_DBUS_CALL_FLAGS_NO_AUTO_START,2000,NULL,NULL);
+            if(owner){
+                const char *unique;g_variant_get(owner,"(&s)",&unique);
+                g_autoptr(GVariant) box=g_dbus_connection_call_sync(bus,unique,station,"org.freedesktop.DBus.Properties","Get",g_variant_new("(ss)","net.connman.iwd.Station","Scanning"),G_VARIANT_TYPE("(v)"),G_DBUS_CALL_FLAGS_NO_AUTO_START,2000,NULL,NULL);
+                if(box){
+                    g_autoptr(GVariant) inner=g_variant_get_child_value(box,0);
+                    g_autoptr(GVariant) scanning=g_variant_get_variant(inner);
+                    if(g_variant_is_of_type(scanning,G_VARIANT_TYPE_BOOLEAN)&&!g_variant_get_boolean(scanning)){
+                        GVariant *reply=g_dbus_connection_call_sync(bus,unique,station,"net.connman.iwd.Station","Scan",NULL,G_VARIANT_TYPE("()"),G_DBUS_CALL_FLAGS_NO_AUTO_START,3000,NULL,NULL);
+                        if(reply)g_variant_unref(reply);
+                    }
+                }
+            }
+        }
+    }
+    int interval,threshold;pb_scan_preferences(&interval,&threshold);
+    if(!wifi_read(station))return false;
+    char value_buf[16];snprintf(value_buf,sizeof value_buf,"%d",interval);
+    value("scan-interval",value_buf);
+    return true;
+}
+static int pb_adapter_settings(const char *verb,int n,char **v){
+    if(!strcmp(verb,"settings-read")&&(!n||(EXACT("adapter")&&pb_name(v[1])))){
+        if(!pb_adapter_read(n?v[1]:NULL))return 1;
+        int interval,threshold;pb_scan_preferences(&interval,&threshold);
+        char a[16];snprintf(a,sizeof a,"%d",interval);
+        value("interval",a);number("threshold",threshold);return fflush(stdout)==0?0:1;
+    }
+    int interval,threshold;
+    if(strcmp(verb,"settings-write")||!EXACT("adapter","monitor","interval","threshold")||
+       !pb_name(v[1])||strlen(v[1])>15||!listed("0 1",v[3])||
+       !pb_scan_interval(v[5],&interval)||!pb_scan_threshold(v[7],&threshold))return 2;
+    char mode[16],freq[64];const char *wanted=!strcmp(v[3],"1")?"monitor":"managed";
+    bool unavailable=!strcmp(v[1],"none");
+    if(unavailable?strcmp(wanted,"managed")!=0:!pb_adapter_info(v[1],mode,freq))return 1;
+    char data[64];snprintf(data,sizeof data,"%d %d\n",interval,threshold);
+    int old_interval,old_threshold;pb_scan_preferences(&old_interval,&old_threshold);
+    if(!save("wifi-scan.conf",data))return 1;
+    if(unavailable||!strcmp(mode,wanted))return 0;
+    /* Restore previous preferences if the privileged mode change fails. */
+    char *args[13]={0},*fields[]={"adapter",v[1],"mode",(char *)wanted};
+    if(pb_write_args("pb626.wifi-mode",4,fields,false,args)&&execv_ok((const char *const *)args,NULL))return 0;
+    snprintf(data,sizeof data,"%d %d\n",old_interval,old_threshold);
+    return save("wifi-scan.conf",data)?(uncertain?3:1):3;
+}
+bool pb_network_read(const char *);
+bool pb_network_write(int,char **);
 static int pb_settings(const char *verb,const char *page,int n,char **v){
+    if(!strcmp(page,"pb626.wifi-network")){
+        if(!strcmp(verb,"settings-read")&&EXACT("network"))return pb_network_read(v[1])&&fflush(stdout)==0?0:1;
+        if(!strcmp(verb,"settings-write"))return pb_network_write(n,v)?0:1;
+        return 2;
+    }
+    if(!strcmp(page,"pb626.wifi-settings"))return pb_adapter_settings(verb,n,v);
+    if(!strcmp(page,"pb626.macbook"))return pb_macbook_settings(verb,n,v);
     if(!strncmp(page,"pb626.hid-",10))return pb_hid_settings(verb,page,n,v);
     if(!strcmp(verb,"settings-write")||!strcmp(verb,"settings-invoke")){
         char *args[13]={0};
@@ -873,11 +1108,6 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
         execv(args[0],args);return 1;
     }
     if(strcmp(verb,"settings-read"))return 2;
-    if(!strcmp(page,"pb626.wifi-mode")){
-        if(n==0)return pb_wifi_mode_read(NULL)?0:1;
-        if(EXACT("adapter")&&pb_name(v[1]))return pb_wifi_mode_read(v[1])?0:1;
-        return 2;
-    }
     if(n)return 2;
     bool ok=false;
     if(!strcmp(page,"pb626.usb"))ok=pb_usb_read();
@@ -949,7 +1179,7 @@ static int pb_self_test(void){
 }
 
 int main(int argc,char **argv){
-    if(argc==2&&!strcmp(argv[1],"--pb626-self-test"))return pb_self_test();
+    if(argc==2&&!strcmp(argv[1],"--pb626-self-test"))return pb_macbook_self_test()?pb_self_test():1;
     if(argc==4&&!strcmp(argv[1],"--list-files")){
         if(!*argv[3]||strlen(argv[3])>63||strspn(argv[3],"abcdefghijklmnopqrstuvwxyz0123456789,")!=strlen(argv[3]))return 2;
         KsField f={.type=KS_FILE,.suffixes=argv[3]};
@@ -977,14 +1207,16 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.font")){g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;value("current",*p?p:"System default");value("path","");value("operation","none");ok=true;}
         else if(!strcmp(page,"kaarne.about"))ok=about();
         else if(!strcmp(page,"kaarne.actions")){option("action","none","No action");system_options("action",true);value("action","none");ok=true;}
-        else if(!strcmp(page,"kaarne.wifi"))ok=wifi_read(NULL);
+        else if(!strcmp(page,"kaarne.wifi"))ok=pb_wifi_read(NULL,false);
         else if(!strcmp(page,"kaarne.profiles"))ok=profiles_read(NULL);
         else if(!strcmp(page,"kaarne.buttons"))ok=buttons_read(false);
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_read(true);
         else if(!strcmp(page,"kaarne.poweroff")){value("path","");value("rotation","0");number("zoom",100);number("x",50);number("y",50);value("operation","none");ok=true;}
     }else if(read&&n==2){
-        if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=wifi_read(v[1]);
+        if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=pb_wifi_read(v[1],false);
         else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=profiles_read(v[1]);
+    }else if(read&&!strcmp(page,"kaarne.wifi")&&EXACT("station","scan")&&!strcmp(v[3],"1")){
+        ok=pb_wifi_read(v[1],true);
     }else if(write){
         if(!strcmp(page,"kaarne.keyboard"))ok=keyboard_write(n,v);
         else if(!strcmp(page,"kaarne.clock"))ok=clock_write(n,v);
@@ -1002,7 +1234,7 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation"))ok=font_write(v[1],v[3]);
         else if(!strcmp(page,"kaarne.actions")&&EXACT("action")&&platform()&&allowed_system(v[1],true))ok=DO(platform(),"button-action",v[1]);
         else if(!strcmp(page,"kaarne.wifi"))ok=wifi_write(n,v);
-        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_write(n,v);
+        else if(!strcmp(page,"kaarne.profiles"))ok=pb_profiles_write(n,v);
         else if(!strcmp(page,"kaarne.buttons"))ok=buttons_write(n,v,false);
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_write(n,v,true);
         else if(!strcmp(page,"kaarne.poweroff"))ok=image_write(n,v);

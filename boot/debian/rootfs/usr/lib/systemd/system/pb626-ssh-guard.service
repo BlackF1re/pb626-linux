@@ -1,0 +1,18 @@
+[Unit]
+Description=PocketBook per-network SSH ingress policy
+Requires=pb626-boot-select.service
+After=pb626-boot-select.service dbus.service
+Wants=dbus.service
+ConditionPathExists=/run/pb626-normal-boot
+
+[Service]
+Type=simple
+ExecStartPre=/usr/libexec/pb626/wifi-profile --ssh-guard
+ExecStart=/usr/libexec/pb626/wifi-profile --ssh-monitor
+ExecStopPost=/usr/libexec/pb626/wifi-profile --ssh-guard
+Restart=on-failure
+RestartSec=2s
+TimeoutStartSec=15s
+TimeoutStopSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH
