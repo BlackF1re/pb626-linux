@@ -510,35 +510,46 @@ static bool pb_usb_read(void){
     if(strcmp(mode,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
     return true;
 }
-static bool pb_wifi_mode_read(const char *requested){
+static bool pb_adapter_info(const char *name,char mode[16],char frequency[64]){
+    if(!pb_name(name)||strlen(name)>15)return false;
+    g_autofree char *phy=g_build_filename("/sys/class/net",name,"phy80211",NULL);
+    if(!g_file_test(phy,G_FILE_TEST_EXISTS))return false;
+    g_autofree char *info=RUN("/usr/sbin/iw","dev",name,"info");
+    if(!info)return false;
+    g_auto(GStrv) rows=g_strsplit(info,"\n",-1);
+    mode[0]=0;g_strlcpy(frequency,"—",64);
+    for(int i=0;rows[i];i++){
+        char *s=g_strstrip(rows[i]);int channel,mhz;
+        if(g_str_has_prefix(s,"type "))g_strlcpy(mode,g_strstrip(s+5),16);
+        if(sscanf(s,"channel %d (%d MHz",&channel,&mhz)==2&&channel>0&&mhz>=2000&&mhz<=8000)
+            snprintf(frequency,64,"%d MHz",mhz);
+    }
+    return !strcmp(mode,"managed")||!strcmp(mode,"monitor");
+}
+static bool pb_adapter_read(const char *requested){
     GDir *dir=g_dir_open("/sys/class/net",0,NULL);
     if(!dir)return false;
-    char first[64]="",selected[64]="",first_mode[16]="",selected_mode[16]="";
+    char first[16]="",selected[16]="",first_mode[16]="",selected_mode[16]="",first_freq[64]="",selected_freq[64]="";
     const char *name;int count=0;
     while((name=g_dir_read_name(dir))&&count<KS_OPTIONS-1){
-        if(!pb_name(name))continue;
-        g_autofree char *phy=g_build_filename("/sys/class/net",name,"phy80211",NULL);
-        if(!g_file_test(phy,G_FILE_TEST_EXISTS))continue;
-        g_autofree char *info=RUN("/usr/sbin/iw","dev",name,"info");
-        if(!info)continue;
-        g_auto(GStrv) rows=g_strsplit(info,"\n",-1);
-        const char *mode=NULL;
-        for(int i=0;rows[i];i++){
-            char *s=g_strstrip(rows[i]);if(g_str_has_prefix(s,"type ")){mode=g_strstrip(s+5);break;}
-        }
-        if(!mode||(strcmp(mode,"managed")&&strcmp(mode,"monitor")))continue;
-        g_autofree char *label=g_strdup_printf("%s (%s)",name,mode);
-        option("adapter",name,label);count++;
-        if(!*first){g_strlcpy(first,name,sizeof first);g_strlcpy(first_mode,mode,sizeof first_mode);}
-        if(requested&&!strcmp(requested,name)){g_strlcpy(selected,name,sizeof selected);g_strlcpy(selected_mode,mode,sizeof selected_mode);}
+        char mode[16],freq[64];
+        if(!pb_adapter_info(name,mode,freq))continue;
+        option("adapter",name,name);count++;
+        if(!*first){g_strlcpy(first,name,sizeof first);g_strlcpy(first_mode,mode,sizeof first_mode);g_strlcpy(first_freq,freq,sizeof first_freq);}
+        if(requested&&!strcmp(requested,name)){g_strlcpy(selected,name,sizeof selected);g_strlcpy(selected_mode,mode,sizeof selected_mode);g_strlcpy(selected_freq,freq,sizeof selected_freq);}
     }
     g_dir_close(dir);
     if(!*first){
         option("adapter","none","Unavailable / Недоступно");
-        puts("disabled\tmode\tmanaged\ndisabled\tmode\tmonitor");
-        value("adapter","none");value("mode","managed");return true;
+        value("adapter","none");value("status","Unavailable / Недоступно");
+        value("monitor","0");value("frequency","—");return true;
     }
-    value("adapter",*selected?selected:first);value("mode",*selected?selected_mode:first_mode);return true;
+    const char *id=*selected?selected:first,*mode=*selected?selected_mode:first_mode,*freq=*selected?selected_freq:first_freq;
+    bool monitor=!strcmp(mode,"monitor");
+    g_autofree char *link=monitor?NULL:RUN("/usr/sbin/iw","dev",id,"link");
+    const char *status=monitor?"Monitor / Мониторинг":!link?"Unknown / Неизвестно":
+        g_str_has_prefix(link,"Connected to ")?"Connected / Подключено":"Not connected / Не подключено";
+    value("adapter",id);value("status",status);value("monitor",monitor?"1":"0");value("frequency",freq);return true;
 }
 static bool pb_battery_read(void){
     g_autofree char *out=PB_READ("battery-status");int warning,critical;char extra;
@@ -1020,17 +1031,29 @@ static bool pb_wifi_read(const char *station,bool scan){
     value("scan-interval",value_buf);
     return true;
 }
-static int pb_scan_settings(const char *verb,int n,char **v){
-    if(!strcmp(verb,"settings-read")&&!n){
+static int pb_adapter_settings(const char *verb,int n,char **v){
+    if(!strcmp(verb,"settings-read")&&(!n||(EXACT("adapter")&&pb_name(v[1])))){
+        if(!pb_adapter_read(n?v[1]:NULL))return 1;
         int interval,threshold;pb_scan_preferences(&interval,&threshold);
         char a[16];snprintf(a,sizeof a,"%d",interval);
         value("interval",a);number("threshold",threshold);return fflush(stdout)==0?0:1;
     }
     int interval,threshold;
-    if(strcmp(verb,"settings-write")||!EXACT("interval","threshold")||
-       !pb_scan_interval(v[1],&interval)||!pb_scan_threshold(v[3],&threshold))return 2;
+    if(strcmp(verb,"settings-write")||!EXACT("adapter","monitor","interval","threshold")||
+       !pb_name(v[1])||strlen(v[1])>15||!listed("0 1",v[3])||
+       !pb_scan_interval(v[5],&interval)||!pb_scan_threshold(v[7],&threshold))return 2;
+    char mode[16],freq[64];const char *wanted=!strcmp(v[3],"1")?"monitor":"managed";
+    bool unavailable=!strcmp(v[1],"none");
+    if(unavailable?strcmp(wanted,"managed")!=0:!pb_adapter_info(v[1],mode,freq))return 1;
     char data[64];snprintf(data,sizeof data,"%d %d\n",interval,threshold);
-    return save("wifi-scan.conf",data)?0:1;
+    int old_interval,old_threshold;pb_scan_preferences(&old_interval,&old_threshold);
+    if(!save("wifi-scan.conf",data))return 1;
+    if(unavailable||!strcmp(mode,wanted))return 0;
+    /* Restore previous preferences if the privileged mode change fails. */
+    char *args[13]={0},*fields[]={"adapter",v[1],"mode",(char *)wanted};
+    if(pb_write_args("pb626.wifi-mode",4,fields,false,args)&&execv_ok((const char *const *)args,NULL))return 0;
+    snprintf(data,sizeof data,"%d %d\n",old_interval,old_threshold);
+    return save("wifi-scan.conf",data)?(uncertain?3:1):3;
 }
 bool pb_network_read(const char *);
 bool pb_network_write(int,char **);
@@ -1040,7 +1063,7 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
         if(!strcmp(verb,"settings-write"))return pb_network_write(n,v)?0:1;
         return 2;
     }
-    if(!strcmp(page,"pb626.wifi-scan"))return pb_scan_settings(verb,n,v);
+    if(!strcmp(page,"pb626.wifi-settings"))return pb_adapter_settings(verb,n,v);
     if(!strcmp(page,"pb626.macbook"))return pb_macbook_settings(verb,n,v);
     if(!strncmp(page,"pb626.hid-",10))return pb_hid_settings(verb,page,n,v);
     if(!strcmp(verb,"settings-write")||!strcmp(verb,"settings-invoke")){
@@ -1049,11 +1072,6 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
         execv(args[0],args);return 1;
     }
     if(strcmp(verb,"settings-read"))return 2;
-    if(!strcmp(page,"pb626.wifi-mode")){
-        if(n==0)return pb_wifi_mode_read(NULL)?0:1;
-        if(EXACT("adapter")&&pb_name(v[1]))return pb_wifi_mode_read(v[1])?0:1;
-        return 2;
-    }
     if(n)return 2;
     bool ok=false;
     if(!strcmp(page,"pb626.usb"))ok=pb_usb_read();

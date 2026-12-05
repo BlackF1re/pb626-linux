@@ -9,6 +9,26 @@ diff --git a/src/catalog.c b/src/catalog.c
          }
      }else return 0;
      args[n]=NULL;
+@@ -222,7 +223,18 @@
+             if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
+         }
+     }
+-    else{if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
++    else{
++        if(ok&&c->current>=0&&c->pages[c->current]==p&&
++           (!strcmp(p->id,"pb626.wifi-network")||!strcmp(p->id,"pb626.wifi-settings"))){
++            int parent=ks_find(c,p->parent);
++            if(parent>=0){
++                ks_unload(p);c->current=parent;c->read_value[0]=0;c->choice=c->edit_field=c->gesture_key=-1;
++                c->pages[parent]->refresh=true;s->app_page=c->parent_pages[parent];s->input=(KuInput){0};
++                return;
++            }
++        }
++        if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));
++    }
+ }
+ int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
+     if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;
 diff --git a/tests/settings-provider.c b/tests/settings-provider.c
 --- a/tests/settings-provider.c
 +++ b/tests/settings-provider.c

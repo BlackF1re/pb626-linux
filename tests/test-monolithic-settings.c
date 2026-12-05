@@ -3,9 +3,9 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
-    KsCatalog *c=ks_builtin(false);assert(c&&c->count==35);
-    const char *ids[]={"pb626.usb","pb626.wifi-mode","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={6,2,2,7,1,2,10,3};
+    KsCatalog *c=ks_builtin(false);assert(c&&c->count==33);
+    const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
+    const int fields[]={6,9,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     KsPage *u=c->pages[ks_find(c,"pb626.usb")];
@@ -17,7 +17,7 @@ int main(void){
     const char *state="value\tgray\tphoto\nvalue\tdepth\t16\nvalue\tfast\tdu\nvalue\ttone\tsrgb\nvalue\tgamma\t1.2\nvalue\trender\tmixed\n";
     assert(ks_state(p,state,strlen(state)));
     assert(ks_find(c,"pb626.touch")<0);
-    p=c->pages[ks_find(c,"pb626.wifi-mode")];assert(p->refresh_field==1&&*p->confirm);
+    p=c->pages[ks_find(c,"pb626.wifi-settings")];assert(p->refresh_field==1&&!p->section&&!p->autosave);
     p=c->pages[ks_find(c,"pb626.applications")];assert(*p->confirm&&p->fields[0].dynamic);
     p=c->pages[ks_find(c,"pb626.charging")];assert(p->count==8&&*p->confirm);
     state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\n";
@@ -46,9 +46,11 @@ int main(void){
     state="option\tprofile\tnone\tNone\nvalue\tprofile\tnone\nvalue\toperation\tconfigure\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac-mode\tstable\nvalue\tmac\tnone\n";
     assert(ks_state(p,state,strlen(state))&&!ks_visible(p,7));
     p->fields[6].draft=3;assert(ks_visible(p,7)&&ks_interactive(p,7));
-    p=c->pages[ks_find(c,"pb626.wifi-scan")];
-    state="value\tinterval\t15\nvalue\tthreshold\t-90\n";
-    assert(ks_state(p,state,strlen(state))&&p->fields[1].draft==-90);
+    p=c->pages[ks_find(c,"pb626.wifi-settings")];
+    state="option\tadapter\twlan0\twlan0\nvalue\tadapter\twlan0\nvalue\tstatus\tConnected\nvalue\tmonitor\t0\nvalue\tfrequency\t2412 MHz\nvalue\tinterval\t15\nvalue\tthreshold\t-90\n";
+    assert(ks_state(p,state,strlen(state))&&p->fields[5].draft==-90&&ks_interactive(p,2));
+    assert(ks_find(c,"pb626.wifi-scan")<0&&ks_find(c,"pb626.wifi-mode")<0);
+    assert(!strcmp(c->pages[ks_find(c,"kaarne.profiles")]->parent,p->id));
     p=c->pages[ks_find(c,"kaarne.wifi")];
     state="option\tstation\twlan0\tWi-Fi\nvalue\tstation\twlan0\noption\tnetwork\tnone\tNone\noption\tnetwork\tstrong\tStrong\nwifi-meta\tnetwork\tstrong\t-4800\t0\t1\nvalue\tnetwork\tnone\nvalue\toperation\tnone\nvalue\tscan-interval\t15\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[1].options[1].wifi&&p->fields[1].options[1].strength==-4800&&p->fields[1].options[1].saved);

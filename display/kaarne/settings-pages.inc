@@ -46,14 +46,19 @@
       } },
 
     { .id="pb626.wifi-settings", .group=0, .slot="-", .parent="kaarne.wifi", .icon="preferences-system",
-      .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .section=true },
-    { .id="pb626.wifi-scan", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="view-refresh",
-      .en="Scan and filter", .ru="Сканирование и фильтр", .confirm_en="", .confirm_ru="",
-      .count=2, .fields=(const FieldDef[]){
-        { .id="interval", .type=KS_CHOICE, .en="Scan interval", .ru="Интервал обновления", .option_count=6, .options=(const OptionDef[]){
+      .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .refresh_field=1,
+      .count=9, .fields=(const FieldDef[]){
+        { .id="adapter", .type=KS_CHOICE, .en="Adapter", .ru="Имя адаптера", .dynamic=true },
+        { .id="status", .type=KS_STATUS, .en="Status", .ru="Статус" },
+        { .id="monitor", .type=KS_SWITCH, .en="Monitoring", .ru="Мониторинг" },
+        { .id="frequency", .type=KS_STATUS, .en="Frequency", .ru="Частота" },
+        { .id="interval", .type=KS_CHOICE, .en="Scan interval", .ru="Обновление", .option_count=6, .options=(const OptionDef[]){
             {"1","1 s","1 сек"},{"5","5 s","5 сек"},{"15","15 s","15 сек"},{"30","30 s","30 сек"},{"60","60 s","1 мин"},{"0","Manual","Вручную"},
           } },
-        { .id="threshold", .type=KS_NUMBER, .en="Hide signal at or below (dBm)", .ru="Скрыть сигнал не выше (dBm)", .min=-100, .max=-20, .step=1 },
+        { .id="threshold", .type=KS_NUMBER, .en="Hide at or below (dBm)", .ru="Фильтр (dBm)", .min=-100, .max=-20, .step=1 },
+        { .id="macbook", .type=KS_ACTION, .en="MAC addresses", .ru="MAC-адреса" },
+        { .id="saved-networks", .type=KS_ACTION, .en="Saved networks", .ru="Сохранённые сети" },
+        { .id="global-ssh", .type=KS_ACTION, .en="SSH service", .ru="Служба SSH" },
       } },
     { .id="pb626.macbook", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="MAC addresses", .ru="MAC-адреса", .refresh_field=1,
@@ -65,16 +70,6 @@
           } },
         { .id="address", .type=KS_TEXT, .en="MAC address", .ru="MAC-адрес", .visible_source=2, .visible_value="save" },
         { .id="name", .type=KS_TEXT, .en="Name (optional)", .ru="Название (необязательно)", .visible_source=2, .visible_value="save" },
-      } },
-    { .id="pb626.wifi-mode", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
-      .en="Wi-Fi adapter mode", .ru="Режим Wi-Fi", .confirm_en="Switching mode disconnects wireless networking. Continue?", .confirm_ru="Смена режима прервёт беспроводное соединение. Продолжить?", .autosave=true, .refresh_field=1,
-      .count=2, .fields=(const FieldDef[]){
-        { .id="adapter", .type=KS_CHOICE, .en="Wireless adapter / current mode", .ru="Wi-Fi адаптер / текущий режим", .dynamic=true, },
-        { .id="mode", .type=KS_CHOICE, .en="Mode", .ru="Режим",
-          .option_count=2, .options=(const OptionDef[]){
-            {"managed","Station","Клиент"},
-            {"monitor","Monitor","Мониторинг"},
-          }, },
       } },
 
     { .id="pb626.charging", .group=0, .slot="-", .parent="power", .icon="battery",
@@ -371,7 +366,7 @@
         { .id="ssh", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH" },
       } },
 
-    { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="kaarne.wifi", .icon="network-wireless",
+    { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="Saved networks", .ru="Сохранённые сети", .confirm_en="Apply this profile operation? Address changes apply on reconnect.", .confirm_ru="Выполнить операцию с профилем? Адреса изменятся после переподключения.", .refresh_field=1,
       .count=8, .fields=(const FieldDef[]){
         { .id="profile", .type=KS_CHOICE, .en="Saved network", .ru="Сохранённая сеть", .dynamic=true, },

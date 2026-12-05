@@ -46,15 +46,23 @@ geometry/interaction qualification, not a physical E Ink visual test.
 
 USB now includes an opt-in HID input mode with conditional device actions and a separate device settings section. See [USB HID](USB-HID.md).
 
-## Wi-Fi redesign work in progress
+## Native Wi-Fi settings
 
-The Wi-Fi heading provides the common settings gear and explicit scan action.
-The MAC address book is under Wi-Fi settings, not system settings. Saved
-profiles copy the selected literal MAC. The searchable native dropdown
-matches the address and the optional name; an absent book entry never
-changes an existing profile. The existing iwd default remains a stable
-per-network address under the shipped network randomization policy.
-The address book is unprivileged, with validation and atomic persistence.
-The new-connection transaction, per-network SSH policy, modal dialogs,
-adapter scan/filter preferences and complete list separators still need
-implementation and qualification before this redesign is merged.
+Measured RSSI is sorted in descending order and filtered at the configured
+threshold (the connected network remains visible). The gear opens the adapter
+modal with monitoring, frequency, scan interval, threshold, MAC address book,
+saved networks and the global SSH service switch. MAC search matches the name
+and address. New open and PSK networks are provisioned before association;
+known networks retain their credentials and unrelated profile settings.
+New enterprise networks require an externally provisioned iwd profile.
+Changing mode or saved network IP/MAC/SSH settings may reconnect iwd.
+
+Per-network SSH permission is stored in the root-owned iwd profile. The
+global SSH service remains a separate master switch. The dedicated nftables
+input table defaults to dropping port 22 on non-loopback interfaces and grants
+short (3-second) renewable leases only on an active, permitted Wi-Fi network.
+It leaves forwarding and the tether table alone. A missing or forgotten
+profile denies access; daemon failure expires the grant. This is an
+event-driven/leased firewall, not an atomic SSID match in the kernel.
+All changes are downstream in pb626-linux. Physical radio, touch and E Ink
+testing is required before release.

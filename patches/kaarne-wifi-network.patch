@@ -10,7 +10,7 @@ diff --git a/src/settings-network.c b/src/settings-network.c
 diff --git a/src/settings-provider.c b/src/settings-provider.c
 --- a/src/settings-provider.c
 +++ b/src/settings-provider.c
-@@ -250,9 +250,30 @@
+@@ -250,9 +250,32 @@
      char buf[32];const char *value=ks_value(f,buf,sizeof buf);
      return value&&!strcmp(value,c->value);
  }
@@ -42,9 +42,11 @@ diff --git a/src/settings-provider.c b/src/settings-provider.c
 +    return p->restart_field!=i+1&&condition_matches(p,&p->fields[i].visible_if);
 +}
  bool ks_interactive(const KsPage *p,int i){
++    if(p&&p->loaded&&!strcmp(p->id,"pb626.wifi-settings")&&i==2&&
++       !strcmp(p->fields[0].options[p->fields[0].draft].id,"none"))return false;
      return ks_visible(p,i)&&condition_matches(p,&p->fields[i].enabled_if);
  }
-@@ -263,8 +284,9 @@
+@@ -263,8 +286,9 @@
  bool ks_changed(const KsPage *p){
      if(!p||!p->loaded)return false;
      for(int i=0;i<p->count;i++){
