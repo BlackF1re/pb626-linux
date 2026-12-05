@@ -9,7 +9,8 @@ set -eu
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 case ${PB626_TEST_SCREEN:-760x1024} in 760x1024|1024x760) screen=${PB626_TEST_SCREEN:-760x1024};; *) exit 2;; esac
-if xvfb-run -a -e "$log" -s "-screen 0 ${screen}x16 -nolisten tcp -noreset" \
+case ${PB626_TEST_DEPTH:-16} in 16|24) depth=${PB626_TEST_DEPTH:-16};; *) exit 2;; esac
+if xvfb-run -a -e "$log" -s "-screen 0 ${screen}x${depth} -nolisten tcp -noreset" \
     /bin/sh -ec '
         n=0
         until timeout 3 xset q >/dev/null 2>&1; do
