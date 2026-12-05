@@ -47,6 +47,14 @@
 
     { .id="pb626.wifi-settings", .group=0, .slot="-", .parent="kaarne.wifi", .icon="preferences-system",
       .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .section=true },
+    { .id="pb626.wifi-scan", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="view-refresh",
+      .en="Scan and filter", .ru="Сканирование и фильтр", .confirm_en="", .confirm_ru="",
+      .count=2, .fields=(const FieldDef[]){
+        { .id="interval", .type=KS_CHOICE, .en="Scan interval", .ru="Интервал обновления", .option_count=6, .options=(const OptionDef[]){
+            {"1","1 s","1 сек"},{"5","5 s","5 сек"},{"15","15 s","15 сек"},{"30","30 s","30 сек"},{"60","60 s","1 мин"},{"0","Manual","Вручную"},
+          } },
+        { .id="threshold", .type=KS_NUMBER, .en="Hide signal at or below (dBm)", .ru="Скрыть сигнал не выше (dBm)", .min=-100, .max=-20, .step=1 },
+      } },
     { .id="pb626.macbook", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="MAC addresses", .ru="MAC-адреса", .refresh_field=1,
       .confirm_en="Apply address book changes?", .confirm_ru="Применить изменения справочника?",
@@ -316,7 +324,7 @@
 
     { .id="kaarne.wifi", .group=0, .slot="wifi", .parent="network", .icon="network-wireless",
       .en="Wi-Fi networks", .ru="Сети Wi-Fi", .confirm_en="", .confirm_ru="", .refresh_field=1,
-      .count=4, .fields=(const FieldDef[]){
+      .count=5, .fields=(const FieldDef[]){
         { .id="station", .type=KS_CHOICE, .en="Adapter", .ru="Адаптер", .dynamic=true, },
         { .id="network", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true, .visible_source=4, .visible_value="connect", },
         { .id="password", .type=KS_SECRET, .en="Wi-Fi password", .ru="Пароль Wi-Fi", .visible_source=4, .visible_value="connect", },
@@ -327,6 +335,7 @@
             {"disconnect","Disconnect","Отключиться"},
             {"scan","Scan","Сканировать"},
           }, },
+        { .id="scan-interval", .type=KS_STATUS, .en="Scan interval", .ru="Интервал обновления" },
       } },
 
     { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="kaarne.wifi", .icon="network-wireless",

@@ -1,0 +1,133 @@
+diff --git a/src/settings-network.c b/src/settings-network.c
+--- a/src/settings-network.c
++++ b/src/settings-network.c
+@@ -159,27 +159,73 @@
+     const char *profile,*active;g_variant_get(ret,"(&o&o)",&profile,&active);(void)profile;
+     return nm_wait_active(bus,owner,active);
+ }
+-bool wifi_read(const char *requested){
+-    option("station","none","Select adapter");option("network","none","Select network");
+-    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);g_autofree char *owner=nm_owner(bus);
+-    if(owner)return nm_wifi_read(bus,owner,requested);
+-    g_autofree char *out=RUN(KAARNE_WIFI_HELPER,"list");if(!out)return false;
+-    g_auto(GStrv) rows=g_strsplit(out,"\n",-1);
+-    char *station=NULL;
+-    for(int i=0;rows[i]&&i<1000;i++){
+-        g_auto(GStrv) f=g_strsplit(rows[i],"\t",-1);unsigned n=g_strv_length(f);
+-        if(n==4&&!strcmp(f[0],"station")){
+-            gsize len;g_autofree guchar *s=g_base64_decode(f[2],&len);g_autofree char *name=g_strndup((char *)s,len);
+-            option("station",f[1],name);if(!station||(requested&&!strcmp(requested,f[1]))){g_free(station);station=g_strdup(f[1]);}
+-        }
+-    }
+-    for(int i=0;rows[i]&&i<1000;i++){
+-        g_auto(GStrv) f=g_strsplit(rows[i],"\t",-1);unsigned n=g_strv_length(f);
+-        if(n==7&&!strcmp(f[0],"network")&&station&&!strcmp(station,f[2])){
+-            gsize len;g_autofree guchar *s=g_base64_decode(f[3],&len);g_autofree char *name=g_strndup((char *)s,len);
+-            g_autofree char *label=g_strdup_printf("%s (%s%s%s)",name,f[4],!strcmp(f[5],"1")?", connected":"",!strcmp(f[6],"1")?", saved":"");
+-            option("network",f[1],label);
+-        }
++/* iwd's ordering also incorporates saved/connected priority. The reader
++ * uses actual RSSI instead; missing measurements remain explicitly unknown. */
++static char *iwd_owner(GDBusConnection *bus);
++int pb_wifi_threshold(void);
++typedef struct {
++    char *id,*label;
++    int strength;
++    bool connected,saved;
++} PbNetwork;
++static void pb_network_free(gpointer ptr){
++    PbNetwork *n=ptr;g_free(n->id);g_free(n->label);g_free(n);
++}
++static gint pb_network_compare(gconstpointer a,gconstpointer b){
++    const PbNetwork *x=*(PbNetwork *const *)a,*y=*(PbNetwork *const *)b;
++    if(x->strength!=y->strength)return x->strength>y->strength?-1:1;
++    return strcmp(x->id,y->id);
++}
++bool wifi_read(const char *requested){
++    option("station","none","Select adapter");option("network","none","Select network");
++    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);g_autofree char *owner=nm_owner(bus);
++    if(owner)return nm_wifi_read(bus,owner,requested);
++    g_autofree char *out=RUN(KAARNE_WIFI_HELPER,"list");if(!out)return false;
++    g_auto(GStrv) rows=g_strsplit(out,"\n",-1);
++    char *station=NULL;
++    for(int i=0;rows[i]&&i<1000;i++){
++        g_auto(GStrv) f=g_strsplit(rows[i],"\t",-1);unsigned n=g_strv_length(f);
++        if(n==4&&!strcmp(f[0],"station")){
++            gsize len;g_autofree guchar *s=g_base64_decode(f[2],&len);g_autofree char *name=g_strndup((char *)s,len);
++            option("station",f[1],name);if(!station||(requested&&!strcmp(requested,f[1]))){g_free(station);station=g_strdup(f[1]);}
++        }
++    }
++    g_autoptr(GHashTable) strengths=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
++    g_autofree char *iwd=iwd_owner(bus);
++    if(iwd&&station){
++        g_autoptr(GVariant) reply=nm_call(bus,iwd,station,"net.connman.iwd.Station","GetOrderedNetworks",NULL,G_VARIANT_TYPE("(a(on))"),5000);
++        if(reply){
++            g_autoptr(GVariant) rows=g_variant_get_child_value(reply,0);
++            GVariantIter iter;g_variant_iter_init(&iter,rows);
++            const char *path;gint16 strength;
++            while(g_variant_iter_next(&iter,"(&on)",&path,&strength)){
++                if(strength<=0&&strength>=-10000)g_hash_table_insert(strengths,g_strdup(path),GINT_TO_POINTER((int)strength+10001));
++            }
++        }
++    }
++    g_autoptr(GPtrArray) networks=g_ptr_array_new_with_free_func(pb_network_free);
++    int threshold=pb_wifi_threshold();
++    for(int i=0;rows[i]&&i<1000;i++){
++        g_auto(GStrv) f=g_strsplit(rows[i],"\t",-1);unsigned n=g_strv_length(f);
++        if(n==7&&!strcmp(f[0],"network")&&station&&!strcmp(station,f[2])&&plain(f[1])){
++            int raw=GPOINTER_TO_INT(g_hash_table_lookup(strengths,f[1]));
++            int strength=raw?raw-10001:-10001;
++            bool connected=!strcmp(f[5],"1");
++            if(!connected&&raw&&strength<=threshold*100)continue;
++            gsize len;g_autofree guchar *ssid=g_base64_decode(f[3],&len);
++            g_autofree char *name=g_strndup((char *)ssid,len);
++            PbNetwork *net=g_new0(PbNetwork,1);
++            net->id=g_strdup(f[1]);
++            net->label=g_strdup_printf("%s (%s)",name,f[4]);
++            net->connected=connected;net->saved=!strcmp(f[6],"1");net->strength=strength;
++            g_ptr_array_add(networks,net);
++        }
++    }
++    g_ptr_array_sort(networks,pb_network_compare);
++    for(guint i=0;i<networks->len;i++){
++        PbNetwork *net=g_ptr_array_index(networks,i);
++        option("network",net->id,net->label);
++        printf("wifi-meta\tnetwork\t%s\t%d\t%d\t%d\n",net->id,net->strength,net->connected,net->saved);
+     }
+     value("station",station?station:"none");g_free(station);value("network","none");value("operation","none");return true;
+ }
+diff --git a/src/settings-provider.c b/src/settings-provider.c
+--- a/src/settings-provider.c
++++ b/src/settings-provider.c
+@@ -305,6 +305,15 @@
+                option_index(f,v[2])>=0||!options_add(f,v[2],v[3]))return false;
+             continue;
+         }
++        if(!strcmp(v[0],"wifi-meta")){
++            int strength,connected,saved;
++            int j=option_index(f,v[2]);
++            if(count!=6||strcmp(p->id,"kaarne.wifi")||strcmp(f->id,"network")||seen[i]||j<0||
++               !integer(v[3],-10001,0,&strength)||!integer(v[4],0,1,&connected)||!integer(v[5],0,1,&saved))return false;
++            f->options[j].wifi=true;f->options[j].strength=strength;
++            f->options[j].connected=connected;f->options[j].saved=saved;
++            continue;
++        }
+         if(!strcmp(v[0],"range")){
+             int lo,hi,step;
+             if(count!=5||seen[i]||ranged[i]||(f->type!=KS_NUMBER&&f->type!=KS_SLIDER)||
+diff --git a/src/settings-provider.h b/src/settings-provider.h
+--- a/src/settings-provider.h
++++ b/src/settings-provider.h
+@@ -6,7 +6,11 @@
+ enum { KS_PAGES=48, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
+ enum { KS_READ_JOB=12, KS_WRITE_JOB=13, KS_FILE_JOB=17 };
+ typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET, KS_FILE, KS_SLIDER } KsType;
+-typedef struct { char *id,*label; bool disabled,directory; } KsOption;
++typedef struct {
++    char *id,*label; bool disabled,directory;
++    bool wifi,connected,saved;
++    int strength; /* iwd centi-dBm; -10001 is unknown */
++} KsOption;
+ typedef struct { int source; char *value; } KsCondition; /* source is field index + 1 */
+ typedef struct {
+     char *id,*label,*suffixes; KsType type;

@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
-    KsCatalog *c=ks_builtin(false);assert(c&&c->count==33);
+    KsCatalog *c=ks_builtin(false);assert(c&&c->count==34);
     const char *ids[]={"pb626.usb","pb626.wifi-mode","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
     const int fields[]={6,2,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
@@ -46,5 +46,11 @@ int main(void){
     state="option\tprofile\tnone\tNone\nvalue\tprofile\tnone\nvalue\toperation\tconfigure\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac-mode\tstable\nvalue\tmac\tnone\n";
     assert(ks_state(p,state,strlen(state))&&!ks_visible(p,7));
     p->fields[6].draft=3;assert(ks_visible(p,7)&&ks_interactive(p,7));
+    p=c->pages[ks_find(c,"pb626.wifi-scan")];
+    state="value\tinterval\t15\nvalue\tthreshold\t-90\n";
+    assert(ks_state(p,state,strlen(state))&&p->fields[1].draft==-90);
+    p=c->pages[ks_find(c,"kaarne.wifi")];
+    state="option\tstation\twlan0\tWi-Fi\nvalue\tstation\twlan0\noption\tnetwork\tnone\tNone\noption\tnetwork\tstrong\tStrong\nwifi-meta\tnetwork\tstrong\t-4800\t0\t1\nvalue\tnetwork\tnone\nvalue\toperation\tnone\nvalue\tscan-interval\t15\n";
+    assert(ks_state(p,state,strlen(state))&&p->fields[1].options[1].wifi&&p->fields[1].options[1].strength==-4800&&p->fields[1].options[1].saved);
     ks_free(c);return 0;
 }

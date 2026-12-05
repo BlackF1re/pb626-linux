@@ -974,7 +974,66 @@ static bool pb_macbook_self_test(void){
        g_key_file_has_key(k,PB_MAC_GROUP,b,NULL))return false;
     return true;
 }
+/* Scan preferences are user-owned and share the desktop's atomic writer.
+ * 0 denotes manual refresh. No scanning service is installed. */
+static bool pb_scan_interval(const char *s,int *out){
+    return integer(s,0,60,out)&&(*out==0||*out==1||*out==5||*out==15||*out==30||*out==60);
+}
+static bool pb_scan_threshold(const char *s,int *out){
+    int v;if(!s||*s!='-'||!integer(s+1,20,100,&v))return false;
+    *out=-v;return true;
+}
+static void pb_scan_preferences(int *interval,int *threshold){
+    *interval=15;*threshold=-90;
+    g_autofree char *saved=pref("wifi-scan.conf");char a[16],b[16],extra;
+    int i,t;
+    if(sscanf(saved,"%15s %15s %c",a,b,&extra)==2&&pb_scan_interval(a,&i)&&pb_scan_threshold(b,&t)){
+        *interval=i;*threshold=t;
+    }
+}
+int pb_wifi_threshold(void){
+    int interval,threshold;pb_scan_preferences(&interval,&threshold);return threshold;
+}
+static bool pb_wifi_read(const char *station,bool scan){
+    /* iwd completes a scheduled scan asynchronously. */
+    if(scan&&station&&g_variant_is_object_path(station)&&g_str_has_prefix(station,"/net/connman/iwd/")){
+        g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);
+        if(bus){
+            g_autoptr(GVariant) owner=g_dbus_connection_call_sync(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)","net.connman.iwd"),G_VARIANT_TYPE("(s)"),2000,NULL,NULL);
+            if(owner){
+                const char *unique;g_variant_get(owner,"(&s)",&unique);
+                g_autoptr(GVariant) box=g_dbus_connection_call_sync(bus,unique,station,"org.freedesktop.DBus.Properties","Get",g_variant_new("(ss)","net.connman.iwd.Station","Scanning"),G_VARIANT_TYPE("(v)"),2000,NULL,NULL);
+                if(box){
+                    g_autoptr(GVariant) inner=g_variant_get_child_value(box,0);
+                    g_autoptr(GVariant) scanning=g_variant_get_variant(inner);
+                    if(g_variant_is_of_type(scanning,G_VARIANT_TYPE_BOOLEAN)&&!g_variant_get_boolean(scanning)){
+                        GVariant *reply=g_dbus_connection_call_sync(bus,unique,station,"net.connman.iwd.Station","Scan",NULL,G_VARIANT_TYPE("()"),3000,NULL,NULL);
+                        if(reply)g_variant_unref(reply);
+                    }
+                }
+            }
+        }
+    }
+    int interval,threshold;pb_scan_preferences(&interval,&threshold);
+    if(!wifi_read(station))return false;
+    char value_buf[16];snprintf(value_buf,sizeof value_buf,"%d",interval);
+    value("scan-interval",value_buf);
+    return true;
+}
+static int pb_scan_settings(const char *verb,int n,char **v){
+    if(!strcmp(verb,"settings-read")&&!n){
+        int interval,threshold;pb_scan_preferences(&interval,&threshold);
+        char a[16];snprintf(a,sizeof a,"%d",interval);
+        value("interval",a);number("threshold",threshold);return fflush(stdout)==0?0:1;
+    }
+    int interval,threshold;
+    if(strcmp(verb,"settings-write")||!EXACT("interval","threshold")||
+       !pb_scan_interval(v[1],&interval)||!pb_scan_threshold(v[3],&threshold))return 2;
+    char data[64];snprintf(data,sizeof data,"%d %d\n",interval,threshold);
+    return save("wifi-scan.conf",data)?0:1;
+}
 static int pb_settings(const char *verb,const char *page,int n,char **v){
+    if(!strcmp(page,"pb626.wifi-scan"))return pb_scan_settings(verb,n,v);
     if(!strcmp(page,"pb626.macbook"))return pb_macbook_settings(verb,n,v);
     if(!strncmp(page,"pb626.hid-",10))return pb_hid_settings(verb,page,n,v);
     if(!strcmp(verb,"settings-write")||!strcmp(verb,"settings-invoke")){
@@ -1087,14 +1146,16 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.font")){g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;value("current",*p?p:"System default");value("path","");value("operation","none");ok=true;}
         else if(!strcmp(page,"kaarne.about"))ok=about();
         else if(!strcmp(page,"kaarne.actions")){option("action","none","No action");system_options("action",true);value("action","none");ok=true;}
-        else if(!strcmp(page,"kaarne.wifi"))ok=wifi_read(NULL);
+        else if(!strcmp(page,"kaarne.wifi"))ok=pb_wifi_read(NULL,false);
         else if(!strcmp(page,"kaarne.profiles"))ok=profiles_read(NULL);
         else if(!strcmp(page,"kaarne.buttons"))ok=buttons_read(false);
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_read(true);
         else if(!strcmp(page,"kaarne.poweroff")){value("path","");value("rotation","0");number("zoom",100);number("x",50);number("y",50);value("operation","none");ok=true;}
     }else if(read&&n==2){
-        if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=wifi_read(v[1]);
+        if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=pb_wifi_read(v[1],false);
         else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=profiles_read(v[1]);
+    }else if(read&&!strcmp(page,"kaarne.wifi")&&EXACT("station","scan")&&!strcmp(v[3],"1")){
+        ok=pb_wifi_read(v[1],true);
     }else if(write){
         if(!strcmp(page,"kaarne.keyboard"))ok=keyboard_write(n,v);
         else if(!strcmp(page,"kaarne.clock"))ok=clock_write(n,v);
