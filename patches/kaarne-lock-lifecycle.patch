@@ -150,7 +150,7 @@ index a67a272..f376828 100755
          shift
          exec kaarne-poweroff-frame "$@" ;;
 diff --git a/po/ru.po b/po/ru.po
-index 7b68bb6..3ea6c17 100644
+index 7b68bb6..f5a23c9 100644
 --- a/po/ru.po
 +++ b/po/ru.po
 @@ -200,9 +200,6 @@ msgstr "Полное обновление"
@@ -163,18 +163,19 @@ index 7b68bb6..3ea6c17 100644
  msgid "Restart"
  msgstr "Перезагрузить"
 
-@@ -507,8 +504,8 @@ msgstr "Неверный код. Повторите попытку."
+@@ -507,8 +504,9 @@ msgstr "Неверный код. Повторите попытку."
  msgid "Connect at least four points"
  msgstr "Соедините не менее четырёх точек"
 
 -msgid "Use at least six digits"
 -msgstr "Введите не менее шести цифр"
-+msgid "Use at least four digits"
-+msgstr "Введите не менее четырёх цифр"
++#, c-format
++msgid "PIN length: %d digits"
++msgstr "Длина PIN-кода: %d"
 
  msgid "Confirm your code"
  msgstr "Подтвердите код"
-@@ -1235,3 +1232,9 @@ msgstr "Отключить все виджеты"
+@@ -1235,3 +1233,9 @@ msgstr "Отключить все виджеты"
 
  msgid "Some widgets do not fit this grid"
  msgstr "Не все виджеты помещаются в сетку"
@@ -185,7 +186,7 @@ index 7b68bb6..3ea6c17 100644
 +msgid "Clear screen after unlocking"
 +msgstr "Очищать экран после разблокировки"
 diff --git a/src/lock.c b/src/lock.c
-index 4bb1656..a147afb 100644
+index 4bb1656..9cd51b6 100644
 --- a/src/lock.c
 +++ b/src/lock.c
 @@ -14,6 +14,7 @@
@@ -196,12 +197,12 @@ index 4bb1656..a147afb 100644
  #include <sys/random.h>
  #include <sys/stat.h>
  #include <time.h>
-@@ -24,15 +25,16 @@
+@@ -24,17 +25,22 @@
  #endif
  #define _(s) gettext(s)
  #define LIMIT 36
 -typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points; char hash[CRYPT_OUTPUT_SIZE]; } Config;
-+typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points,enabled,clean; char hash[CRYPT_OUTPUT_SIZE]; } Config;
++typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points,enabled,clean,pin_length; char hash[CRYPT_OUTPUT_SIZE]; } Config;
  typedef struct {
 -    Display *d; Window win,parent; Pixmap backdrop; KuCanvas ui; Config cfg;
 -    int setup,stage,w,h,count,order[10],nodes[LIMIT],down,old_x,old_y,dirty;
@@ -210,20 +211,27 @@ index 4bb1656..a147afb 100644
 +    int setup,enrolled,stage,w,h,count,order[10],nodes[LIMIT],down,old_x,old_y,dirty;
      int previous_stage,previous_pattern,previous_rows,previous_cols,painted,previous_w,previous_h;
      char previous_notice[128];
-     unsigned long retry;
+-    unsigned long retry;
++    unsigned long retry,erase_at;
      char path[4096],first[128],pin[64],notice[128];
 -    KuRect keys[12],grid,controls[9];
-+    KuRect keys[12],grid,controls[11];
++    KuRect keys[12],grid,controls[12];
  } Lock;
 
++enum { PIN_ZERO=9, PIN_ERASE, PIN_LEGACY_SUBMIT };
++enum { PIN_MIN=4, PIN_MAX=63, ERASE_HOLD_MS=420, ERASE_REPEAT_MS=100 };
++
++static int valid_new_length(int length){return length==4||length==6||length==8;}
  static int min(int a,int b){return a<b?a:b;}
-@@ -73,48 +75,65 @@ static int config_path(char *p,size_t n){
+ static int max(int a,int b){return a>b?a:b;}
+ static unsigned long ms(void){
+@@ -73,48 +79,68 @@ static int config_path(char *p,size_t n){
  }
  /* Return 0 for absent, -1 for invalid, 1 for a usable record. */
  static int load(Lock *l){
 -    l->cfg=(Config){.rows=3,.cols=3,.lines=1,.points=1};
 -    int fd=open(l->path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-+    l->cfg=(Config){.rows=3,.cols=3,.lines=1,.points=1,.enabled=1,.clean=1};
++    l->cfg=(Config){.rows=3,.cols=3,.lines=1,.points=1,.enabled=1,.clean=1,.pin_length=4};
 +    int fd=open(l->path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
      if(fd<0)return errno==ENOENT?0:-1;
      struct stat st;
@@ -234,8 +242,10 @@ index 4bb1656..a147afb 100644
 -    int n=fscanf(f,"1 %d %d %d %d %d %d %d %383s",&c->pattern,&c->rows,&c->cols,&c->shuffle,&c->reveal,&c->lines,&c->points,c->hash);
 +    int version;
 +    int n=fscanf(f,"%d %d %d %d %d %d %d %d %383s",&version,&c->pattern,&c->rows,&c->cols,&c->shuffle,&c->reveal,&c->lines,&c->points,c->hash);
-+    if(n==9&&version==2){
++    c->pin_length=0; /* Older records only contain the hash. */
++    if(n==9&&(version==2||version==3)){
 +        if(fscanf(f,"%d %d",&c->enabled,&c->clean)!=2)n=0;
++        if(version==3&&fscanf(f,"%d",&c->pin_length)!=1)n=0;
 +    }else if(n!=9||version!=1)n=0;
      int tail=fgetc(f);
      while(tail==' '||tail=='\n'||tail=='\r'||tail=='\t')tail=fgetc(f);
@@ -244,6 +254,7 @@ index 4bb1656..a147afb 100644
 -    if((c->pattern|c->shuffle|c->reveal|c->lines|c->points)&~1)return -1;
 +    if(n!=9||tail!=EOF||c->rows<3||c->rows>6||c->cols<3||c->cols>6||strncmp(c->hash,"$y$",3))return -1;
 +    if((c->pattern|c->shuffle|c->reveal|c->lines|c->points|c->enabled|c->clean)&~1)return -1;
++    if(c->pin_length&&(c->pin_length<PIN_MIN||c->pin_length>PIN_MAX))return -1;
 +    if(crypt_checksalt(c->hash)!=CRYPT_SALT_OK)return -1;
      return 1;
  }
@@ -271,8 +282,8 @@ index 4bb1656..a147afb 100644
 +    if(snprintf(temp,sizeof temp,"%s.XXXXXX",l->path)>=(int)sizeof temp)return 0;
 +    int fd=mkstemp(temp);if(fd<0)return 0;
 +    FILE *f=fdopen(fd,"w");if(!f){close(fd);unlink(temp);return 0;}
-+    int written=fprintf(f,"2 %d %d %d %d %d %d %d %s %d %d\n",
-+        c->pattern,c->rows,c->cols,c->shuffle,c->reveal,c->lines,c->points,hash,c->enabled,c->clean);
++    int written=fprintf(f,"3 %d %d %d %d %d %d %d %s %d %d %d\n",
++        c->pattern,c->rows,c->cols,c->shuffle,c->reveal,c->lines,c->points,hash,c->enabled,c->clean,c->pin_length);
      int failed=written<0||fflush(f)||fsync(fd);
      if(fclose(f))failed=1;
 -    if(!failed&&rename(temp,l->path)==0)ok=1;
@@ -305,12 +316,29 @@ index 4bb1656..a147afb 100644
  static int verify(const char *secret,const char *hash){
      struct crypt_data *cd=calloc(1,sizeof *cd);if(!cd)return 0;
      char *got=crypt_r(secret,hash,cd);unsigned diff=1;
-@@ -181,13 +200,23 @@ static int submit(Lock *l){
+@@ -125,7 +151,7 @@ static int verify(const char *secret,const char *hash){
+ }
+ static void reset(Lock *l){
+     explicit_bzero(l->pin,sizeof l->pin);explicit_bzero(l->nodes,sizeof l->nodes);
+-    l->count=0;l->dirty=1;l->down=0;l->painted=-1;
++    l->count=0;l->dirty=1;l->down=0;l->painted=-1;l->erase_at=0;
+ }
+ static int shuffle(Lock *l){
+     for(int i=0;i<10;i++)l->order[i]=(i+1)%10;
+@@ -179,15 +205,36 @@ static int submit(Lock *l){
+     char secret[128];encode(l,secret);
+     if(l->retry&&(long)(ms()-l->retry)<0){explicit_bzero(secret,sizeof secret);return 0;}
      if(l->stage>=3){
++        int length=l->count;
          int ok=verify(secret,l->cfg.hash);
          explicit_bzero(secret,sizeof secret);reset(l);
 -        if(ok){if(l->stage==4)return 1;l->stage=0;l->notice[0]=0;return 0;}
 +        if(ok){
++            if(!l->cfg.pattern&&!l->cfg.pin_length&&length>=PIN_MIN){
++                Config migrated=l->cfg;
++                migrated.pin_length=length;
++                if(write_config(l,&migrated,migrated.hash))l->saved=migrated;
++            }
 +            if(l->stage==4)return 1;
 +            l->cfg=l->draft;l->notice[0]=0;
 +            if(l->purpose==AUTH_CHANGE){
@@ -327,11 +355,16 @@ index 4bb1656..a147afb 100644
          return 0;
      }
 -    if(l->count< (l->cfg.pattern?4:6)){notice(l,l->cfg.pattern?_("Connect at least four points"):_("Use at least six digits"));reset(l);explicit_bzero(secret,sizeof secret);return 0;}
-+    if(l->count<4){notice(l,l->cfg.pattern?_("Connect at least four points"):_("Use at least four digits"));reset(l);explicit_bzero(secret,sizeof secret);return 0;}
++    if(l->cfg.pattern&&l->count<4){
++        notice(l,_("Connect at least four points"));reset(l);explicit_bzero(secret,sizeof secret);return 0;
++    }
++    if(!l->cfg.pattern&&(!valid_new_length(l->cfg.pin_length)||l->count!=l->cfg.pin_length)){
++        explicit_bzero(secret,sizeof secret);return 0;
++    }
      if(l->stage==1){snprintf(l->first,sizeof l->first,"%s",secret);l->stage=2;notice(l,_("Confirm your code"));}
      else if(strcmp(l->first,secret)){l->stage=1;explicit_bzero(l->first,sizeof l->first);notice(l,_("Codes do not match"));}
      else if(save(l,secret)){explicit_bzero(secret,sizeof secret);explicit_bzero(l->first,sizeof l->first);return 1;}
-@@ -204,7 +233,7 @@ static void draw(Lock *l){
+@@ -204,7 +251,7 @@ static void draw(Lock *l){
      if(l->stage==0){
          int wide=min(600,w-48),x=(w-wide)/2,step=68,y=64;
          bool compact=h<620&&w>=440;
@@ -340,7 +373,30 @@ index 4bb1656..a147afb 100644
          ku_icon_button(c,(KuRect){24,0,64,64},KU_LEFT,0);
          ku_text(c,(KuRect){104,0,w-128,64},KU_TITLE,KU_INK,_("Screen lock"),false);
          const char *names[]={_("Pattern"),_("Shuffle digits"),_("Show digits"),_("Show connecting lines"),_("Show selected points")};
-@@ -223,12 +252,20 @@ static void draw(Lock *l){
+@@ -214,21 +261,37 @@ static void draw(Lock *l){
+             ku_checkbox(c,l->controls[i],names[i],values[i]?KU_SELECTED:0);
+         }
+         y+=(compact?3:5)*step;
+-        char str[64];snprintf(str,sizeof str,_("Grid columns: %d"),l->cfg.cols);
+-        l->controls[5]=(KuRect){x,y,wide/2-4,step-4};
+-        ku_button(c,l->controls[5],str,KU_SECONDARY_BUTTON,0);
+-        snprintf(str,sizeof str,_("Grid rows: %d"),l->cfg.rows);
+-        l->controls[6]=(KuRect){x+wide/2+4,y,wide/2-4,step-4};
+-        ku_button(c,l->controls[6],str,KU_SECONDARY_BUTTON,0);y+=step;
++        char str[64];
++        if(l->cfg.pattern){
++            snprintf(str,sizeof str,_("Grid columns: %d"),l->cfg.cols);
++            l->controls[5]=(KuRect){x,y,wide/2-4,step-4};
++            ku_button(c,l->controls[5],str,KU_SECONDARY_BUTTON,0);
++            snprintf(str,sizeof str,_("Grid rows: %d"),l->cfg.rows);
++            l->controls[6]=(KuRect){x+wide/2+4,y,wide/2-4,step-4};
++            ku_button(c,l->controls[6],str,KU_SECONDARY_BUTTON,0);
++        }else{
++            snprintf(str,sizeof str,_("PIN length: %d digits"),l->cfg.pin_length);
++            l->controls[11]=(KuRect){x,y,wide,step-4};
++            ku_button(c,l->controls[11],str,KU_SECONDARY_BUTTON,0);
++        }
++        y+=step;
          l->controls[7]=(KuRect){x,y,wide/2-4,step-4};l->controls[8]=(KuRect){x+wide/2+4,y,wide/2-4,step-4};
          ku_button(c,l->controls[7],_("Cancel"),KU_SECONDARY_BUTTON,0);
          ku_button(c,l->controls[8],_("Set code"),KU_PRIMARY,0);
@@ -362,10 +418,62 @@ index 4bb1656..a147afb 100644
          label(l,(KuRect){16,head-40,w-32,40},KU_BODY,l->stage==3?_("Enter current code"):l->stage==1?_("Choose a code"):l->stage==2?_("Confirm your code"):l->cfg.pattern?_("Draw your pattern"):_("Enter PIN"));}
          if(l->cfg.pattern){
              int a=min(w-40,h-head-104);
-@@ -287,19 +324,45 @@ static void draw(Lock *l){
- static void digit(Lock *l,int v){
-     if(l->count>=0&&l->count<63){l->pin[l->count++]=(char)('0'+v);l->pin[l->count]=0;l->dirty=1;}
+@@ -265,18 +328,24 @@ static void draw(Lock *l){
+         }else{
+             char display[192];size_t n=0;
+             for(int i=0;i<l->count;i++){if(l->cfg.reveal)display[n++]=l->pin[i];else {memcpy(display+n,"•",3);n+=3;}}
++            if(valid_new_length(l->cfg.pin_length))
++                for(int i=l->count;i<l->cfg.pin_length;i++){memcpy(display+n,"○",3);n+=3;}
+             display[n]=0;ku_clear(c,(KuRect){16,head,w-32,44});label(l,(KuRect){16,head,w-32,44},KU_TITLE,display);
+             explicit_bzero(display,sizeof display);
+             int pitch=min(112,min((w-32)/3,(h-head-108)/4)),diam=max(24,pitch-12);
+             int x=(w-3*pitch)/2,y=head+48;
+             for(int i=0;i<12;i++){
+-                l->keys[i]=(KuRect){x+(i%3)*pitch+6,y+(i/3)*pitch+6,diam,diam};
++                if(i==PIN_LEGACY_SUBMIT&&l->cfg.pin_length)continue;
++                int col=i<9?i%3:i==PIN_ZERO?1:i==PIN_ERASE?2:0;
++                l->keys[i]=(KuRect){x+col*pitch+6,y+(i/3)*pitch+6,diam,diam};
+                 char digit[16];
+-                if(i==9)snprintf(digit,sizeof digit,"⌫");
+-                else if(i==11)snprintf(digit,sizeof digit,"✓");
+-                else snprintf(digit,sizeof digit,"%d",l->order[i==10?9:i]);
+-                if(full){ku_surface(c,l->keys[i],diam/2,i==11?KU_ACTION:KU_SURFACE,KU_CONTROL,2);
+-                ku_text(c,l->keys[i],KU_TITLE,i==11?KU_PAPER:KU_INK,digit,true);}
++                if(i==PIN_ERASE)snprintf(digit,sizeof digit,"⌫");
++                else if(i==PIN_LEGACY_SUBMIT)snprintf(digit,sizeof digit,"✓");
++                else snprintf(digit,sizeof digit,"%d",l->order[i]);
++                if(full){
++                    ku_surface(c,l->keys[i],diam/2,KU_SURFACE,KU_CONTROL,2);
++                    ku_text(c,l->keys[i],KU_TITLE,KU_INK,digit,true);
++                }
+             }
+         }
+         if(full||strcmp(l->notice,l->previous_notice)){ku_clear(c,(KuRect){16,h-36,w-32,32});label(l,(KuRect){16,h-36,w-32,32},KU_SECONDARY,l->notice);}
+@@ -284,22 +353,65 @@ static void draw(Lock *l){
+     }
+     XFlush(l->d);l->dirty=0;
  }
+-static void digit(Lock *l,int v){
+-    if(l->count>=0&&l->count<63){l->pin[l->count++]=(char)('0'+v);l->pin[l->count]=0;l->dirty=1;}
++static int digit(Lock *l,int v){
++    int length=l->cfg.pin_length?l->cfg.pin_length:PIN_MAX;
++    if(l->count>=length)return 0;
++    l->pin[l->count++]=(char)('0'+v);
++    l->pin[l->count]=0;l->dirty=1;
++    return l->count==l->cfg.pin_length?submit(l):0;
++}
++static void erase_digit(Lock *l){
++    if(l->count){l->pin[--l->count]=0;l->dirty=1;}
++}
++static void repeat_erase(Lock *l,int x,int y){
++    if(!l->erase_at)return;
++    if(!ku_contains(l->keys[PIN_ERASE],x,y)){l->erase_at=0;return;}
++    unsigned long now=ms();
++    if((long)(now-l->erase_at)>=0){
++        erase_digit(l);
++        l->erase_at=l->count?now+ERASE_REPEAT_MS:0;
++    }
++}
 +static int back(Lock *l){
 +    if(l->stage==0)return -1;
 +    if(l->stage==3)l->cfg=l->draft;
@@ -379,7 +487,7 @@ index 4bb1656..a147afb 100644
 +    l->draft=l->cfg;l->cfg=l->saved;l->stage=3;
 +    reset(l);
 +    return shuffle(l)?0:-1;
-+}
+ }
  static int press(Lock *l,int x,int y){
 +    if(l->setup&&ku_contains((KuRect){24,0,64,64},x,y))return back(l);
      if(l->retry&&(long)(ms()-l->retry)<0)return 0;
@@ -387,7 +495,7 @@ index 4bb1656..a147afb 100644
      if(l->stage==0){
 -        if(ku_contains((KuRect){24,0,64,64},x,y))return -1;
 -        for(int i=0;i<9;i++)if(ku_contains(l->controls[i],x,y)){
-+        for(int i=0;i<11;i++)if(ku_contains(l->controls[i],x,y)){
++        for(int i=0;i<12;i++)if(ku_contains(l->controls[i],x,y)){
              switch(i){
              case 0:l->cfg.pattern^=1;break;case 1:l->cfg.shuffle^=1;break;case 2:l->cfg.reveal^=1;break;
              case 3:l->cfg.lines^=1;break;case 4:l->cfg.points^=1;break;
@@ -408,21 +516,44 @@ index 4bb1656..a147afb 100644
 +                if(!l->enrolled)l->cfg.clean^=1;
 +                else if(!save_options(l,l->saved.enabled,!l->saved.clean))notice(l,_("Unable to save lock settings"));
 +                break;
++            case 11:l->cfg.pin_length=l->cfg.pin_length==8?4:l->cfg.pin_length+2;break;
              }
              l->dirty=1;break;
          }
-@@ -316,8 +379,9 @@ static int press(Lock *l,int x,int y){
+@@ -308,21 +420,24 @@ static int press(Lock *l,int x,int y){
+         else if(ku_contains(l->keys[11],x,y))return submit(l);
+         else if(ku_contains(l->grid,x,y)){reset(l);l->old_x=x;l->old_y=y;trace(l,x,y);l->down=1;}
+     }else for(int i=0;i<12;i++)if(ku_contains(l->keys[i],x,y)){
+-        if(i==9){if(l->count)l->pin[--l->count]=0;l->dirty=1;}
+-        else if(i==11)return submit(l);
+-        else digit(l,l->order[i==10?9:i]);
+-        break;
++        if(i==PIN_ERASE){
++            erase_digit(l);
++            if(l->count)l->erase_at=ms()+ERASE_HOLD_MS;
++            return 0;
++        }
++        return i==PIN_LEGACY_SUBMIT?submit(l):digit(l,l->order[i]);
+     }
      return 0;
  }
  static int key(Lock *l,unsigned char ch){
 +    if(l->setup&&ch==27)return back(l);
      if(l->retry&&(long)(ms()-l->retry)<0)return 0;
 -    if(l->stage==0)return ch==27?-1:0;
+-    if(ch=='\r'||ch=='\n')return submit(l);
 +    if(l->stage==0)return 0;
-     if(ch=='\r'||ch=='\n')return submit(l);
++    if(ch=='\r'||ch=='\n')return l->cfg.pattern||!l->cfg.pin_length?submit(l):0;
      if(ch==27||ch==21){reset(l);return 0;}
      if(l->cfg.pattern)return 0;
-@@ -342,11 +406,24 @@ int main(int argc,char **argv){
+-    if(ch==8||ch==127){if(l->count)l->pin[--l->count]=0;l->dirty=1;}
+-    else if(ch>='0'&&ch<='9')digit(l,ch-'0');
++    if(ch==8||ch==127)erase_digit(l);
++    else if(ch>='0'&&ch<='9')return digit(l,ch-'0');
+     return 0;
+ }
+ static int self_test(void){
+@@ -342,11 +457,25 @@ int main(int argc,char **argv){
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Lock l={0};const char *parent=getenv("XSCREENSAVER_WINDOW");
      l.setup=strstr(argv[0],"lock-settings")!=NULL;
@@ -445,11 +576,12 @@ index 4bb1656..a147afb 100644
 +    if(sleeping&&access(sleeping,F_OK)==0)return 1;
 +    l.enrolled=loaded;
 +    l.saved=l.cfg;
++    if(l.setup&&!valid_new_length(l.cfg.pin_length))l.cfg.pin_length=4;
 +    l.stage=l.setup?0:4;
      if(!shuffle(&l))return 1;
      l.d=XOpenDisplay(NULL);if(!l.d)return 1;
      int screen=DefaultScreen(l.d);Window root=RootWindow(l.d,screen);
-@@ -355,7 +432,6 @@ int main(int argc,char **argv){
+@@ -355,7 +484,6 @@ int main(int argc,char **argv){
          XStoreName(l.d,l.win,"Kaarne Lock Settings");
          Atom type=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE",False),normal=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE_NORMAL",False);
          XChangeProperty(l.d,l.win,type,XA_ATOM,32,PropModeReplace,(unsigned char *)&normal,1);
@@ -457,7 +589,7 @@ index 4bb1656..a147afb 100644
      }else{
          char *end=NULL;unsigned long v=strtoul(parent,&end,0);
          if(!v||!end||*end)return 1;
-@@ -367,8 +443,6 @@ int main(int argc,char **argv){
+@@ -367,8 +495,6 @@ int main(int argc,char **argv){
          XStoreName(l.d,l.win,"Kaarne Unlock");
          XSelectInput(l.d,l.parent,StructureNotifyMask);
          /* XSecureLock leaves the auth parent unmapped until the helper maps it. */
@@ -466,7 +598,7 @@ index 4bb1656..a147afb 100644
          l.backdrop=kv_backdrop(l.d,l.win);
          if(l.backdrop)XSetWindowBackgroundPixmap(l.d,l.win,l.backdrop);
      }
-@@ -378,14 +452,18 @@ int main(int argc,char **argv){
+@@ -378,14 +504,18 @@ int main(int argc,char **argv){
      l.w=wa.width;l.h=wa.height;
      if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
      if(l.setup)setup_theme(&l);
@@ -487,7 +619,7 @@ index 4bb1656..a147afb 100644
                      if(l.backdrop){XSetWindowBackground(l.d,l.win,WhitePixel(l.d,screen));XFreePixmap(l.d,l.backdrop);l.backdrop=None;}
                  }
              }
-@@ -397,6 +475,7 @@ int main(int argc,char **argv){
+@@ -397,6 +527,7 @@ int main(int argc,char **argv){
          if(poll(p,2,25)<0&&errno!=EINTR)break;
          if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
          if(p[1].revents&(POLLERR|POLLHUP|POLLNVAL))break;
@@ -495,11 +627,14 @@ index 4bb1656..a147afb 100644
          if(p[1].revents&POLLIN){unsigned char b[32];ssize_t n=read(STDIN_FILENO,b,sizeof b);if(n<=0)break;for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);explicit_bzero(b,sizeof b);}
          if(result)break;
          Window rr,child;int rx,ry,x,y;unsigned mask;
-@@ -405,13 +484,19 @@ int main(int argc,char **argv){
+@@ -404,14 +535,22 @@ int main(int argc,char **argv){
+             int pressed=(mask&Button1Mask)!=0;
              if(pressed&&!was)result=press(&l,x,y);
              else if(pressed&&l.down&&l.cfg.pattern&&l.stage!=0)trace(&l,x,y);
++            else if(pressed)repeat_erase(&l,x,y);
              else if(!pressed&&was){
 -                if(l.down&&l.cfg.pattern&&l.count){l.down=0;result=submit(&l);}else l.down=0;
++                l.erase_at=0;
 +                if(l.down&&l.cfg.pattern){
 +                    trace(&l,x,y);l.down=0;
 +                    if(l.count)result=submit(&l);
