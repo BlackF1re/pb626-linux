@@ -48,7 +48,7 @@ index d992178..4e57af5 100755
  supervise kaarne & shell=$!
  wait "$shell"
 diff --git a/data/lock b/data/lock
-index 17d8378..04003be 100755
+index 17d8378..1f6f7a7 100755
 --- a/data/lock
 +++ b/data/lock
 @@ -1,6 +1,7 @@
@@ -59,7 +59,7 @@ index 17d8378..04003be 100755
  # A single locker per X display within this user session. The directory is
  # supplied by the login/session manager, never by a privileged caller.
  runtime=${XDG_RUNTIME_DIR:-}
-@@ -18,65 +19,92 @@ running() {
+@@ -18,65 +19,93 @@ running() {
      [ "$(cat "/proc/$pid/comm" 2>/dev/null || :)" = xsecurelock ] && kill -0 "$pid" 2>/dev/null
  }
  case ${1:-} in
@@ -69,6 +69,7 @@ index 17d8378..04003be 100755
 -    --request)
 -        [ -s "${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne/lock.conf" ] || exit 1
 +    --resume)
++        [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = --wait-frame ]; } || exit 2
 +        if ! running; then
 +            if [ -n "$state" ] && [ -f "$state/sleeping" ]; then exit 1; fi
 +            exit 0
@@ -183,7 +184,7 @@ index 17d8378..04003be 100755
  # Only allow a post-lock notification command, not arbitrary locker options.
  if [ "${1:-}" = -- ]; then shift; fi
  xsecurelock -- /usr/libexec/kaarne/lock-wake-parent "$@" &
-@@ -87,5 +115,9 @@ while :; do
+@@ -87,5 +116,9 @@ while :; do
      wait "$child" || status=$?
      if kill -0 "$child" 2>/dev/null; then continue; fi
      child=
@@ -208,10 +209,10 @@ index 060b137..a8ae3ef 100644
 +fi
  if [ "$#" -gt 0 ]; then exec "$@"; fi
 diff --git a/data/session-event b/data/session-event
-index a67a272..4851372 100755
+index a67a272..2117acd 100755
 --- a/data/session-event
 +++ b/data/session-event
-@@ -1,34 +1,34 @@
+@@ -1,34 +1,35 @@
  #!/bin/sh
  # Generic, unprivileged desktop lifecycle hook.
  set -eu
@@ -251,6 +252,7 @@ index a67a272..4851372 100755
              if ! kaarne --session-transition cover; then kaarne --session-transition wake || :; exit 1; fi
          fi ;;
      wake)
++        shift
          kaarne --session-transition wake
 -        kaarne-lock --wake || : ;;
 +        exec kaarne-lock --resume "$@" ;;
