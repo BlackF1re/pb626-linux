@@ -152,6 +152,12 @@ struct power_input {
 };
 enum sleep_phase { SLEEP_AWAKE, SLEEP_PREPARED, SLEEP_RESUMING };
 
+/* A sleep barrier needs an exact frame, not a panel INIT waveform. */
+static int history_frame(enum sleep_phase phase, int lock_pending, int has_frame, int clean_requested)
+{
+	return has_frame && lock_pending && (phase == SLEEP_PREPARED || !clean_requested);
+}
+
 static int power_press(int fd, struct power_input *state)
 {
 	struct input_event e;
@@ -1943,9 +1949,8 @@ int main(int argc, char **argv)
         uint64_t submit_start = now_us();
 		if (changes) {
 			uint8_t wire = (command == SETTLE_CLEAN || command == SETTLE_LOCAL_CLEAN) ? CLEAN : command;
-			if (system_sleep == SLEEP_AWAKE && lock_pending && has_frame &&
-			    command == RESET && !controls.clean_requested) {
-				/* Commit current X11 frame with known panel history. */
+			if (command == RESET && history_frame(system_sleep, lock_pending, has_frame, controls.clean_requested)) {
+				/* GC16 from the acknowledged shades: no panel INIT. */
 				wire = CLEAN;
 				for (size_t i = 0; i < PIXELS; i++)
 					worker.frame->pixels[i] &= WHITE;

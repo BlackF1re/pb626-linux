@@ -305,6 +305,17 @@ static void test_power_press(void)
 	close(fds[0]);
 }
 
+static void test_sleep_frame_history(void)
+{
+	assert(history_frame(SLEEP_PREPARED, 1, 1, 0));
+	assert(history_frame(SLEEP_PREPARED, 1, 1, 1));
+	assert(history_frame(SLEEP_RESUMING, 1, 1, 0));
+	assert(history_frame(SLEEP_AWAKE, 1, 1, 0));
+	assert(!history_frame(SLEEP_PREPARED, 1, 0, 0));
+	assert(!history_frame(SLEEP_AWAKE, 0, 1, 0));
+	assert(!history_frame(SLEEP_AWAKE, 1, 1, 1));
+}
+
 static void test_sleep_power_edges(void)
 {
 	int fds[2];
@@ -790,6 +801,7 @@ int main(void)
 	}
 	test_power_press();
 	test_sleep_power_edges();
+	test_sleep_frame_history();
 	test_worker_deadlines();
 	test_dma_idle_blockers();
 	test_packed_rgb565();

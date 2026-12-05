@@ -77,3 +77,15 @@ advertised. External power gestures and sleep requests use the session
 event adapter; without a visual provider the current frame is retained.
 
 Legacy inactivity files are preserved but no longer writable through the old idle-policy/desktop-idle commands. Set timers in the active desktop. The privileged idle-network safeguard still controls whether an idle suspend/shutdown request is permitted.
+
+## Sleep presentation
+
+The idle display stage and both suspend modes use the existing filtered
+screen snapshot and sleeping-book symbol. With authentication enabled, only
+the filtered snapshot is stored in the private locker work directory before
+mapping XSecureLock; it is retained until unlock. Cold startup has no prior
+session image. Snapshot failure aborts normal sleep presentation instead of
+silently substituting white. The suspend barrier submits GC16 using the
+acknowledged panel history rather than INIT. Boot, explicit refresh and
+error recovery retain their separate reset paths. The poweroff-only
+`pb626-final-frame.service` still initializes the panel after desktop stop.

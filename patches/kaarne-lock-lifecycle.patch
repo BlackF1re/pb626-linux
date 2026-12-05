@@ -82,7 +82,7 @@ index 17d8378..1f6f7a7 100755
  # A single locker per X display within this user session. The directory is
  # supplied by the login/session manager, never by a privileged caller.
  runtime=${XDG_RUNTIME_DIR:-}
-@@ -18,65 +19,93 @@ running() {
+@@ -18,65 +19,100 @@ running() {
      [ "$(cat "/proc/$pid/comm" 2>/dev/null || :)" = xsecurelock ] && kill -0 "$pid" 2>/dev/null
  }
  case ${1:-} in
@@ -167,11 +167,11 @@ index 17d8378..1f6f7a7 100755
 +    export KAARNE_LOCK_AUTH_READY="$state/auth-ready"
 +    export KAARNE_LOCK_PRESENTING="$state/presenting"
  fi
--work=$(mktemp -d "${runtime:-${TMPDIR:-/tmp}}/kaarne-lock.XXXXXX")
+ work=$(mktemp -d "${runtime:-${TMPDIR:-/tmp}}/kaarne-lock.XXXXXX")
  child=
  cleanup() {
      if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; fi
--    rm -rf "$work"
+     rm -rf "$work"
 -    if [ -n "$state" ]; then rm -f "$state/pid" "$state/grabbed" "$state/painted"; fi
 +    if [ -n "$state" ]; then
 +        rm -f "$state/pid" "$state/grabbed" "$state/painted" "$state/auth-ready" "$state/presenting"
@@ -186,6 +186,11 @@ index 17d8378..1f6f7a7 100755
 -    fi
 -fi
 +unset KAARNE_LOCK_BACKDROP
++# Capture only the filtered image before the secure cover is mapped.
++if [ "$cold" = 0 ]; then
++    /usr/libexec/kaarne/saver_kaarne capture "$work/filtered.pgm" || exit 1
++    export KAARNE_LOCK_BACKDROP="$work/filtered.pgm"
++fi
  # Preserve upstream XSecureLock composite protections. The hardware X server
  # may omit Composite; XSecureLock still owns all grabs and authentication.
  export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
@@ -207,7 +212,7 @@ index 17d8378..1f6f7a7 100755
  # Only allow a post-lock notification command, not arbitrary locker options.
  if [ "${1:-}" = -- ]; then shift; fi
  xsecurelock -- /usr/libexec/kaarne/lock-wake-parent "$@" &
-@@ -87,5 +116,9 @@ while :; do
+@@ -87,5 +123,9 @@ while :; do
      wait "$child" || status=$?
      if kill -0 "$child" 2>/dev/null; then continue; fi
      child=
@@ -811,23 +816,42 @@ diff --git a/src/shell.c b/src/shell.c
 index c8bb65f..2a1a74b 100644
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -885,14 +885,12 @@ static void close_sleep_cover(Shell *s){
+@@ -885,14 +885,28 @@ static void close_sleep_cover(Shell *s){
  }
  static bool show_sleep_cover(Shell *s){
      if(sleep_cover)return true;
--    Pixmap bg=kv_screen_backdrop(s->d,s->root);
-     XSetWindowAttributes a={0};a.override_redirect=True;a.background_pixel=WhitePixel(s->d,DefaultScreen(s->d));
+     Pixmap bg=kv_screen_backdrop(s->d,s->root);
++    if(!bg)return false;
+-    XSetWindowAttributes a={0};a.override_redirect=True;a.background_pixel=WhitePixel(s->d,DefaultScreen(s->d));
++    XSetWindowAttributes a={0};a.override_redirect=True;a.background_pixmap=bg;
      a.event_mask=ExposureMask;
      sleep_cover=XCreateWindow(s->d,s->root,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h),0,CopyFromParent,InputOutput,CopyFromParent,
-                               CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
+-                              CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
++                              CWOverrideRedirect|CWBackPixmap|CWEventMask,&a);
 -    if(!sleep_cover){if(bg)XFreePixmap(s->d,bg);return false;}
++    XFreePixmap(s->d,bg);
 +    if(!sleep_cover)return false;
      XStoreName(s->d,sleep_cover,"Kaarne Sleep");
 -    if(bg){XSetWindowBackgroundPixmap(s->d,sleep_cover,bg);XFreePixmap(s->d,bg);}
-     XMapRaised(s->d,sleep_cover);XClearWindow(s->d,sleep_cover);
-     kv_sleep_symbol(s->d,sleep_cover);XSync(s->d,False);return true;
+-    XMapRaised(s->d,sleep_cover);XClearWindow(s->d,sleep_cover);
++    XGrabServer(s->d);
++    XMapRaised(s->d,sleep_cover);XClearWindow(s->d,sleep_cover);
+-    kv_sleep_symbol(s->d,sleep_cover);XSync(s->d,False);return true;
++    kv_sleep_symbol(s->d,sleep_cover);XUngrabServer(s->d);XSync(s->d,False);return true;
  }
-@@ -901,7 +899,7 @@ static bool valid_power_key_action(const char *a){
++/* Visual idle stage: keep the original input grabs, share sleep artwork. */
++static bool show_idle_sleep_cover(Shell *s){
++    if(s->blank.window)return true;
++    Pixmap bg=kv_screen_backdrop(s->d,s->root);
++    if(!bg)return false;
++    XGrabServer(s->d);
++    bool ok=ka_blank_open_background(s->d,s->root,&s->blank,root_w,root_h,bg);
++    XFreePixmap(s->d,bg);
++    if(ok)kv_sleep_symbol(s->d,s->blank.window);
++    XUngrabServer(s->d);XSync(s->d,False);
++    return ok;
++}
+@@ -901,7 +915,7 @@ static bool valid_power_key_action(const char *a){
  }
  static int read_power_key(Shell *s, bool *configured){
      if(configured)*configured=false;
@@ -836,7 +860,7 @@ index c8bb65f..2a1a74b 100644
      char path[sizeof s->config];size_t n=strlen(s->config);
      if(n<strlen("/desktop.conf")||n>=sizeof path)return 350;
      memcpy(path,s->config,n+1);
-@@ -1727,14 +1725,9 @@ static void lock_settings_view(Shell *s){
+@@ -1727,14 +1741,9 @@ static void lock_settings_view(Shell *s){
      int y=heading(s,_("Screen lock"),1);
      if(has_program("kaarne-lock-settings"))settings_row(s,(KuRect){24,y,s->w-48,64},_("PIN and pattern settings"),"@system-lock-screen",KU_POWER,LOCK_SETTINGS,0);
  }
@@ -851,7 +875,7 @@ index c8bb65f..2a1a74b 100644
      if(can_sleep()){names[n]=_("Sleep");details[n]=sleep_modes()?sleep_mode_label(s->sleep_mode):NULL;args[n++]=7;}
      names[n]=_("Restart");details[n]=NULL;args[n++]=2;
      names[n]=_("Power off");details[n]=NULL;args[n++]=3;
-@@ -2099,7 +2092,6 @@ static int quick_items(Shell *s,QuickItem out[12]){
+@@ -2099,7 +2108,6 @@ static int quick_items(Shell *s,QuickItem out[12]){
      if(s->light_enabled>=0&&s->light_can_toggle)
          out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@kaarne-frontlight-on":"@kaarne-frontlight-off",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
      if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@kaarne-frontlight-on",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
@@ -859,7 +883,7 @@ index c8bb65f..2a1a74b 100644
      if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
      if(access("/usr/libexec/pb626/rotate-screen",X_OK)==0)
          out[n++]=(QuickItem){root_w>root_h?_("Portrait"):_("Landscape"),root_w>root_h?"@kaarne-orientation-portrait":"@kaarne-orientation-landscape",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)};
-@@ -2728,7 +2720,7 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -2728,7 +2736,7 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
          }
          s->confirm=0;s->message[0]=0;break;
      case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
@@ -868,7 +892,7 @@ index c8bb65f..2a1a74b 100644
      case IDLE_MINUTES:case IDLE_DIM_MINUTES:case IDLE_BLANK_MINUTES:case IDLE_OFF_MINUTES:idle_set_minutes(s,a,arg);break;
      case SLEEP_MODE:if(arg>=0&&arg<=2&&(!arg||(sleep_modes()&(1u<<arg)))){s->sleep_mode=arg;config_save(s);}break;
      case IDLE_DIM_PERCENT:if(arg>=1&&arg<=100){s->idle_dim_percent=arg;config_save(s);idle_configure(s);}break;
-@@ -2978,7 +2970,6 @@ static bool quick_hold(Shell *s,int a,int arg){
+@@ -2978,7 +2986,6 @@ static bool quick_hold(Shell *s,int a,int arg){
      if(navigation_busy(s))return true;
      if(a==WIFI)view=NETWORK_SETTINGS;
      else if(a==LIGHT&&arg==101)view=DISPLAY_SETTINGS;
@@ -876,7 +900,7 @@ index c8bb65f..2a1a74b 100644
      else if(a==REFRESH)view=DISPLAY_SETTINGS;
      else if(a==GO&&arg==POWER)view=POWER_SETTINGS;
      else if(a==GO&&arg==HOME)view=DESKTOP;
-@@ -3205,6 +3196,13 @@ static Window create_window(Shell *s,int override,int w,int h){
+@@ -3205,6 +3212,13 @@ static Window create_window(Shell *s,int override,int w,int h){
      a.event_mask=ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|StructureNotifyMask|FocusChangeMask|VisibilityChangeMask;
      return XCreateWindow(s->d,s->root,0,0,(unsigned)max(1,w),(unsigned)max(1,h),0,CopyFromParent,InputOutput,CopyFromParent,CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
  }
@@ -890,7 +914,7 @@ index c8bb65f..2a1a74b 100644
  static void physical_action(void *ctx,const char *a){
      Shell *s=ctx;
      if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
-@@ -3212,7 +3210,7 @@ static void physical_action(void *ctx,const char *a){
+@@ -3212,7 +3226,7 @@ static void physical_action(void *ctx,const char *a){
          if(!pointer_fallback)request_touch(s);
          return;
      }
@@ -899,7 +923,7 @@ index c8bb65f..2a1a74b 100644
      if((modal||s->confirm||*s->message)&&(!strcmp(a,"recent-apps")||!strcmp(a,"desktop-home")||!strcmp(a,"applications")))return;
      if(s->job.kind==10||s->job.kind==11)job_cancel(s);
      /* A foreign keyboard grab (including a locker) must not be bypassed. */
-@@ -3227,8 +3225,7 @@ static void physical_action(void *ctx,const char *a){
+@@ -3227,8 +3241,7 @@ static void physical_action(void *ctx,const char *a){
      else if(!strcmp(a,"applications"))toggle_app_list(s,APPS);
      else if(!strcmp(a,"light-toggle")){sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);}
      else if(!strcmp(a,"refresh")){
@@ -909,7 +933,7 @@ index c8bb65f..2a1a74b 100644
      }else{
          KeyCode code=XKeysymToKeycode(s->d,XStringToKeysym(a));
          if(code){XTestFakeKeyEvent(s->d,code,True,CurrentTime);XTestFakeKeyEvent(s->d,code,False,CurrentTime);}
-@@ -3373,15 +3370,19 @@ static void event(Shell *s,XEvent *e){
+@@ -3373,15 +3386,19 @@ static void event(Shell *s,XEvent *e){
      }
  }
 
@@ -936,7 +960,7 @@ index c8bb65f..2a1a74b 100644
      unsigned long deadline=monotonic_ms()+10000;int rc=1;
      while(monotonic_ms()<deadline){
          while(XPending(d)){
-@@ -3397,8 +3398,22 @@ static int lifecycle_request(const char *operation,long count){
+@@ -3397,8 +3414,22 @@ static int lifecycle_request(const char *operation,long count){
  done:
      XDestroyWindow(d,reply);XCloseDisplay(d);return rc;
  }
@@ -959,7 +983,7 @@ index c8bb65f..2a1a74b 100644
      if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2],0);
      if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
         (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
-@@ -3448,12 +3463,9 @@ int main(int argc,char **argv){
+@@ -3448,12 +3479,9 @@ int main(int argc,char **argv){
              if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
              if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
              else if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
@@ -974,13 +998,55 @@ index c8bb65f..2a1a74b 100644
                  else if(!strcmp(power_key_pending,"poweroff"))platform(s,"poweroff",NULL);
                  else if(!strcmp(power_key_pending,"light")){
                      sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);
-@@ -3488,7 +3500,8 @@ int main(int argc,char **argv){
+@@ -3488,7 +3516,8 @@ int main(int argc,char **argv){
              }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_blank)){
                  s->idle_dim.pending=false;
                  if(s->quick)quick_close(s,true);
 -                if(ka_blank_open(s->d,s->root,&s->blank,root_w,root_h)&&idle_light_available()){
-+                bool blanked=ka_blank_open(s->d,s->root,&s->blank,root_w,root_h);
++                bool blanked=show_idle_sleep_cover(s);
 +                if(blanked&&idle_light_available()){
                      if(idle_light_command(s,helper,false,"100"))s->idle_dim_active=true;
                  }
              }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_dim)){
+diff --git a/src/blank.h b/src/blank.h
+--- a/src/blank.h
++++ b/src/blank.h
+@@ -6,20 +6,24 @@
+ typedef struct { Window window; } KaBlank;
+ /* A visual blank, not an authentication mechanism. Never override another
+  * client's grabs (notably a secure locker). No additional pixmap or buffer. */
+-static inline bool ka_blank_open(Display *d,Window root,KaBlank *b,int w,int h){
+-    if(b->window)return true;
+-    if(w<=0||h<=0)return false;
+-    if(XGrabKeyboard(d,root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return false;
+-    if(XGrabPointer(d,root,False,ButtonPressMask|ButtonReleaseMask,GrabModeAsync,GrabModeAsync,None,None,CurrentTime)!=GrabSuccess){
+-        XUngrabKeyboard(d,CurrentTime);XSync(d,False);return false;
+-    }
+-    XSetWindowAttributes a={0};
+-    a.override_redirect=True;a.background_pixel=WhitePixel(d,DefaultScreen(d));
+-    b->window=XCreateWindow(d,root,0,0,(unsigned)w,(unsigned)h,0,CopyFromParent,InputOutput,CopyFromParent,
+-                            CWOverrideRedirect|CWBackPixel,&a);
+-    if(!b->window){XUngrabPointer(d,CurrentTime);XUngrabKeyboard(d,CurrentTime);XSync(d,False);return false;}
+-    XStoreName(d,b->window,"Kaarne Blank");
+-    XMapRaised(d,b->window);XFlush(d);return true;
++static inline bool ka_blank_open_background(Display *d,Window root,KaBlank *b,int w,int h,Pixmap bg){
++    if(b->window)return true;
++    if(w<=0||h<=0)return false;
++    if(XGrabKeyboard(d,root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return false;
++    if(XGrabPointer(d,root,False,ButtonPressMask|ButtonReleaseMask,GrabModeAsync,GrabModeAsync,None,None,CurrentTime)!=GrabSuccess){
++        XUngrabKeyboard(d,CurrentTime);XSync(d,False);return false;
++    }
++    XSetWindowAttributes a={0};
++    a.override_redirect=True;a.background_pixel=WhitePixel(d,DefaultScreen(d));
++    if(bg)a.background_pixmap=bg;
++    b->window=XCreateWindow(d,root,0,0,(unsigned)w,(unsigned)h,0,CopyFromParent,InputOutput,CopyFromParent,
++                            CWOverrideRedirect|(bg?CWBackPixmap:CWBackPixel),&a);
++    if(!b->window){XUngrabPointer(d,CurrentTime);XUngrabKeyboard(d,CurrentTime);XSync(d,False);return false;}
++    XStoreName(d,b->window,"Kaarne Blank");
++    XMapRaised(d,b->window);XFlush(d);return true;
++}
++static inline bool ka_blank_open(Display *d,Window root,KaBlank *b,int w,int h){
++    return ka_blank_open_background(d,root,b,w,h,None);
+ }
+ static inline void ka_blank_close(Display *d,KaBlank *b){
+     if(!b->window)return;
