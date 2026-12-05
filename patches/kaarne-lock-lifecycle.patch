@@ -1,27 +1,50 @@
 diff --git a/data/kaarne-session b/data/kaarne-session
-index d992178..4e57af5 100755
+index d992178..4049a50 100755
 --- a/data/kaarne-session
 +++ b/data/kaarne-session
-@@ -78,8 +78,16 @@ supervise() (
-         sleep "$delay"
+@@ -60,9 +60,9 @@ else
+     printf '%s\n' 'Kaarne requires an X11 window manager.' >&2
+     exit 1
+ fi
+-supervise() (
++supervise() {
+     child=
+-    trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; fi; exit 0' INT TERM HUP
++    trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; fi; exit 0' INT TERM HUP
+     failures=0
+     while :; do
+         started=$(date +%s)
+@@ -75,11 +75,25 @@ supervise() (
+         if [ "$(($(date +%s)-started))" -ge 60 ]; then failures=0; else failures=$((failures+1)); fi
+         delay=2
+         if [ "$failures" -ge 3 ]; then delay=30; failures=0; fi
+-        sleep "$delay"
++        sleep "$delay" & child=$!
++        wait "$child" || :
++        child=
      done
- )
+-)
 -wm= keyboard= shell=
 -trap 'kill ${wm:+"$wm"} ${keyboard:+"$keyboard"} ${shell:+"$shell"} 2>/dev/null || :' EXIT
++}
 +wm= keyboard= shell= startup= startup_dir=
 +cleanup() {
 +    kill ${wm:+"$wm"} ${keyboard:+"$keyboard"} ${shell:+"$shell"} 2>/dev/null || :
 +    if [ -n "$startup_dir" ]; then
-+        if [ ! -f "$startup_dir/complete" ] && [ -n "$startup" ]; then kill "$startup" 2>/dev/null || :; fi
++        if [ -n "$startup" ]; then
++            if [ ! -f "$startup_dir/complete" ]; then kill "$startup" 2>/dev/null || :; fi
++            wait "$startup" 2>/dev/null || :
++        fi
 +        rm -f "$startup_dir/ready" "$startup_dir/complete"
 +        rmdir "$startup_dir"
 +    fi
++    wait ${wm:+"$wm"} ${keyboard:+"$keyboard"} ${shell:+"$shell"} 2>/dev/null || :
 +}
 +trap cleanup EXIT
  trap 'exit 1' INT TERM HUP
  if [ -x /usr/libexec/kaarne/settings-backend ]; then
      /usr/libexec/kaarne/settings-backend --apply-xkb || echo 'Kaarne: could not restore keyboard layouts' >&2
-@@ -87,7 +95,24 @@ if [ -x /usr/libexec/kaarne/settings-backend ]; then
+@@ -87,7 +101,24 @@ if [ -x /usr/libexec/kaarne/settings-backend ]; then
  fi
  supervise "$wm_command" & wm=$!
  supervise kaarne-keyboard & keyboard=$!
