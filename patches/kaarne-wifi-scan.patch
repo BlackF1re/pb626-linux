@@ -9,7 +9,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          }
      }else return 0;
      args[n]=NULL;
-@@ -222,7 +223,18 @@
+@@ -222,7 +223,22 @@
              if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
          }
      }
@@ -24,7 +24,11 @@ diff --git a/src/catalog.c b/src/catalog.c
 +                return;
 +            }
 +        }
-+        if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));
++        if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)
++            c->restart_pending=c->current+1;
++        p->loaded=false;p->refresh=true;p->failed=!ok;
++        if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;
++        if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));
 +    }
  }
  int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
