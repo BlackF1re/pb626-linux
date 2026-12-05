@@ -21,7 +21,7 @@ diff --git a/src/config.c b/src/config.c
 diff --git a/src/shell.c b/src/shell.c
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -300,4 +300,9 @@
+@@ -300,6 +300,11 @@
 -static bool sample_battery(Shell *s){
 -    char root[768];snprintf(root,sizeof root,"%s/class/power_supply",sysfs_root());
 -    Battery next=battery_read(root);
@@ -35,6 +35,8 @@ diff --git a/src/shell.c b/src/shell.c
 +    if(mode!=0&&mode!=1)mode=-1;
 +    bool changed=!battery_equal(next,s->battery_state)||mode!=bypass_state;
 +    bypass_state=mode;
+     s->battery_state=next;s->battery=next.status==BAT_FULL?100:next.percent;
+     return changed;
 @@ -1450,9 +1450,9 @@
  static int quick_mask(Shell *s){
      if(s->quick_mask>=0)return s->quick_mask;
@@ -66,7 +68,7 @@ diff --git a/src/shell.c b/src/shell.c
 -    if(light_changed&&(s->view==DISPLAY_SETTINGS||s->quick)){s->dirty=1;s->damage=(KuRect){0};}
 +    if((light_changed&&(s->view==DISPLAY_SETTINGS||s->quick))||(changed&&s->quick)){s->dirty=1;s->damage=(KuRect){0};}
      XFlush(s->d);
-@@ -2320,3 +2320,5 @@
+@@ -2320,5 +2320,7 @@
 -        [Q_SLEEP]={quick_name(Q_SLEEP),"@system-suspend",KU_MOON,POWER_ACTION,7,false,s->lifecycle_job.fd<0}
 -    };
 -    int mask=quick_mask(s);
@@ -75,6 +77,8 @@ diff --git a/src/shell.c b/src/shell.c
 +    };
 +    int mask=quick_mask(s);
 +    if(bypass_state<0||!provider_supports("bypass-toggle"))mask&=~(1<<Q_BYPASS);
+     if(s->wifi_enabled<0||(!custom_platform&&!has_program("rfkill")))mask&=~(1<<Q_WIFI);
+     if(s->light_level<0)mask&=~(1<<Q_LIGHT);
 @@ -3000,2 +3000,8 @@
      case CAFFEINE:s->caffeine=!s->caffeine;idle_configure(s);if(s->quick)quick_update(s);break;
 +    case BYPASS_TOGGLE:
