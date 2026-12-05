@@ -240,6 +240,7 @@ sudo install -d "$build/tmp/kaarne"
 git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-status.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-battery-capacity.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-app-lists-toggle.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-rotation.patch"
 printf '\nmsgid "Landscape"\nmsgstr "Альбомная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 printf '\nmsgid "Portrait"\nmsgstr "Портретная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
@@ -281,6 +282,9 @@ in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled
 # Xvfb uses the same authenticated runner for the rotated work area.
 sudo unshare --net -- chroot "$build" env PB626_TEST_SCREEN=1024x760 /tmp/pb626-run-x11-test /tmp/kaarne/build/audit-compiled --audit-compiled
 in_x11_test python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
+sudo install -m 644 tests/check-app-lists-toggle.py "$build/tmp/pb626-check-app-lists-toggle.py"
+sudo install -m 644 display/reader-buttons.conf "$build/tmp/pb626-reader-buttons.conf"
+in_x11_test python3 /tmp/pb626-check-app-lists-toggle.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager /tmp/pb626-reader-buttons.conf
 in_x11_test dbus-run-session -- \
     python3 /tmp/kaarne/tests/keyboard.py /usr/bin/kaarne-keyboard /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"

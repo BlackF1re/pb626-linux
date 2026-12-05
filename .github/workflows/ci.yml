@@ -114,6 +114,7 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
           git -C /tmp/pb626-kaarne-patch-check apply "$PWD/patches/kaarne-wifi-status.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-battery-capacity.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-app-lists-toggle.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-rotation.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid.patch"
           cp /tmp/pb626-kaarne-patch-check/src/keyboard.c /tmp/pb626-kaarne-patch-check/src/hid-keyboard.c
@@ -150,6 +151,7 @@ jobs:
           # Check the same authenticated, isolated X11 runner used by the ARM
           # package integration tests. Keep a failed command's exit status.
           sh -n tests/run-x11-test.sh
+          python3 -m py_compile tests/check-app-lists-toggle.py
           bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils
           sudo unshare --net -- sh tests/run-x11-test.sh xset q
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
