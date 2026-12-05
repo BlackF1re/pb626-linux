@@ -43,3 +43,10 @@ The unprivileged action changes the root dimensions and absolute input CTMs
 under one X server grab and rolls both back on failure. The shade button
 cycles normal, left, inverted, right; rotation is session-local. Actual
 panel and touch alignment require device testing.
+
+The quick settings Bypass control toggles the saved charge policy between
+bypass and automatic charging (the configured limit and nominal capacity are
+retained). Limit-mode inhibition is not bypass. The status bar shows the plug
+only in bypass mode, independently of external power presence. A root-owned
+read-only runtime state is published by the existing charge-policy helper; the
+shell does not write PMIC attributes or infer bypass from battery status.

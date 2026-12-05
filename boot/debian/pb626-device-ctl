@@ -286,6 +286,11 @@ charge-policy-set|usb-wake-set|solar-light-set|poweroff-schedule-set)
         poweroff-schedule-set) [ "$#" -eq 3 ] || exit 2; shift; exec "$policy" schedule-set "$@";;
     esac
     ;;
+bypass-toggle)
+    [ "$#" -eq 1 ] || exit 2
+    lock_state
+    exec "$policy" bypass-toggle
+    ;;
 reset-charge-policy)
     [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
     lock_state

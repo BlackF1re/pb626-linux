@@ -13,10 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #define STATE "/var/lib/pb626/"
 #define BAT "/sys/class/power_supply/axp20x-battery/"
 #define CHARGE BAT "charge_behaviour"
+#define BYPASS_STATE "/run/pb626-bypass"
 #define USB "/sys/class/power_supply/axp20x-usb/"
 #define SAMPLE "/run/pb626-battery-sample"
 #define CHECKPOINT "battery-sample"
@@ -227,10 +229,25 @@ static bool charge_apply(Charge c,bool sleep)
         return false;
     return charge_write(charge_target(c, cap, old));
 }
+/* Publish the saved policy, not the hardware inhibit bit (LIMIT also inhibits). */
+static void publish_bypass(Charge c){
+    const char *value=c.mode==BYPASS?"1\n":"0\n";
+    g_autofree char *old=read_text(BYPASS_STATE);
+    if(old&&old[0]==value[0]&&!old[1])return;
+    if(!g_file_set_contents_full(BYPASS_STATE,value,-1,G_FILE_SET_CONTENTS_CONSISTENT,0644,NULL)||
+       chmod(BYPASS_STATE,0644)){
+        unlink(BYPASS_STATE);
+        fputs("Unable to publish bypass state\n",stderr);
+    }
+}
+static Charge charge_toggle(Charge c){
+    c.mode=c.mode==BYPASS?AUTO:BYPASS;
+    return c;
+}
 static bool charge_set(Charge c){
     int old=charge_state();if(old<0||!charge_apply(c,false))return false;
     g_autofree char *s=g_strdup_printf("%s %d %d\n",modes[c.mode],c.limit,c.mah);
-    if(save("charge-policy",s))return true;
+    if(save("charge-policy",s)){publish_bypass(c);return true;}
     (void)charge_write(old);return false;
 }
 static int wake_state(void){
@@ -340,6 +357,9 @@ static int self_test(void){
     Charge c;Solar s;
     if(!parse_charge("limit","80","1500",&c)||!charge_target(c,80,false)||!charge_target(c,78,true)||charge_target(c,77,true)||charge_target(c,79,false)||
        !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))return 1;
+    if(!parse_charge("limit","75","1500",&c))return 1;
+    c=charge_toggle(c);if(c.mode!=BYPASS||c.limit!=75||c.mah!=1500)return 1;
+    c=charge_toggle(c);if(c.mode!=AUTO||c.limit!=75||c.mah!=1500)return 1;
     BatterySample old = {.boot=100, .active=100, .counter=10, .rate=100,
                          .full=1500000, .soc=99000, .flow=-1};
     /* 18 counts across wraparound at 100 Hz give 1638 uAh in 60 seconds. */
@@ -386,14 +406,21 @@ int main(int argc,char **argv){
         printf("%s %d %d\n",modes[c.mode],c.limit,c.mah);return 0;
     }
     if(!strcmp(op,"charge-set")&&argc==5)return parse_charge(argv[2],argv[3],argv[4],&c)&&charge_set(c)?0:1;
+    if(!strcmp(op,"bypass-toggle")&&argc==2)return charge_config(&c)&&charge_set(charge_toggle(c))?0:1;
     if (!strcmp(op,"battery-tick") && argc == 2)
         return charge_config(&c) && battery_sample(c, false) ? 0 : 1;
     if((!strcmp(op,"charge-apply")||!strcmp(op,"charge-suspend")||!strcmp(op,"charge-reset"))&&argc==2){
         if(!strcmp(op,"charge-reset") && charge_config(&c) && !battery_sample(c, true))
             fputs("Battery checkpoint failed\n", stderr);
-        if(!g_file_test(STATE "charge-policy",G_FILE_TEST_EXISTS))return 0;
+        bool applying=!strcmp(op,"charge-apply");
+        if(!g_file_test(STATE "charge-policy",G_FILE_TEST_EXISTS)){
+            if(applying){if(charge_config(&c)&&charge_state()>=0)publish_bypass(c);else unlink(BYPASS_STATE);}
+            return 0;
+        }
         if(!strcmp(op,"charge-reset"))return charge_write(false)?0:1;
-        return charge_config(&c)&&charge_apply(c,!strcmp(op,"charge-suspend"))?0:1;
+        bool ok=charge_config(&c)&&charge_apply(c,!strcmp(op,"charge-suspend"));
+        if(applying){if(ok)publish_bypass(c);else unlink(BYPASS_STATE);}
+        return ok?0:1;
     }
     if(!strcmp(op,"wake-read")&&argc==2){e=wake_state();if(e<0)return 1;printf("%d\n",e);return 0;}
     if(!strcmp(op,"wake-set")&&argc==3)return integer(argv[2],0,1,&e)&&wake_set(e)?0:1;

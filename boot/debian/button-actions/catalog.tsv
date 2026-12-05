@@ -63,6 +63,7 @@ operation	led-status	0	0
 operation	ssh-access	1	1
 operation	charge-policy-read	0	0
 operation	charge-policy-set	3	3
+operation	bypass-toggle	0	0
 operation	usb-wake-read	0	0
 operation	usb-wake-set	1	1
 operation	solar-light-read	0	0
