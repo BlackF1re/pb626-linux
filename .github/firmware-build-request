@@ -1,2 +1,2 @@
-Memory qualification: independent queue, packed transitions, strip height, SSH socket boot gate and Kaarne XRes keyboard fix
-Source: d90c7142678211fffc790dcde96eec6394c0e31d
+Qualify the native Wi-Fi redesign, including the ARM rootfs and both X11 orientations.
+Source: f86bf1e223dd011c2a85861907762677dad5d71a
