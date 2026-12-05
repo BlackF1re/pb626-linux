@@ -109,6 +109,15 @@ def exercise(root, idle_shell):
         run("kaarne-session-event", "sleep")
         assert locker_pid.exists() and (state / "grabbed").exists() and (state / "painted").exists()
         assert not window("Kaarne Sleep"), "Sleep used an unauthenticated cover despite a PIN"
+        snapshots = list(runtime.glob("kaarne-lock.*/filtered.pgm"))
+        assert len(snapshots) == 1, "Secure sleep lost its filtered backdrop"
+        snapshot = snapshots[0]
+        assert snapshot.stat().st_mode & 0o777 == 0o600
+        assert snapshot.parent.stat().st_mode & 0o777 == 0o700
+        magic, size, maximum, pixels = snapshot.read_bytes().split(b"\n", 3)
+        w, h = map(int, size.split())
+        assert magic == b"P5" and maximum == b"255" and len(pixels) == w * h
+        assert min(pixels) < 255, "Secure sleep snapshot is entirely white"
         pid = locker_pid.read_text()
         run("kaarne-lock", "--request-sleep")
         assert locker_pid.read_text() == pid, "Repeated lock replaced an active locker"
