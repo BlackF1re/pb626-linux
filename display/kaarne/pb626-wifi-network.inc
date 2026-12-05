@@ -58,12 +58,13 @@ bool pb_network_read(const char *id){
     if(known){
         g_autoptr(GVariant) k=nm_props(bus,owner,known_path,KNOWN);
         if(k)g_variant_lookup(k,"AutoConnect","b",&automatic);
-        if(platform_has("wifi-profile-read"))details=RUN(platform(),"wifi-profile-read",known_path);
+        if(platform_has("wifi-network-read"))details=RUN(platform(),"wifi-network-read",known_path);
     }
     g_auto(GStrv) parts=details?g_strsplit(details,"\n",-1):NULL;
-    if(known)editable=parts&&g_strv_length(parts)>=5&&
+    if(known)editable=parts&&g_strv_length(parts)>=6&&
         (!strcmp(parts[0],"auto")||!strcmp(parts[0],"manual"))&&
-        (!*parts[1]||cidr(parts[1]))&&(!*parts[2]||ipv4(parts[2]))&&dns_list(parts[3])&&mac_value(parts[4]);
+        (!*parts[1]||cidr(parts[1]))&&(!*parts[2]||ipv4(parts[2]))&&dns_list(parts[3])&&(mac_value(parts[4])||!strcmp(parts[4],"permanent"))&&
+        (!strcmp(parts[5],"0")||!strcmp(parts[5],"1"));
     const char *hardware=known&&editable?parts[4]:"stable";
     if(!strcmp(hardware,"default"))hardware="stable";
     option("network",id,name);value("network",id);value("title",name);
@@ -77,11 +78,12 @@ bool pb_network_read(const char *id){
     if(!pb_mac_profile_options(hardware))return false;
     value("autoconnect",automatic?"1":"0");value("advanced","0");
     value("operation","none");value("editable",editable?"1":"0");
+    value("ssh",known&&editable&&!strcmp(parts[5],"1")?"1":"0");
     return true;
 }
 bool pb_network_write(int n,char **v){
-    if(!EXACT("network","password","method","address","gateway","dns","mac-mode","mac","autoconnect","advanced","operation")||
-       strcmp(v[3],"-")||!pb_network_path(v[1])||(strcmp(v[17],"0")&&strcmp(v[17],"1")))return false;
+    if(!EXACT("network","password","method","address","gateway","dns","mac-mode","mac","autoconnect","advanced","operation","ssh")||
+       strcmp(v[3],"-")||!pb_network_path(v[1])||(strcmp(v[17],"0")&&strcmp(v[17],"1"))||(strcmp(v[23],"0")&&strcmp(v[23],"1")))return false;
     const char *id=v[1],*method=v[5],*addr=v[7],*gateway=v[9],*dns=v[11],*mode=v[13],*hardware=mode,*op=v[21];
     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);
     g_autofree char *owner=iwd_owner(bus);if(!owner)return false;
@@ -114,6 +116,6 @@ bool pb_network_write(int n,char **v){
     const char *command=known?"wifi-update":"wifi-connect";
     if(!platform_has(command))return false;
     /* Keep the passphrase in the inherited pipe, never argv or the logs. */
-    execl(platform(),platform(),command,id,method,!strcmp(method,"manual")?addr:"",!strcmp(method,"manual")?gateway:"",dns,hardware,v[17],(char *)NULL);
+    execl(platform(),platform(),command,id,method,!strcmp(method,"manual")?addr:"",!strcmp(method,"manual")?gateway:"",dns,hardware,v[17],v[23],(char *)NULL);
     return false;
 }

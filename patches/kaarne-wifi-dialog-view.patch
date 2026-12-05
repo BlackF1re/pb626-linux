@@ -40,7 +40,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      KsCatalog *c=s->extensions;
      if(p->section){provider_section(s,p);return;}
      int w=s->w-48;
-+    bool wifi_detail=!strcmp(p->id,"pb626.wifi-network")&&p->count==19;
++    bool wifi_detail=!strcmp(p->id,"pb626.wifi-network")&&p->count==20;
 +    bool wifi_known=wifi_detail&&p->loaded&&(!strcmp(p->fields[2].status,"connected")||!strcmp(p->fields[2].status,"saved"));
 +    bool wifi_connected=wifi_known&&!strcmp(p->fields[2].status,"connected");
      bool busy=(extension_busy(s)&&!s->settings_poll)||p->refresh,ready=p->loaded&&!busy;

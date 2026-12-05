@@ -532,7 +532,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service ssh.service ssh.socket
+    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket
   udevadm verify /usr/lib/udev/rules.d/7*-pb626-*.rules
 '
 test "$(ctl get-default)" = pb626-boot.target

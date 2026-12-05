@@ -52,9 +52,9 @@ int main(void){
     p=c->pages[ks_find(c,"kaarne.wifi")];
     state="option\tstation\twlan0\tWi-Fi\nvalue\tstation\twlan0\noption\tnetwork\tnone\tNone\noption\tnetwork\tstrong\tStrong\nwifi-meta\tnetwork\tstrong\t-4800\t0\t1\nvalue\tnetwork\tnone\nvalue\toperation\tnone\nvalue\tscan-interval\t15\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[1].options[1].wifi&&p->fields[1].options[1].strength==-4800&&p->fields[1].options[1].saved);
-    p=c->pages[ks_find(c,"pb626.wifi-network")];assert(p->count==19);
-    state="option\tnetwork\t/net/connman/iwd/test\tTest\nvalue\tnetwork\t/net/connman/iwd/test\nvalue\ttitle\tTest\nvalue\tstate\tnew-psk\nvalue\tstatus\tNot connected\nvalue\trate\t-\nvalue\tfrequency\t-\nvalue\tsecurity\tWPA-Personal\nvalue\tsignal\t-70 dBm\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\nvalue\tmac-mode\tstable\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac\tnone\nvalue\tautoconnect\t1\nvalue\tadvanced\t0\nvalue\toperation\tnone\nvalue\teditable\t1\n";
-    assert(ks_state(p,state,strlen(state))&&ks_visible(p,8)&&ks_visible(p,9)&&!ks_visible(p,10)&&!ks_visible(p,14));
+    p=c->pages[ks_find(c,"pb626.wifi-network")];assert(p->count==20);
+    state="option\tnetwork\t/net/connman/iwd/test\tTest\nvalue\tnetwork\t/net/connman/iwd/test\nvalue\ttitle\tTest\nvalue\tstate\tnew-psk\nvalue\tstatus\tNot connected\nvalue\trate\t-\nvalue\tfrequency\t-\nvalue\tsecurity\tWPA-Personal\nvalue\tsignal\t-70 dBm\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\nvalue\tmac-mode\tstable\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac\tnone\nvalue\tautoconnect\t1\nvalue\tadvanced\t0\nvalue\toperation\tnone\nvalue\teditable\t1\nvalue\tssh\t0\n";
+    assert(ks_state(p,state,strlen(state))&&ks_visible(p,8)&&ks_visible(p,9)&&!ks_visible(p,10)&&!ks_visible(p,14)&&ks_visible(p,19));
     p->fields[9].draft=1;p->fields[13].draft=2;
     assert(ks_visible(p,10)&&ks_visible(p,11)&&ks_visible(p,12)&&ks_visible(p,14));
     ks_free(c);return 0;

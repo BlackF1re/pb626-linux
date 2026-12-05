@@ -63,6 +63,7 @@ static bool edit(GKeyFile *key,const char *method,const char *address,const char
     }
     if(*dns){g_autofree char *joined=g_strjoinv(" ",servers);g_key_file_set_string(key,"IPv4","DNS",joined);}
     else g_key_file_remove_key(key,"IPv4","DNS",NULL);
+    g_key_file_remove_key(key,"PB626","PermanentMAC",NULL);
     g_key_file_remove_key(key,"Settings","AddressOverride",NULL);
     g_key_file_remove_key(key,"Settings","AlwaysRandomizeAddress",NULL);
     if(!strcmp(hardware,"random"))g_key_file_set_boolean(key,"Settings","AlwaysRandomizeAddress",TRUE);
@@ -104,6 +105,13 @@ static bool save(const char *path,const char *data,gsize len){
     return g_file_set_contents_full(path,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL);
 }
 /* Only these five validated, non-secret properties are exposed to the UI. */
+static bool ssh_allowed(GKeyFile *key){
+    return g_key_file_get_boolean(key,"PB626","AllowSSH",NULL);
+}
+static void ssh_permission(GKeyFile *key,bool allowed){
+    if(allowed)g_key_file_set_boolean(key,"PB626","AllowSSH",TRUE);
+    else g_key_file_remove_key(key,"PB626","AllowSSH",NULL);
+}
 static char *description(GKeyFile *key){
     g_autofree char *addr=g_key_file_get_string(key,"IPv4","Address",NULL),
         *mask=g_key_file_get_string(key,"IPv4","Netmask",NULL),
@@ -201,10 +209,11 @@ static bool connected_to(GDBusConnection *bus,const char *owner,const char *path
     return p&&g_variant_lookup(p,"Connected","b",&connected)&&connected;
 }
 static int connect_new(int argc,char **argv){
-    /* --connect NETWORK METHOD ADDRESS GATEWAY DNS MAC AUTOCONNECT */
-    if(argc!=9||geteuid()!=0||!g_variant_is_object_path(argv[2])||
+    /* --connect NETWORK METHOD ADDRESS GATEWAY DNS MAC AUTOCONNECT ALLOW_SSH */
+    if(argc!=10||geteuid()!=0||!g_variant_is_object_path(argv[2])||
        !g_str_has_prefix(argv[2],"/net/connman/iwd/")||
-       (strcmp(argv[8],"0")&&strcmp(argv[8],"1")))return 2;
+       (strcmp(argv[8],"0")&&strcmp(argv[8],"1"))||
+       (strcmp(argv[9],"0")&&strcmp(argv[9],"1")))return 2;
     if(service("is-active","pb626-usb-tether.service")||!service("is-active","iwd.service")||!network_randomization())return 1;
     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);if(!bus)return 1;
     g_autoptr(GVariant) owner_reply=call(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)",IWD),G_VARIANT_TYPE("(s)"));
@@ -227,6 +236,8 @@ static int connect_new(int argc,char **argv){
     if(strcmp(hardware,"stable")&&strcmp(hardware,"random")&&!literal_mac(hardware))return 2;
     g_autoptr(GKeyFile) key=g_key_file_new();
     if(!edit(key,argv[3],argv[4],argv[5],argv[6],hardware))return 2;
+    ssh_permission(key,!strcmp(argv[9],"1"));
+    if(!strcmp(argv[7],"permanent"))g_key_file_set_string(key,"PB626","PermanentMAC",hardware);
     char secret[257]={0};
     if(!fgets(secret,sizeof secret,stdin))return 2;
     size_t n=strcspn(secret,"\r\n");
@@ -281,9 +292,10 @@ static int connect_new(int argc,char **argv){
     return 0;
 }
 static int update_visible(int argc,char **argv){
-    if(argc!=9||geteuid()!=0||!g_variant_is_object_path(argv[2])||
+    if(argc!=10||geteuid()!=0||!g_variant_is_object_path(argv[2])||
        !g_str_has_prefix(argv[2],"/net/connman/iwd/")||
-       (strcmp(argv[8],"0")&&strcmp(argv[8],"1")))return 2;
+       (strcmp(argv[8],"0")&&strcmp(argv[8],"1"))||
+       (strcmp(argv[9],"0")&&strcmp(argv[9],"1")))return 2;
     if(service("is-active","pb626-usb-tether.service")||!service("is-active","iwd.service")||!network_randomization())return 1;
     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);if(!bus)return 1;
     g_autoptr(GVariant) owner_reply=call(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)",IWD),G_VARIANT_TYPE("(s)"));
@@ -305,12 +317,16 @@ static int update_visible(int argc,char **argv){
     gsize size=0;g_autofree char *old=read_profile(path,&size);
     g_autoptr(GKeyFile) key=g_key_file_new();
     if(!old||!g_key_file_load_from_data(key,old,size,G_KEY_FILE_KEEP_COMMENTS|G_KEY_FILE_KEEP_TRANSLATIONS,NULL))return 1;
+    bool before_ssh=ssh_allowed(key);
+    g_autofree char *old_permanent=g_key_file_get_string(key,"PB626","PermanentMAC",NULL);
     g_autofree char *before=description(key);
     if(!before||!edit(key,argv[3],argv[4],argv[5],argv[6],hardware))return 2;
     g_autofree char *after=description(key);
     if(!after)return 2;
     bool automatic=!strcmp(argv[8],"1");
-    if(!strcmp(before,after)){
+    bool allow_ssh=!strcmp(argv[9],"1"),permanent=!strcmp(argv[7],"permanent");
+    bool same_mac_mode=permanent?(old_permanent&&!g_ascii_strcasecmp(old_permanent,hardware)):!old_permanent;
+    if(!strcmp(before,after)&&before_ssh==allow_ssh&&same_mac_mode){
         g_autoptr(GVariant) set=call(bus,owner,known,"org.freedesktop.DBus.Properties","Set",g_variant_new("(ssv)",KNOWN,"AutoConnect",g_variant_new_boolean(automatic)),G_VARIANT_TYPE("()"));
         return set?0:1;
     }
@@ -323,6 +339,8 @@ static int update_visible(int argc,char **argv){
     if(old&&g_key_file_load_from_data(key,old,size,G_KEY_FILE_KEEP_COMMENTS|G_KEY_FILE_KEEP_TRANSLATIONS,NULL)&&
        edit(key,argv[3],argv[4],argv[5],argv[6],hardware)){
         g_key_file_set_boolean(key,"Settings","AutoConnect",automatic);
+        ssh_permission(key,allow_ssh);
+        if(permanent)g_key_file_set_string(key,"PB626","PermanentMAC",hardware);
         gsize length=0;g_autofree char *data=g_key_file_to_data(key,&length,NULL);
         if(data&&save(path,data,length)){
             if(service("start","iwd.service"))return 0;
@@ -331,6 +349,111 @@ static int update_visible(int argc,char **argv){
     }
     if(!service("start","iwd.service"))rc=3;
     return rc;
+}
+/* Dedicated input-only SSH gate. The kernel expires grants even if the
+ * process stalls. No changes to forwarding or the separate tether table. */
+static bool nft_batch(const char *rules){
+    const char *args[]={"/usr/sbin/nft","-f","-",NULL};
+    g_autoptr(GSubprocess) p=g_subprocess_newv(args,G_SUBPROCESS_FLAGS_STDIN_PIPE|G_SUBPROCESS_FLAGS_STDOUT_SILENCE,NULL);
+    return p&&g_subprocess_communicate_utf8(p,rules,NULL,NULL,NULL,NULL)&&g_subprocess_get_successful(p);
+}
+static const char ssh_guard_rules[]=
+    "add table inet pb626_ssh\n"
+    "delete table inet pb626_ssh\n"
+    "table inet pb626_ssh {\n"
+    " set allowed { type ifname; flags timeout; timeout 3s; }\n"
+    " chain input { type filter hook input priority -10; policy accept;\n"
+    "  iifname \"lo\" accept\n"
+    "  iifname @allowed tcp dport 22 accept\n"
+    "  tcp dport 22 drop\n"
+    " }\n"
+    "}\n";
+static GVariant *snapshot_props(GVariant *objects,const char *path,const char *iface){
+    GVariantIter iter;g_variant_iter_init(&iter,objects);
+    const char *id;GVariant *ifaces;
+    while(g_variant_iter_next(&iter,"{&o@a{sa{sv}}}",&id,&ifaces)){
+        g_autoptr(GVariant) row=ifaces;
+        if(!strcmp(id,path))return g_variant_lookup_value(row,iface,G_VARIANT_TYPE("a{sv}"));
+    }
+    return NULL;
+}
+static bool snapshot_allowed(GVariant *objects,const char *network,const char *station){
+    g_autoptr(GVariant) net=snapshot_props(objects,network,IWD ".Network");
+    const char *known=NULL,*device=NULL;gboolean connected=FALSE;
+    if(!net||!g_variant_lookup(net,"KnownNetwork","&o",&known)||
+       !g_variant_lookup(net,"Device","&o",&device)||strcmp(station,device)||
+       !g_variant_lookup(net,"Connected","b",&connected)||!connected)return false;
+    g_autoptr(GVariant) k=snapshot_props(objects,known,KNOWN);
+    const char *name=NULL,*type=NULL;
+    if(!k||!g_variant_lookup(k,"Name","&s",&name)||!g_variant_lookup(k,"Type","&s",&type))return false;
+    g_autofree char *base=basename_for(name,type);if(!base)return false;
+    g_autofree char *path=g_build_filename("/var/lib/iwd",base,NULL);
+    gsize len=0;g_autofree char *data=read_profile(path,&len);
+    g_autoptr(GKeyFile) key=g_key_file_new();
+    return data&&g_key_file_load_from_data(key,data,len,G_KEY_FILE_NONE,NULL)&&ssh_allowed(key);
+}
+static char *ssh_elements(GVariant *objects){
+    GString *rules=g_string_new("");
+    if(objects){
+        GVariantIter iter;g_variant_iter_init(&iter,objects);
+        const char *path;GVariant *ifaces;
+        while(g_variant_iter_next(&iter,"{&o@a{sa{sv}}}",&path,&ifaces)){
+            g_autoptr(GVariant) row=ifaces;
+            g_autoptr(GVariant) station=g_variant_lookup_value(row,IWD ".Station",G_VARIANT_TYPE("a{sv}"));
+            g_autoptr(GVariant) dev=g_variant_lookup_value(row,IWD ".Device",G_VARIANT_TYPE("a{sv}"));
+            const char *state=NULL,*network=NULL,*iface=NULL;
+            if(!station||!dev||!g_variant_lookup(station,"State","&s",&state)||strcmp(state,"connected")||
+               !g_variant_lookup(station,"ConnectedNetwork","&o",&network)||
+               !g_variant_lookup(dev,"Name","&s",&iface)||!interface_name(iface)||!strcmp(iface,"lo")||
+               !if_nametoindex(iface)||!snapshot_allowed(objects,network,path))continue;
+            g_string_append_printf(rules,"add element inet pb626_ssh allowed { \"%s\" }\n",iface);
+        }
+    }
+    return g_string_free(rules,FALSE);
+}
+typedef struct {GDBusConnection *bus;GMainLoop *loop;bool had_allow;guint pending;} SshMonitor;
+static gboolean ssh_refresh(gpointer data){
+    SshMonitor *m=data;
+    g_autoptr(GVariant) reply=g_dbus_connection_call_sync(m->bus,IWD,"/","org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,
+        G_VARIANT_TYPE("(a{oa{sa{sv}}})"),G_DBUS_CALL_FLAGS_NO_AUTO_START,1000,NULL,NULL);
+    g_autoptr(GVariant) objects=reply?g_variant_get_child_value(reply,0):NULL;
+    g_autofree char *elements=ssh_elements(objects);
+    if(*elements||m->had_allow){
+        g_autofree char *rules=g_strconcat("flush set inet pb626_ssh allowed\n",elements,NULL);
+        if(!nft_batch(rules)){
+            g_main_loop_quit(m->loop);return G_SOURCE_REMOVE;
+        }
+        m->had_allow=*elements!=0;
+    }
+    return G_SOURCE_CONTINUE;
+}
+static gboolean ssh_event_refresh(gpointer data){
+    SshMonitor *m=data;m->pending=0;(void)ssh_refresh(data);return G_SOURCE_REMOVE;
+}
+static void ssh_event(GDBusConnection *bus,const gchar *sender,const gchar *path,const gchar *iface,const gchar *signal,GVariant *params,gpointer data){
+    (void)bus;(void)sender;(void)path;(void)signal;
+    if(!strcmp(iface,"org.freedesktop.DBus.Properties")){
+        const char *changed=NULL;g_variant_get_child(params,0,"&s",&changed);
+        if(strcmp(changed,IWD ".Station")&&strcmp(changed,IWD ".Network")&&strcmp(changed,IWD ".Device"))return;
+    }
+    SshMonitor *m=data;if(!m->pending)m->pending=g_idle_add(ssh_event_refresh,m);
+}
+static int ssh_monitor(void){
+    if(geteuid()!=0)return 2;
+    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);if(!bus)return 1;
+    g_autoptr(GMainLoop) loop=g_main_loop_new(NULL,FALSE);
+    SshMonitor m={.bus=bus,.loop=loop,.had_allow=true};
+    guint props_sub=g_dbus_connection_signal_subscribe(bus,IWD,"org.freedesktop.DBus.Properties","PropertiesChanged",NULL,NULL,G_DBUS_SIGNAL_FLAGS_NONE,ssh_event,&m,NULL);
+    guint obj_sub=g_dbus_connection_signal_subscribe(bus,IWD,"org.freedesktop.DBus.ObjectManager",NULL,NULL,NULL,G_DBUS_SIGNAL_FLAGS_NONE,ssh_event,&m,NULL);
+    guint owner_sub=g_dbus_connection_signal_subscribe(bus,"org.freedesktop.DBus","org.freedesktop.DBus","NameOwnerChanged","/org/freedesktop/DBus",IWD,G_DBUS_SIGNAL_FLAGS_NONE,ssh_event,&m,NULL);
+    guint timer=g_timeout_add(1000,ssh_refresh,&m);
+    if(ssh_refresh(&m))g_main_loop_run(loop);
+    if(m.pending)g_source_remove(m.pending);
+    (void)timer; /* Process exits immediately; guard remains installed. */
+    g_dbus_connection_signal_unsubscribe(bus,props_sub);
+    g_dbus_connection_signal_unsubscribe(bus,obj_sub);
+    g_dbus_connection_signal_unsubscribe(bus,owner_sub);
+    return 1;
 }
 static int self_test(void){
     g_autofree char *name=basename_for("a/b","psk");assert(!strcmp(name,"=612f62.psk"));
@@ -353,19 +476,33 @@ static int self_test(void){
     assert(!new_security(fresh,"open","password")&&new_security(fresh,"open",""));
     assert(literal_mac("02:aa:bb:cc:dd:01")&&!literal_mac("stable"));
     assert(interface_name("wlan0")&&!interface_name("../wlan0"));
-    puts("iwd profile validation, provisioning and preservation: OK");return 0;
+    assert(!ssh_allowed(fresh));ssh_permission(fresh,true);assert(ssh_allowed(fresh));
+    assert(edit(fresh,"auto","","","","random")&&ssh_allowed(fresh));
+    ssh_permission(fresh,false);assert(!ssh_allowed(fresh));
+    g_autofree char *empty=ssh_elements(NULL);assert(!*empty);
+    assert(strstr(ssh_guard_rules,"timeout 3s")&&strstr(ssh_guard_rules,"tcp dport 22 drop"));
+    puts("iwd profile validation, provisioning, preservation and SSH policy: OK");return 0;
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
     if(argc>=2&&!strcmp(argv[1],"--connect"))return connect_new(argc,argv);
     if(argc>=2&&!strcmp(argv[1],"--update-visible"))return update_visible(argc,argv);
-    if(argc==3&&!strcmp(argv[1],"--read")&&geteuid()==0){
+    if(argc==2&&!strcmp(argv[1],"--ssh-guard"))return geteuid()==0&&nft_batch(ssh_guard_rules)?0:1;
+    if(argc==2&&!strcmp(argv[1],"--ssh-monitor"))return ssh_monitor();
+    if(argc==3&&(!strcmp(argv[1],"--read")||!strcmp(argv[1],"--read-network"))&&geteuid()==0){
         g_autofree char *path=profile(argv[2]);if(!path)return 1;
         gsize size=0;g_autofree char *data=read_profile(path,&size);
         g_autoptr(GKeyFile) key=g_key_file_new();
         if(!data||!g_key_file_load_from_data(key,data,size,G_KEY_FILE_KEEP_COMMENTS,NULL))return 1;
         g_autofree char *desc=description(key);if(!desc)return 1;
-        fputs(desc,stdout);return fflush(stdout)==0?0:1;
+        if(!strcmp(argv[1],"--read-network")){
+            /* The original five-line profile API remains unchanged. */
+            g_auto(GStrv) fields=g_strsplit(desc,"\n",-1);
+            g_autofree char *permanent=g_key_file_get_string(key,"PB626","PermanentMAC",NULL);
+            const char *hardware=permanent&&literal_mac(fields[4])&&!g_ascii_strcasecmp(permanent,fields[4])?"permanent":fields[4];
+            printf("%s\n%s\n%s\n%s\n%s\n%d\n",fields[0],fields[1],fields[2],fields[3],hardware,ssh_allowed(key));
+        }else fputs(desc,stdout);
+        return fflush(stdout)==0?0:1;
     }
     if(argc!=7||geteuid()!=0)return 2;
     g_autoptr(GKeyFile) validation=g_key_file_new();

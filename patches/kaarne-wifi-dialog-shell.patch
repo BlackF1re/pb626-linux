@@ -134,7 +134,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        KsPage *p=extension_page(s);
 +        if(!p||strcmp(p->id,"pb626.wifi-network")||navigation_busy(s))break;
 +        if(arg==0){back_to(s,HOME);break;}
-+        if(!p->loaded||p->refresh||extension_busy(s)||p->count!=19||arg<1||arg>4)break;
++        if(!p->loaded||p->refresh||extension_busy(s)||p->count!=20||arg<1||arg>4)break;
 +        if(arg==2&&!ks_changed(p)){back_to(s,HOME);break;}
 +        wifi_password_visible=false;
 +        p->fields[17].draft=arg;ks_apply_conditions(p);

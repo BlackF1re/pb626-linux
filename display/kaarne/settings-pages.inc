@@ -340,7 +340,7 @@
 
     { .id="pb626.wifi-network", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Wi-Fi network", .ru="Сеть Wi-Fi", .confirm_en="Forget this network and remove its saved credentials?", .confirm_ru="Забыть сеть и удалить сохранённые данные подключения?", .refresh_field=1,
-      .count=19, .fields=(const FieldDef[]){
+      .count=20, .fields=(const FieldDef[]){
         { .id="network", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true },
         { .id="title", .type=KS_STATUS, .en="Name", .ru="Название" },
         { .id="state", .type=KS_STATUS, .en="State", .ru="Состояние" },
@@ -368,6 +368,7 @@
             {"disconnect","Disconnect","Отключить"},{"forget","Forget","Забыть"},
           } },
         { .id="editable", .type=KS_STATUS, .en="Editable", .ru="Доступность настройки" },
+        { .id="ssh", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH" },
       } },
 
     { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="kaarne.wifi", .icon="network-wireless",
