@@ -57,22 +57,21 @@ $fel=$source.IndexOf('if (!$UseRunningRecovery) { Start-ColdRecovery }')
 if ($approval -lt 0 -or $verify -le $approval -or $fel -le $verify) { throw 'Install prompt ordering regressed.' }
 if ($KitDir) {
     $kit=(Resolve-Path -LiteralPath $KitDir).Path
-    # Load only the function under test, never execute the launcher or use
-    # real credentials. Exercise the actual bundled OpenSSL and Python pipe.
-    $hashFunction=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-InstallHash'},$true)
-    if (!$hashFunction) { throw 'Missing hash preparation function' }
-    . ([scriptblock]::Create($hashFunction.Extent.Text))
-    $pipeFunction=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PreparedPython'},$true)
-    if (!$pipeFunction) { throw 'Missing byte-exact stdin transport' }
-    . ([scriptblock]::Create($pipeFunction.Extent.Text))
-    $fixture='PB626-test-'+[char]0x044F
-    $secure=ConvertTo-SecureString $fixture -AsPlainText -Force
-    try { $hash=Get-InstallHash $secure (Join-Path $kit 'host\openssl.exe') }
-    finally { $secure.Dispose() }
-    $code='import sys, pathlib, importlib, subprocess; kit=pathlib.Path(sys.argv[1]); sys.path.insert(0,str(kit)); d=importlib.import_module("install-direct"); h=d.prepared_password(sys.stdin.buffer); salt=h.split(b"$")[2].decode("ascii"); expected=subprocess.check_output([str(kit/"host/openssl.exe"),"passwd","-6","-salt",salt,"-stdin"],input=("PB626-test-"+chr(0x044f)+"\n").encode("utf-8")).strip(); assert h.strip()==expected'
-    $oldEncoding=$OutputEncoding
+    # Use the installed OpenSSL and Python with a console encoding that can
+    # emit a preamble, as on the Windows Actions runner.
+    foreach ($name in @('Start-RedirectedInputProcess','Get-InstallHash','Invoke-PreparedPython')) {
+        $function=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+        if (!$function) { throw "Missing function $name" }
+        . ([scriptblock]::Create($function.Extent.Text))
+    }
+    $oldEncoding=[Console]::InputEncoding
     try {
-        $OutputEncoding=[Text.Encoding]::ASCII
+        [Console]::InputEncoding=[Text.Encoding]::UTF8
+        $fixture='PB626-test-'+[char]0x044F
+        $secure=ConvertTo-SecureString $fixture -AsPlainText -Force
+        try { $hash=Get-InstallHash $secure (Join-Path $kit 'host\openssl.exe') }
+        finally { $secure.Dispose() }
+        $code='import sys, pathlib, importlib, subprocess; kit=pathlib.Path(sys.argv[1]); sys.path.insert(0,str(kit)); d=importlib.import_module("install-direct"); h=d.prepared_password(sys.stdin.buffer); salt=h.split(b"$")[2].decode("ascii"); expected=subprocess.check_output([str(kit/"host/openssl.exe"),"passwd","-6","-salt",salt,"-stdin"],input=("PB626-test-"+chr(0x044f)+"\n").encode("utf-8")).strip(); assert h.strip()==expected'
         # Write the test program to a temporary file: Windows PowerShell
         # native quoting for Python -c varies between host versions.
         $tmp=Join-Path ([IO.Path]::GetTempPath()) ('pb626-prepared-'+[guid]::NewGuid().ToString('N')+'.py')
@@ -80,7 +79,7 @@ if ($KitDir) {
         $codeResult=Invoke-PreparedPython (Join-Path $kit 'host\python\python.exe') @($tmp,$kit) $hash
         if ($codeResult -ne 0) { throw 'Actual prepared-password handoff failed.' }
     } finally {
-        $OutputEncoding=$oldEncoding
+        [Console]::InputEncoding=$oldEncoding
         $hash=$null
         if ($tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
     }

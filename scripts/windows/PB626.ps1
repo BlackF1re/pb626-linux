@@ -49,6 +49,17 @@ function Read-InstallSecret {
         Write-Warning 'Passwords differ or contain an invalid character.'
     }
 }
+function Start-RedirectedInputProcess([Diagnostics.ProcessStartInfo]$Info) {
+    # .NET Framework opens the redirected stdin writer with Console.InputEncoding.
+    # An encoding preamble in that writer would corrupt the byte stream.
+    $previous=[Console]::InputEncoding
+    try {
+        [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+        return [Diagnostics.Process]::Start($Info)
+    } finally {
+        [Console]::InputEncoding=$previous
+    }
+}
 function Get-InstallHash([Security.SecureString]$Secret,[string]$OpenSSL) {
     # Verify-Kit checks the executable before use. No plaintext or hash
     # on a command line, in the environment, or in a journal.
@@ -66,7 +77,7 @@ function Get-InstallHash([Security.SecureString]$Secret,[string]$OpenSSL) {
         $info.RedirectStandardInput=$true
         $info.RedirectStandardOutput=$true
         $info.RedirectStandardError=$true
-        $process=[Diagnostics.Process]::Start($info)
+        $process=Start-RedirectedInputProcess $info
         $process.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
         $process.StandardInput.Close()
         $hash=$process.StandardOutput.ReadToEnd().Trim()
@@ -92,7 +103,7 @@ function Invoke-PreparedPython([string]$Executable,[string[]]$Arguments,[string]
     $info.Arguments=$quoted -join ' '
     $info.UseShellExecute=$false
     $info.RedirectStandardInput=$true
-    $process=[Diagnostics.Process]::Start($info)
+    $process=Start-RedirectedInputProcess $info
     $bytes=[Text.Encoding]::ASCII.GetBytes($Hash+[char]10)
     try {
         $process.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
