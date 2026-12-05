@@ -1,5 +1,54 @@
+diff --git a/data/kaarne-session b/data/kaarne-session
+index d992178..4e57af5 100755
+--- a/data/kaarne-session
++++ b/data/kaarne-session
+@@ -78,8 +78,16 @@ supervise() (
+         sleep "$delay"
+     done
+ )
+-wm= keyboard= shell=
+-trap 'kill ${wm:+"$wm"} ${keyboard:+"$keyboard"} ${shell:+"$shell"} 2>/dev/null || :' EXIT
++wm= keyboard= shell= startup= startup_dir=
++cleanup() {
++    kill ${wm:+"$wm"} ${keyboard:+"$keyboard"} ${shell:+"$shell"} 2>/dev/null || :
++    if [ -n "$startup_dir" ]; then
++        if [ ! -f "$startup_dir/complete" ] && [ -n "$startup" ]; then kill "$startup" 2>/dev/null || :; fi
++        rm -f "$startup_dir/ready" "$startup_dir/complete"
++        rmdir "$startup_dir"
++    fi
++}
++trap cleanup EXIT
+ trap 'exit 1' INT TERM HUP
+ if [ -x /usr/libexec/kaarne/settings-backend ]; then
+     /usr/libexec/kaarne/settings-backend --apply-xkb || echo 'Kaarne: could not restore keyboard layouts' >&2
+@@ -87,7 +95,24 @@ if [ -x /usr/libexec/kaarne/settings-backend ]; then
+ fi
+ supervise "$wm_command" & wm=$!
+ supervise kaarne-keyboard & keyboard=$!
+-kaarne-session-event startup || exit 1
++startup_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/kaarne-startup.XXXXXX")
++session_pid=$$
++(
++    locker=
++    trap 'if [ -n "$locker" ]; then kill "$locker" 2>/dev/null || :; fi; exit 0' HUP INT TERM
++    KAARNE_STARTUP_READY="$startup_dir/ready" kaarne-session-event startup & locker=$!
++    if wait "$locker"; then
++        : >"$startup_dir/complete"
++    else
++        kill -TERM "$session_pid"
++    fi
++) & startup=$!
++# Start desktop clients as soon as the locker has acquired its input grabs.
++i=0
++until [ -f "$startup_dir/ready" ]; do
++    if [ "$i" -ge 200 ] || ! kill -0 "$startup" 2>/dev/null; then exit 1; fi
++    i=$((i+1)); sleep .05
++done
+ /usr/libexec/kaarne/desktop autostart &
+ supervise kaarne & shell=$!
+ wait "$shell"
 diff --git a/data/lock b/data/lock
-index 17d8378..d3c20af 100755
+index 17d8378..04003be 100755
 --- a/data/lock
 +++ b/data/lock
 @@ -1,6 +1,7 @@
@@ -10,21 +59,40 @@ index 17d8378..d3c20af 100755
  # A single locker per X display within this user session. The directory is
  # supplied by the login/session manager, never by a privileged caller.
  runtime=${XDG_RUNTIME_DIR:-}
-@@ -18,32 +19,50 @@ running() {
+@@ -18,65 +19,92 @@ running() {
      [ "$(cat "/proc/$pid/comm" 2>/dev/null || :)" = xsecurelock ] && kill -0 "$pid" 2>/dev/null
  }
  case ${1:-} in
 -    --wake)
-+    --resume)
-+        if [ -n "$state" ]; then rm -f "$state/sleeping"; fi
-         running && kill -USR2 "$pid"
-         exit ;;
+-        running && kill -USR2 "$pid"
+-        exit ;;
 -    --request)
 -        [ -s "${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne/lock.conf" ] || exit 1
++    --resume)
++        if ! running; then
++            if [ -n "$state" ] && [ -f "$state/sleeping" ]; then exit 1; fi
++            exit 0
++        fi
++        if [ -f "$state/sleeping" ]; then
++            rm -f "$state/auth-ready"
++            if [ "${2:-}" = --wait-frame ]; then : >"$state/presenting"; fi
++            rm -f "$state/sleeping"
++        fi
++        kill -USR2 "$pid"
++        i=0
++        until [ -f "$state/auth-ready" ]; do
++            if [ "$i" -ge 200 ] || ! running; then exit 1; fi
++            i=$((i+1)); sleep .05
++        done
++        exit 0 ;;
++    --presented)
++        if [ -n "$state" ]; then rm -f "$state/presenting"; fi
++        exit 0 ;;
 +    --request-sleep)
 +        "$auth" --check-enabled || exit 1
          [ -n "$state" ] || exit 1
 +        : >"$state/sleeping"
++        rm -f "$state/presenting"
          if ! running; then
 -            "$0" </dev/null >/dev/null 2>&1 &
 +            "$0" --configured </dev/null >/dev/null 2>&1 &
@@ -59,17 +127,44 @@ index 17d8378..d3c20af 100755
 +esac
  if [ -n "$state" ]; then
      exec 9>"$state/guard"
-     flock -n 9 || exit 1
-+    if [ "$cold" = 1 ]; then rm -f "$state/sleeping"; fi
-     rm -f "$state/pid" "$state/grabbed" "$state/painted"
+-    flock -n 9 || exit 1
+-    rm -f "$state/pid" "$state/grabbed" "$state/painted"
++    if [ "$cold" = 1 ]; then
++        flock -n 9 || exit 1
++        rm -f "$state/sleeping" "$state/presenting"
++    else
++        flock -w 1 9 || exit 1
++    fi
++    rm -f "$state/pid" "$state/grabbed" "$state/painted" "$state/auth-ready"
      export KAARNE_LOCK_GRABBED="$state/grabbed"
      export KAARNE_SAVER_READY="$state/painted"
 +    export KAARNE_LOCK_AUTH_GUARD="$state/auth"
 +    export KAARNE_LOCK_SLEEPING="$state/sleeping"
++    export KAARNE_LOCK_AUTH_READY="$state/auth-ready"
++    export KAARNE_LOCK_PRESENTING="$state/presenting"
  fi
- work=$(mktemp -d "${runtime:-${TMPDIR:-/tmp}}/kaarne-lock.XXXXXX")
+-work=$(mktemp -d "${runtime:-${TMPDIR:-/tmp}}/kaarne-lock.XXXXXX")
  child=
-@@ -66,17 +85,7 @@ export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
+ cleanup() {
+     if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; fi
+-    rm -rf "$work"
+-    if [ -n "$state" ]; then rm -f "$state/pid" "$state/grabbed" "$state/painted"; fi
++    if [ -n "$state" ]; then
++        rm -f "$state/pid" "$state/grabbed" "$state/painted" "$state/auth-ready" "$state/presenting"
++    fi
+ }
+ trap cleanup EXIT
+ trap 'exit 1' HUP INT TERM
+ trap 'if [ -n "$child" ]; then kill -USR2 "$child" 2>/dev/null || :; fi' USR2
+-if [ "$cold" = 0 ] && [ "${KAARNE_LOCK_BACKGROUND:-blur}" = blur ]; then
+-    if /usr/libexec/kaarne/saver_kaarne capture "$work/filtered.pgm"; then
+-        export KAARNE_LOCK_BACKDROP="$work/filtered.pgm"
+-    fi
+-fi
++unset KAARNE_LOCK_BACKDROP
+ # Preserve upstream XSecureLock composite protections. The hardware X server
+ # may omit Composite; XSecureLock still owns all grabs and authentication.
+ export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
  export XSECURELOCK_BACKGROUND_COLOR=white
  export XSECURELOCK_BLANK_TIMEOUT=-1
  export KAARNE_LOCK_COLD=$cold
@@ -88,21 +183,35 @@ index 17d8378..d3c20af 100755
  # Only allow a post-lock notification command, not arbitrary locker options.
  if [ "${1:-}" = -- ]; then shift; fi
  xsecurelock -- /usr/libexec/kaarne/lock-wake-parent "$@" &
-@@ -87,5 +96,9 @@ while :; do
+@@ -87,5 +115,9 @@ while :; do
      wait "$child" || status=$?
      if kill -0 "$child" 2>/dev/null; then continue; fi
      child=
 +    if [ "$status" = 0 ] && "$auth" --check-clean; then
-+        # XSecureLock has released its windows and the desktop is visible again.
-+        kaarne --full-refresh || :
++        # Release the E Ink capture barrier after XSecureLock removes its cover.
++        kaarne --full-refresh --after-unlock || :
 +    fi
      exit "$status"
  done
+diff --git a/data/lock-wake-parent b/data/lock-wake-parent
+index 060b137..a8ae3ef 100644
+--- a/data/lock-wake-parent
++++ b/data/lock-wake-parent
+@@ -2,5 +2,8 @@
+ set -eu
+ # Notification is executed after XSecureLock has acquired its input grabs.
+ if [ -n "${KAARNE_LOCK_GRABBED:-}" ]; then : >"$KAARNE_LOCK_GRABBED"; fi
+-if [ "${KAARNE_LOCK_COLD:-0}" = 1 ]; then kill -USR2 "$PPID"; fi
++if [ "${KAARNE_LOCK_COLD:-0}" = 1 ]; then
++    if [ -n "${KAARNE_STARTUP_READY:-}" ]; then : >"$KAARNE_STARTUP_READY"; fi
++    kill -USR2 "$PPID"
++fi
+ if [ "$#" -gt 0 ]; then exec "$@"; fi
 diff --git a/data/session-event b/data/session-event
-index a67a272..f376828 100755
+index a67a272..4851372 100755
 --- a/data/session-event
 +++ b/data/session-event
-@@ -1,34 +1,33 @@
+@@ -1,34 +1,34 @@
  #!/bin/sh
  # Generic, unprivileged desktop lifecycle hook.
  set -eu
@@ -122,7 +231,9 @@ index a67a272..f376828 100755
 -        if enabled && { [ "${KAARNE_LOCK_ON_START:-0}" = 1 ] || [ -f "$config/lock-on-start" ]; }; then
 +        if enabled && [ "${KAARNE_LOCK_ON_START:-1}" = 1 ]; then
              exec kaarne-lock --cold
-         fi ;;
+-        fi ;;
++        fi
++        if [ -n "${KAARNE_STARTUP_READY:-}" ]; then : >"$KAARNE_STARTUP_READY"; fi ;;
      power-tap)
          [ "$#" -eq 2 ] || exit 2
          case "$2" in 1|2) exec kaarne --session-transition power-tap "$2" ;; *) exit 2 ;; esac ;;
@@ -140,12 +251,11 @@ index a67a272..f376828 100755
              if ! kaarne --session-transition cover; then kaarne --session-transition wake || :; exit 1; fi
          fi ;;
      wake)
--        kaarne --session-transition wake
+         kaarne --session-transition wake
 -        kaarne-lock --wake || : ;;
-+        rc=0
-+        kaarne --session-transition wake || rc=$?
-+        kaarne-lock --resume || :
-+        exit "$rc" ;;
++        exec kaarne-lock --resume "$@" ;;
++    wake-presented)
++        exec kaarne-lock --presented ;;
      final-frame)
          shift
          exec kaarne-poweroff-frame "$@" ;;
@@ -186,7 +296,7 @@ index 7b68bb6..f5a23c9 100644
 +msgid "Clear screen after unlocking"
 +msgstr "Очищать экран после разблокировки"
 diff --git a/src/lock.c b/src/lock.c
-index 4bb1656..9cd51b6 100644
+index 4bb1656..c3d9798 100644
 --- a/src/lock.c
 +++ b/src/lock.c
 @@ -14,6 +14,7 @@
@@ -553,7 +663,7 @@ index 4bb1656..9cd51b6 100644
      return 0;
  }
  static int self_test(void){
-@@ -342,11 +457,25 @@ int main(int argc,char **argv){
+@@ -342,11 +457,27 @@ int main(int argc,char **argv){
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Lock l={0};const char *parent=getenv("XSCREENSAVER_WINDOW");
      l.setup=strstr(argv[0],"lock-settings")!=NULL;
@@ -568,6 +678,8 @@ index 4bb1656..9cd51b6 100644
 -    l.stage=l.setup?(loaded?3:0):4;
 +    const char *sleeping=l.setup?NULL:getenv("KAARNE_LOCK_SLEEPING");
 +    const char *guard=l.setup?NULL:getenv("KAARNE_LOCK_AUTH_GUARD");
++    const char *ready=l.setup?NULL:getenv("KAARNE_LOCK_AUTH_READY");
++    const char *presenting=l.setup?NULL:getenv("KAARNE_LOCK_PRESENTING");
 +    int guard_fd=-1;
 +    if(guard){
 +        guard_fd=open(guard,O_WRONLY|O_CREAT|O_CLOEXEC,0600);
@@ -581,7 +693,7 @@ index 4bb1656..9cd51b6 100644
      if(!shuffle(&l))return 1;
      l.d=XOpenDisplay(NULL);if(!l.d)return 1;
      int screen=DefaultScreen(l.d);Window root=RootWindow(l.d,screen);
-@@ -355,7 +484,6 @@ int main(int argc,char **argv){
+@@ -355,7 +486,6 @@ int main(int argc,char **argv){
          XStoreName(l.d,l.win,"Kaarne Lock Settings");
          Atom type=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE",False),normal=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE_NORMAL",False);
          XChangeProperty(l.d,l.win,type,XA_ATOM,32,PropModeReplace,(unsigned char *)&normal,1);
@@ -589,7 +701,7 @@ index 4bb1656..9cd51b6 100644
      }else{
          char *end=NULL;unsigned long v=strtoul(parent,&end,0);
          if(!v||!end||*end)return 1;
-@@ -367,8 +495,6 @@ int main(int argc,char **argv){
+@@ -367,8 +497,6 @@ int main(int argc,char **argv){
          XStoreName(l.d,l.win,"Kaarne Unlock");
          XSelectInput(l.d,l.parent,StructureNotifyMask);
          /* XSecureLock leaves the auth parent unmapped until the helper maps it. */
@@ -598,13 +710,20 @@ index 4bb1656..9cd51b6 100644
          l.backdrop=kv_backdrop(l.d,l.win);
          if(l.backdrop)XSetWindowBackgroundPixmap(l.d,l.win,l.backdrop);
      }
-@@ -378,14 +504,18 @@ int main(int argc,char **argv){
+@@ -378,14 +506,25 @@ int main(int argc,char **argv){
      l.w=wa.width;l.h=wa.height;
      if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
      if(l.setup)setup_theme(&l);
 +    XMapRaised(l.d,l.win);
 +    if(l.parent)XMapRaised(l.d,l.parent);
      l.dirty=2;int result=0,was=1;
++    int waiting_for_panel=presenting&&access(presenting,F_OK)==0;
++    unsigned long panel_deadline=ms()+110000;
++    draw(&l);
++    if(ready){
++        XSync(l.d,False);
++        FILE *f=fopen(ready,"w");if(f)fclose(f);
++    }
      while(!result){
 -        while(XPending(l.d)){
 +        while(!result&&XPending(l.d)){
@@ -619,15 +738,24 @@ index 4bb1656..9cd51b6 100644
                      if(l.backdrop){XSetWindowBackground(l.d,l.win,WhitePixel(l.d,screen));XFreePixmap(l.d,l.backdrop);l.backdrop=None;}
                  }
              }
-@@ -397,6 +527,7 @@ int main(int argc,char **argv){
+@@ -397,21 +536,40 @@ int main(int argc,char **argv){
          if(poll(p,2,25)<0&&errno!=EINTR)break;
          if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
          if(p[1].revents&(POLLERR|POLLHUP|POLLNVAL))break;
+-        if(p[1].revents&POLLIN){unsigned char b[32];ssize_t n=read(STDIN_FILENO,b,sizeof b);if(n<=0)break;for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);explicit_bzero(b,sizeof b);}
 +        if(sleeping&&access(sleeping,F_OK)==0)break;
-         if(p[1].revents&POLLIN){unsigned char b[32];ssize_t n=read(STDIN_FILENO,b,sizeof b);if(n<=0)break;for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);explicit_bzero(b,sizeof b);}
++        if(p[1].revents&POLLIN){
++            unsigned char b[32];ssize_t n=read(STDIN_FILENO,b,sizeof b);if(n<=0)break;
++            if(!waiting_for_panel)for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);
++            explicit_bzero(b,sizeof b);
++        }
++        if(waiting_for_panel){
++            waiting_for_panel=(long)(ms()-panel_deadline)<0&&access(presenting,F_OK)==0;
++            continue;
++        }
          if(result)break;
          Window rr,child;int rx,ry,x,y;unsigned mask;
-@@ -404,14 +535,22 @@ int main(int argc,char **argv){
+         if(XQueryPointer(l.d,l.win,&rr,&child,&rx,&ry,&x,&y,&mask)){
              int pressed=(mask&Button1Mask)!=0;
              if(pressed&&!was)result=press(&l,x,y);
              else if(pressed&&l.down&&l.cfg.pattern&&l.stage!=0)trace(&l,x,y);
@@ -643,6 +771,8 @@ index 4bb1656..9cd51b6 100644
              was=pressed;
          }
      }
++    if(result==1&&!l.setup&&l.cfg.clean&&system("/usr/bin/kaarne --prepare-unlock")!=0)
++        fputs("Kaarne: unable to pause E Ink updates for unlock\n",stderr);
      explicit_bzero(l.pin,sizeof l.pin);explicit_bzero(l.first,sizeof l.first);
      if(l.backdrop)XFreePixmap(l.d,l.backdrop);
 -    ku_close(&l.ui);XDestroyWindow(l.d,l.win);XCloseDisplay(l.d);
@@ -653,10 +783,26 @@ index 4bb1656..9cd51b6 100644
      return result==1?0:1;
  }
 diff --git a/src/shell.c b/src/shell.c
-index c8bb65f..04ea69b 100644
+index c8bb65f..2a1a74b 100644
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -901,7 +901,7 @@ static bool valid_power_key_action(const char *a){
+@@ -885,14 +885,12 @@ static void close_sleep_cover(Shell *s){
+ }
+ static bool show_sleep_cover(Shell *s){
+     if(sleep_cover)return true;
+-    Pixmap bg=kv_screen_backdrop(s->d,s->root);
+     XSetWindowAttributes a={0};a.override_redirect=True;a.background_pixel=WhitePixel(s->d,DefaultScreen(s->d));
+     a.event_mask=ExposureMask;
+     sleep_cover=XCreateWindow(s->d,s->root,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h),0,CopyFromParent,InputOutput,CopyFromParent,
+                               CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
+-    if(!sleep_cover){if(bg)XFreePixmap(s->d,bg);return false;}
++    if(!sleep_cover)return false;
+     XStoreName(s->d,sleep_cover,"Kaarne Sleep");
+-    if(bg){XSetWindowBackgroundPixmap(s->d,sleep_cover,bg);XFreePixmap(s->d,bg);}
+     XMapRaised(s->d,sleep_cover);XClearWindow(s->d,sleep_cover);
+     kv_sleep_symbol(s->d,sleep_cover);XSync(s->d,False);return true;
+ }
+@@ -901,7 +899,7 @@ static bool valid_power_key_action(const char *a){
  }
  static int read_power_key(Shell *s, bool *configured){
      if(configured)*configured=false;
@@ -665,7 +811,7 @@ index c8bb65f..04ea69b 100644
      char path[sizeof s->config];size_t n=strlen(s->config);
      if(n<strlen("/desktop.conf")||n>=sizeof path)return 350;
      memcpy(path,s->config,n+1);
-@@ -1727,14 +1727,9 @@ static void lock_settings_view(Shell *s){
+@@ -1727,14 +1725,9 @@ static void lock_settings_view(Shell *s){
      int y=heading(s,_("Screen lock"),1);
      if(has_program("kaarne-lock-settings"))settings_row(s,(KuRect){24,y,s->w-48,64},_("PIN and pattern settings"),"@system-lock-screen",KU_POWER,LOCK_SETTINGS,0);
  }
@@ -680,7 +826,7 @@ index c8bb65f..04ea69b 100644
      if(can_sleep()){names[n]=_("Sleep");details[n]=sleep_modes()?sleep_mode_label(s->sleep_mode):NULL;args[n++]=7;}
      names[n]=_("Restart");details[n]=NULL;args[n++]=2;
      names[n]=_("Power off");details[n]=NULL;args[n++]=3;
-@@ -2099,7 +2094,6 @@ static int quick_items(Shell *s,QuickItem out[12]){
+@@ -2099,7 +2092,6 @@ static int quick_items(Shell *s,QuickItem out[12]){
      if(s->light_enabled>=0&&s->light_can_toggle)
          out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@kaarne-frontlight-on":"@kaarne-frontlight-off",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
      if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@kaarne-frontlight-on",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
@@ -688,7 +834,7 @@ index c8bb65f..04ea69b 100644
      if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
      if(access("/usr/libexec/pb626/rotate-screen",X_OK)==0)
          out[n++]=(QuickItem){root_w>root_h?_("Portrait"):_("Landscape"),root_w>root_h?"@kaarne-orientation-portrait":"@kaarne-orientation-landscape",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)};
-@@ -2728,7 +2722,7 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -2728,7 +2720,7 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
          }
          s->confirm=0;s->message[0]=0;break;
      case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
@@ -697,7 +843,7 @@ index c8bb65f..04ea69b 100644
      case IDLE_MINUTES:case IDLE_DIM_MINUTES:case IDLE_BLANK_MINUTES:case IDLE_OFF_MINUTES:idle_set_minutes(s,a,arg);break;
      case SLEEP_MODE:if(arg>=0&&arg<=2&&(!arg||(sleep_modes()&(1u<<arg)))){s->sleep_mode=arg;config_save(s);}break;
      case IDLE_DIM_PERCENT:if(arg>=1&&arg<=100){s->idle_dim_percent=arg;config_save(s);idle_configure(s);}break;
-@@ -2978,7 +2972,6 @@ static bool quick_hold(Shell *s,int a,int arg){
+@@ -2978,7 +2970,6 @@ static bool quick_hold(Shell *s,int a,int arg){
      if(navigation_busy(s))return true;
      if(a==WIFI)view=NETWORK_SETTINGS;
      else if(a==LIGHT&&arg==101)view=DISPLAY_SETTINGS;
@@ -705,7 +851,7 @@ index c8bb65f..04ea69b 100644
      else if(a==REFRESH)view=DISPLAY_SETTINGS;
      else if(a==GO&&arg==POWER)view=POWER_SETTINGS;
      else if(a==GO&&arg==HOME)view=DESKTOP;
-@@ -3205,6 +3198,13 @@ static Window create_window(Shell *s,int override,int w,int h){
+@@ -3205,6 +3196,13 @@ static Window create_window(Shell *s,int override,int w,int h){
      a.event_mask=ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|StructureNotifyMask|FocusChangeMask|VisibilityChangeMask;
      return XCreateWindow(s->d,s->root,0,0,(unsigned)max(1,w),(unsigned)max(1,h),0,CopyFromParent,InputOutput,CopyFromParent,CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
  }
@@ -719,7 +865,7 @@ index c8bb65f..04ea69b 100644
  static void physical_action(void *ctx,const char *a){
      Shell *s=ctx;
      if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
-@@ -3212,7 +3212,7 @@ static void physical_action(void *ctx,const char *a){
+@@ -3212,7 +3210,7 @@ static void physical_action(void *ctx,const char *a){
          if(!pointer_fallback)request_touch(s);
          return;
      }
@@ -728,7 +874,7 @@ index c8bb65f..04ea69b 100644
      if((modal||s->confirm||*s->message)&&(!strcmp(a,"recent-apps")||!strcmp(a,"desktop-home")||!strcmp(a,"applications")))return;
      if(s->job.kind==10||s->job.kind==11)job_cancel(s);
      /* A foreign keyboard grab (including a locker) must not be bypassed. */
-@@ -3227,8 +3227,7 @@ static void physical_action(void *ctx,const char *a){
+@@ -3227,8 +3225,7 @@ static void physical_action(void *ctx,const char *a){
      else if(!strcmp(a,"applications"))toggle_app_list(s,APPS);
      else if(!strcmp(a,"light-toggle")){sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);}
      else if(!strcmp(a,"refresh")){
@@ -738,10 +884,48 @@ index c8bb65f..04ea69b 100644
      }else{
          KeyCode code=XKeysymToKeycode(s->d,XStringToKeysym(a));
          if(code){XTestFakeKeyEvent(s->d,code,True,CurrentTime);XTestFakeKeyEvent(s->d,code,False,CurrentTime);}
-@@ -3399,6 +3398,11 @@ done:
+@@ -3373,15 +3370,19 @@ static void event(Shell *s,XEvent *e){
+     }
  }
+
+-static int lifecycle_request(const char *operation,long count){
+-    long op=!strcmp(operation,"release")?1:!strcmp(operation,"prepare")?2:!strcmp(operation,"cover")?3:!strcmp(operation,"wake")?4:!strcmp(operation,"power-tap")?5:0;
+-    if(!op||(op==5?(count!=1&&count!=2):count!=0))return 2;
++static int acknowledged_request(const char *protocol,long op,long count,bool use_selection){
+     Display *d=XOpenDisplay(NULL);if(!d)return 1;
+-    Window root=DefaultRootWindow(d),reply=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
+-    Atom type=XInternAtom(d,"_KAARNE_SESSION_LIFECYCLE",False);
+-    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=root;e.xclient.message_type=type;e.xclient.format=32;
++    Window root=DefaultRootWindow(d);
++    Atom type=XInternAtom(d,protocol,False);
++    Window target=use_selection?XGetSelectionOwner(d,type):root;
++    if(!target){
++        bool ok=op!=4||request_full_refresh(d,root,type);
++        XCloseDisplay(d);return ok?0:1;
++    }
++    Window reply=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
++    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=target;e.xclient.message_type=type;e.xclient.format=32;
+     e.xclient.data.l[0]=op;e.xclient.data.l[1]=(long)reply;e.xclient.data.l[2]=count;
+-    XSendEvent(d,root,False,StructureNotifyMask,&e);XFlush(d);
++    XSendEvent(d,target,False,use_selection?NoEventMask:StructureNotifyMask,&e);XFlush(d);
+     unsigned long deadline=monotonic_ms()+10000;int rc=1;
+     while(monotonic_ms()<deadline){
+         while(XPending(d)){
+@@ -3397,8 +3398,22 @@ static int lifecycle_request(const char *operation,long count){
+ done:
+     XDestroyWindow(d,reply);XCloseDisplay(d);return rc;
+ }
++static int lifecycle_request(const char *operation,long count){
++    long op=!strcmp(operation,"release")?1:!strcmp(operation,"prepare")?2:!strcmp(operation,"cover")?3:!strcmp(operation,"wake")?4:!strcmp(operation,"power-tap")?5:0;
++    if(!op||(op==5?(count!=1&&count!=2):count!=0))return 2;
++    return acknowledged_request("_KAARNE_SESSION_LIFECYCLE",op,count,false);
++}
  int main(int argc,char **argv){
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
++    if(argc==2&&!strcmp(argv[1],"--prepare-unlock"))
++        return acknowledged_request("_LINUX_EINK_REQUEST",3,0,true);
++    if(argc==3&&!strcmp(argv[1],"--full-refresh")&&!strcmp(argv[2],"--after-unlock"))
++        return acknowledged_request("_LINUX_EINK_REQUEST",4,0,true);
 +    if(argc==2&&!strcmp(argv[1],"--full-refresh")){
 +        Display *d=XOpenDisplay(NULL);if(!d)return 1;
 +        bool ok=request_full_refresh(d,DefaultRootWindow(d),XInternAtom(d,"_LINUX_EINK_REQUEST",False));
@@ -750,7 +934,7 @@ index c8bb65f..04ea69b 100644
      if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2],0);
      if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
         (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
-@@ -3448,12 +3452,9 @@ int main(int argc,char **argv){
+@@ -3448,12 +3463,9 @@ int main(int argc,char **argv){
              if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
              if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
              else if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
@@ -765,7 +949,7 @@ index c8bb65f..04ea69b 100644
                  else if(!strcmp(power_key_pending,"poweroff"))platform(s,"poweroff",NULL);
                  else if(!strcmp(power_key_pending,"light")){
                      sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);
-@@ -3488,7 +3489,8 @@ int main(int argc,char **argv){
+@@ -3488,7 +3500,8 @@ int main(int argc,char **argv){
              }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_blank)){
                  s->idle_dim.pending=false;
                  if(s->quick)quick_close(s,true);

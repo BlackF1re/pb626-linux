@@ -567,7 +567,8 @@ session-event)
             [ "$#" -eq 3 ] || exit 2
             case "$3" in 1|2) ;; *) exit 2 ;; esac
             ;;
-        sleep|wake) [ "$#" -eq 2 ] || exit 2 ;;
+        sleep|wake-presented) [ "$#" -eq 2 ] || exit 2 ;;
+        wake) [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ "$3" = --wait-frame ]; } || exit 2 ;;
         *) exit 2 ;;
     esac
     shift

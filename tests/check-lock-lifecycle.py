@@ -23,7 +23,7 @@ def exercise(root, idle_shell):
     config.mkdir(parents=True)
     credential = config / "lock.conf"
     env = dict(os.environ, XDG_CONFIG_HOME=str(config.parent), XDG_RUNTIME_DIR=str(runtime),
-               LC_ALL="C.UTF-8", KAARNE_LOCK_BACKGROUND="white", XSECURELOCK_NO_COMPOSITE="1")
+               LC_ALL="C.UTF-8", XSECURELOCK_NO_COMPOSITE="1")
     for name in ("KAARNE_SESSION_LOCK", "KAARNE_LOCK_ON_START"):
         env.pop(name, None)
     refresh = root / "refresh"
@@ -108,8 +108,15 @@ def exercise(root, idle_shell):
         pid = locker_pid.read_text()
         run("kaarne-lock", "--request-sleep")
         assert locker_pid.read_text() == pid, "Repeated lock replaced an active locker"
-        run("kaarne-session-event", "wake")
+        run("kaarne-session-event", "wake", "--wait-frame")
+        assert (state / "auth-ready").exists() and (state / "presenting").exists()
         ready("Kaarne Unlock")
+        pin()
+        run("xdotool", "key", "Return")
+        time.sleep(0.5)
+        assert locker_pid.exists(), "Input was accepted before the lock frame reached the panel"
+        run("kaarne-session-event", "wake-presented")
+        time.sleep(0.1)
         pin("1111")
         run("xdotool", "key", "Return")
         time.sleep(0.45)
@@ -163,17 +170,31 @@ def exercise(root, idle_shell):
 
         shell.terminate()
         shell.wait(timeout=10)
-        startup = start("kaarne-session-event", "startup")
+        autostart_dir = config.parent / "autostart"
+        autostart_dir.mkdir()
+        started = root / "desktop-started"
+        (autostart_dir / "startup-check.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName=Startup check\nExec=/usr/bin/touch {started}\n")
+        wm = shim / "test-wm"
+        wm.write_text("#!/bin/sh\nexec /bin/sleep 600\n")
+        wm.chmod(0o755)
+        env["KAARNE_WM"] = str(wm)
+        startup = start("kaarne-session")
         ready("Kaarne Unlock")
-        assert startup.poll() is None, "Startup continued before authentication"
+        wait_for(started.exists, "Desktop autostart waited for the credential")
+        ready("Kaarne")
+        assert locker_pid.exists(), "Desktop did not start behind the lock"
         gesture(correct[:2])
         time.sleep(0.45)
-        assert startup.poll() is None, "Wrong pattern unlocked the session"
+        assert locker_pid.exists(), "Wrong pattern unlocked the session"
         time.sleep(2.3)
         gesture(correct)
-        assert startup.wait(timeout=20) == 0
         unlocked()
+        assert startup.poll() is None, "Unlock ended the desktop session"
         assert refresh.read_text().splitlines() == ["refresh", "refresh"]
+        startup.terminate()
+        assert startup.wait(timeout=10) == 1
+        wait_for(lambda: not window("Kaarne"), "Desktop did not exit with the session")
 
         (config / "desktop.conf").write_text("version=1\nidle_blank_minutes=4\n")
         run("xdotool", "mousemove", "20", "20")

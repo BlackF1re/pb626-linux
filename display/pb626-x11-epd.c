@@ -1599,6 +1599,8 @@ int main(int argc, char **argv)
 		watch.randr_event = -1;
 	Atom buttons = XInternAtom(display, "_LINUX_DESKTOP_BUTTON", False);
 	Atom display_request = XInternAtom(display, "_LINUX_EINK_REQUEST", False);
+	Window refresh_owner = XCreateSimpleWindow(display, root, 0, 0, 1, 1, 0, 0, 0);
+	XSetSelectionOwner(display, display_request, refresh_owner, CurrentTime);
 	int damage_event, damage_error;
 	int fixes_event, fixes_error;
 	Damage damage = XDamageQueryExtension(display, &damage_event, &damage_error) &&
@@ -1700,7 +1702,7 @@ int main(int argc, char **argv)
 	int dirty = 1, has_frame = 0, pending = 0;
 	unsigned int cleanup_count = 0;
 	uint64_t last_damage = 0, pending_since = 0, next_capture = 0, layout_until = 0;
-	uint64_t damage_seen = 0;
+	uint64_t damage_seen = 0, unlock_hold_until = 0;
 	int capture_retry = 0, window_coalescing = 0;
 
 	for (;;) {
@@ -1728,10 +1730,30 @@ int main(int argc, char **argv)
 			} else if (is_geometry_event(display, &event, (XPointer)&watch)) {
 				note_geometry_event(&event, &watch);
 				geometry_changed = 1;
-			} else if (!capture_paused && event.type == ClientMessage &&
+			} else if (event.type == ClientMessage &&
 				   event.xclient.message_type == display_request && event.xclient.format == 32) {
-				if (event.xclient.data.l[0] == 1) controls.clean_requested = 1;
-				else if (event.xclient.data.l[0] == 2) {
+				long operation = event.xclient.data.l[0];
+				if (event.xclient.window == refresh_owner && (operation == 3 || operation == 4)) {
+					Window reply = (Window)event.xclient.data.l[1];
+					int awake = system_sleep == SLEEP_AWAKE;
+					if (awake && operation == 3) {
+						/* Keep the lock frame on the panel while XSecureLock exits. */
+						unlock_hold_until = now_us() + 15000000ULL;
+					} else if (awake) {
+						unlock_hold_until = 0;
+						controls.clean_requested = 1;
+						next_capture = 0;
+					}
+					if (reply) {
+						event.xclient.window = reply;
+						event.xclient.data.l[0] = awake;
+						event.xclient.data.l[1] = operation;
+						XSendEvent(display, reply, False, NoEventMask, &event);
+						XFlush(display);
+					}
+				} else if (!capture_paused && operation == 1) {
+					controls.clean_requested = 1;
+				} else if (!capture_paused && operation == 2) {
 					controls.pointer_visible = event.xclient.data.l[1] == 1 || event.xclient.data.l[1] == 2;
 					controls.vertical = event.xclient.data.l[1] == 2;
 					dirty = 1;
@@ -1747,7 +1769,7 @@ int main(int argc, char **argv)
 				} else if (request == 'P' && system_sleep == SLEEP_PREPARED && capture_paused) {
 					sleep_reply(&client, 'P');
 				} else if (request == 'P' && system_sleep == SLEEP_AWAKE && has_frame &&
-					   !power_action("session-event", "sleep")) {
+					   !unlock_hold_until && !power_action("session-event", "sleep")) {
 					/* Session owns visual/input state; wait for scanout ACK. */
 					system_sleep = SLEEP_PREPARED;
 					discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
@@ -1756,18 +1778,19 @@ int main(int argc, char **argv)
 					next_capture = layout_until = 0;
 					sleep_fd = client;
 				} else if (request == 'R') {
-					if (system_sleep) {
+					if (system_sleep == SLEEP_AWAKE) {
+						sleep_reply(&client, 'R');
+					} else if (power_action_args("session-event", "wake", "--wait-frame")) {
+						sleep_reply(&client, 0);
+					} else {
 						system_sleep = SLEEP_RESUMING;
 						capture_paused = 0;
-						(void)power_action("session-event", "wake");
 						XResetScreenSaver(display);
 						discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 						lock_pending = dirty = 1;
 						geometry_changed = 1;
 						next_capture = layout_until = 0;
 						sleep_fd = client;
-					} else {
-						sleep_reply(&client, 'R');
 					}
 				} else {
 					sleep_reply(&client, 0);
@@ -1807,6 +1830,14 @@ int main(int argc, char **argv)
 		struct capture_stats stats = {0};
 		uint64_t capture_start = now, damage_wait = 0, ack = 0;
 		int captured = 0;
+		if (unlock_hold_until) {
+			if (now < unlock_hold_until)
+				goto wait_input;
+			/* Recover if the unlock helper disappears before releasing the barrier. */
+			unlock_hold_until = 0;
+			controls.clean_requested = dirty = 1;
+			next_capture = 0;
+		}
 		if (capture_paused && !lock_pending) {
 			dirty = pending = cleanup_count = 0;
 			goto wait_input;
@@ -1823,7 +1854,9 @@ int main(int argc, char **argv)
 				areas[0] = full;
 				count = 1;
 			}
-			if (controls.pointer_visible) {
+			if (system_sleep != SLEEP_AWAKE)
+				pointer = (struct rect){0};
+			else if (controls.pointer_visible) {
 				struct rect next = pointer_rect(display, root, offset);
 				struct rect area = clipped(united(pointer, next), 0);
 				if (nonempty(area) && count < MAX_REGIONS)
@@ -1910,13 +1943,15 @@ int main(int argc, char **argv)
         uint64_t submit_start = now_us();
 		if (changes) {
 			uint8_t wire = (command == SETTLE_CLEAN || command == SETTLE_LOCAL_CLEAN) ? CLEAN : command;
-			if (lock_pending && has_frame && command == RESET && !controls.clean_requested) {
+			if (system_sleep == SLEEP_AWAKE && lock_pending && has_frame &&
+			    command == RESET && !controls.clean_requested) {
 				/* Commit current X11 frame with known panel history. */
 				wire = CLEAN;
 				for (size_t i = 0; i < PIXELS; i++)
 					worker.frame->pixels[i] &= WHITE;
 			}
-			if (precleared && !has_frame && command == RESET && !controls.clean_requested) {
+			if (system_sleep == SLEEP_AWAKE && precleared && !has_frame &&
+			    command == RESET && !controls.clean_requested) {
 				/* INIT supplies white panel history for the first desktop frame. */
 				wire = SETTLE;
 				for (size_t i = 0; i < PIXELS; i++)
@@ -1989,6 +2024,8 @@ int main(int argc, char **argv)
 			int indicator_error = 0;
 			if (system_sleep == SLEEP_RESUMING) {
 				indicator_error = power_action("sleep-indicator", "awake");
+				if (power_action("session-event", "wake-presented"))
+					indicator_error = 1;
 				discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 				system_sleep = SLEEP_AWAKE;
 			}
@@ -2009,6 +2046,10 @@ int main(int argc, char **argv)
 wait_input:
 		now = now_us();
 		uint64_t deadline = UINT64_MAX;
+		if (unlock_hold_until) {
+			deadline = unlock_hold_until;
+			goto poll_sources;
+		}
 		if (release_idle && !queue_released) {
 			uint64_t release_due = last_update + dma_idle_us;
 			unsigned int blockers = dma_idle_blockers(has_frame, dirty, pending,
@@ -2043,6 +2084,7 @@ wait_input:
 			if (settle < deadline)
 				deadline = settle;
 		}
+poll_sources:
 		XFlush(display);
 		if (XPending(display))
 			continue;

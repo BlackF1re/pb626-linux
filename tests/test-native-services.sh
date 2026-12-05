@@ -111,7 +111,8 @@ echo "Native service contracts passed"
 # No desktop policy or sleep visuals in the renderer.
 if grep -Eq 'read_idle_policy|idle_suspend\(|sleep_compose|grab_lock\(' display/pb626-x11-epd.c; then exit 1; fi
 grep -Fq 'power_action("session-event", "sleep")' display/pb626-x11-epd.c
-grep -Fq 'power_action("session-event", "wake")' display/pb626-x11-epd.c
+grep -Fq 'power_action_args("session-event", "wake", "--wait-frame")' display/pb626-x11-epd.c
+grep -Fq 'power_action("session-event", "wake-presented")' display/pb626-x11-epd.c
 grep -Fq 'unset KAARNE_EXTERNAL_IDLE' display/pb626-kaarne-session
 test ! -e display/pb626-shutdown-picker
 test ! -e display/pb626-sleep.h
