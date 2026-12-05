@@ -63,6 +63,10 @@ def exercise(root, idle_shell):
         run("xdotool", "mousemove", str(x), str(y), "mousedown", "1", "sleep", "0.20",
             "mouseup", "1", "sleep", "0.16")
 
+    def click_setting(row, x=380):
+        # The portrait test layout uses a 96 px header and 68 px rows.
+        click(x, 96 + row * 68 + 20)
+
     def pin(digits="1234"):
         run("xdotool", "key", "--delay", "55", *digits)
 
@@ -92,7 +96,7 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        click(500, 524)
+        click_setting(6, 500)
         pin()
         time.sleep(0.55)
         pin()
@@ -153,12 +157,12 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        click(380, 660)
-        click(110, 122)
-        click(230, 456)
-        click(500, 456)
-        click(500, 456)
-        click(500, 524)
+        click_setting(8)
+        click_setting(0, 110)
+        click_setting(5, 230)
+        click_setting(5, 500)
+        click_setting(5, 500)
+        click_setting(6, 500)
         pin()
         time.sleep(0.55)
         correct = [(110, 260), (648, 260), (648, 836)]
@@ -211,7 +215,7 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        click(380, 560)
+        click_setting(7)
         gesture(correct[:2])
         time.sleep(0.45)
         assert credential.read_text().split()[-3:-1] == ["1", "0"], "Wrong pattern disabled locking"
@@ -230,7 +234,7 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        click(380, 560)
+        click_setting(7)
         wait_for(lambda: credential.read_text().split()[-3:-1] == ["1", "0"],
                  "Re-enabling did not restore automatic locking")
         run("xdotool", "key", "Escape")
@@ -246,9 +250,9 @@ def exercise(root, idle_shell):
             setup = start("kaarne-lock-settings")
             run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
             if length == 6:
-                click(110, 122)
-            click(380, 456)
-            click(500, 524)
+                click_setting(0, 110)
+            click_setting(5)
+            click_setting(6, 500)
             if length == 6:
                 gesture(correct)
             else:
