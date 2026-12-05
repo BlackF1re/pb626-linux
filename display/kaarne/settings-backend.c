@@ -335,9 +335,9 @@ static bool allowed_system(const char *id,bool settings){
     }
     return false;
 }
-static const char *const actions[]={"none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","keyboard","refresh","light-toggle","recent-apps","desktop-home","applications","lock","sleep","poweroff",NULL};
+static const char *const actions[]={"none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","keyboard","refresh","light-toggle","recent-apps","desktop-home","applications","sleep","poweroff",NULL};
 static void power_options(const char *field){
-    const char *a[]={"lock","light","sleep","poweroff","none","touch-toggle",NULL};
+    const char *a[]={"light","sleep","poweroff","none","touch-toggle",NULL};
     for(int i=0;a[i];i++)if(strcmp(a[i],"touch-toggle")||getenv("KAARNE_TOUCH_POWER_STATE"))option(field,a[i],a[i]);
 }
 static bool power_valid(const char *s){return listed("lock light sleep poweroff none touch-toggle",s);}
@@ -347,8 +347,10 @@ static void read_bindings(KaButtons *b){
 }
 static bool buttons_read(bool power_only){
     if(power_only){
-        g_autofree char *p=pref("power-button.conf");char a[16]="lock",b[16]="light";int ms=350;
-        if(sscanf(p,"%15s %15s %d",a,b,&ms)!=3||!power_valid(a)||!power_valid(b)){strcpy(a,"lock");strcpy(b,"light");ms=350;}
+        g_autofree char *p=pref("power-button.conf");char a[16]="sleep",b[16]="light";int ms=350;
+        if(sscanf(p,"%15s %15s %d",a,b,&ms)!=3||!power_valid(a)||!power_valid(b)){strcpy(a,"sleep");strcpy(b,"light");ms=350;}
+        if(!strcmp(a,"lock"))strcpy(a,"sleep");
+        if(!strcmp(b,"lock"))strcpy(b,"sleep");
         power_options("single");power_options("double");
         if(!strcmp(a,"touch-toggle")&&!getenv("KAARNE_TOUCH_POWER_STATE"))option("single",a,a);
         if(!strcmp(b,"touch-toggle")&&!getenv("KAARNE_TOUCH_POWER_STATE"))option("double",b,b);
@@ -358,6 +360,7 @@ static bool buttons_read(bool power_only){
     KaButtonCatalog c;if(!ka_button_catalog(&c,getenv("KAARNE_BUTTON_CATALOG"),false))return false;
     for(int i=0;i<KA_MAX_KEYS;i++)if(c.active&(UINT32_C(1)<<i))for(int j=0;j<KA_GESTURES;j++){
         char id[16];snprintf(id,sizeof id,"k%d_%d",i,j);
+        if(!strcmp(b.action[i][j],"lock"))strcpy(b.action[i][j],"none");
         bool found=false;for(int k=0;actions[k];k++){option(id,actions[k],actions[k]);if(!strcmp(actions[k],b.action[i][j]))found=true;}
         system_options(id,false);if(allowed_system(b.action[i][j],false)&&(strcmp(b.action[i][j],"sys-touch-power")||(getenv("KAARNE_TOUCH_POWER_STATE")&&!getenv("KAARNE_POINTER_FALLBACK"))))found=true;
         if(!found)option(id,b.action[i][j],b.action[i][j]);

@@ -5,7 +5,7 @@ export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 event=${1:?}; shift
 case "$event" in
     power-tap) [ "$#" -eq 1 ] || exit 2; case "$1" in 1|2) ;; *) exit 2 ;; esac ;;
-    toggle|sleep|wake|idle) ;;
+    sleep|wake) ;;
     *) exit 2 ;;
 esac
 handler=
@@ -13,7 +13,7 @@ if [ -x /etc/pb626/session-event ]; then
     handler=/etc/pb626/session-event
 fi
 if [ -z "$handler" ]; then
-    case "$event" in sleep|wake|idle) exit 0 ;; *) exit 1 ;; esac
+    case "$event" in sleep|wake) exit 0 ;; *) exit 1 ;; esac
 fi
 exec runuser -u reader -- env -i PATH=/usr/bin:/bin HOME=/home/reader USER=reader LOGNAME=reader \
     DISPLAY=:0 XAUTHORITY=/run/pb626-desktop/Xauthority XDG_RUNTIME_DIR=/run/pb626-desktop/session \

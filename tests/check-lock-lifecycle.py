@@ -26,6 +26,17 @@ def exercise(root, idle_shell):
                LC_ALL="C.UTF-8", KAARNE_LOCK_BACKGROUND="white", XSECURELOCK_NO_COMPOSITE="1")
     for name in ("KAARNE_SESSION_LOCK", "KAARNE_LOCK_ON_START"):
         env.pop(name, None)
+    refresh = root / "refresh"
+    shim = root / "bin"
+    shim.mkdir()
+    executable = shim / "kaarne"
+    executable.write_text(
+        '#!/bin/sh\n'
+        'if [ "$1" = --full-refresh ]; then printf "refresh\\n" >>"$LOCK_TEST_REFRESH"; fi\n'
+        'exec /usr/bin/kaarne "$@"\n'
+    )
+    executable.chmod(0o755)
+    env.update(PATH=f"{shim}:{env['PATH']}", LOCK_TEST_REFRESH=str(refresh))
     display = env["DISPLAY"]
     state = runtime / ("kaarne-lock-" + display.replace(":", "_"))
     locker_pid = state / "pid"
@@ -52,7 +63,7 @@ def exercise(root, idle_shell):
         run("xdotool", "mousemove", str(x), str(y), "mousedown", "1", "sleep", "0.20",
             "mouseup", "1", "sleep", "0.16")
 
-    def pin(digits="123456"):
+    def pin(digits="1234"):
         run("xdotool", "key", "--delay", "55", *digits, "Return")
 
     def gesture(points):
@@ -79,7 +90,7 @@ def exercise(root, idle_shell):
         assert failed.returncode != 0 and not window("Kaarne Sleep"), "Invalid credentials failed open"
         credential.unlink()
 
-        setup = start("kaarne-session-event", "toggle")
+        setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
         click(500, 492)
         pin()
@@ -87,33 +98,40 @@ def exercise(root, idle_shell):
         pin()
         assert setup.wait(timeout=20) == 0
         assert credential.stat().st_mode & 0o777 == 0o600
-        assert "123456" not in credential.read_text()
+        fields = credential.read_text().split()
+        assert fields[8].startswith("$y$") and fields[-2:] == ["1", "1"]
+        credential.write_text(" ".join(["1", *fields[1:-2]]) + "\n")
 
         run("kaarne-session-event", "sleep")
         assert locker_pid.exists() and (state / "grabbed").exists() and (state / "painted").exists()
         assert not window("Kaarne Sleep"), "Sleep used an unauthenticated cover despite a PIN"
         pid = locker_pid.read_text()
-        run("kaarne-lock", "--request")
+        run("kaarne-lock", "--request-sleep")
         assert locker_pid.read_text() == pid, "Repeated lock replaced an active locker"
         run("kaarne-session-event", "wake")
         ready("Kaarne Unlock")
-        pin("111111")
+        pin("1111")
         time.sleep(0.45)
         assert locker_pid.exists(), "Wrong PIN unlocked the session"
+        assert not refresh.exists(), "A wrong PIN caused a full display refresh"
         time.sleep(2.3)
-        for x, y in [(268, 280), (380, 280), (492, 280), (268, 392),
-                     (380, 392), (492, 392), (492, 616)]:
+        for x, y in [(268, 280), (380, 280), (492, 280), (268, 392), (492, 616)]:
             click(x, y)
         unlocked()
 
-        run("kaarne-session-event", "toggle")
+        assert refresh.read_text().splitlines() == ["refresh"]
+        manual = subprocess.run(("kaarne-session-event", "toggle"), env=env, timeout=20)
+        assert manual.returncode == 2 and not locker_pid.exists()
+
+        run("kaarne-session-event", "sleep")
+        run("kaarne-session-event", "wake")
         ready("Kaarne Unlock")
         run("xdotool", "key", "1", "2", "3")
         run("kaarne-session-event", "sleep")
         wait_for(lambda: not window("Kaarne Unlock"), "Sleep left a partially entered PIN visible")
         run("kaarne-session-event", "wake")
         ready("Kaarne Unlock")
-        pin("456")
+        pin("4")
         time.sleep(0.45)
         assert locker_pid.exists(), "A partially entered PIN survived sleep"
         time.sleep(2.3)
@@ -122,19 +140,20 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        pin()
-        time.sleep(0.55)
+        click(380, 628)
         click(110, 90)
         click(230, 424)
         click(500, 424)
         click(500, 424)
         click(500, 492)
+        pin()
+        time.sleep(0.55)
         correct = [(110, 260), (648, 260), (648, 836)]
         gesture(correct)
         time.sleep(0.55)
         gesture(correct)
         assert setup.wait(timeout=20) == 0
-        assert credential.read_text().startswith("1 1 5 4 ")
+        assert credential.read_text().startswith("2 1 5 4 ")
 
         shell.terminate()
         shell.wait(timeout=10)
@@ -148,16 +167,16 @@ def exercise(root, idle_shell):
         gesture(correct)
         assert startup.wait(timeout=20) == 0
         unlocked()
+        assert refresh.read_text().splitlines() == ["refresh", "refresh"]
 
         (config / "desktop.conf").write_text("version=1\nidle_blank_minutes=4\n")
         run("xdotool", "mousemove", "20", "20")
         idle = start(idle_shell)
         ready("Kaarne")
-        wait_for(locker_pid.exists, "Idle timer did not start the secure locker")
-        run("kaarne-lock", "--wake")
-        ready("Kaarne Unlock")
-        gesture(correct)
-        unlocked()
+        ready("Kaarne Blank")
+        assert not locker_pid.exists(), "Idle blanking started the secure locker"
+        click(380, 512)
+        wait_for(lambda: not window("Kaarne Blank"), "Idle blank did not close after touch")
         idle.terminate()
         idle.wait(timeout=10)
         start("kaarne")
@@ -165,14 +184,37 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        gesture(correct)
-        time.sleep(0.55)
         click(380, 560)
-        assert setup.wait(timeout=20) == 0
-        assert not credential.exists(), "Lock could not be removed after authentication"
+        gesture(correct[:2])
+        time.sleep(0.45)
+        assert credential.read_text().split()[-2:] == ["1", "0"], "Wrong pattern disabled locking"
+        time.sleep(2.3)
+        gesture(correct)
+        wait_for(lambda: credential.read_text().split()[-2:] == ["0", "0"],
+                 "Correct pattern did not disable locking")
+        run("xdotool", "key", "Escape")
+        setup.wait(timeout=10)
         run("kaarne-session-event", "startup")
-        assert not locker_pid.exists()
-        print("PIN and pattern enrollment, sleep, wake, manual lock, startup, idle and removal: OK")
+        run("kaarne-session-event", "sleep")
+        ready("Kaarne Sleep")
+        assert not locker_pid.exists(), "Disabled locking took a secure lock"
+        run("kaarne-session-event", "wake")
+        wait_for(lambda: not window("Kaarne Sleep"), "Plain sleep cover did not close")
+
+        setup = start("kaarne-lock-settings")
+        run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
+        click(380, 560)
+        wait_for(lambda: credential.read_text().split()[-2:] == ["1", "0"],
+                 "Re-enabling did not restore automatic locking")
+        run("xdotool", "key", "Escape")
+        setup.wait(timeout=10)
+        run("kaarne-session-event", "sleep")
+        run("kaarne-session-event", "wake")
+        ready("Kaarne Unlock")
+        gesture(correct)
+        unlocked()
+        assert refresh.read_text().splitlines() == ["refresh", "refresh"]
+        print("PIN and pattern enrollment, startup, wake, idle blanking and lock settings: OK")
     finally:
         if locker_pid.exists():
             try:
