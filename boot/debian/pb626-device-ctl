@@ -619,7 +619,6 @@ sleep-now|sleep-idle)
         idle_allowed && usb_unplugged || exit 0
     else
         [ "$3" -eq 0 ] || exit 2
-        usb_unplugged || { echo "Unplug USB to put the reader to sleep." >&2; exit 1; }
     fi
     exec 8>/run/pb626-sleep.lock
     flock -x -w 5 8 || exit 1
@@ -661,7 +660,7 @@ system-sleep-prepare|system-sleep-finish)
         fi
         exit 0
     fi
-    mode=s2idle delay=0
+    mode=s2idle delay=0 reason=system
     if [ -r /run/pb626-sleep-request ]; then
         read -r mode delay reason requested </run/pb626-sleep-request
         rm -f /run/pb626-sleep-request
@@ -670,7 +669,7 @@ system-sleep-prepare|system-sleep-finish)
         [ "$reason" != sleep-idle ] || idle_allowed
     fi
     rm -f /run/pb626-idle-resume
-    usb_unplugged || exit 1
+    if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged || exit 1; fi
     : >/run/pb626-sleep-active
     "$policy" charge-suspend || exit 1
     printf '%s\n' "$mode" >/sys/power/mem_sleep
@@ -691,7 +690,7 @@ system-sleep-prepare|system-sleep-finish)
         printf '%s\n' "$target" >"$alarm"
         [ "$(cat "$alarm")" = "$target" ] || exit 1
     fi
-    usb_unplugged
+    if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged; fi
     ;;
 idle-poweroff)
     [ "$#" -eq 1 ] && idle_allowed && usb_unplugged || exit 1

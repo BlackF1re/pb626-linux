@@ -307,10 +307,9 @@
         { .id="network", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true, .visible_source=4, .visible_value="connect", },
         { .id="password", .type=KS_SECRET, .en="Wi-Fi password", .ru="Пароль Wi-Fi", .visible_source=4, .visible_value="connect", },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
-          .option_count=4, .options=(const OptionDef[]){
+          .option_count=3, .options=(const OptionDef[]){
             {"none","No change","Без изменений"},
             {"connect","Connect","Подключиться"},
-            {"scan","Scan","Сканировать"},
             {"disconnect","Disconnect","Отключиться"},
           }, },
       } },

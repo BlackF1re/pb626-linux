@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <limits.h>
 #include <math.h>
 #include <poll.h>
 #include <sys/stat.h>
@@ -28,7 +29,7 @@ enum { AREA_EXIT=-2, AREA_NONE=-1, AREA_PAD=0, AREA_LEFT=1, AREA_RIGHT=2,
 enum { TOUCH_BEGIN, TOUCH_UPDATE, TOUCH_END };
 enum { PAD_UNDECIDED, PAD_SCROLL_X, PAD_SCROLL_Y, PAD_SCROLL_BOTH, PAD_PINCH };
 enum {
-    FRAME_WAIT_MS = 2, CURSOR_STEP_MS = 8, CURSOR_SPREAD_MS = 64,
+    FRAME_WAIT_MS = 2, CURSOR_STEP_MS = 8, CURSOR_SPREAD_MS = 32,
     TAP_MS = 250, TAP_PAIR_JOIN_MS = 100, TAP_DISTANCE = 8,
     DRAG_REPEAT_MS = 350, DRAG_DISTANCE = 36, PAIR_RESUME_MS = 250
 };
@@ -158,11 +159,18 @@ static bool usb_configured(Hid *h){
     if(!f)return false;
     bool ok=fgets(s,sizeof s,f)&&!strcmp(s,"configured\n");fclose(f);return ok;
 }
-static bool mouse(Hid *h,unsigned buttons,int x,int y,int scroll,int pan){
+static bool mouse_write(Hid *h,unsigned buttons,int x,int y,int scroll,int pan,bool wait){
     unsigned char r[6]={1,(unsigned char)(buttons&31),(unsigned char)bound(x,-127,127),
         (unsigned char)bound(y,-127,127),(unsigned char)bound(scroll,-127,127),
         (unsigned char)bound(pan,-127,127)};
-    return report(h->fd,r,sizeof r);
+    if(wait)return report(h->fd,r,sizeof r);
+    ssize_t n=write(h->fd,r,sizeof r);
+    if(n==(ssize_t)sizeof r)return true;
+    if(n>=0||(errno!=EAGAIN&&errno!=EINTR))write_failed=true;
+    return false;
+}
+static bool mouse(Hid *h,unsigned buttons,int x,int y,int scroll,int pan){
+    return mouse_write(h,buttons,x,y,scroll,pan,true);
 }
 static void neutral(Hid *h){
     if(h->fd<0||!h->configured)return;
@@ -227,10 +235,13 @@ static int take_delta(double *delta){
     return step;
 }
 
-static void cursor_emit(Hid *h){
+static void cursor_emit(Hid *h,bool wait){
     PadCursor *c=&h->motion.cursor;
     int x=take_delta(&c->fraction_x),y=take_delta(&c->fraction_y);
-    if(x||y)mouse(h,h->mouse_buttons,x,y,0,0);
+    if((x||y)&&!mouse_write(h,h->mouse_buttons,x,y,0,0,wait)){
+        c->fraction_x+=x;
+        c->fraction_y+=y;
+    }
 }
 
 static void cursor_tick(Hid *h,uint64_t at){
@@ -241,7 +252,7 @@ static void cursor_tick(Hid *h,uint64_t at){
         c->x-=x;c->y-=y;c->steps--;
         c->fraction_x+=x;c->fraction_y+=y;
     }
-    cursor_emit(h);
+    cursor_emit(h,false);
     bool pending=c->steps||fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1;
     c->next=pending?at+CURSOR_STEP_MS:0;
 }
@@ -249,7 +260,7 @@ static void cursor_tick(Hid *h,uint64_t at){
 static void cursor_finish(Hid *h){
     PadCursor *c=&h->motion.cursor;
     c->fraction_x+=c->x;c->fraction_y+=c->y;
-    while(!write_failed&&(fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1))cursor_emit(h);
+    while(!write_failed&&(fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1))cursor_emit(h,true);
     *c=(PadCursor){0};
 }
 
@@ -259,8 +270,9 @@ static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
     uint32_t elapsed=(uint32_t)(stamp-c->sample_time);
     double speed=hypot(dx,dy)*16/fmax(elapsed,CURSOR_STEP_MS);
     double scale=h->sensitivity/100.0*(1+h->acceleration/100.0*fmin(speed/40,1));
+    /* Limit the motion carried forward after a gap between sensor samples. */
     unsigned spread=(unsigned)fmin(elapsed,CURSOR_SPREAD_MS);
-    unsigned steps=(spread+CURSOR_STEP_MS-1)/CURSOR_STEP_MS;
+    unsigned steps=(spread+CURSOR_STEP_MS/2)/CURSOR_STEP_MS;
     c->sample_time=stamp;
     c->x+=dx*scale;c->y+=dy*scale;
     if(!c->next)c->next=at;
@@ -291,6 +303,16 @@ static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
         else if(fabs(dy)>fabs(dx)*1.6)p->gesture=PAD_SCROLL_Y;
         else p->gesture=PAD_SCROLL_BOTH;
         p->pair_tap=false;
+    }else if(p->gesture==PAD_SCROLL_X||p->gesture==PAD_SCROLL_Y){
+        /* An angled start should not lock out the dominant direction of the swipe. */
+        double x=fabs(pos.x-p->origin.x),y=fabs(pos.y-p->origin.y);
+        if(p->gesture==PAD_SCROLL_X&&y>=16&&y>x*1.6){
+            p->gesture=PAD_SCROLL_Y;
+            p->pan=0;
+        }else if(p->gesture==PAD_SCROLL_Y&&x>=16&&x>y*1.6){
+            p->gesture=PAD_SCROLL_X;
+            p->wheel=0;
+        }
     }
     if(p->gesture==PAD_PINCH)p->wheel+=span*h->scroll/56.0;
     if(p->gesture==PAD_SCROLL_Y||p->gesture==PAD_SCROLL_BOTH)p->wheel-=dy*h->scroll/40.0;
@@ -577,7 +599,9 @@ static bool setup(Hid *h){
     XSync(h->d,False);render(h);return true;
 }
 static void events(Hid *h){
-    while(XPending(h->d)){
+    /* Bound each batch so that a backlog of X events cannot starve cursor ticks. */
+    unsigned limit=h->mode==MODE_PAD?32:UINT_MAX;
+    while(limit--&&XPending(h->d)){
         XEvent e;XNextEvent(h->d,&e);
         if(e.type==ConfigureNotify&&e.xconfigure.window==h->root){
             if(e.xconfigure.width!=h->w||e.xconfigure.height!=h->h){
@@ -698,6 +722,39 @@ static int selftest(void){
     }
     touch(&h,1,TOUCH_END,130,200,1070,17,1070);
 
+    /* A busy USB endpoint must retain the motion and leave the session running. */
+    unsigned char fill[256]={0};
+    ssize_t count=0,n;
+    while((n=write(f[1],fill,sizeof fill))>0)count+=n;
+    if(errno!=EAGAIN)return 1;
+    h.motion.cursor=(PadCursor){.fraction_x=9,.next=1080};
+    cursor_tick(&h,1080);
+    if(write_failed||h.motion.cursor.fraction_x!=9||h.motion.cursor.next!=1080+CURSOR_STEP_MS)return 1;
+    while(count>0){
+        n=read(f[0],fill,sizeof fill);
+        if(n<=0)return 1;
+        count-=n;
+    }
+    cursor_tick(&h,1080+CURSOR_STEP_MS);
+    const unsigned char recovered[]={1,0,9,0,0,0};
+    if(!expect_reports(f[0],recovered,sizeof recovered,"cursor resumes after a busy endpoint"))return 1;
+
+    h.motion.cursor=(PadCursor){.sample_time=1000};
+    cursor_motion(&h,12,0,1026,1026);
+    if(h.motion.cursor.steps!=3)return 1;
+    for(int i=0;i<3;i++){
+        cursor_tick(&h,1026+(uint64_t)i*CURSOR_STEP_MS);
+        const unsigned char step[]={1,0,4,0,0,0};
+        if(!expect_reports(f[0],step,sizeof step,"slow sensor cadence"))return 1;
+    }
+    cursor_motion(&h,24,0,1126,1126);
+    if(h.motion.cursor.steps!=4)return 1;
+    for(int i=0;i<4;i++){
+        cursor_tick(&h,1126+(uint64_t)i*CURSOR_STEP_MS);
+        const unsigned char step[]={1,0,6,0,0,0};
+        if(!expect_reports(f[0],step,sizeof step,"cursor after a long sensor gap"))return 1;
+    }
+
     touch(&h,1,TOUCH_BEGIN,100,100,1100,17,1100);
     touch(&h,2,TOUCH_BEGIN,100,160,1101,17,1101);
     touch(&h,1,TOUCH_UPDATE,100,125,1140,17,1140);
@@ -726,8 +783,14 @@ static int selftest(void){
     pad_tick(&h,1352);
     const unsigned char horizontal[]={1,0,0,0,0,4};
     if(!expect_reports(f[0],horizontal,sizeof horizontal,"two-finger horizontal scroll"))return 1;
-    touch(&h,1,TOUCH_END,140,100,1360,17,1360);
-    touch(&h,2,TOUCH_END,140,160,1360,17,1360);
+    touch(&h,1,TOUCH_UPDATE,140,180,1360,17,1360);
+    touch(&h,2,TOUCH_UPDATE,140,240,1360,17,1360);
+    pad_tick(&h,1362);
+    const unsigned char vertical_after_angled_start[]={1,0,0,0,248,0};
+    if(!expect_reports(f[0],vertical_after_angled_start,sizeof vertical_after_angled_start,
+                       "vertical scroll after horizontal onset"))return 1;
+    touch(&h,1,TOUCH_END,140,180,1370,17,1370);
+    touch(&h,2,TOUCH_END,140,240,1370,17,1370);
 
     touch(&h,1,TOUCH_BEGIN,120,200,1400,17,1400);
     touch(&h,2,TOUCH_BEGIN,180,200,1401,17,1401);
@@ -809,6 +872,7 @@ int main(int argc,char **argv){
                 wait=MIN(wait,(int)(h.motion.frame_at+FRAME_WAIT_MS-at));
             if(h.motion.cursor.next)wait=MIN(wait,(int)(h.motion.cursor.next-at));
         }
+        if(h.mode==MODE_PAD&&XPending(h.d))continue;
         struct pollfd p={ConnectionNumber(h.d),POLLIN,0};
         if(poll(&p,1,wait)>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
     }

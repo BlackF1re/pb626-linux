@@ -92,7 +92,7 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        click(500, 492)
+        click(500, 524)
         pin()
         time.sleep(0.55)
         pin()
@@ -153,12 +153,12 @@ def exercise(root, idle_shell):
 
         setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
-        click(380, 628)
-        click(110, 90)
-        click(230, 424)
-        click(500, 424)
-        click(500, 424)
-        click(500, 492)
+        click(380, 660)
+        click(110, 122)
+        click(230, 456)
+        click(500, 456)
+        click(500, 456)
+        click(500, 524)
         pin()
         time.sleep(0.55)
         correct = [(110, 260), (648, 260), (648, 836)]
@@ -246,9 +246,9 @@ def exercise(root, idle_shell):
             setup = start("kaarne-lock-settings")
             run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
             if length == 6:
-                click(110, 90)
-            click(380, 424)
-            click(500, 492)
+                click(110, 122)
+            click(380, 456)
+            click(500, 524)
             if length == 6:
                 gesture(correct)
             else:

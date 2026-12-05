@@ -108,7 +108,7 @@ jobs:
           /tmp/pb626-wifi-profile --self-test
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
           /tmp/pb626-power-policy --self-test
-          # Validate the exact pinned DE source against the distro-only event patch.
+          # Validate the pinned desktop with the downstream patches.
           git init -q /tmp/pb626-kaarne-patch-check
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
           git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
@@ -118,6 +118,7 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-rotation.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-lock-lifecycle.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-personalization-live.patch"
           cp /tmp/pb626-kaarne-patch-check/src/keyboard.c /tmp/pb626-kaarne-patch-check/src/hid-keyboard.c
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid-keyboard.patch"
           cp display/hid/pb626-hid-ui.c /tmp/pb626-kaarne-patch-check/src/
