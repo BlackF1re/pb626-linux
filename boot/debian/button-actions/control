@@ -23,10 +23,8 @@ case "$kind" in
 esac
 case "$id" in
     suspend|suspend-idle)
-        if [ "$#" -eq 1 ]; then
-            if [ "$id" = suspend ]; then id=sleep-now; else id=sleep-idle; fi
-            set -- "$1" 0
-        fi ;;
+        if [ "$id" = suspend ]; then id=sleep-now; else id=sleep-idle; fi
+        set -- "${1:-s2idle}" 0 ;;
     set-time)
         case "$1" in ????-??-??\ ??:??:??) ;; *) exit 2 ;; esac
         id=manual-time

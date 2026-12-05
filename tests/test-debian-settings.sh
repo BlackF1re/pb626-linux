@@ -391,7 +391,7 @@ rm "$tmp/net/wlan0/operstate"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
-# The new controls preserve disabled stages and enforce the live VBUS gate.
+# Explicit sleep allows USB; unattended sleep enforces the live VBUS gate.
 if admin power-gestures s2idle light 500; then exit 1; fi
 if admin power-gestures-status; then exit 1; fi
 if admin power-key suspend; then exit 1; fi
@@ -410,11 +410,18 @@ grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_
 admin system-sleep-prepare
 test "$(cat "$tmp/mem_sleep")" = deep
 admin system-sleep-finish
-admin sleep-now s2idle 0
+platform suspend-idle deep
 printf '1\n' >"$tmp/power_supply/usb/present"
 if admin system-sleep-prepare; then exit 1; fi
 admin system-sleep-finish
-if admin sleep-now deep 0; then exit 1; fi
+platform suspend
+admin system-sleep-prepare
+test "$(cat "$tmp/mem_sleep")" = s2idle
+admin system-sleep-finish
+platform suspend deep
+admin system-sleep-prepare
+test "$(cat "$tmp/mem_sleep")" = deep
+admin system-sleep-finish
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 sh "$tmp/platform" suspend-idle deep >"$tmp/suspend-idle.log" 2>&1
 test ! -s "$tmp/suspend-idle.log"
