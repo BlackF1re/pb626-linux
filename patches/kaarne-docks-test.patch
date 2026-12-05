@@ -1,25 +1,98 @@
 diff --git a/tests/docks.py b/tests/docks.py
 --- a/tests/docks.py
 +++ b/tests/docks.py
+@@ -9,7 +9,7 @@
+ import sys
+ import tempfile
+ import time
+-from settings_geometry import settings_location
++from settings_geometry import BACK_HEADER, PAGE_FOOTER, NAV_TARGET, settings_location
+ 
+ W,H=760,1024
+ wm=sys.argv[1]
 @@ -77,7 +77,9 @@
                  if interaction:
                      wait(lambda:active_name()=="Kaarne","Active desktop")
                      x,y,w,h=geom(win)
 -                    groups=[["network","power","display","usb"] if specialized else ["power","display"],
-+                    # The fake sysfs has no WLAN. The PB626 Wi-Fi mode and SSH
-+                    # pages now live under kaarne.wifi, so Network is absent.
++                    # The fake sysfs has no WLAN; the PB626 Wi-Fi mode and SSH
++                    # pages live under kaarne.wifi, so Network is absent.
 +                    groups=[["power","display","usb"] if specialized else ["power","display"],
                              ["appearance","lock","home","panels"],["input","bindings"]]
                      def settings_row(name,enter=False):
                          if enter:run("xdotool","key","Menu")
-@@ -103,7 +105,9 @@
+@@ -85,17 +87,18 @@
+                         x,y,w,h=geom(win)
+                         page,cx,cy=settings_location(groups,w,h,name)
+                         for _ in range(page):
+-                            click(x+w-56,y+h-36);time.sleep(.2)
++                            click(x+w-24-NAV_TARGET//2,y+h-PAGE_FOOTER+NAV_TARGET//2);time.sleep(.2)
+                         click(x+cx,y+cy)
+                     settings_row("panels",enter=True)
+                     time.sleep(.2);x,y,w,h=geom(win)
+-                    click(x+w//2,y+192);time.sleep(.2)
+-                    click(x+56,y+120)
++                    click(x+w//2,y+BACK_HEADER+72+32);time.sleep(.2)
++                    click(x+56,y+BACK_HEADER+32)
+                     wait(lambda:"status_visible=0\n" in (cfg/"desktop.conf").read_text(),"Status off persisted")
+                     def hidden(n):
+                         return subprocess.run(["xdotool","search","--onlyvisible","--name","^"+re.escape(n)+"$"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0
+                     wait(lambda:hidden(names[0]),"Status hidden")
+-                    x,y,w,h=geom(win);click(x+56,y+120)
++                    wait(lambda:geom(win)[1]==0,"Desktop expands after status is hidden")
++                    x,y,w,h=geom(win);click(x+56,y+BACK_HEADER+32)
+                     wait(lambda:"status_visible=1\n" in (cfg/"desktop.conf").read_text(),"Status restored")
+                     wait(lambda:actual()==expected,"Geometry restored after status toggle")
+                     # Open the fixed keyboard form, change a real preference, and
+@@ -103,14 +106,19 @@
                      def open_keyboard():
                          settings_row("input",enter=True)
                          time.sleep(.3);x,y,w,h=geom(win)
 -                        click(x+w//2,y+192+(72 if specialized else 0))
-+                        # Keyboard is the first provider row: PB626 touch settings
-+                        # no longer occupy a separate row in Input and language.
-+                        click(x+w//2,y+192)
++                        # Keyboard is the first provider row, following the locale
++                        # summary (72 px). The old separate touch page is gone.
++                        click(x+w//2,y+BACK_HEADER+72+32)
                          time.sleep(.7)
                      run("xdotool","key","Escape");time.sleep(.3)
                      open_keyboard()
+                     assert run("xdotool","getactivewindow")==win
+                     x,y,w,h=geom(win)
+-                    click(x+w-56,y+156);time.sleep(.25)
+-                    click(x+3*w//4,y+h-112)
++                    # First number field: 36 px label offset, 64 px controls.
++                    click(x+w-56,y+BACK_HEADER+36+32);time.sleep(.25)
++                    # The eight-field form spans multiple pages. Apply is now
++                    # full width, above the enlarged pagination footer.
++                    click(x+w//2,y+h-PAGE_FOOTER-76+32)
+                     keyboard=cfg/"keyboard.conf"
+                     wait(lambda:keyboard.exists() and keyboard.read_text().split()[0]=="451","Keyboard setting persisted")
+                     values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.keyboard",e=child_env)
+diff --git a/tests/settings_geometry.py b/tests/settings_geometry.py
+--- a/tests/settings_geometry.py
++++ b/tests/settings_geometry.py
+@@ -1,8 +1,15 @@
+ """Expected locations in the grouped settings menu, for synthetic capability fixtures."""
++
++# Match the PB626 personalization patch: 96 px navigation controls,
++# 16 px header spacing and 4 px footer spacing.
++NAV_TARGET = 96
++BACK_HEADER = NAV_TARGET + 16
++PAGE_FOOTER = NAV_TARGET + 4
++
+ def settings_location(groups, width, height, name):
+     cols = 2 if width >= 920 else 1
+     cw = (width - 48 - (cols - 1) * 8) // cols
+-    available = max(0, height - 88 - 76)
++    available = max(0, height - BACK_HEADER - PAGE_FOOTER - 8)
+     page = dy = 0
+     for group in groups:
+         i = 0
+@@ -14,7 +21,7 @@
+             while True:
+                 for j in range(min(cols, len(group) - i)):
+                     if group[i] == name:
+-                        return page, 24 + j * (cw + 8) + cw // 2, 88 + dy + 32
++                        return page, 24 + j * (cw + 8) + cw // 2, BACK_HEADER + dy + 32
+                     i += 1
+                 dy += 72
+                 if not (i < len(group) and dy + 72 <= available):
