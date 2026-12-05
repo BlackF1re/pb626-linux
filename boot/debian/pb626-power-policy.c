@@ -340,21 +340,36 @@ static int self_test(void){
     Charge c;Solar s;
     if(!parse_charge("limit","80","1500",&c)||!charge_target(c,80,false)||!charge_target(c,78,true)||charge_target(c,77,true)||charge_target(c,79,false)||
        !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))return 1;
-    BatterySample old = {.boot=100, .active=100, .counter=100, .rate=100,
+    BatterySample old = {.boot=100, .active=100, .counter=10, .rate=100,
                          .full=1500000, .soc=99000, .flow=-1};
-    BatterySample next = {.boot=160, .active=160, .counter=UINT32_MAX-18210, .rate=100,
+    /* 18 counts across wraparound at 100 Hz give 1638 uAh in 60 seconds. */
+    BatterySample next = {.boot=160, .active=160, .counter=UINT32_MAX-7, .rate=100,
                           .full=1500000, .flow=-1};
     estimate_battery(&next, &old, 100, true, false);
-    if (displayed_percent(next.soc) != 99 || next.average > -99000 ||
-        next.average < -101000 || next.window != 60) return 1;
-    next = (BatterySample){.boot=10, .active=10, .counter=100, .rate=100, .full=1500000};
+    if (next.soc != 98891 || displayed_percent(next.soc) != 99 ||
+        next.average != -98280 || next.window != 60) {
+        fputs("Battery test: counter wraparound and voltage rebound\n", stderr);
+        return 1;
+    }
+    old.average = -98280;
+    old.window = 60;
+    next = (BatterySample){.boot=10, .active=10, .counter=10, .rate=100, .full=1500000, .flow=-1};
     estimate_battery(&next, &old, 100, false, false);
-    if (next.soc != old.soc || next.window != 0) return 1;
+    if (next.soc != old.soc || next.window != 0) {
+        fputs("Battery test: state-of-charge anchor across reboot\n", stderr);
+        return 1;
+    }
     estimate_battery(&next, &old, 100, false, true);
-    if (next.soc != 100000) return 1;
-    next = (BatterySample){.boot=160, .active=103, .counter=100, .rate=100, .full=1500000};
+    if (next.soc != 100000) {
+        fputs("Battery test: full charge recalibration\n", stderr);
+        return 1;
+    }
+    next = (BatterySample){.boot=160, .active=103, .counter=10, .rate=100, .full=1500000, .flow=-1};
     estimate_battery(&next, &old, 100, true, false);
-    if (next.soc != old.soc || next.window != 0) return 1;
+    if (next.soc != old.soc || next.window != 0) {
+        fputs("Battery test: state-of-charge anchor across suspend\n", stderr);
+        return 1;
+    }
     if (!parse_charge("limit","100","0",&c) || charge_target(c,100,false)) return 1;
     if(inhibited("[auto] inhibit-charge")!=0||inhibited("auto [inhibit-charge]")!=1||inhibited("unknown")!=-1)return 1;
     if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))return 1;
