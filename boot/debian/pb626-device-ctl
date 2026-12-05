@@ -773,8 +773,24 @@ wifi-mode)
     ;;
 wifi-on)
     [ "$#" -eq 1 ] || exit 2
+    lock_state
     rfkill unblock wifi
-    systemctl enable --now iwd.service
+    # An explicit radio-on returns to managed mode. If monitor was active
+    # when the radio was switched off, do not start iwd over that interface.
+    for dev in /sys/class/net/*; do
+        [ -e "$dev/phy80211" ] || continue
+        iface=${dev##*/}
+        if [ "$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')" = monitor ]; then
+            ip link set dev "$iface" down
+            iw dev "$iface" set type managed
+        fi
+    done
+    if systemctl enable --now iwd.service; then
+        rm -f /run/pb626-wifi-disabled
+    else
+        rfkill block wifi || :
+        exit 1
+    fi
     ;;
 usb-tether-on|usb-tether-off|usb-mtp-on|usb-mtp-off)
     [ "$#" -eq 1 ] || exit 2
@@ -843,9 +859,17 @@ usb-mode)
     ;;
 wifi-off)
     [ "$#" -eq 1 ] || exit 2
+    lock_state
     systemctl stop pb626-usb-tether.service
-    rfkill block wifi
     systemctl disable --now iwd.service
+    # Block after stopping iwd, then explicitly lower wireless interfaces.
+    # Record the successful transition for drivers without rfkill sysfs.
+    rfkill block wifi
+    for dev in /sys/class/net/*; do
+        [ -e "$dev/phy80211" ] || continue
+        ip link set dev "${dev##*/}" down
+    done
+    : > /run/pb626-wifi-disabled
     ;;
 ssh-access)
     [ "$#" -eq 2 ] || exit 2

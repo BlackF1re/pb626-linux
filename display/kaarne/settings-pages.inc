@@ -46,7 +46,7 @@
       } },
 
     { .id="pb626.wifi-settings", .group=0, .slot="-", .parent="kaarne.wifi", .icon="preferences-system",
-      .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .refresh_field=1,
+      .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .refresh_field=1, .autosave=true,
       .count=9, .fields=(const FieldDef[]){
         { .id="adapter", .type=KS_CHOICE, .en="Adapter", .ru="Имя адаптера", .dynamic=true },
         { .id="status", .type=KS_STATUS, .en="Status", .ru="Статус" },
@@ -62,7 +62,7 @@
       } },
     { .id="pb626.macbook", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="MAC addresses", .ru="MAC-адреса", .refresh_field=1,
-      .confirm_en="Apply address book changes?", .confirm_ru="Применить изменения справочника?",
+      .confirm_en="Delete this saved MAC address?", .confirm_ru="Удалить этот MAC-адрес?",
       .count=4, .fields=(const FieldDef[]){
         { .id="entry", .type=KS_CHOICE, .en="Saved address", .ru="Сохранённый адрес", .dynamic=true },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Действие", .option_count=2, .options=(const OptionDef[]){

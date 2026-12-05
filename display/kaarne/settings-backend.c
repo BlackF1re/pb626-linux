@@ -929,9 +929,10 @@ static int pb_macbook_settings(const char *verb,int n,char **v){
     g_autoptr(GKeyFile) k=pb_macbook_load();if(!k)return 1;
     if(!strcmp(verb,"settings-read")){
         if(n&&!EXACT("entry"))return 2;
-        const char *entry=n?v[1]:"new";
-        bool fresh=!strcmp(entry,"new");
+        const char *entry=n?v[1]:"list";
+        bool fresh=!strcmp(entry,"new")||!strcmp(entry,"list");
         if(!fresh&&!g_key_file_has_key(k,PB_MAC_GROUP,entry,NULL))return 1;
+        option("entry","list","MAC addresses / MAC-адреса");
         option("entry","new","Add address / Добавить адрес");
         pb_macbook_options(k,"entry");
         value("entry",entry);value("operation","save");
@@ -941,7 +942,7 @@ static int pb_macbook_settings(const char *verb,int n,char **v){
         return fflush(stdout)==0?0:1;
     }
     if(strcmp(verb,"settings-write")||!EXACT("entry","operation","address","name"))return 2;
-    if(!pb_macbook_change(k,v[1],v[3],v[5],v[7]))return 2;
+    if(!strcmp(v[1],"list")||!pb_macbook_change(k,v[1],v[3],v[5],v[7]))return 2;
     g_autofree char *data=g_key_file_to_data(k,NULL,NULL);
     return data&&save(PB_MACBOOK,data)?0:1;
 }
@@ -1005,7 +1006,42 @@ static void pb_scan_preferences(int *interval,int *threshold){
 int pb_wifi_threshold(void){
     int interval,threshold;pb_scan_preferences(&interval,&threshold);return threshold;
 }
+/* A deliberately stopped iwd or monitor-mode adapter is a valid empty
+ * network list, not a provider error. Never activate iwd just to list it. */
+static bool pb_radio_inactive(void){
+    if(g_file_test("/run/pb626-wifi-disabled",G_FILE_TEST_EXISTS))return true;
+    GDir *dir=g_dir_open("/sys/class/rfkill",0,NULL);
+    if(dir){
+        const char *name;bool seen=false,enabled=false;
+        while((name=g_dir_read_name(dir))){
+            g_autofree char *type_path=g_build_filename("/sys/class/rfkill",name,"type",NULL),*type=NULL;
+            if(!g_file_get_contents(type_path,&type,NULL,NULL)||strcmp(g_strstrip(type),"wlan"))continue;
+            g_autofree char *soft_path=g_build_filename("/sys/class/rfkill",name,"soft",NULL),*soft=NULL;
+            g_autofree char *hard_path=g_build_filename("/sys/class/rfkill",name,"hard",NULL),*hard=NULL;
+            if(g_file_get_contents(soft_path,&soft,NULL,NULL)&&g_file_get_contents(hard_path,&hard,NULL,NULL)){
+                seen=true;if(!strcmp(g_strstrip(soft),"0")&&!strcmp(g_strstrip(hard),"0"))enabled=true;
+            }
+        }
+        g_dir_close(dir);if(seen&&!enabled)return true;
+    }
+    dir=g_dir_open("/sys/class/net",0,NULL);
+    if(dir){
+        const char *name;bool monitor=false;
+        while((name=g_dir_read_name(dir))){
+            g_autofree char *path=g_build_filename("/sys/class/net",name,"type",NULL),*type=NULL;
+            if(g_file_get_contents(path,&type,NULL,NULL)&&!strcmp(g_strstrip(type),"803")){monitor=true;break;}
+        }
+        g_dir_close(dir);if(monitor)return true;
+    }
+    return false;
+}
 static bool pb_wifi_read(const char *station,bool scan){
+    if(pb_radio_inactive()){
+        int interval,threshold;pb_scan_preferences(&interval,&threshold);
+        char a[16];snprintf(a,sizeof a,"%d",interval);
+        option("station","none","Select adapter");option("network","none","Select network");
+        value("station","none");value("network","none");value("operation","none");value("scan-interval",a);return true;
+    }
     /* iwd completes a scheduled scan asynchronously. */
     if(scan&&station&&g_variant_is_object_path(station)&&g_str_has_prefix(station,"/net/connman/iwd/")){
         g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);

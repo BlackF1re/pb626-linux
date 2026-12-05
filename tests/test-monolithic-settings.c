@@ -17,7 +17,7 @@ int main(void){
     const char *state="value\tgray\tphoto\nvalue\tdepth\t16\nvalue\tfast\tdu\nvalue\ttone\tsrgb\nvalue\tgamma\t1.2\nvalue\trender\tmixed\n";
     assert(ks_state(p,state,strlen(state)));
     assert(ks_find(c,"pb626.touch")<0);
-    p=c->pages[ks_find(c,"pb626.wifi-settings")];assert(p->refresh_field==1&&!p->section&&!p->autosave);
+    p=c->pages[ks_find(c,"pb626.wifi-settings")];assert(p->refresh_field==1&&!p->section&&p->autosave);
     p=c->pages[ks_find(c,"pb626.applications")];assert(*p->confirm&&p->fields[0].dynamic);
     p=c->pages[ks_find(c,"pb626.charging")];assert(p->count==8&&*p->confirm);
     state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\n";
@@ -40,7 +40,7 @@ int main(void){
     p->fields[0].draft=1;assert(ks_visible(p,1)&&!strcmp(p->fields[1].input,"23:00"));
     p=c->pages[ks_find(c,"pb626.macbook")];
     assert(p->refresh_field==1&&!strcmp(p->parent,"pb626.wifi-settings"));
-    state="option\tentry\tnew\tAdd address\noption\tentry\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tentry\tnew\nvalue\toperation\tsave\ndisabled\toperation\tdelete\nvalue\taddress\t\nvalue\tname\t\n";
+    state="option\tentry\tlist\tMAC addresses\noption\tentry\tnew\tAdd address\noption\tentry\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tentry\tnew\nvalue\toperation\tsave\ndisabled\toperation\tdelete\nvalue\taddress\t\nvalue\tname\t\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[0].option_count==2);
     p=c->pages[ks_find(c,"kaarne.profiles")];assert(p->count==8);
     state="option\tprofile\tnone\tNone\nvalue\tprofile\tnone\nvalue\toperation\tconfigure\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac-mode\tstable\nvalue\tmac\tnone\n";

@@ -9,14 +9,14 @@ diff --git a/src/catalog.c b/src/catalog.c
          }
      }else return 0;
      args[n]=NULL;
-@@ -222,7 +223,22 @@
+@@ -222,7 +223,23 @@
              if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
          }
      }
 -    else{if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
 +    else{
 +        if(ok&&c->current>=0&&c->pages[c->current]==p&&
-+           (!strcmp(p->id,"pb626.wifi-network")||!strcmp(p->id,"pb626.wifi-settings"))){
++           !strcmp(p->id,"pb626.wifi-network")){
 +            int parent=ks_find(c,p->parent);
 +            if(parent>=0){
 +                ks_unload(p);c->current=parent;c->read_value[0]=0;c->choice=c->edit_field=c->gesture_key=-1;
@@ -26,6 +26,7 @@ diff --git a/src/catalog.c b/src/catalog.c
 +        }
 +        if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)
 +            c->restart_pending=c->current+1;
++        if(ok&&!strcmp(p->id,"pb626.macbook")){snprintf(c->read_value,sizeof c->read_value,"list");s->app_page=0;}
 +        p->loaded=false;p->refresh=true;p->failed=!ok;
 +        if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;
 +        if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));
