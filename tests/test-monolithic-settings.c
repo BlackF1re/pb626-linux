@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
-    KsCatalog *c=ks_builtin(false);assert(c&&c->count==31);
+    KsCatalog *c=ks_builtin(false);assert(c&&c->count==33);
     const char *ids[]={"pb626.usb","pb626.wifi-mode","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
     const int fields[]={6,2,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
@@ -23,7 +23,7 @@ int main(void){
     state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\n";
     assert(ks_state(p,state,strlen(state))&&ks_visible(p,1));
     assert(ks_find(c,"pb626.charging")<ks_find(c,"pb626.battery"));
-    p=c->pages[ks_find(c,"pb626.ssh")];assert(!strcmp(p->parent,"kaarne.wifi"));
+    p=c->pages[ks_find(c,"pb626.ssh")];assert(!strcmp(p->parent,"pb626.wifi-settings"));
     state="value\tenabled\t1\nvalue\tstatus\tFailed\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[1].type==KS_STATUS);
     p=c->pages[ks_find(c,"pb626.solar-light")];assert(p->count==4);
@@ -38,5 +38,13 @@ int main(void){
     state="value\tenabled\t0\nvalue\ttime\t23:00\nvalue\tpoweron\tNot supported\n";
     assert(ks_state(p,state,strlen(state))&&!ks_visible(p,1)&&ks_visible(p,2));
     p->fields[0].draft=1;assert(ks_visible(p,1)&&!strcmp(p->fields[1].input,"23:00"));
+    p=c->pages[ks_find(c,"pb626.macbook")];
+    assert(p->refresh_field==1&&!strcmp(p->parent,"pb626.wifi-settings"));
+    state="option\tentry\tnew\tAdd address\noption\tentry\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tentry\tnew\nvalue\toperation\tsave\ndisabled\toperation\tdelete\nvalue\taddress\t\nvalue\tname\t\n";
+    assert(ks_state(p,state,strlen(state))&&p->fields[0].option_count==2);
+    p=c->pages[ks_find(c,"kaarne.profiles")];assert(p->count==8);
+    state="option\tprofile\tnone\tNone\nvalue\tprofile\tnone\nvalue\toperation\tconfigure\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac-mode\tstable\nvalue\tmac\tnone\n";
+    assert(ks_state(p,state,strlen(state))&&!ks_visible(p,7));
+    p->fields[6].draft=3;assert(ks_visible(p,7)&&ks_interactive(p,7));
     ks_free(c);return 0;
 }

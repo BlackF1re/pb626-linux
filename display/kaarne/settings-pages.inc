@@ -45,7 +45,20 @@
         { .id="button9", .type=KS_NUMBER, .en="Next (0 = disabled)", .ru="Вперёд (0 = выкл.)", .min=0, .max=16, .step=1 },
       } },
 
-    { .id="pb626.wifi-mode", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
+    { .id="pb626.wifi-settings", .group=0, .slot="-", .parent="kaarne.wifi", .icon="preferences-system",
+      .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .section=true },
+    { .id="pb626.macbook", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
+      .en="MAC addresses", .ru="MAC-адреса", .refresh_field=1,
+      .confirm_en="Apply address book changes?", .confirm_ru="Применить изменения справочника?",
+      .count=4, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Saved address", .ru="Сохранённый адрес", .dynamic=true },
+        { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Действие", .option_count=2, .options=(const OptionDef[]){
+            {"save","Save","Сохранить"},{"delete","Delete","Удалить"},
+          } },
+        { .id="address", .type=KS_TEXT, .en="MAC address", .ru="MAC-адрес", .visible_source=2, .visible_value="save" },
+        { .id="name", .type=KS_TEXT, .en="Name (optional)", .ru="Название (необязательно)", .visible_source=2, .visible_value="save" },
+      } },
+    { .id="pb626.wifi-mode", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="Wi-Fi adapter mode", .ru="Режим Wi-Fi", .confirm_en="Switching mode disconnects wireless networking. Continue?", .confirm_ru="Смена режима прервёт беспроводное соединение. Продолжить?", .autosave=true, .refresh_field=1,
       .count=2, .fields=(const FieldDef[]){
         { .id="adapter", .type=KS_CHOICE, .en="Wireless adapter / current mode", .ru="Wi-Fi адаптер / текущий режим", .dynamic=true, },
@@ -166,7 +179,7 @@
           }, },
       } },
 
-    { .id="pb626.ssh", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
+    { .id="pb626.ssh", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="SSH access", .ru="Доступ по SSH", .confirm_en="Change SSH service availability?", .confirm_ru="Изменить доступность службы SSH?", .autosave=true,
       .count=2, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="Enable SSH at startup", .ru="Автозапуск SSH", },
@@ -308,16 +321,17 @@
         { .id="network", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true, .visible_source=4, .visible_value="connect", },
         { .id="password", .type=KS_SECRET, .en="Wi-Fi password", .ru="Пароль Wi-Fi", .visible_source=4, .visible_value="connect", },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
-          .option_count=3, .options=(const OptionDef[]){
+          .option_count=4, .options=(const OptionDef[]){
             {"none","No change","Без изменений"},
             {"connect","Connect","Подключиться"},
             {"disconnect","Disconnect","Отключиться"},
+            {"scan","Scan","Сканировать"},
           }, },
       } },
 
     { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Saved networks", .ru="Сохранённые сети", .confirm_en="Apply this profile operation? Address changes apply on reconnect.", .confirm_ru="Выполнить операцию с профилем? Адреса изменятся после переподключения.", .refresh_field=1,
-      .count=7, .fields=(const FieldDef[]){
+      .count=8, .fields=(const FieldDef[]){
         { .id="profile", .type=KS_CHOICE, .en="Saved network", .ru="Сохранённая сеть", .dynamic=true, },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
           .option_count=5, .options=(const OptionDef[]){
@@ -335,7 +349,15 @@
         { .id="address", .type=KS_TEXT, .en="IPv4 address / prefix", .ru="Адрес IPv4 / префикс", .visible_source=2, .visible_value="configure", .enabled_source=3, .enabled_value="manual", },
         { .id="gateway", .type=KS_TEXT, .en="IPv4 gateway", .ru="Шлюз IPv4", .visible_source=2, .visible_value="configure", .enabled_source=3, .enabled_value="manual", },
         { .id="dns", .type=KS_TEXT, .en="DNS IPv4 (comma-separated; empty = automatic)", .ru="DNS IPv4 (через запятую; пусто = авто)", .visible_source=2, .visible_value="configure", },
-        { .id="mac", .type=KS_TEXT, .en="MAC (default, random, stable or address)", .ru="MAC (default, random, stable или адрес)", .visible_source=2, .visible_value="configure", },
+        { .id="mac-mode", .type=KS_CHOICE, .en="MAC mode", .ru="Режим MAC", .visible_source=2, .visible_value="configure",
+          .option_count=4, .options=(const OptionDef[]){
+            {"default","System default","По умолчанию"},
+            {"stable","Stable per network","Случайный для сети"},
+            {"random","Random per connection","Случайный при подключении"},
+            {"saved","From address book","Из справочника"},
+          } },
+        { .id="mac", .type=KS_CHOICE, .en="Saved MAC address", .ru="MAC из справочника", .dynamic=true,
+          .visible_source=7, .visible_value="saved", .enabled_source=2, .enabled_value="configure" },
       } },
 
     { .id="kaarne.poweroff", .group=1, .slot="poweroff", .parent="personalization", .icon="video-display",

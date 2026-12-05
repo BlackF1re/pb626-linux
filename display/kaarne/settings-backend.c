@@ -865,7 +865,117 @@ static int pb_hid_settings(const char *verb,const char *page,int n,char **v){
     }
     g_string_append_c(out,'\n');bool ok=save(file_name,out->str);g_string_free(out,TRUE);return ok?0:1;
 }
+/* The address book belongs to the desktop user, not to the privileged
+ * network service. Profiles copy an address rather than reference a record. */
+#define PB_MACBOOK "wifi-macs.conf"
+#define PB_MAC_GROUP "Addresses"
+#define PB_MAC_LIMIT 128
+static bool pb_mac_address(const char *s){
+    if(!s||strlen(s)!=17||!strcmp(s,"00:00:00:00:00:00"))return false;
+    for(int i=0;i<17;i++)if(i%3==2?s[i]!=':':!g_ascii_isxdigit(s[i]))return false;
+    return !(g_ascii_xdigit_value(s[1])&1);
+}
+static GKeyFile *pb_macbook_load(void){
+    g_autoptr(GKeyFile) k=g_key_file_new();
+    g_autofree char *path=cfg(PB_MACBOOK),*data=NULL;
+    gsize len=0;GError *err=NULL;
+    if(!g_file_get_contents(path,&data,&len,&err)){
+        bool missing=g_error_matches(err,G_FILE_ERROR,G_FILE_ERROR_NOENT);
+        g_clear_error(&err);
+        return missing?g_steal_pointer(&k):NULL;
+    }
+    if(len>65536||memchr(data,0,len)||!g_key_file_load_from_data(k,data,len,G_KEY_FILE_NONE,NULL))return NULL;
+    gsize count=0;g_auto(GStrv) keys=g_key_file_get_keys(k,PB_MAC_GROUP,&count,NULL);
+    if(count>PB_MAC_LIMIT)return NULL;
+    for(gsize i=0;i<count;i++){
+        g_autofree char *name=g_key_file_get_string(k,PB_MAC_GROUP,keys[i],NULL);
+        g_autofree char *lower=g_ascii_strdown(keys[i],-1);
+        if(!pb_mac_address(keys[i])||strcmp(lower,keys[i])||!plain(name)||strlen(name)>96)return NULL;
+    }
+    return g_steal_pointer(&k);
+}
+static void pb_macbook_options(GKeyFile *k,const char *field){
+    gsize count=0;g_auto(GStrv) keys=g_key_file_get_keys(k,PB_MAC_GROUP,&count,NULL);
+    for(gsize i=0;i<count;i++){
+        g_autofree char *name=g_key_file_get_string(k,PB_MAC_GROUP,keys[i],NULL);
+        g_autofree char *label=name&&*name?g_strdup_printf("%s — %s",name,keys[i]):g_strdup(keys[i]);
+        option(field,keys[i],label);
+    }
+}
+static bool pb_macbook_change(GKeyFile *k,const char *entry,const char *operation,const char *address,const char *name){
+    bool fresh=!strcmp(entry,"new");
+    if(!fresh&&(!pb_mac_address(entry)||!g_key_file_has_key(k,PB_MAC_GROUP,entry,NULL)))return false;
+    if(!strcmp(operation,"delete"))return !fresh&&g_key_file_remove_key(k,PB_MAC_GROUP,entry,NULL);
+    if(strcmp(operation,"save")||!pb_mac_address(address)||!plain(name)||strlen(name)>96)return false;
+    g_autofree char *key=g_ascii_strdown(address,-1);
+    if((fresh||strcmp(entry,key))&&g_key_file_has_key(k,PB_MAC_GROUP,key,NULL))return false;
+    gsize count=0;g_auto(GStrv) keys=g_key_file_get_keys(k,PB_MAC_GROUP,&count,NULL);
+    if(fresh&&count>=PB_MAC_LIMIT)return false;
+    if(!fresh&&strcmp(entry,key))g_key_file_remove_key(k,PB_MAC_GROUP,entry,NULL);
+    g_key_file_set_string(k,PB_MAC_GROUP,key,name);return true;
+}
+static int pb_macbook_settings(const char *verb,int n,char **v){
+    g_autoptr(GKeyFile) k=pb_macbook_load();if(!k)return 1;
+    if(!strcmp(verb,"settings-read")){
+        if(n&&!EXACT("entry"))return 2;
+        const char *entry=n?v[1]:"new";
+        bool fresh=!strcmp(entry,"new");
+        if(!fresh&&!g_key_file_has_key(k,PB_MAC_GROUP,entry,NULL))return 1;
+        option("entry","new","Add address / Добавить адрес");
+        pb_macbook_options(k,"entry");
+        value("entry",entry);value("operation","save");
+        if(fresh)puts("disabled\toperation\tdelete");
+        g_autofree char *name=fresh?g_strdup(""):g_key_file_get_string(k,PB_MAC_GROUP,entry,NULL);
+        value("address",fresh?"":entry);value("name",name);
+        return fflush(stdout)==0?0:1;
+    }
+    if(strcmp(verb,"settings-write")||!EXACT("entry","operation","address","name"))return 2;
+    if(!pb_macbook_change(k,v[1],v[3],v[5],v[7]))return 2;
+    g_autofree char *data=g_key_file_to_data(k,NULL,NULL);
+    return data&&save(PB_MACBOOK,data)?0:1;
+}
+/* Called by the adapted existing profile reader before its final value rows. */
+bool pb_mac_profile_options(const char *hardware){
+    g_autoptr(GKeyFile) k=pb_macbook_load();if(!k)return false;
+    bool custom=pb_mac_address(hardware);
+    g_autofree char *key=custom?g_ascii_strdown(hardware,-1):g_strdup("none");
+    option("mac","none","Select address / Выбрать адрес");
+    pb_macbook_options(k,"mac");
+    /* Deleting an address-book entry never changes an existing profile. */
+    if(custom&&!g_key_file_has_key(k,PB_MAC_GROUP,key,NULL))option("mac",key,key);
+    value("mac-mode",custom?"saved":hardware);
+    value("mac",key);
+    return true;
+}
+static bool pb_profiles_write(int n,char **v){
+    if(!EXACT("profile","operation","method","address","gateway","dns","mac-mode","mac"))return false;
+    const char *mode=v[13],*address=v[15],*hardware=mode;
+    if(!strcmp(mode,"saved")){
+        if(!pb_mac_address(address)){
+            if(!strcmp(v[3],"configure"))return false;
+            hardware="default";
+        }else hardware=address;
+    }else if(strcmp(mode,"default")&&strcmp(mode,"stable")&&strcmp(mode,"random"))return false;
+    char *args[14];memcpy(args,v,12*sizeof *args);
+    args[12]="mac";args[13]=(char *)hardware;
+    return profiles_write(14,args);
+}
+static bool pb_macbook_self_test(void){
+    g_autoptr(GKeyFile) k=g_key_file_new();
+    const char *a="02:aa:bb:cc:dd:01",*b="02:aa:bb:cc:dd:02";
+    if(!pb_macbook_change(k,"new","save","02:AA:BB:CC:DD:01","Home")||
+       pb_macbook_change(k,"new","save",a,"Duplicate")||
+       pb_macbook_change(k,"new","save","01:aa:bb:cc:dd:01","Multicast")||
+       pb_macbook_change(k,"new","save","00:00:00:00:00:00","Zero")||
+       !pb_macbook_change(k,a,"save",b,"Office")||
+       g_key_file_has_key(k,PB_MAC_GROUP,a,NULL)||
+       !g_key_file_has_key(k,PB_MAC_GROUP,b,NULL)||
+       !pb_macbook_change(k,b,"delete","","")||
+       g_key_file_has_key(k,PB_MAC_GROUP,b,NULL))return false;
+    return true;
+}
 static int pb_settings(const char *verb,const char *page,int n,char **v){
+    if(!strcmp(page,"pb626.macbook"))return pb_macbook_settings(verb,n,v);
     if(!strncmp(page,"pb626.hid-",10))return pb_hid_settings(verb,page,n,v);
     if(!strcmp(verb,"settings-write")||!strcmp(verb,"settings-invoke")){
         char *args[13]={0};
@@ -949,7 +1059,7 @@ static int pb_self_test(void){
 }
 
 int main(int argc,char **argv){
-    if(argc==2&&!strcmp(argv[1],"--pb626-self-test"))return pb_self_test();
+    if(argc==2&&!strcmp(argv[1],"--pb626-self-test"))return pb_macbook_self_test()?pb_self_test():1;
     if(argc==4&&!strcmp(argv[1],"--list-files")){
         if(!*argv[3]||strlen(argv[3])>63||strspn(argv[3],"abcdefghijklmnopqrstuvwxyz0123456789,")!=strlen(argv[3]))return 2;
         KsField f={.type=KS_FILE,.suffixes=argv[3]};
@@ -1002,7 +1112,7 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation"))ok=font_write(v[1],v[3]);
         else if(!strcmp(page,"kaarne.actions")&&EXACT("action")&&platform()&&allowed_system(v[1],true))ok=DO(platform(),"button-action",v[1]);
         else if(!strcmp(page,"kaarne.wifi"))ok=wifi_write(n,v);
-        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_write(n,v);
+        else if(!strcmp(page,"kaarne.profiles"))ok=pb_profiles_write(n,v);
         else if(!strcmp(page,"kaarne.buttons"))ok=buttons_write(n,v,false);
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_write(n,v,true);
         else if(!strcmp(page,"kaarne.poweroff"))ok=image_write(n,v);
