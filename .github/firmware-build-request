@@ -1,2 +1,2 @@
-Memory qualification: independent queue, packed transitions, strip height, SSH socket boot gate and Kaarne XRes keyboard fix
-Source: d90c7142678211fffc790dcde96eec6394c0e31d
+Qualify native list separators, exact rendered pixels in all themes and both orientations.
+Source: 0669473351d8085ac227e2701cef95d099066076
