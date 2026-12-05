@@ -8,6 +8,7 @@ import zlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("direct", ROOT/"scripts/installer/install-direct.py")
@@ -15,6 +16,33 @@ direct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(direct)
 
 class DirectInstallTests(unittest.TestCase):
+    def test_shutdown_follows_final_identity_check(self):
+        cid = 'a'*32
+        recovery = Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp)/'install.journal'
+            direct.journal(journal, 'writing', 'firmware')
+            recovery.lines.return_value = ['CID='+'b'*32]
+            with self.assertRaisesRegex(RuntimeError, 'Final identity check failed'):
+                direct.finish_install(recovery, cid, journal, 'firmware')
+            recovery.run.assert_not_called()
+            self.assertEqual(journal.read_text(), 'writing\nfirmware\n')
+
+            def poweroff(command):
+                self.assertEqual(command, f'{direct.REMOTE} poweroff {cid}')
+                self.assertEqual(journal.read_text(), 'verified\nfirmware\n')
+                return ['PB626_POWEROFF_SCHEDULED']
+
+            recovery.lines.return_value = ['CID='+cid]
+            recovery.run.side_effect = poweroff
+            direct.finish_install(recovery, cid, journal, 'firmware')
+            recovery.run.assert_called_once()
+
+            recovery.run.side_effect = direct.TransportInterrupted('offline')
+            with self.assertRaisesRegex(RuntimeError, 'Firmware verified, but shutdown could not be confirmed'):
+                direct.finish_install(recovery, cid, journal, 'firmware')
+            self.assertEqual(journal.read_text(), 'verified\nfirmware\n')
+
     def test_raw_crc(self):
         payload = b'test'
         header = bytearray(64)

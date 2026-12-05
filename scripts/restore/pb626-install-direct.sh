@@ -81,6 +81,16 @@ extent() {
 
 }
 case "$operation" in
+    poweroff)
+        test "$#" = 0
+        sync
+        # Delay power-off so the TCP daemon can send its final status.
+        (
+            sleep 2
+            exec busybox poweroff -f
+        ) </dev/null >/dev/null 2>&1 &
+        printf 'PB626_POWEROFF_SCHEDULED\n'
+        ;;
     rootfs-scan)
         # Bounded read-only batch, same identity and exact extents as writes.
         start=$1; blocks=$2

@@ -72,7 +72,7 @@ case "$1" in
             file) test "$#" = 6 ;;
             native-check|chunk-hash) test "$#" = 5 ;;
             modules-check|rootfs-scan) test "$#" = 4 ;;
-            reset-data|check-data|personalize|bootloader-hash|spl-check) test "$#" = 2 ;;
+            reset-data|check-data|personalize|bootloader-hash|spl-check|poweroff) test "$#" = 2 ;;
             *) fail 'Invalid direct operation' ;;
         esac
         cid_check "$2"
