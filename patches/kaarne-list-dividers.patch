@@ -150,3 +150,86 @@ diff --git a/src/shell.c b/src/shell.c
  }
  static void body(Shell *s){
      KuInput prior=s->input;if(s->quick)s->input=(KuInput){0};
+diff --git a/tests/export-shell.c b/tests/export-shell.c
+--- a/tests/export-shell.c
++++ b/tests/export-shell.c
+@@ -386,6 +386,70 @@
+     XDestroyWindow(s->d,probe);
+     fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
+ }
++static void audit_wifi_modal_targets(Shell *s){
++    XSync(s->d,False);
++    XWindowAttributes a;assert(wifi_form_mapped&&wifi_form_window&&XGetWindowAttributes(s->d,wifi_form_window,&a));
++    assert(a.map_state==IsViewable&&a.width<=root_w&&a.height<=root_h);
++    audit_targets(s,"Wi-Fi modal",s->targets,s->target_count,a.width,a.height);
++}
++static void audit_wifi_modal_pages(Shell *s){
++    s->app_page=0;modal_draw(s);audit_wifi_modal_targets(s);
++    int last=body_page_max;assert(last>=0&&last<32);
++    for(int page=1;page<=last;page++){
++        s->app_page=page;modal_draw(s);audit_wifi_modal_targets(s);
++    }
++}
++static void audit_wifi_modals(Shell *s){
++    KsCatalog *old=s->extensions,*c=ks_builtin(false);assert(c);s->extensions=c;
++    int ov=s->view,op=s->app_page;s->view=EXT_SETTINGS_VIEW;s->app_page=0;
++    s->confirm=0;s->message[0]=0;
++    const char *adapter_state="option\tadapter\twlan0\twlan0\nvalue\tadapter\twlan0\nvalue\tstatus\tConnected\nvalue\tmonitor\t0\nvalue\tfrequency\t2412 MHz\nvalue\tinterval\t15\nvalue\tthreshold\t-90\n";
++    c->current=ks_find(c,"pb626.wifi-settings");assert(c->current>=0);
++    KsPage *p=c->pages[c->current];assert(ks_state(p,adapter_state,strlen(adapter_state)));
++    modal_open(s);assert(modal);audit_wifi_modal_pages(s);modal_close(s);
++    ks_unload(p);
++    const char *network_state="option\tnetwork\t/net/connman/iwd/test\tTest\nvalue\tnetwork\t/net/connman/iwd/test\nvalue\ttitle\tTest\nvalue\tstate\tnew-psk\nvalue\tstatus\tNot connected\nvalue\trate\t-\nvalue\tfrequency\t-\nvalue\tsecurity\tWPA-Personal\nvalue\tsignal\t-70 dBm\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\nvalue\tmac-mode\tstable\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\noption\tmac\t02:aa:bb:cc:dd:02\tOffice — 02:aa:bb:cc:dd:02\nvalue\tmac\tnone\nvalue\tautoconnect\t1\nvalue\tadvanced\t0\nvalue\toperation\tnone\nvalue\teditable\t1\nvalue\tssh\t0\n";
++    c->current=ks_find(c,"pb626.wifi-network");assert(c->current>=0);p=c->pages[c->current];
++    assert(ks_state(p,network_state,strlen(network_state)));
++    s->app_page=0;modal_open(s);assert(modal);audit_wifi_modal_pages(s);
++    assert(ks_visible(p,8));
++    action(s,WIFI_SECRET_TOGGLE,0,(KuRect){0},0);assert(wifi_password_visible);
++    p->fields[9].draft=1;p->fields[13].draft=2;ks_apply_conditions(p);
++    audit_wifi_modal_pages(s);
++    /* Force the existing searchable selector to open at the page containing
++       the MAC field, then check the actual visible targets for both queries. */
++    int mac_page=-1;
++    for(int page=0;page<=body_page_max;page++){
++        s->app_page=page;modal_draw(s);
++        for(int i=0;i<s->target_count;i++)if(s->targets[i].action==EXT_CHOICE&&s->targets[i].arg==14)mac_page=page;
++        if(mac_page>=0)break;
++    }
++    assert(mac_page>=0);s->app_page=mac_page;
++    action(s,EXT_CHOICE,14,(KuRect){0},0);assert(c->choice==14);
++    const char *queries[]={"hOmE","02:AA:BB:CC:DD:01"};
++    for(int q=0;q<2;q++){
++        snprintf(c->filter,sizeof c->filter,"%s",queries[q]);s->app_page=0;modal_draw(s);audit_wifi_modal_targets(s);
++        int matches=0,search=0;
++        for(int i=0;i<s->target_count;i++){
++            if(s->targets[i].action==EXT_FILTER)search++;
++            if(s->targets[i].action==EXT_OPTION){assert(s->targets[i].arg==1);matches++;}
++        }
++        assert(search==1&&matches==1);
++    }
++    modal_close(s);assert(!wifi_password_visible&&!wifi_form_window);
++    c->choice=c->edit_field=c->gesture_key=-1;c->filter[0]=0;ks_unload(p);
++    /* A known connected network exposes real detail rows and advanced settings. */
++    char *known=strdup(network_state);assert(known);
++    char *st=strstr(known,"new-psk");assert(st);
++    /* Keep the rest of the protocol exact, including field names and lengths. */
++    char buffer[4096];int len=snprintf(buffer,sizeof buffer,"%.*sconnected%s",(int)(st-known),known,st+7);
++    free(known);assert(len>0&&(size_t)len<sizeof buffer);
++    assert(ks_state(p,buffer,(size_t)len)&&ks_visible(p,4)&&ks_visible(p,5)&&!ks_visible(p,8));
++    s->app_page=0;modal_open(s);assert(modal);audit_wifi_modal_pages(s);
++    p->fields[16].draft=1;ks_apply_conditions(p);audit_wifi_modal_pages(s);
++    modal_close(s);ks_free(c);s->extensions=old;s->view=ov;s->app_page=op;
++    fprintf(stderr,"UX audit: actual Wi-Fi modal geometry, secret visibility and MAC/name search OK\n");
++}
+ int main(int argc,char **argv){
+     bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
+     if(argc!=3&&!compiled_only)return 2;
+@@ -395,7 +459,7 @@
+     config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
+     assert(setup(s));XSync(s->d,False);
+     fixture_icons(s);
+-    if(compiled_only){audit_compiled_pages(s);XCloseDisplay(s->d);return 0;}
++    if(compiled_only){audit_compiled_pages(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
+     trace_open(argv[1],argv[2]);
+     render(s,"Рабочий стол",HOME,0);
+     s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;
