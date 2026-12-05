@@ -66,3 +66,16 @@ profile denies access; daemon failure expires the grant. This is an
 event-driven/leased firewall, not an atomic SSID match in the kernel.
 All changes are downstream in pb626-linux. Physical radio, touch and E Ink
 testing is required before release.
+
+## List separators
+
+Native lists and dropdown results share `ku_list_divider`: one physical pixel,
+16px inset per side, `KU_LINE` in the active theme (ink only in monochrome
+when the line color equals paper). Draw only between adjacent visible
+entries on the same page. Preserve hit targets and focus outlines;
+standalone fields, buttons and tiles are not framed as lists. The document
+picker and lock options use the same primitive. The X11 audit checks exact
+pixels in light, dark and monochrome themes.
+
+The reveal/conceal tags use the exact path data from Tabler Icons v3.34.1
+`icons/outline/eye.svg` and `eye-off.svg` (MIT), with the symbolic theme stroke.
