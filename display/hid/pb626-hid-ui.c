@@ -25,7 +25,31 @@ static bool pb_keyboard_key(int fd,unsigned code,bool shift,bool altgr);
 enum { MODE_KEYBOARD, MODE_PAD, MODE_GAME };
 enum { AREA_EXIT=-2, AREA_NONE=-1, AREA_PAD=0, AREA_LEFT=1, AREA_RIGHT=2,
        AREA_DPAD=3, AREA_GAME=10 };
+enum { TOUCH_BEGIN, TOUCH_UPDATE, TOUCH_END };
+enum { PAD_UNDECIDED, PAD_SCROLL_X, PAD_SCROLL_Y, PAD_SCROLL_BOTH, PAD_PINCH };
+enum {
+    FRAME_WAIT_MS = 2, CURSOR_STEP_MS = 8, CURSOR_SPREAD_MS = 40,
+    TAP_MS = 250, TAP_PAIR_JOIN_MS = 100, TAP_DISTANCE = 8,
+    DRAG_REPEAT_MS = 350, DRAG_DISTANCE = 36, PAIR_RESUME_MS = 250
+};
+
 typedef struct { bool active; unsigned id; int area; double x,y,sx,sy; uint64_t at; bool tap; } Contact;
+typedef struct { int count; double x, y, span; } PadPosition;
+typedef struct {
+    double x, y, fraction_x, fraction_y;
+    unsigned steps;
+    uint64_t sample_at, next;
+} PadCursor;
+typedef struct {
+    PadCursor cursor;
+    PadPosition before, origin;
+    Time frame_time;
+    int frame_source, gesture;
+    uint64_t frame_at, pair_at, lost_at, tap_at;
+    double tap_x, tap_y, wheel, pan;
+    unsigned drag_id;
+    bool frame_pending, pair, pair_tap, drag, recent_tap;
+} Touchpad;
 typedef struct {
     Display *d; Window root,win; KuCanvas ui; Keyboard keyboard;
     Atom physical,active; Window old_focus;
@@ -34,9 +58,8 @@ typedef struct {
     uint64_t deadline;int xi;
     KuRect exit,pad,left,right,dpad,game[8]; Contact t[2];
     int sensitivity,acceleration,scroll,pinch,pages,map[10];
-    unsigned phys,mouse_buttons,game_buttons; int gx,gy,gesture;
-    double dx,dy,wheel,pair_y,pair_dist;
-    uint64_t pair_at;
+    unsigned phys,mouse_buttons,game_buttons; int gx,gy;
+    Touchpad motion;
 } Hid;
 static volatile sig_atomic_t stopped;
 static bool write_failed;
@@ -130,15 +153,16 @@ static bool usb_configured(Hid *h){
     if(!f)return false;
     bool ok=fgets(s,sizeof s,f)&&!strcmp(s,"configured\n");fclose(f);return ok;
 }
-static bool mouse(Hid *h,unsigned buttons,int x,int y,int scroll){
-    unsigned char r[5]={1,(unsigned char)(buttons&31),(unsigned char)bound(x,-127,127),
-        (unsigned char)bound(y,-127,127),(unsigned char)bound(scroll,-127,127)};
+static bool mouse(Hid *h,unsigned buttons,int x,int y,int scroll,int pan){
+    unsigned char r[6]={1,(unsigned char)(buttons&31),(unsigned char)bound(x,-127,127),
+        (unsigned char)bound(y,-127,127),(unsigned char)bound(scroll,-127,127),
+        (unsigned char)bound(pan,-127,127)};
     return report(h->fd,r,sizeof r);
 }
 static void neutral(Hid *h){
     if(h->fd<0||!h->configured)return;
     unsigned char r[9]={0};
-    if(h->mode==MODE_PAD){mouse(h,0,0,0,0);r[0]=2;report(h->fd,r,9);}
+    if(h->mode==MODE_PAD){mouse(h,0,0,0,0,0);r[0]=2;report(h->fd,r,9);}
     else report(h->fd,r,h->mode==MODE_KEYBOARD?8:4);
 }
 static void game_report(Hid *h){
@@ -149,11 +173,12 @@ static unsigned mapped(Hid *h,int n){return n>=0&&n<10&&h->map[n]>0?1u<<(h->map[
 static void sync_buttons(Hid *h){
     if(h->mode==MODE_PAD){
         unsigned b=h->pages==1?h->phys:h->pages==3?h->phys<<3:0;
+        if(h->motion.drag)b|=1;
         for(int i=0;i<2;i++)if(h->t[i].active){
             if(h->t[i].area==AREA_LEFT)b|=1;
             if(h->t[i].area==AREA_RIGHT)b|=2;
         }
-        if(b!=h->mouse_buttons){h->mouse_buttons=b;if(h->configured)mouse(h,b,0,0,0);}
+        if(b!=h->mouse_buttons){h->mouse_buttons=b;if(h->configured)mouse(h,b,0,0,0,0);}
     }else if(h->mode==MODE_GAME){
         unsigned b=(h->phys&1?mapped(h,8):0)|(h->phys&2?mapped(h,9):0);int x=0,y=0;
         for(int i=0;i<2;i++)if(h->t[i].active){
@@ -170,40 +195,121 @@ static void sync_buttons(Hid *h){
         }
     }
 }
-static int pad_points(Hid *h,double *x,double *y,double *distance){
-    Contact *p[2];int n=0;for(int i=0;i<2;i++)if(h->t[i].active&&h->t[i].area==AREA_PAD)p[n++]=&h->t[i];
-    *x=*y=*distance=0;
-    if(n){*x=p[0]->x;*y=p[0]->y;}
-    if(n==2){*x=(*x+p[1]->x)/2;*y=(*y+p[1]->y)/2;*distance=hypot(p[0]->x-p[1]->x,p[0]->y-p[1]->y);}
-    return n;
+static PadPosition pad_position(const Hid *h){
+    const Contact *points[2];
+    PadPosition pos={0};
+    for(int i=0;i<2;i++)
+        if(h->t[i].active&&h->t[i].area==AREA_PAD)points[pos.count++]=&h->t[i];
+    if(pos.count){
+        pos.x=points[0]->x;
+        pos.y=points[0]->y;
+    }
+    if(pos.count==2){
+        pos.x=(pos.x+points[1]->x)/2;
+        pos.y=(pos.y+points[1]->y)/2;
+        pos.span=hypot(points[0]->x-points[1]->x,points[0]->y-points[1]->y);
+    }
+    return pos;
 }
-static int take_delta(double *x){
-    int n=bound((int)*x,-127,127);*x-=n;return n;
+
+static int take_delta(double *delta){
+    int step=(int)fmin(fmax(*delta,-127),127);
+    *delta-=step;
+    return step;
 }
-static void pad_motion(Hid *h,int n,double x,double y,double dist,double nx,double ny,double nd){
-    if(!h->configured)return;
-    double dx=nx-x,dy=ny-y,dd=nd-dist;
-    if(n==1){
-        double scale=h->sensitivity/100.0*(1.0+h->acceleration/100.0*fmin(hypot(dx,dy)/40.0,1.0));
-        h->dx+=dx*scale;h->dy+=dy*scale;
-        int a=take_delta(&h->dx),b=take_delta(&h->dy);if(a||b)mouse(h,h->mouse_buttons,a,b,0);
-    }else if(n==2){
-        if(!h->gesture){
-            /* Let both contacts update before deciding; sequential XI events
-               from a single frame otherwise look like a false pinch. */
-            dy=ny-h->pair_y;dd=nd-h->pair_dist;
-            if(now()-h->pair_at<40||fabs(dd)+fabs(dy)<6.0)return;
-            h->gesture=h->pinch&&fabs(dd)>fabs(dy)*1.6?2:1;
-        }
-        h->wheel+=(h->gesture==2?dd:-dy)*h->scroll/80.0;
-        int w=take_delta(&h->wheel);if(!w)return;
-        if(h->gesture==2){
-            unsigned char mod[9]={2,1},zero[9]={2};
-            if(report(h->fd,mod,sizeof mod))mouse(h,h->mouse_buttons,0,0,w);
-            report(h->fd,zero,sizeof zero);
-        }else mouse(h,h->mouse_buttons,0,0,w);
+
+static void cursor_emit(Hid *h){
+    PadCursor *c=&h->motion.cursor;
+    int x=take_delta(&c->fraction_x),y=take_delta(&c->fraction_y);
+    if(x||y)mouse(h,h->mouse_buttons,x,y,0,0);
+}
+
+static void cursor_tick(Hid *h,uint64_t at){
+    PadCursor *c=&h->motion.cursor;
+    if(!c->next||at<c->next)return;
+    if(c->steps){
+        double x=c->x/c->steps,y=c->y/c->steps;
+        c->x-=x;c->y-=y;c->steps--;
+        c->fraction_x+=x;c->fraction_y+=y;
+    }
+    cursor_emit(h);
+    bool pending=c->steps||fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1;
+    c->next=pending?at+CURSOR_STEP_MS:0;
+}
+
+static void cursor_finish(Hid *h){
+    PadCursor *c=&h->motion.cursor;
+    c->fraction_x+=c->x;c->fraction_y+=c->y;
+    while(!write_failed&&(fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1))cursor_emit(h);
+    *c=(PadCursor){0};
+}
+
+static void cursor_motion(Hid *h,double dx,double dy,uint64_t at){
+    PadCursor *c=&h->motion.cursor;
+    uint64_t elapsed=at>=c->sample_at?at-c->sample_at:0;
+    double speed=hypot(dx,dy)*16/fmax(elapsed,CURSOR_STEP_MS);
+    double scale=h->sensitivity/100.0*(1+h->acceleration/100.0*fmin(speed/40,1));
+    unsigned spread=(unsigned)fmin(elapsed,CURSOR_SPREAD_MS);
+    unsigned steps=(spread+CURSOR_STEP_MS-1)/CURSOR_STEP_MS;
+    c->sample_at=at;
+    c->x+=dx*scale;c->y+=dy*scale;
+    if(!c->next)c->next=at;
+    c->steps=MAX(c->steps,MAX(steps,1u));
+}
+
+static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
+    Touchpad *p=&h->motion;
+    double dx=pos.x-before.x,dy=pos.y-before.y,span=pos.span-before.span;
+    if(p->gesture==PAD_UNDECIDED){
+        dx=pos.x-p->origin.x;
+        dy=pos.y-p->origin.y;
+        span=pos.span-p->origin.span;
+        double travel=hypot(dx,dy);
+        if(travel<8&&(!h->pinch||fabs(span)<8))return;
+        if(h->pinch&&fabs(span)>travel*1.8)p->gesture=PAD_PINCH;
+        else if(travel<8)return;
+        else if(fabs(dx)>fabs(dy)*1.6)p->gesture=PAD_SCROLL_X;
+        else if(fabs(dy)>fabs(dx)*1.6)p->gesture=PAD_SCROLL_Y;
+        else p->gesture=PAD_SCROLL_BOTH;
+        p->pair_tap=false;
+    }
+    if(p->gesture==PAD_PINCH)p->wheel+=span*h->scroll/56.0;
+    if(p->gesture==PAD_SCROLL_Y||p->gesture==PAD_SCROLL_BOTH)p->wheel-=dy*h->scroll/40.0;
+    if(p->gesture==PAD_SCROLL_X||p->gesture==PAD_SCROLL_BOTH)p->pan+=dx*h->scroll/40.0;
+    int wheel=take_delta(&p->wheel),pan=take_delta(&p->pan);
+    if(!wheel&&!pan)return;
+    if(p->gesture==PAD_PINCH){
+        unsigned char mod[9]={2,1},zero[9]={2};
+        if(report(h->fd,mod,sizeof mod))mouse(h,h->mouse_buttons,0,0,wheel,0);
+        report(h->fd,zero,sizeof zero);
+    }else mouse(h,h->mouse_buttons,0,0,wheel,pan);
+}
+
+static void flush_pad_frame(Hid *h){
+    Touchpad *p=&h->motion;
+    if(!p->frame_pending)return;
+    p->frame_pending=false;
+    PadPosition pos=pad_position(h);
+    if(pos.count==2&&p->before.count==2)pair_motion(h,p->before,pos);
+    else if(pos.count==1&&p->before.count==1&&!p->pair){
+        double dx=pos.x-p->before.x,dy=pos.y-p->before.y;
+        if(dx||dy)cursor_motion(h,dx,dy,p->frame_at);
     }
 }
+
+static void pad_tick(Hid *h,uint64_t at){
+    Touchpad *p=&h->motion;
+    if(p->frame_pending&&at-p->frame_at>=FRAME_WAIT_MS)flush_pad_frame(h);
+    cursor_tick(h,at);
+}
+
+static void finish_pad_motion(Hid *h){
+    flush_pad_frame(h);
+    uint64_t sample_at=h->motion.cursor.sample_at;
+    cursor_finish(h);
+    h->motion.cursor.sample_at=sample_at;
+}
+
 static int region(Hid *h,double x,double y){
     if(ku_contains(h->exit,(int)x,(int)y))return AREA_EXIT;
     if(h->mode==MODE_PAD){
@@ -216,42 +322,139 @@ static int region(Hid *h,double x,double y){
     }
     return AREA_NONE;
 }
-static void touch(Hid *h,unsigned id,int kind,double x,double y){
-    int j=-1;for(int i=0;i<2;i++)if(h->t[i].active&&h->t[i].id==id)j=i;
-    if(kind==0){
+static void touch_begin(Hid *h,Contact *t,Contact *other,
+                        unsigned id,double x,double y,uint64_t at){
+    int area=region(h,x,y);
+    if(!h->configured&&area!=AREA_EXIT)return;
+    Touchpad *p=&h->motion;
+    if(h->mode==MODE_PAD){
+        if(area==AREA_PAD&&p->drag)area=AREA_NONE;
+        if(area==AREA_PAD){
+            /* The second contact changes the geometry of this frame. */
+            p->frame_pending=false;
+            if(!other->active||other->area!=AREA_PAD){
+                cursor_finish(h);
+                if(!other->active&&!p->pair&&!h->mouse_buttons&&p->recent_tap&&
+                   at-p->tap_at<=DRAG_REPEAT_MS&&hypot(x-p->tap_x,y-p->tap_y)<=DRAG_DISTANCE){
+                    p->drag=true;
+                    p->drag_id=id;
+                }
+            }
+        }else if(area==AREA_LEFT||area==AREA_RIGHT)finish_pad_motion(h);
+        p->recent_tap=false;
+    }
+    *t=(Contact){.active=true,.id=id,.area=area,.x=x,.y=y,.sx=x,.sy=y,.at=at,.tap=true};
+    if(h->mode==MODE_PAD&&area==AREA_PAD){
+        PadPosition pos=pad_position(h);
+        if(pos.count==2){
+            p->cursor=(PadCursor){0};
+            if(!p->pair){
+                p->pair=true;
+                p->pair_at=other->at;
+                p->pair_tap=other->tap&&at-other->at<=TAP_PAIR_JOIN_MS&&!h->mouse_buttons;
+            }else{
+                p->pair_tap=false;
+                if(at-p->lost_at>PAIR_RESUME_MS){
+                    p->gesture=PAD_UNDECIDED;
+                    p->wheel=p->pan=0;
+                }
+            }
+            p->origin=pos;
+        }else if(!p->pair)p->cursor.sample_at=at;
+    }
+    if(other->active&&!(h->mode==MODE_PAD&&area==AREA_PAD&&other->area==AREA_PAD)){
+        t->tap=other->tap=false;
+        p->pair_tap=false;
+    }
+    sync_buttons(h);
+}
+
+static void touch_end(Hid *h,Contact *t,uint64_t at){
+    Touchpad *p=&h->motion;
+    unsigned click=0;
+    if(h->mode==MODE_PAD&&t->area==AREA_PAD){
+        bool tap=t->tap&&at-t->at<TAP_MS;
+        if(p->drag&&p->drag_id==t->id){
+            cursor_finish(h);
+            p->drag=false;
+        }else if(p->pair){
+            p->pair_tap=p->pair_tap&&tap;
+            if(pad_position(h).count==2)p->lost_at=at;
+        }else if(tap&&!h->mouse_buttons){
+            cursor_finish(h);
+            click=1;
+            p->recent_tap=true;
+            p->tap_at=at;
+            p->tap_x=t->x;
+            p->tap_y=t->y;
+        }
+    }else if(t->area==AREA_EXIT&&at-t->at>=650)h->quit=true;
+    t->active=false;
+    if(p->pair&&pad_position(h).count==0){
+        if(p->pair_tap&&at-p->pair_at<TAP_MS&&!h->mouse_buttons)click=2;
+        p->pair=p->pair_tap=false;
+        p->gesture=PAD_UNDECIDED;
+        p->wheel=p->pan=0;
+    }
+    sync_buttons(h);
+    if(click&&h->configured){
+        mouse(h,h->mouse_buttons|click,0,0,0,0);
+        mouse(h,h->mouse_buttons,0,0,0,0);
+    }
+}
+
+static void touch(Hid *h,unsigned id,int kind,double x,double y,Time stamp,int source,uint64_t at){
+    Touchpad *p=&h->motion;
+    if(p->frame_pending&&(p->frame_time!=stamp||p->frame_source!=source))flush_pad_frame(h);
+    int j=-1;
+    for(int i=0;i<2;i++)if(h->t[i].active&&h->t[i].id==id)j=i;
+    if(kind==TOUCH_BEGIN){
         if(j>=0)return;
-        for(int i=0;i<2;i++)if(!h->t[i].active){j=i;break;}
-        if(j<0)return;
-        if(!h->configured&&region(h,x,y)!=AREA_EXIT)return;
-        h->t[j]=(Contact){.active=true,.id=id,.area=region(h,x,y),.x=x,.y=y,.sx=x,.sy=y,.at=now(),.tap=true};
-        if(h->t[1-j].active){h->t[j].tap=h->t[1-j].tap=false;}
-        h->dx=h->dy=h->wheel=0;h->gesture=0;
-        double cx;if(pad_points(h,&cx,&h->pair_y,&h->pair_dist)==2)h->pair_at=now();
-        sync_buttons(h);return;
+        for(int i=0;i<2;i++)if(!h->t[i].active){
+            touch_begin(h,&h->t[i],&h->t[1-i],id,x,y,at);
+            break;
+        }
+        return;
     }
     if(j<0)return;
-    Contact *t=&h->t[j];double ox,oy,od,nx,ny,nd;
-    int n=pad_points(h,&ox,&oy,&od);
+
+    Contact *t=&h->t[j];
+    if(h->mode==MODE_PAD&&t->area==AREA_PAD){
+        if(kind==TOUCH_UPDATE&&!p->frame_pending){
+            p->before=pad_position(h);
+            p->frame_pending=true;
+            p->frame_at=at;
+            p->frame_time=stamp;
+            p->frame_source=source;
+        }else if(kind==TOUCH_END){
+            /* Ignore movement from an incomplete two-contact frame. */
+            if(p->pair)p->frame_pending=false;
+            else flush_pad_frame(h);
+        }
+    }else if(kind==TOUCH_END&&(t->area==AREA_LEFT||t->area==AREA_RIGHT))finish_pad_motion(h);
     if(t->area==AREA_EXIT&&!ku_contains(h->exit,(int)x,(int)y))t->area=AREA_NONE;
-    t->x=x;t->y=y;
-    if(hypot(t->x-t->sx,t->y-t->sy)>8)t->tap=false;
-    if(kind==1){
-        if(h->mode==MODE_PAD&&t->area==AREA_PAD&&n==pad_points(h,&nx,&ny,&nd))pad_motion(h,n,ox,oy,od,nx,ny,nd);
-        sync_buttons(h);return;
+    t->x=x;
+    t->y=y;
+    if(hypot(x-t->sx,y-t->sy)>TAP_DISTANCE){
+        t->tap=false;
+        if(t->area==AREA_PAD)p->pair_tap=false;
     }
-    bool click=t->area==AREA_PAD&&t->tap&&n==1&&now()-t->at<250&&!h->mouse_buttons;
-    if(t->area==AREA_EXIT&&now()-t->at>=650)h->quit=true;
-    t->active=false;h->gesture=0;h->dx=h->dy=h->wheel=0;sync_buttons(h);
-    if(click&&h->configured){mouse(h,1,0,0,0);mouse(h,0,0,0,0);}
+    if(kind==TOUCH_END)touch_end(h,t,at);
+    else sync_buttons(h);
 }
 static void physical(Hid *h,long k,long v){
-    if(k==-1){h->phys=0;sync_buttons(h);return;}
+    if(k==-1){
+        if(h->mode==MODE_PAD&&h->configured&&h->phys&&(h->pages==1||h->pages==3))finish_pad_motion(h);
+        h->phys=0;sync_buttons(h);return;
+    }
     if(k==2||k==3){if(v==1)h->quit=true;return;}
     if(k<0||k>1||v<0||v>2||!h->configured)return;
+    if(h->mode==MODE_PAD&&(h->pages==1||h->pages==3)&&
+       ((h->phys&(1u<<k))!=0)!=(v!=0))finish_pad_motion(h);
     if(v==0)h->phys&=~(1u<<k);else h->phys|=1u<<k;
     if(h->mode==MODE_KEYBOARD&&v&&h->pages)
         key_tap(h->fd,h->pages==1?(k?78:75):(k?79:80),0);
-    else if(h->mode==MODE_PAD&&h->pages==2&&v)mouse(h,h->mouse_buttons,0,0,k?-1:1);
+    else if(h->mode==MODE_PAD&&h->pages==2&&v)mouse(h,h->mouse_buttons,0,0,k?-1:1,0);
     else sync_buttons(h);
 }
 static void layout(Hid *h){
@@ -359,7 +562,7 @@ static void events(Hid *h){
         XEvent e;XNextEvent(h->d,&e);
         if(e.type==ConfigureNotify&&e.xconfigure.window==h->root){
             if(e.xconfigure.width!=h->w||e.xconfigure.height!=h->h){
-                neutral(h);memset(h->t,0,sizeof h->t);h->phys=h->mouse_buttons=h->game_buttons=0;h->gx=h->gy=0;
+                neutral(h);memset(h->t,0,sizeof h->t);h->motion=(Touchpad){0};h->phys=h->mouse_buttons=h->game_buttons=0;h->gx=h->gy=0;
                 h->w=e.xconfigure.width;h->h=e.xconfigure.height;
                 if(h->w<360||h->h<360){h->quit=true;continue;}
                 if(h->mode==MODE_KEYBOARD)clear_press(&h->keyboard);
@@ -378,13 +581,15 @@ static void events(Hid *h){
         else if(h->direct&&e.type==GenericEvent&&e.xcookie.extension==h->xi&&XGetEventData(h->d,&e.xcookie)){
             if(e.xcookie.evtype==XI_TouchBegin||e.xcookie.evtype==XI_TouchUpdate||e.xcookie.evtype==XI_TouchEnd){
                 XIDeviceEvent *v=e.xcookie.data;
-                touch(h,(unsigned)v->detail,e.xcookie.evtype==XI_TouchBegin?0:e.xcookie.evtype==XI_TouchEnd?2:1,v->event_x,v->event_y);
+                int kind=e.xcookie.evtype==XI_TouchBegin?TOUCH_BEGIN:
+                         e.xcookie.evtype==XI_TouchEnd?TOUCH_END:TOUCH_UPDATE;
+                touch(h,(unsigned)v->detail,kind,v->event_x,v->event_y,v->time,v->sourceid,now());
             }
             XFreeEventData(h->d,&e.xcookie);
         }else if(!h->direct&&e.xany.window==h->win){
-            if(e.type==ButtonPress&&e.xbutton.button==Button1)touch(h,1,0,e.xbutton.x,e.xbutton.y);
-            else if(e.type==MotionNotify)touch(h,1,1,e.xmotion.x,e.xmotion.y);
-            else if(e.type==ButtonRelease&&e.xbutton.button==Button1)touch(h,1,2,e.xbutton.x,e.xbutton.y);
+            if(e.type==ButtonPress&&e.xbutton.button==Button1)touch(h,1,TOUCH_BEGIN,e.xbutton.x,e.xbutton.y,e.xbutton.time,0,now());
+            else if(e.type==MotionNotify)touch(h,1,TOUCH_UPDATE,e.xmotion.x,e.xmotion.y,e.xmotion.time,0,now());
+            else if(e.type==ButtonRelease&&e.xbutton.button==Button1)touch(h,1,TOUCH_END,e.xbutton.x,e.xbutton.y,e.xbutton.time,0,now());
         }
     }
 }
@@ -430,18 +635,27 @@ static int layout_test(void){
             if(h.w>h.h)ok=ok&&k->bounds.h==h.h-80;
         }
         /* The exit target must not arm on a slide into it. */
-        touch(&h,99,0,h.exit.x+h.exit.w+5,h.exit.y+8);
-        touch(&h,99,1,h.exit.x+4,h.exit.y+8);
+        touch(&h,99,TOUCH_BEGIN,h.exit.x+h.exit.w+5,h.exit.y+8,100,0,100);
+        touch(&h,99,TOUCH_UPDATE,h.exit.x+4,h.exit.y+8,110,0,110);
         ok=ok&&h.t[0].area!=AREA_EXIT;
-        touch(&h,99,2,h.exit.x+4,h.exit.y+8);
-        touch(&h,100,0,h.exit.x+4,h.exit.y+8);
+        touch(&h,99,TOUCH_END,h.exit.x+4,h.exit.y+8,120,0,120);
+        touch(&h,100,TOUCH_BEGIN,h.exit.x+4,h.exit.y+8,130,0,130);
         ok=ok&&h.t[0].area==AREA_EXIT;
-        touch(&h,100,1,h.exit.x+h.exit.w+5,h.exit.y+8);
+        touch(&h,100,TOUCH_UPDATE,h.exit.x+h.exit.w+5,h.exit.y+8,140,0,140);
         ok=ok&&h.t[0].area!=AREA_EXIT;
         cleanup(&h);if(!ok)return 1;
     }
     puts("HID native layouts and exit capture: OK");return 0;
 }
+static bool expect_reports(int fd,const unsigned char *expected,size_t size,const char *name){
+    unsigned char buf[32];
+    ssize_t n=read(fd,buf,sizeof buf);
+    if((size==0&&n<0&&errno==EAGAIN)||
+       (size>0&&n==(ssize_t)size&&memcmp(buf,expected,size)==0))return true;
+    fprintf(stderr,"Unexpected HID reports for %s (read %zd, expected %zu)\n",name,n,size);
+    return false;
+}
+
 static int selftest(void){
     if(usage(KEY_A+8)!=4||usage(KEY_0+8)!=39||usage(KEY_PAGEUP+8)!=75||usage(0))return 1;
     Hid h={.mode=MODE_GAME,.w=760,.h=1024,.fd=-1};
@@ -451,20 +665,89 @@ static int selftest(void){
     h.mode=MODE_PAD;layout(&h);
     if(region(&h,h.left.x+1,h.left.y+1)!=AREA_LEFT||region(&h,h.right.x+1,h.right.y+1)!=AREA_RIGHT)return 1;
     double a=200.5;if(take_delta(&a)!=127||take_delta(&a)!=73)return 1;
-    /* Test actual report encoding via a local pipe, never a real USB host. */
     int f[2];if(pipe2(f,O_NONBLOCK|O_CLOEXEC))return 1;
-    unsigned char buf[32];h.fd=f[1];h.configured=true;
-    h.sensitivity=100;h.acceleration=0;h.scroll=4;h.pinch=1;
-    pad_motion(&h,1,0,0,0,20,-10,0);
-    if(read(f[0],buf,5)!=5||buf[0]!=1||buf[2]!=20||buf[3]!=(unsigned char)-10)return 1;
-    h.gesture=0;h.pair_at=now()-50;h.pair_y=100;h.pair_dist=50;
-    pad_motion(&h,2,0,100,50,0,140,50);
-    if(read(f[0],buf,5)!=5||h.gesture!=1||buf[4]!=(unsigned char)-2)return 1;
-    h.gesture=0;h.wheel=0;h.pair_at=now()-50;h.pair_y=100;h.pair_dist=50;
-    pad_motion(&h,2,0,100,50,0,100,90);
-    if(read(f[0],buf,23)!=23||h.gesture!=2||buf[0]!=2||buf[1]!=1||buf[9]!=1||buf[13]!=2||buf[14]!=2||buf[15]!=0)return 1;
-    if(!key_tap(f[1],4,2)||read(f[0],buf,16)!=16||buf[0]!=2||buf[2]!=4||buf[8]!=0)return 1;
-    close(f[0]);close(f[1]);return 0;
+    h.fd=f[1];h.configured=true;h.sensitivity=100;h.scroll=4;h.pinch=1;
+
+    touch(&h,1,TOUCH_BEGIN,100,200,1000,17,1000);
+    touch(&h,1,TOUCH_UPDATE,130,200,1032,17,1032);
+    pad_tick(&h,1033);
+    if(!expect_reports(f[0],NULL,0,"pending cursor frame"))return 1;
+    for(int i=0;i<4;i++){
+        pad_tick(&h,1034+(uint64_t)i*CURSOR_STEP_MS);
+        unsigned char step[]={1,0,(unsigned char)(7+i%2),0,0,0};
+        if(!expect_reports(f[0],step,sizeof step,"paced cursor"))return 1;
+    }
+    touch(&h,1,TOUCH_END,130,200,1070,17,1070);
+
+    touch(&h,1,TOUCH_BEGIN,100,100,1100,17,1100);
+    touch(&h,2,TOUCH_BEGIN,100,160,1101,17,1101);
+    touch(&h,1,TOUCH_UPDATE,100,125,1150,17,1150);
+    if(!expect_reports(f[0],NULL,0,"pending two-contact frame"))return 1;
+    touch(&h,2,TOUCH_UPDATE,100,185,1150,17,1151);
+    pad_tick(&h,1152);
+    const unsigned char vertical[]={1,0,0,0,254,0};
+    if(!expect_reports(f[0],vertical,sizeof vertical,"two-finger vertical scroll"))return 1;
+    touch(&h,2,TOUCH_END,100,185,1160,17,1160);
+    touch(&h,1,TOUCH_UPDATE,120,125,1170,17,1170);
+    pad_tick(&h,1172);
+    if(!expect_reports(f[0],NULL,0,"missing second contact"))return 1;
+    touch(&h,3,TOUCH_BEGIN,120,185,1190,17,1190);
+    touch(&h,1,TOUCH_UPDATE,120,145,1210,17,1210);
+    touch(&h,3,TOUCH_UPDATE,120,205,1210,17,1210);
+    pad_tick(&h,1212);
+    if(!expect_reports(f[0],vertical,sizeof vertical,"scroll after contact returns"))return 1;
+    touch(&h,1,TOUCH_END,120,145,1220,17,1220);
+    touch(&h,3,TOUCH_END,120,205,1220,17,1220);
+
+    touch(&h,1,TOUCH_BEGIN,100,100,1300,17,1300);
+    touch(&h,2,TOUCH_BEGIN,100,160,1301,17,1301);
+    touch(&h,1,TOUCH_UPDATE,140,100,1350,17,1350);
+    touch(&h,2,TOUCH_UPDATE,140,160,1350,17,1350);
+    pad_tick(&h,1352);
+    const unsigned char horizontal[]={1,0,0,0,0,4};
+    if(!expect_reports(f[0],horizontal,sizeof horizontal,"two-finger horizontal scroll"))return 1;
+    touch(&h,1,TOUCH_END,140,100,1360,17,1360);
+    touch(&h,2,TOUCH_END,140,160,1360,17,1360);
+
+    touch(&h,1,TOUCH_BEGIN,120,200,1400,17,1400);
+    touch(&h,2,TOUCH_BEGIN,180,200,1401,17,1401);
+    touch(&h,1,TOUCH_UPDATE,100,200,1450,17,1450);
+    touch(&h,2,TOUCH_UPDATE,200,200,1450,17,1450);
+    pad_tick(&h,1452);
+    const unsigned char pinch[]={2,1,0,0,0,0,0,0,0, 1,0,0,0,2,0, 2,0,0,0,0,0,0,0,0};
+    if(!expect_reports(f[0],pinch,sizeof pinch,"pinch with Ctrl modifier"))return 1;
+    touch(&h,1,TOUCH_UPDATE,122,200,1460,17,1460);
+    touch(&h,2,TOUCH_UPDATE,178,200,1460,17,1460);
+    pad_tick(&h,1462);
+    const unsigned char reverse_pinch[]={2,1,0,0,0,0,0,0,0, 1,0,0,0,254,0, 2,0,0,0,0,0,0,0,0};
+    if(!expect_reports(f[0],reverse_pinch,sizeof reverse_pinch,"reverse pinch"))return 1;
+    touch(&h,1,TOUCH_END,122,200,1470,17,1470);
+    touch(&h,2,TOUCH_END,178,200,1470,17,1470);
+
+    touch(&h,1,TOUCH_BEGIN,100,200,1500,17,1500);
+    touch(&h,1,TOUCH_END,100,200,1540,17,1540);
+    const unsigned char click[]={1,1,0,0,0,0, 1,0,0,0,0,0};
+    if(!expect_reports(f[0],click,sizeof click,"left tap"))return 1;
+    touch(&h,2,TOUCH_BEGIN,105,200,1802,17,1802);
+    const unsigned char drag_down[]={1,1,0,0,0,0};
+    if(!expect_reports(f[0],drag_down,sizeof drag_down,"tap-drag press"))return 1;
+    touch(&h,2,TOUCH_UPDATE,129,200,1826,17,1826);
+    pad_tick(&h,1828);
+    const unsigned char drag_step[]={1,1,8,0,0,0};
+    if(!expect_reports(f[0],drag_step,sizeof drag_step,"tap-drag movement"))return 1;
+    touch(&h,2,TOUCH_END,129,200,1830,17,1830);
+    const unsigned char drag_end[]={1,1,16,0,0,0, 1,0,0,0,0,0};
+    if(!expect_reports(f[0],drag_end,sizeof drag_end,"tap-drag release"))return 1;
+
+    touch(&h,1,TOUCH_BEGIN,100,100,1900,17,1900);
+    touch(&h,2,TOUCH_BEGIN,100,160,1930,17,1930);
+    touch(&h,1,TOUCH_END,100,100,1990,17,1990);
+    touch(&h,2,TOUCH_END,100,160,2000,17,2000);
+    const unsigned char right_click[]={1,2,0,0,0,0, 1,0,0,0,0,0};
+    if(!expect_reports(f[0],right_click,sizeof right_click,"two-finger tap"))return 1;
+    const unsigned char key[]={2,0,4,0,0,0,0,0, 0,0,0,0,0,0,0,0};
+    if(!key_tap(f[1],4,2)||!expect_reports(f[0],key,sizeof key,"keyboard"))return 1;
+    close(f[0]);close(f[1]);return write_failed?1:0;
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return selftest();
@@ -497,8 +780,17 @@ int main(int argc,char **argv){
             if(waitpid(h.guard,&h.guard_status,WNOHANG)==h.guard){h.guard=0;break;}
         }
         for(int i=0;i<2;i++)if(h.t[i].active&&h.t[i].area==AREA_EXIT&&now()-h.t[i].at>=650)h.quit=true;
+        if(h.quit||stopped||write_failed)break;
+        int wait=20;
+        if(h.mode==MODE_PAD&&h.configured){
+            uint64_t at=now();
+            pad_tick(&h,at);
+            if(h.motion.frame_pending)
+                wait=MIN(wait,(int)(h.motion.frame_at+FRAME_WAIT_MS-at));
+            if(h.motion.cursor.next)wait=MIN(wait,(int)(h.motion.cursor.next-at));
+        }
         struct pollfd p={ConnectionNumber(h.d),POLLIN,0};
-        if(poll(&p,1,20)>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
+        if(poll(&p,1,wait)>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
     }
     cleanup(&h);return write_failed?1:0;
 }

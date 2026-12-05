@@ -64,9 +64,10 @@ hid-select)
     ;;
 hid-session)
     [ "$#" -eq 2 ] && [ -f "$hid_selected" ] && [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
+    serial="$2"
     case "$2" in
         keyboard) pid=0xa4ac; length=8; subclass=1; protocol=1 ;;
-        touchpad) pid=0xa4ad; length=9; subclass=0; protocol=0 ;;
+        touchpad) pid=0xa4ad; length=9; subclass=0; protocol=0; serial=touchpad-v2 ;;
         controller) pid=0xa4ae; length=4; subclass=0; protocol=0 ;;
         *) exit 2 ;;
     esac
@@ -86,7 +87,7 @@ hid-session)
     echo 0x00 >"$g/bDeviceClass"
     echo 0x00 >"$g/bDeviceSubClass"
     echo 0x00 >"$g/bDeviceProtocol"
-    printf 'PB626HID-%s\n' "$2" >"$g/strings/0x409/serialnumber"
+    printf 'PB626HID-%s\n' "$serial" >"$g/strings/0x409/serialnumber"
     printf 'PocketBook %s\n' "$2" >"$g/strings/0x409/product"
     echo HID >"$cfg/strings/0x409/configuration"
     ln -s "$hid" "$cfg/hid.input"
