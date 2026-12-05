@@ -1032,7 +1032,14 @@ static int pb_scan_settings(const char *verb,int n,char **v){
     char data[64];snprintf(data,sizeof data,"%d %d\n",interval,threshold);
     return save("wifi-scan.conf",data)?0:1;
 }
+bool pb_network_read(const char *);
+bool pb_network_write(int,char **);
 static int pb_settings(const char *verb,const char *page,int n,char **v){
+    if(!strcmp(page,"pb626.wifi-network")){
+        if(!strcmp(verb,"settings-read")&&EXACT("network"))return pb_network_read(v[1])&&fflush(stdout)==0?0:1;
+        if(!strcmp(verb,"settings-write"))return pb_network_write(n,v)?0:1;
+        return 2;
+    }
     if(!strcmp(page,"pb626.wifi-scan"))return pb_scan_settings(verb,n,v);
     if(!strcmp(page,"pb626.macbook"))return pb_macbook_settings(verb,n,v);
     if(!strncmp(page,"pb626.hid-",10))return pb_hid_settings(verb,page,n,v);

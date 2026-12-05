@@ -12,6 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#include <errno.h>
+#include <net/if.h>
+#include <linux/ethtool.h>
+#include <linux/sockios.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #define IWD "net.connman.iwd"
 #define KNOWN IWD ".KnownNetwork"
 static bool ip(const char *s){struct in_addr a;return inet_pton(AF_INET,s,&a)==1;}
@@ -130,6 +136,202 @@ static char *description(GKeyFile *key){
     char *result=g_strdup_printf("%s\n%s\n%s\n%s\n%s\n",*address?"manual":"auto",address,gateway?gateway:"",servers->str,hardware);
     g_string_free(servers,TRUE);return result;
 }
+/* Provision a new profile before association; never overwrite an existing
+ * one. The controller holds its existing settings lock throughout. */
+static GVariant *props(GDBusConnection *bus,const char *owner,const char *path,const char *iface){
+    g_autoptr(GVariant) r=call(bus,owner,path,"org.freedesktop.DBus.Properties","GetAll",g_variant_new("(s)",iface),G_VARIANT_TYPE("(a{sv})"));
+    return r?g_variant_get_child_value(r,0):NULL;
+}
+static bool interface_name(const char *s){
+    return s&&*s&&strlen(s)<IFNAMSIZ&&strspn(s,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")==strlen(s);
+}
+static bool literal_mac(const char *s){return s&&strlen(s)==17&&mac(s);}
+static bool current_mac(const char *iface,char out[18]){
+    if(!interface_name(iface))return false;
+    g_autofree char *path=g_build_filename("/sys/class/net",iface,"address",NULL),*text=NULL;
+    if(!g_file_get_contents(path,&text,NULL,NULL)||!literal_mac(g_strstrip(text)))return false;
+    g_strlcpy(out,text,18);return true;
+}
+static bool permanent_mac(const char *iface,char out[18]){
+    if(!interface_name(iface))return false;
+    /* ETHTOOL_GPERMADDR is authoritative even when a randomized address is
+       currently active. Some drivers do not expose it: only use the sysfs
+       address as fallback if the kernel marks it as permanent. */
+    union { struct ethtool_perm_addr header; unsigned char bytes[sizeof(struct ethtool_perm_addr)+32]; } req={0};
+    req.header.cmd=ETHTOOL_GPERMADDR;req.header.size=32;
+    struct ifreq ifr={0};g_strlcpy(ifr.ifr_name,iface,sizeof ifr.ifr_name);
+    ifr.ifr_data=(char *)&req;
+    int fd=socket(AF_INET,SOCK_DGRAM|SOCK_CLOEXEC,0);
+    bool ok=fd>=0&&ioctl(fd,SIOCETHTOOL,&ifr)==0&&req.header.size==6;
+    if(fd>=0)close(fd);
+    if(ok){
+        const unsigned char *p=req.bytes+sizeof(struct ethtool_perm_addr);
+        snprintf(out,18,"%02x:%02x:%02x:%02x:%02x:%02x",p[0],p[1],p[2],p[3],p[4],p[5]);
+        return literal_mac(out);
+    }
+    g_autofree char *path=g_build_filename("/sys/class/net",iface,"addr_assign_type",NULL),*text=NULL;
+    return g_file_get_contents(path,&text,NULL,NULL)&&!strcmp(g_strstrip(text),"0")&&current_mac(iface,out);
+}
+static bool network_randomization(void){
+    g_autoptr(GKeyFile) k=g_key_file_new();
+    if(!g_key_file_load_from_file(k,"/etc/iwd/main.conf",G_KEY_FILE_NONE,NULL))return false;
+    g_autofree char *v=g_key_file_get_string(k,"General","AddressRandomization",NULL);
+    return v&&!strcmp(v,"network");
+}
+static bool new_security(GKeyFile *key,const char *type,const char *secret){
+    if(!strcmp(type,"open"))return !*secret;
+    if(strcmp(type,"psk"))return false;
+    size_t n=strlen(secret);
+    if(n==64&&strspn(secret,"0123456789abcdefABCDEF")==64){
+        g_key_file_set_string(key,"Security","PreSharedKey",secret);return true;
+    }
+    if(n<8||n>63||!g_utf8_validate(secret,-1,NULL))return false;
+    for(size_t i=0;i<n;i++)if((unsigned char)secret[i]<32||(unsigned char)secret[i]==127)return false;
+    g_key_file_set_string(key,"Security","Passphrase",secret);return true;
+}
+static bool create_profile(const char *path,const char *data,gsize len){
+    g_autofree char *tmp=g_strdup("/var/lib/iwd/.pb626-profile-XXXXXX");
+    int fd=g_mkstemp_full(tmp,O_RDWR|O_CLOEXEC,0600);if(fd<0)return false;
+    bool ok=close(fd)==0&&save(tmp,data,len)&&renameat2(AT_FDCWD,tmp,AT_FDCWD,path,RENAME_NOREPLACE)==0;
+    unlink(tmp);
+    return ok;
+}
+static bool connected_to(GDBusConnection *bus,const char *owner,const char *path){
+    g_autoptr(GVariant) p=props(bus,owner,path,IWD ".Network");gboolean connected=FALSE;
+    return p&&g_variant_lookup(p,"Connected","b",&connected)&&connected;
+}
+static int connect_new(int argc,char **argv){
+    /* --connect NETWORK METHOD ADDRESS GATEWAY DNS MAC AUTOCONNECT */
+    if(argc!=9||geteuid()!=0||!g_variant_is_object_path(argv[2])||
+       !g_str_has_prefix(argv[2],"/net/connman/iwd/")||
+       (strcmp(argv[8],"0")&&strcmp(argv[8],"1")))return 2;
+    if(service("is-active","pb626-usb-tether.service")||!service("is-active","iwd.service")||!network_randomization())return 1;
+    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);if(!bus)return 1;
+    g_autoptr(GVariant) owner_reply=call(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)",IWD),G_VARIANT_TYPE("(s)"));
+    if(!owner_reply)return 1;
+    const char *owner;g_variant_get(owner_reply,"(&s)",&owner);
+    g_autoptr(GVariant) net=props(bus,owner,argv[2],IWD ".Network");
+    const char *name=NULL,*type=NULL,*station=NULL,*known=NULL;
+    if(!net||!g_variant_lookup(net,"Name","&s",&name)||!g_variant_lookup(net,"Type","&s",&type)||
+       !g_variant_lookup(net,"Device","&o",&station)||
+       (g_variant_lookup(net,"KnownNetwork","&o",&known)&&strcmp(known,"/")))return 1;
+    if(strcmp(type,"open")&&strcmp(type,"psk"))return 2;
+    g_autoptr(GVariant) device=props(bus,owner,station,IWD ".Device");
+    const char *iface=NULL;
+    if(!device||!g_variant_lookup(device,"Name","&s",&iface)||!interface_name(iface))return 1;
+    char actual[18];const char *hardware=argv[7];
+    if(!strcmp(hardware,"permanent")){
+        if(!permanent_mac(iface,actual))return 1;
+        hardware=actual;
+    }
+    if(strcmp(hardware,"stable")&&strcmp(hardware,"random")&&!literal_mac(hardware))return 2;
+    g_autoptr(GKeyFile) key=g_key_file_new();
+    if(!edit(key,argv[3],argv[4],argv[5],argv[6],hardware))return 2;
+    char secret[257]={0};
+    if(!fgets(secret,sizeof secret,stdin))return 2;
+    size_t n=strcspn(secret,"\r\n");
+    bool complete=secret[n]=='\n'&&secret[n+1]==0;secret[n]=0;
+    bool valid=complete&&new_security(key,type,secret);
+    explicit_bzero(secret,sizeof secret);if(!valid)return 2;
+    /* Do not let a newly visible profile auto-associate before our explicit
+       request; enable automatic connection only after confirmed success. */
+    g_key_file_set_boolean(key,"Settings","AutoConnect",FALSE);
+    g_autofree char *base=basename_for(name,type);if(!base)return 2;
+    g_autofree char *path=g_build_filename("/var/lib/iwd",base,NULL);
+    gsize size=0;g_autofree char *data=g_key_file_to_data(key,&size,NULL);
+    bool created=data&&create_profile(path,data,size);
+    if(data)explicit_bzero(data,size);
+    if(!created)return 1;
+    /* iwd watches its state directory. Wait until this exact Network object
+       points at the provisioned KnownNetwork before calling Connect. */
+    g_autofree char *profile_path=NULL;
+    gint64 until=g_get_monotonic_time()+5*G_USEC_PER_SEC;
+    while(g_get_monotonic_time()<until){
+        g_autoptr(GVariant) p=props(bus,owner,argv[2],IWD ".Network");
+        const char *id=NULL;
+        if(p&&g_variant_lookup(p,"KnownNetwork","&o",&id)&&strcmp(id,"/")){
+            profile_path=g_strdup(id);break;
+        }
+        if(!p)break;
+        g_usleep(200000);
+    }
+    if(!profile_path){return unlink(path)==0?1:3;}
+    GError *err=NULL;
+    g_autoptr(GVariant) result=g_dbus_connection_call_sync(bus,owner,argv[2],IWD ".Network","Connect",NULL,G_VARIANT_TYPE("()"),G_DBUS_CALL_FLAGS_NO_AUTO_START,90000,NULL,&err);
+    if(!result){
+        bool uncertain=err&&(!g_dbus_error_is_remote_error(err)||g_error_matches(err,G_DBUS_ERROR,G_DBUS_ERROR_NO_REPLY)||g_error_matches(err,G_DBUS_ERROR,G_DBUS_ERROR_TIMEOUT));
+        g_clear_error(&err);
+        if(uncertain||connected_to(bus,owner,argv[2]))return 3;
+        return unlink(path)==0?1:3;
+    }
+    if(!connected_to(bus,owner,argv[2]))return 3;
+    if(literal_mac(hardware)){
+        char readback[18];
+        if(!current_mac(iface,readback)||g_ascii_strcasecmp(readback,hardware)){
+            /* No silent fallback to the real/other address. */
+            g_autoptr(GVariant) stopped=call(bus,owner,station,IWD ".Station","Disconnect",NULL,G_VARIANT_TYPE("()"));
+            if(!stopped)return 3;
+            return unlink(path)==0?1:3;
+        }
+    }
+    if(!strcmp(argv[8],"1")){
+        g_autoptr(GVariant) set=call(bus,owner,profile_path,"org.freedesktop.DBus.Properties","Set",g_variant_new("(ssv)",KNOWN,"AutoConnect",g_variant_new_boolean(TRUE)),G_VARIANT_TYPE("()"));
+        if(!set)return 3;
+    }
+    return 0;
+}
+static int update_visible(int argc,char **argv){
+    if(argc!=9||geteuid()!=0||!g_variant_is_object_path(argv[2])||
+       !g_str_has_prefix(argv[2],"/net/connman/iwd/")||
+       (strcmp(argv[8],"0")&&strcmp(argv[8],"1")))return 2;
+    if(service("is-active","pb626-usb-tether.service")||!service("is-active","iwd.service")||!network_randomization())return 1;
+    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);if(!bus)return 1;
+    g_autoptr(GVariant) owner_reply=call(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)",IWD),G_VARIANT_TYPE("(s)"));
+    if(!owner_reply)return 1;
+    const char *owner;g_variant_get(owner_reply,"(&s)",&owner);
+    g_autoptr(GVariant) net=props(bus,owner,argv[2],IWD ".Network");
+    const char *known=NULL,*station=NULL;
+    if(!net||!g_variant_lookup(net,"KnownNetwork","&o",&known)||!strcmp(known,"/")||
+       !g_variant_lookup(net,"Device","&o",&station))return 1;
+    g_autofree char *path=profile(known);if(!path)return 1;
+    char actual[18];const char *hardware=argv[7];
+    if(!strcmp(hardware,"permanent")){
+        g_autoptr(GVariant) dev=props(bus,owner,station,IWD ".Device");const char *iface=NULL;
+        if(!dev||!g_variant_lookup(dev,"Name","&s",&iface)||!permanent_mac(iface,actual))return 1;
+        hardware=actual;
+    }
+    g_autoptr(GKeyFile) validation=g_key_file_new();
+    if(!edit(validation,argv[3],argv[4],argv[5],argv[6],hardware))return 2;
+    gsize size=0;g_autofree char *old=read_profile(path,&size);
+    g_autoptr(GKeyFile) key=g_key_file_new();
+    if(!old||!g_key_file_load_from_data(key,old,size,G_KEY_FILE_KEEP_COMMENTS|G_KEY_FILE_KEEP_TRANSLATIONS,NULL))return 1;
+    g_autofree char *before=description(key);
+    if(!before||!edit(key,argv[3],argv[4],argv[5],argv[6],hardware))return 2;
+    g_autofree char *after=description(key);
+    if(!after)return 2;
+    bool automatic=!strcmp(argv[8],"1");
+    if(!strcmp(before,after)){
+        g_autoptr(GVariant) set=call(bus,owner,known,"org.freedesktop.DBus.Properties","Set",g_variant_new("(ssv)",KNOWN,"AutoConnect",g_variant_new_boolean(automatic)),G_VARIANT_TYPE("()"));
+        return set?0:1;
+    }
+    /* The existing editor stops iwd before changing persistent settings.
+       Re-read after stopping so no credential update is lost. */
+    if(!service("stop","iwd.service"))return 3;
+    g_clear_pointer(&old,g_free);old=read_profile(path,&size);
+    g_clear_pointer(&key,g_key_file_free);key=g_key_file_new();
+    int rc=1;
+    if(old&&g_key_file_load_from_data(key,old,size,G_KEY_FILE_KEEP_COMMENTS|G_KEY_FILE_KEEP_TRANSLATIONS,NULL)&&
+       edit(key,argv[3],argv[4],argv[5],argv[6],hardware)){
+        g_key_file_set_boolean(key,"Settings","AutoConnect",automatic);
+        gsize length=0;g_autofree char *data=g_key_file_to_data(key,&length,NULL);
+        if(data&&save(path,data,length)){
+            if(service("start","iwd.service"))return 0;
+            rc=save(path,old,size)?1:3;
+        }else rc=save(path,old,size)?1:3;
+    }
+    if(!service("start","iwd.service"))rc=3;
+    return rc;
+}
 static int self_test(void){
     g_autofree char *name=basename_for("a/b","psk");assert(!strcmp(name,"=612f62.psk"));
     assert(!basename_for("abc","../../bad"));assert(!mac("01:00:00:00:00:00"));
@@ -144,10 +346,19 @@ static int self_test(void){
     assert(!g_key_file_has_key(k,"IPv4","Address",NULL));
     g_autofree char *secret=g_key_file_get_string(k,"Security","Passphrase",NULL),*v6=g_key_file_get_string(k,"IPv6","DNS",NULL);
     assert(!strcmp(secret,"keep-me")&&!strcmp(v6,"::1"));
-    puts("iwd profile validation and preservation: OK");return 0;
+    g_autoptr(GKeyFile) fresh=g_key_file_new();
+    assert(!new_security(fresh,"psk","short"));
+    assert(new_security(fresh,"psk","a valid password"));
+    assert(!new_security(fresh,"psk","injected\nvalue"));
+    assert(!new_security(fresh,"open","password")&&new_security(fresh,"open",""));
+    assert(literal_mac("02:aa:bb:cc:dd:01")&&!literal_mac("stable"));
+    assert(interface_name("wlan0")&&!interface_name("../wlan0"));
+    puts("iwd profile validation, provisioning and preservation: OK");return 0;
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
+    if(argc>=2&&!strcmp(argv[1],"--connect"))return connect_new(argc,argv);
+    if(argc>=2&&!strcmp(argv[1],"--update-visible"))return update_visible(argc,argv);
     if(argc==3&&!strcmp(argv[1],"--read")&&geteuid()==0){
         g_autofree char *path=profile(argv[2]);if(!path)return 1;
         gsize size=0;g_autofree char *data=read_profile(path,&size);

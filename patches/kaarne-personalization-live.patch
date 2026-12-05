@@ -575,40 +575,6 @@ index b9e90fd..e72bfdc 100644
          g_auto(GStrv) aps=nm_paths(bus,owner,devices[i],NM_WIRELESS,"GetAccessPoints");
          for(int j=0;aps&&aps[j]&&total<900;j++){
              g_autoptr(GVariant) ap=nm_props(bus,owner,aps[j],NM_AP);
-@@ -159,6 +170,8 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
-     const char *profile,*active;g_variant_get(ret,"(&o&o)",&profile,&active);(void)profile;
-     return nm_wait_active(bus,owner,active);
- }
-+#define IWD "net.connman.iwd"
-+static char *iwd_owner(GDBusConnection *bus);
- bool wifi_read(const char *requested){
-     option("station","none","Select adapter");option("network","none","Select network");
-     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);g_autofree char *owner=nm_owner(bus);
-@@ -181,6 +194,16 @@ bool wifi_read(const char *requested){
-             option("network",f[1],label);
-         }
-     }
-+    if(station&&g_variant_is_object_path(station)){
-+        g_autofree char *iwd=iwd_owner(bus);
-+        if(iwd){
-+            g_autoptr(GVariant) props=nm_props(bus,iwd,station,IWD ".Station");
-+            gboolean scanning=FALSE;
-+            if(props&&g_variant_lookup(props,"Scanning","b",&scanning)&&!scanning){
-+                g_autoptr(GVariant) scan=nm_call(bus,iwd,station,IWD ".Station","Scan",NULL,G_VARIANT_TYPE("()"),2000);
-+            }
-+        }
-+    }
-     value("station",station?station:"none");g_free(station);value("network","none");value("operation","none");return true;
- }
- bool wifi_write(int n,char **v){
-@@ -194,7 +217,6 @@ bool wifi_write(int n,char **v){
-     execl(KAARNE_WIFI_HELPER,KAARNE_WIFI_HELPER,"connect",v[1],v[3],(char *)NULL);return false;
- }
- 
--#define IWD "net.connman.iwd"
- #define KNOWN IWD ".KnownNetwork"
- static char *iwd_owner(GDBusConnection *bus){
-     if(!bus)return NULL;
 diff --git a/src/settings-pages.inc b/src/settings-pages.inc
 index fa135e4..6d1f62c 100644
 --- a/src/settings-pages.inc

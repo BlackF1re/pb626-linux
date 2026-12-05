@@ -338,6 +338,38 @@
         { .id="scan-interval", .type=KS_STATUS, .en="Scan interval", .ru="Интервал обновления" },
       } },
 
+    { .id="pb626.wifi-network", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
+      .en="Wi-Fi network", .ru="Сеть Wi-Fi", .confirm_en="Forget this network and remove its saved credentials?", .confirm_ru="Забыть сеть и удалить сохранённые данные подключения?", .refresh_field=1,
+      .count=19, .fields=(const FieldDef[]){
+        { .id="network", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true },
+        { .id="title", .type=KS_STATUS, .en="Name", .ru="Название" },
+        { .id="state", .type=KS_STATUS, .en="State", .ru="Состояние" },
+        { .id="status", .type=KS_STATUS, .en="Status", .ru="Статус" },
+        { .id="rate", .type=KS_STATUS, .en="Link speed", .ru="Скорость связи" },
+        { .id="frequency", .type=KS_STATUS, .en="Frequency", .ru="Частота" },
+        { .id="security", .type=KS_STATUS, .en="Security", .ru="Защита" },
+        { .id="signal", .type=KS_STATUS, .en="Signal", .ru="Сигнал" },
+        { .id="password", .type=KS_SECRET, .en="Password", .ru="Пароль" },
+        { .id="method", .type=KS_CHOICE, .en="IP settings", .ru="Настройки IP", .option_count=2, .options=(const OptionDef[]){
+            {"auto","DHCP","DHCP"},{"manual","Static IP","Статический IP"},
+          } },
+        { .id="address", .type=KS_TEXT, .en="IPv4 address / prefix", .ru="IPv4 / префикс" },
+        { .id="gateway", .type=KS_TEXT, .en="Gateway", .ru="Шлюз" },
+        { .id="dns", .type=KS_TEXT, .en="DNS", .ru="DNS" },
+        { .id="mac-mode", .type=KS_CHOICE, .en="MAC address", .ru="MAC-адрес", .option_count=4, .options=(const OptionDef[]){
+            {"stable","Random per network","Случайный для сети"},{"permanent","Hardware address","Настоящий"},
+            {"saved","From address book","Из справочника"},{"random","Random per connection","Случайный при подключении"},
+          } },
+        { .id="mac", .type=KS_CHOICE, .en="Saved address", .ru="MAC из справочника", .dynamic=true },
+        { .id="autoconnect", .type=KS_SWITCH, .en="Auto-connect", .ru="Автоподключение" },
+        { .id="advanced", .type=KS_SWITCH, .en="IP and MAC settings", .ru="Настройки IP и MAC" },
+        { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Действие", .option_count=5, .options=(const OptionDef[]){
+            {"none","No change","Без изменений"},{"connect","Connect","Подключить"},{"save","Save","Сохранить"},
+            {"disconnect","Disconnect","Отключить"},{"forget","Forget","Забыть"},
+          } },
+        { .id="editable", .type=KS_STATUS, .en="Editable", .ru="Доступность настройки" },
+      } },
+
     { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Saved networks", .ru="Сохранённые сети", .confirm_en="Apply this profile operation? Address changes apply on reconnect.", .confirm_ru="Выполнить операцию с профилем? Адреса изменятся после переподключения.", .refresh_field=1,
       .count=8, .fields=(const FieldDef[]){

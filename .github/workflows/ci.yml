@@ -122,6 +122,9 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-signal.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-macbook.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-scan.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-network.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-dialog-view.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-dialog-shell.patch"
           cp /tmp/pb626-kaarne-patch-check/src/keyboard.c /tmp/pb626-kaarne-patch-check/src/hid-keyboard.c
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid-keyboard.patch"
           cp display/hid/pb626-hid-ui.c /tmp/pb626-kaarne-patch-check/src/
@@ -129,6 +132,7 @@ jobs:
           python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/kaarne/settings-pages.inc"
           cp display/kaarne/settings-pages.inc /tmp/pb626-kaarne-patch-check/src/settings-pages.inc
           cp display/kaarne/settings-backend.c /tmp/pb626-kaarne-patch-check/src/settings-backend.c
+          cp display/kaarne/pb626-wifi-network.inc /tmp/pb626-kaarne-patch-check/src/pb626-wifi-network.inc
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/pb626-kaarne-patch-check/src \
             tests/test-monolithic-settings.c /tmp/pb626-kaarne-patch-check/src/settings-provider.c -o /tmp/pb626-fixed-pages
           /tmp/pb626-fixed-pages
