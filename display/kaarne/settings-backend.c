@@ -999,15 +999,15 @@ static bool pb_wifi_read(const char *station,bool scan){
     if(scan&&station&&g_variant_is_object_path(station)&&g_str_has_prefix(station,"/net/connman/iwd/")){
         g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);
         if(bus){
-            g_autoptr(GVariant) owner=g_dbus_connection_call_sync(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)","net.connman.iwd"),G_VARIANT_TYPE("(s)"),2000,NULL,NULL);
+            g_autoptr(GVariant) owner=g_dbus_connection_call_sync(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)","net.connman.iwd"),G_VARIANT_TYPE("(s)"),G_DBUS_CALL_FLAGS_NO_AUTO_START,2000,NULL,NULL);
             if(owner){
                 const char *unique;g_variant_get(owner,"(&s)",&unique);
-                g_autoptr(GVariant) box=g_dbus_connection_call_sync(bus,unique,station,"org.freedesktop.DBus.Properties","Get",g_variant_new("(ss)","net.connman.iwd.Station","Scanning"),G_VARIANT_TYPE("(v)"),2000,NULL,NULL);
+                g_autoptr(GVariant) box=g_dbus_connection_call_sync(bus,unique,station,"org.freedesktop.DBus.Properties","Get",g_variant_new("(ss)","net.connman.iwd.Station","Scanning"),G_VARIANT_TYPE("(v)"),G_DBUS_CALL_FLAGS_NO_AUTO_START,2000,NULL,NULL);
                 if(box){
                     g_autoptr(GVariant) inner=g_variant_get_child_value(box,0);
                     g_autoptr(GVariant) scanning=g_variant_get_variant(inner);
                     if(g_variant_is_of_type(scanning,G_VARIANT_TYPE_BOOLEAN)&&!g_variant_get_boolean(scanning)){
-                        GVariant *reply=g_dbus_connection_call_sync(bus,unique,station,"net.connman.iwd.Station","Scan",NULL,G_VARIANT_TYPE("()"),3000,NULL,NULL);
+                        GVariant *reply=g_dbus_connection_call_sync(bus,unique,station,"net.connman.iwd.Station","Scan",NULL,G_VARIANT_TYPE("()"),G_DBUS_CALL_FLAGS_NO_AUTO_START,3000,NULL,NULL);
                         if(reply)g_variant_unref(reply);
                     }
                 }
