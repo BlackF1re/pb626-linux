@@ -764,28 +764,26 @@ wifi-on)
     rfkill unblock wifi
     systemctl enable --now iwd.service
     ;;
-usb-tether-on|usb-tether-off)
+usb-tether-on|usb-tether-off|usb-mtp-on|usb-mtp-off)
     [ "$#" -eq 1 ] || exit 2
-    if [ "$1" = usb-tether-on ]; then
-        [ ! -e /run/pb626-hid-mode ] || exit 1
-        # Enforce the mutual exclusion at the privileged boundary too.
-        mode=$(systemctl show -p ActiveState --value pb626-usb-mtp.service) || exit 1
-        [ "$mode" = inactive ] || { echo "Disable USB file transfer before enabling tethering." >&2; exit 1; }
-        exec systemctl --no-block start pb626-usb-tether.service
-    else
-        exec systemctl --no-block stop pb626-usb-tether.service
-    fi
-    ;;
-usb-mtp-on|usb-mtp-off)
-    [ "$#" -eq 1 ] || exit 2
-    if [ "$1" = usb-mtp-on ]; then
-        [ ! -e /run/pb626-hid-mode ] || exit 1
-        mode=$(systemctl show -p ActiveState --value pb626-usb-tether.service) || exit 1
-        [ "$mode" = inactive ] || { echo "Disable USB tethering before enabling file transfer." >&2; exit 1; }
-        exec systemctl --no-block start pb626-usb-mtp.service
-    else
-        exec systemctl --no-block stop pb626-usb-mtp.service
-    fi
+    [ -e /run/pb626-normal-boot ] || exit 1
+    # Legacy provider calls share the same lease as usb-mode and HID.
+    # Wait for systemd to finish the job before releasing the lock.
+    exec 8>/run/lock/pb626-usb-mode.lock
+    flock -n -x 8 || exit 1
+    case "$1" in
+        usb-tether-*) service=pb626-usb-tether.service; other=pb626-usb-mtp.service ;;
+        usb-mtp-*) service=pb626-usb-mtp.service; other=pb626-usb-tether.service ;;
+    esac
+    case "$1" in
+        *-on)
+            [ ! -e /run/pb626-hid-mode ] || exit 1
+            mode=$(systemctl show -p ActiveState --value "$other") || exit 1
+            [ "$mode" = inactive ] || { echo "Disable the other USB data mode first." >&2; exit 1; }
+            systemctl start "$service"
+            ;;
+        *-off) systemctl stop "$service" ;;
+    esac
     ;;
 usb-mode-status)
     [ "$#" -eq 1 ] || exit 2

@@ -584,7 +584,19 @@ static bool pb_ssh_read(void){
         g_free(out);
     }
     if(!enabled&&inactive!=2)return false;
-    value("enabled",enabled?"1":"0");return true;
+    value("enabled",enabled?"1":"0");
+    bool active=false, pending=false, failed=false, unknown=false;
+    for(int i=0;i<2;i++){
+        g_autofree char *state=RUN("/usr/bin/systemctl","show","-p","ActiveState","--value",units[i]);
+        if(!state){unknown=true;continue;}
+        g_strstrip(state);
+        if(!strcmp(state,"active")||!strcmp(state,"reloading"))active=true;
+        else if(!strcmp(state,"activating")||!strcmp(state,"deactivating"))pending=true;
+        else if(!strcmp(state,"failed"))failed=true;
+        else if(strcmp(state,"inactive"))unknown=true;
+    }
+    value("status",active?"Active / Активен":pending?"Pending / Переход":failed?"Failed / Ошибка":unknown?"Unknown / Неизвестно":"Inactive / Неактивен");
+    return true;
 }
 /* Thermal and hwmon indices are not stable; identify the SoC sensor
  * by its kernel-exported type/name, never by hwmon0 or thermal_zone0. */

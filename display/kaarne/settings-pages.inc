@@ -168,8 +168,9 @@
 
     { .id="pb626.ssh", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
       .en="SSH access", .ru="Доступ по SSH", .confirm_en="Change SSH service availability?", .confirm_ru="Изменить доступность службы SSH?", .autosave=true,
-      .count=1, .fields=(const FieldDef[]){
-        { .id="enabled", .type=KS_SWITCH, .en="Allow SSH connections", .ru="Разрешить подключения по SSH", },
+      .count=2, .fields=(const FieldDef[]){
+        { .id="enabled", .type=KS_SWITCH, .en="Enable SSH at startup", .ru="Автозапуск SSH", },
+        { .id="status", .type=KS_STATUS, .en="Current service state", .ru="Текущее состояние службы", },
       } },
 
     { .id="pb626.diagnostics", .group=3, .slot="-", .parent="root", .icon="utilities-system-monitor",

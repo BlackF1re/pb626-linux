@@ -13,8 +13,10 @@ Never mix artifacts from different runs. Menu/FEL recovery is essential;
 independent SD or hardware recovery is not established.
 
 **Status:** ordinary native boot, display and touch have been demonstrated
-on the target board. Deep resume, charger-only boot, USB tethering, SD
-and optional renderer/GPU changes require physical acceptance. Keep
+on the target board. The owner has confirmed s2idle and deep resume;
+see [suspend](docs/SUSPEND.md) for remaining qualification. Charger-only
+boot, USB tethering, SD and optional renderer/GPU changes require
+physical acceptance. Keep
 qualification markers absent until their tests pass.
 
 ## Documentation

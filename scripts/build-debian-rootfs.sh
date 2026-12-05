@@ -305,25 +305,29 @@ koreader_deb="koreader_${koreader_version}-1_armhf.deb"
 curl --fail --location --retry 3 --output "$work/$koreader_deb" \
     "https://github.com/koreader/koreader/releases/download/v$koreader_version/$koreader_deb"
 (cd "$work" && printf '%s  %s\n' 4e9326f6c99c0df7fb0380645a0b96b8ec030095d021393f1c6983803211b6bc "$koreader_deb" | sha256sum --check)
-sudo install -m 644 "$work/$koreader_deb" "$root/tmp/$koreader_deb"
-in_root dpkg -i "/tmp/$koreader_deb"
-sudo rm "$root/tmp/$koreader_deb"
-# Preserve the original package files through local dpkg diversions.
-koreader_dir=/usr/lib/koreader
-koreader_files=(
-    ffi/SDL3.lua frontend/ui/widget/menu.lua
-    plugins/coverbrowser.koplugin/{listmenu,mosaicmenu}.lua
-)
-for file in "${koreader_files[@]}"; do
-    install -D -m 644 "$root$koreader_dir/$file" "$work/koreader/$file"
-done
+# Repackage the verified release instead of diverting individual Lua files.
+# A later ordinary KOReader upgrade replaces the whole package coherently.
+koreader_tree="$work/koreader-package"
+sudo dpkg-deb --raw-extract "$work/$koreader_deb" "$koreader_tree"
+test "$(dpkg-deb -f "$work/$koreader_deb" Package)" = koreader
+test "$(dpkg-deb -f "$work/$koreader_deb" Architecture)" = armhf
+koreader_base_version=$(dpkg-deb -f "$work/$koreader_deb" Version)
+test "$koreader_base_version" = "$koreader_version-1"
 for fix in display/koreader-{sdl3-x11-timeout,touch-menu}.patch; do
-    patch --batch --fuzz=0 --directory "$work/koreader" --strip=1 < "$fix"
+    sudo patch --batch --fuzz=0 --directory "$koreader_tree/usr/lib/koreader" --strip=1 < "$fix"
 done
-for file in "${koreader_files[@]}"; do
-    in_root dpkg-divert --local --rename --add "$koreader_dir/$file"
-    sudo install -m 644 "$work/koreader/$file" "$root$koreader_dir/$file"
-done
+sudo sed -i "s/^Version: .*/Version: ${koreader_base_version}+pb6261/" "$koreader_tree/DEBIAN/control"
+# Generate a checksum manifest from the actual package payload. The upstream
+# package may not ship md5sums, so do not assume the manifest is present.
+sudo bash -euo pipefail -c '
+    cd "$1"
+    find . -path ./DEBIAN -prune -o -type f -printf "%P\0" |
+        LC_ALL=C sort -z | xargs -0 -r md5sum > DEBIAN/md5sums
+' _ "$koreader_tree"
+sudo dpkg-deb --build "$koreader_tree" "$work/koreader-pb626.deb"
+sudo install -m 644 "$work/koreader-pb626.deb" "$root/tmp/koreader-pb626.deb"
+in_root dpkg -i /tmp/koreader-pb626.deb
+sudo rm "$root/tmp/koreader-pb626.deb"
 # Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
 sudo install -D -m 644 display/matchbox/pb626-editor.desktop "$root/usr/local/share/applications/nedit.desktop"
 sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"

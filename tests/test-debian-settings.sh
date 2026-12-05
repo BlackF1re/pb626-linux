@@ -29,7 +29,8 @@ mkdir -p "$tmp/net/wlan-test/phy80211"
 printf 'down\n' >"$tmp/net/wlan-test/operstate"
 printf "managed\n" >"$tmp/wifi-mode"
 export PB626_TEST_MODE="$tmp/wifi-mode"
-mkdir -p "$tmp/bin" "$tmp/power_supply/battery" "$tmp/power_supply/usb" "$tmp/run/pb626-desktop"
+mkdir -p "$tmp/bin" "$tmp/power_supply/battery" "$tmp/power_supply/usb" "$tmp/run/pb626-desktop" "$tmp/run/lock"
+: >"$tmp/run/pb626-normal-boot"
 cat >"$tmp/bin/systemctl" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PB626_TEST_SYSTEMCTL_LOG"
@@ -123,6 +124,9 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/sys/class/leds|$tmp/leds|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
     -e "s|/run/pb626-light-dim|$tmp/light-dim|g" \
+    -e "s|/run/pb626-normal-boot|$tmp/run/pb626-normal-boot|g" \
+    -e "s|/run/pb626-hid-mode|$tmp/run/pb626-hid-mode|g" \
+    -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
     -e "s|/run/pb626-sleep-indicator|$tmp/indicator|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
@@ -206,20 +210,33 @@ rm "$tmp/block/mmcblk0/device"
 if admin sd-mount 2>/dev/null; then exit 1; fi
 PB626_TEST_MTP_STATE=active; export PB626_TEST_MTP_STATE
 if admin usb-tether-on; then echo "Interrupted active MTP" >&2; exit 1; fi
-if grep -Fxq -- '--no-block start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"; then exit 1; fi
+if grep -Fxq -- 'start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"; then exit 1; fi
 unset PB626_TEST_MTP_STATE
 PB626_TEST_TETHER_STATE=activating; export PB626_TEST_TETHER_STATE
 if admin usb-mtp-on; then echo "Interrupted tether transition" >&2; exit 1; fi
 unset PB626_TEST_TETHER_STATE
 admin usb-mtp-on
 admin usb-mtp-off
-grep -Fxq -- '--no-block start pb626-usb-mtp.service' "$PB626_TEST_SYSTEMCTL_LOG"
-grep -Fxq -- '--no-block stop pb626-usb-mtp.service' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq -- 'start pb626-usb-mtp.service' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq -- 'stop pb626-usb-mtp.service' "$PB626_TEST_SYSTEMCTL_LOG"
 admin usb-tether-on
 admin usb-tether-off
-grep -Fxq -- '--no-block start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"
-grep -Fxq -- '--no-block stop pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq -- 'start pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq -- 'stop pb626-usb-tether.service' "$PB626_TEST_SYSTEMCTL_LOG"
 if admin usb-tether-on extra; then exit 1; fi
+# A held HID/USB lease must prevent every legacy transition.
+(
+    flock -n -x 8
+    for op in usb-tether-on usb-tether-off usb-mtp-on usb-mtp-off; do
+        if admin "$op"; then exit 1; fi
+    done
+) 8>"$tmp/run/lock/pb626-usb-mode.lock"
+: >"$tmp/run/pb626-hid-mode"
+if admin usb-tether-on || admin usb-mtp-on; then exit 1; fi
+rm "$tmp/run/pb626-hid-mode"
+rm "$tmp/run/pb626-normal-boot"
+if admin usb-tether-on || admin usb-mtp-on; then exit 1; fi
+: >"$tmp/run/pb626-normal-boot"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 test "$(admin light-status)" = '0 50'
 admin restore-light

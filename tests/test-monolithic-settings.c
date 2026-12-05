@@ -5,7 +5,7 @@
 int main(void){
     KsCatalog *c=ks_builtin(false);assert(c&&c->count==31);
     const char *ids[]={"pb626.usb","pb626.wifi-mode","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={6,2,2,7,1,1,10,3};
+    const int fields[]={6,2,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     KsPage *u=c->pages[ks_find(c,"pb626.usb")];
@@ -23,7 +23,9 @@ int main(void){
     state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\n";
     assert(ks_state(p,state,strlen(state))&&ks_visible(p,1));
     assert(ks_find(c,"pb626.charging")<ks_find(c,"pb626.battery"));
-    assert(!strcmp(c->pages[ks_find(c,"pb626.ssh")]->parent,"kaarne.wifi"));
+    p=c->pages[ks_find(c,"pb626.ssh")];assert(!strcmp(p->parent,"kaarne.wifi"));
+    state="value\tenabled\t1\nvalue\tstatus\tFailed\n";
+    assert(ks_state(p,state,strlen(state))&&p->fields[1].type==KS_STATUS);
     p=c->pages[ks_find(c,"pb626.solar-light")];assert(p->count==4);
     state="value\tenabled\t0\nvalue\tlatitude\t55.0\nvalue\tlongitude\t83.0\nvalue\tlevel\t30\n";
     assert(ks_state(p,state,strlen(state)));
