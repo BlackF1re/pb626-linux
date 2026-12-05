@@ -41,7 +41,14 @@ int main(void){
     p=c->pages[ks_find(c,"pb626.macbook")];
     assert(p->refresh_field==1&&!strcmp(p->parent,"pb626.wifi-settings"));
     state="option\tentry\tlist\tMAC addresses\noption\tentry\tnew\tAdd address\noption\tentry\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tentry\tnew\nvalue\toperation\tsave\ndisabled\toperation\tdelete\nvalue\taddress\t\nvalue\tname\t\n";
-    assert(ks_state(p,state,strlen(state))&&p->fields[0].option_count==2);
+    assert(ks_state(p,state,strlen(state)));
+    assert(p->fields[0].option_count==3&&p->fields[0].draft==1);
+    assert(!strcmp(p->fields[0].options[0].id,"list"));
+    assert(!strcmp(p->fields[0].options[1].id,"new"));
+    assert(!strcmp(p->fields[0].options[2].id,"02:aa:bb:cc:dd:01"));
+    assert(p->fields[1].options[1].disabled);
+    state="option\tentry\tlist\tMAC addresses\noption\tentry\tnew\tAdd address\noption\tentry\t02:aa:bb:cc:dd:01\tHome\nvalue\tentry\tlist\nvalue\toperation\tsave\ndisabled\toperation\tdelete\nvalue\taddress\t\nvalue\tname\t\n";
+    assert(ks_state(p,state,strlen(state))&&p->fields[0].draft==0);
     p=c->pages[ks_find(c,"kaarne.profiles")];assert(p->count==8);
     state="option\tprofile\tnone\tNone\nvalue\tprofile\tnone\nvalue\toperation\tconfigure\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac-mode\tstable\nvalue\tmac\tnone\n";
     assert(ks_state(p,state,strlen(state))&&!ks_visible(p,7));
