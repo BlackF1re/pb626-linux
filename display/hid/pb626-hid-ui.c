@@ -28,17 +28,22 @@ enum { AREA_EXIT=-2, AREA_NONE=-1, AREA_PAD=0, AREA_LEFT=1, AREA_RIGHT=2,
 enum { TOUCH_BEGIN, TOUCH_UPDATE, TOUCH_END };
 enum { PAD_UNDECIDED, PAD_SCROLL_X, PAD_SCROLL_Y, PAD_SCROLL_BOTH, PAD_PINCH };
 enum {
-    FRAME_WAIT_MS = 2, CURSOR_STEP_MS = 8, CURSOR_SPREAD_MS = 40,
+    FRAME_WAIT_MS = 2, CURSOR_STEP_MS = 8, CURSOR_SPREAD_MS = 64,
     TAP_MS = 250, TAP_PAIR_JOIN_MS = 100, TAP_DISTANCE = 8,
     DRAG_REPEAT_MS = 350, DRAG_DISTANCE = 36, PAIR_RESUME_MS = 250
 };
 
 typedef struct { bool active; unsigned id; int area; double x,y,sx,sy; uint64_t at; bool tap; } Contact;
-typedef struct { int count; double x, y, span; } PadPosition;
+typedef struct {
+    int count;
+    double x, y, span;
+    double contact_x[2], contact_y[2];
+} PadPosition;
 typedef struct {
     double x, y, fraction_x, fraction_y;
     unsigned steps;
-    uint64_t sample_at, next;
+    Time sample_time;
+    uint64_t next;
 } PadCursor;
 typedef struct {
     PadCursor cursor;
@@ -200,6 +205,10 @@ static PadPosition pad_position(const Hid *h){
     PadPosition pos={0};
     for(int i=0;i<2;i++)
         if(h->t[i].active&&h->t[i].area==AREA_PAD)points[pos.count++]=&h->t[i];
+    for(int i=0;i<pos.count;i++){
+        pos.contact_x[i]=points[i]->x;
+        pos.contact_y[i]=points[i]->y;
+    }
     if(pos.count){
         pos.x=points[0]->x;
         pos.y=points[0]->y;
@@ -244,14 +253,15 @@ static void cursor_finish(Hid *h){
     *c=(PadCursor){0};
 }
 
-static void cursor_motion(Hid *h,double dx,double dy,uint64_t at){
+static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
     PadCursor *c=&h->motion.cursor;
-    uint64_t elapsed=at>=c->sample_at?at-c->sample_at:0;
+    /* X11 preserves input timing when several events arrive in one batch. */
+    uint32_t elapsed=(uint32_t)(stamp-c->sample_time);
     double speed=hypot(dx,dy)*16/fmax(elapsed,CURSOR_STEP_MS);
     double scale=h->sensitivity/100.0*(1+h->acceleration/100.0*fmin(speed/40,1));
     unsigned spread=(unsigned)fmin(elapsed,CURSOR_SPREAD_MS);
     unsigned steps=(spread+CURSOR_STEP_MS-1)/CURSOR_STEP_MS;
-    c->sample_at=at;
+    c->sample_time=stamp;
     c->x+=dx*scale;c->y+=dy*scale;
     if(!c->next)c->next=at;
     c->steps=MAX(c->steps,MAX(steps,1u));
@@ -265,9 +275,18 @@ static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
         dy=pos.y-p->origin.y;
         span=pos.span-p->origin.span;
         double travel=hypot(dx,dy);
-        if(travel<8&&(!h->pinch||fabs(span)<8))return;
-        if(h->pinch&&fabs(span)>travel*1.8)p->gesture=PAD_PINCH;
-        else if(travel<8)return;
+        double ax=pos.contact_x[0]-p->origin.contact_x[0];
+        double ay=pos.contact_y[0]-p->origin.contact_y[0];
+        double bx=pos.contact_x[1]-p->origin.contact_x[1];
+        double by=pos.contact_y[1]-p->origin.contact_y[1];
+        double lesser_travel=fmin(hypot(ax,ay),hypot(bx,by));
+        double alignment=ax*bx+ay*by;
+        /* Don't resolve a gesture from the first finger's update alone. */
+        bool separating=lesser_travel>=3&&alignment<0;
+        bool anchored=lesser_travel<3&&fabs(span)>=28&&fabs(span)>=travel*1.8;
+        if(h->pinch&&fabs(span)>=8&&fabs(span)>travel*1.8&&(separating||anchored))
+            p->gesture=PAD_PINCH;
+        else if(travel<8||lesser_travel<3||alignment<=0)return;
         else if(fabs(dx)>fabs(dy)*1.6)p->gesture=PAD_SCROLL_X;
         else if(fabs(dy)>fabs(dx)*1.6)p->gesture=PAD_SCROLL_Y;
         else p->gesture=PAD_SCROLL_BOTH;
@@ -293,7 +312,7 @@ static void flush_pad_frame(Hid *h){
     if(pos.count==2&&p->before.count==2)pair_motion(h,p->before,pos);
     else if(pos.count==1&&p->before.count==1&&!p->pair){
         double dx=pos.x-p->before.x,dy=pos.y-p->before.y;
-        if(dx||dy)cursor_motion(h,dx,dy,p->frame_at);
+        if(dx||dy)cursor_motion(h,dx,dy,p->frame_time,p->frame_at);
     }
 }
 
@@ -305,9 +324,9 @@ static void pad_tick(Hid *h,uint64_t at){
 
 static void finish_pad_motion(Hid *h){
     flush_pad_frame(h);
-    uint64_t sample_at=h->motion.cursor.sample_at;
+    Time sample_time=h->motion.cursor.sample_time;
     cursor_finish(h);
-    h->motion.cursor.sample_at=sample_at;
+    h->motion.cursor.sample_time=sample_time;
 }
 
 static int region(Hid *h,double x,double y){
@@ -323,7 +342,7 @@ static int region(Hid *h,double x,double y){
     return AREA_NONE;
 }
 static void touch_begin(Hid *h,Contact *t,Contact *other,
-                        unsigned id,double x,double y,uint64_t at){
+                        unsigned id,double x,double y,Time stamp,uint64_t at){
     int area=region(h,x,y);
     if(!h->configured&&area!=AREA_EXIT)return;
     Touchpad *p=&h->motion;
@@ -360,7 +379,7 @@ static void touch_begin(Hid *h,Contact *t,Contact *other,
                 }
             }
             p->origin=pos;
-        }else if(!p->pair)p->cursor.sample_at=at;
+        }else if(!p->pair)p->cursor.sample_time=stamp;
     }
     if(other->active&&!(h->mode==MODE_PAD&&area==AREA_PAD&&other->area==AREA_PAD)){
         t->tap=other->tap=false;
@@ -411,7 +430,7 @@ static void touch(Hid *h,unsigned id,int kind,double x,double y,Time stamp,int s
     if(kind==TOUCH_BEGIN){
         if(j>=0)return;
         for(int i=0;i<2;i++)if(!h->t[i].active){
-            touch_begin(h,&h->t[i],&h->t[1-i],id,x,y,at);
+            touch_begin(h,&h->t[i],&h->t[1-i],id,x,y,stamp,at);
             break;
         }
         return;
@@ -668,7 +687,7 @@ static int selftest(void){
     int f[2];if(pipe2(f,O_NONBLOCK|O_CLOEXEC))return 1;
     h.fd=f[1];h.configured=true;h.sensitivity=100;h.scroll=4;h.pinch=1;
 
-    touch(&h,1,TOUCH_BEGIN,100,200,1000,17,1000);
+    touch(&h,1,TOUCH_BEGIN,100,200,1000,17,1032);
     touch(&h,1,TOUCH_UPDATE,130,200,1032,17,1032);
     pad_tick(&h,1033);
     if(!expect_reports(f[0],NULL,0,"pending cursor frame"))return 1;
@@ -681,10 +700,11 @@ static int selftest(void){
 
     touch(&h,1,TOUCH_BEGIN,100,100,1100,17,1100);
     touch(&h,2,TOUCH_BEGIN,100,160,1101,17,1101);
-    touch(&h,1,TOUCH_UPDATE,100,125,1150,17,1150);
-    if(!expect_reports(f[0],NULL,0,"pending two-contact frame"))return 1;
+    touch(&h,1,TOUCH_UPDATE,100,125,1140,17,1140);
+    pad_tick(&h,1142);
+    if(!expect_reports(f[0],NULL,0,"first finger moves before second"))return 1;
     touch(&h,2,TOUCH_UPDATE,100,185,1150,17,1151);
-    pad_tick(&h,1152);
+    pad_tick(&h,1153);
     const unsigned char vertical[]={1,0,0,0,254,0};
     if(!expect_reports(f[0],vertical,sizeof vertical,"two-finger vertical scroll"))return 1;
     touch(&h,2,TOUCH_END,100,185,1160,17,1160);
