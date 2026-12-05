@@ -816,7 +816,7 @@ diff --git a/src/shell.c b/src/shell.c
 index c8bb65f..2a1a74b 100644
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -885,14 +885,28 @@ static void close_sleep_cover(Shell *s){
+@@ -885,23 +885,37 @@ static void close_sleep_cover(Shell *s){
  }
  static bool show_sleep_cover(Shell *s){
      if(sleep_cover)return true;
@@ -851,7 +851,8 @@ index c8bb65f..2a1a74b 100644
 +    XUngrabServer(s->d);XSync(s->d,False);
 +    return ok;
 +}
-@@ -901,7 +915,7 @@ static bool valid_power_key_action(const char *a){
+ static bool valid_power_key_action(const char *a){
+     return !strcmp(a,"lock")||!strcmp(a,"light")||!strcmp(a,"sleep")||!strcmp(a,"poweroff")||!strcmp(a,"none")||!strcmp(a,"touch-toggle");
  }
  static int read_power_key(Shell *s, bool *configured){
      if(configured)*configured=false;
