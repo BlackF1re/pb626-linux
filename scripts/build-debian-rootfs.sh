@@ -47,7 +47,12 @@ in_root() { sudo chroot "$root" "$@"; }
 in_build() { sudo chroot "$build" "$@"; }
 # X11 abstract sockets are network-namespace scoped, not chroot scoped.
 # Keep each test's display separate from the host and preceding tests.
-in_x11_test() { sudo unshare --net -- chroot "$build" /tmp/pb626-run-x11-test "$@"; }
+# The locker verifies its PID through procfs. Mount it for the test processes
+# in a private namespace so it is never exposed by the build root outside tests.
+in_x11_test() {
+    sudo unshare --net --pid --fork --mount-proc="$build/proc" -- \
+        chroot "$build" /tmp/pb626-run-x11-test "$@"
+}
 test "$(in_root dpkg --print-architecture)" = armhf
 in_root grep -qx 'VERSION_CODENAME=trixie' /etc/os-release
 
