@@ -116,6 +116,7 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-battery-capacity.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-app-lists-toggle.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-rotation.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-lock-lifecycle.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid.patch"
           cp /tmp/pb626-kaarne-patch-check/src/keyboard.c /tmp/pb626-kaarne-patch-check/src/hid-keyboard.c
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid-keyboard.patch"
@@ -139,7 +140,8 @@ jobs:
           if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0; then
             bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne
+          /tmp/pb626-kaarne-patch-check/build/auth_kaarne --self-test
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
           if ! pkg-config --exists atspi-2 gio-2.0 xi xkbcommon; then
             bash scripts/install-ubuntu-build-tools.sh libatspi2.0-dev libglib2.0-dev libxi-dev libxkbcommon-dev
@@ -151,7 +153,7 @@ jobs:
           # Check the same authenticated, isolated X11 runner used by the ARM
           # package integration tests. Keep a failed command's exit status.
           sh -n tests/run-x11-test.sh
-          python3 -m py_compile tests/check-app-lists-toggle.py
+          python3 -m py_compile tests/check-app-lists-toggle.py tests/check-lock-lifecycle.py
           bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils
           sudo unshare --net -- sh tests/run-x11-test.sh xset q
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test

@@ -372,6 +372,47 @@ static void test_ddx_layout(void)
 	assert(!ddx_layout(&h, size, 0, 0, 1, 1));
 }
 
+static int capture_test_error;
+
+static int record_capture_error(Display *display, XErrorEvent *event)
+{
+	(void)display;
+	capture_test_error = event->error_code;
+	return 0;
+}
+
+static void test_capture_geometry_notifications(void)
+{
+	Display *display = XOpenDisplay(NULL);
+	Display *client = XOpenDisplay(NULL);
+	assert(display && client);
+	Window root = DefaultRootWindow(display);
+	Window child = XCreateSimpleWindow(client, root, 0, 0, 1, 1, 0, 0, 0);
+	struct geometry_watch watch = { .root = root, .randr_event = -1 };
+	XSelectInput(display, root, StructureNotifyMask | SubstructureNotifyMask);
+	XSync(display, False);
+	XResizeWindow(client, child, 2, 2);
+	XEvent resize = { .xconfigure = { .type = ConfigureNotify, .window = root } };
+	assert(XSendEvent(client, root, False, StructureNotifyMask, &resize));
+	XSync(client, False);
+
+	XShmSegmentInfo fallback = {0};
+	int mapped;
+	XErrorHandler previous = XSetErrorHandler(record_capture_error);
+	assert(!read_image(display, root, DisplayWidth(display, DefaultScreen(display)) - 1,
+			   0, 2, 1, &fallback, &mapped));
+	XSetErrorHandler(previous);
+	assert(capture_test_error == BadMatch);
+
+	assert(capture_geometry_changed(display, &watch));
+	assert(!capture_geometry_changed(display, &watch));
+	XEvent event;
+	assert(XCheckTypedEvent(display, ConfigureNotify, &event));
+	assert(event.xconfigure.window == child);
+	XCloseDisplay(client);
+	XCloseDisplay(display);
+}
+
 static void test_x11_capture(void)
 {
 	Display *display = XOpenDisplay(NULL);
@@ -743,6 +784,7 @@ int main(void)
 		return 0;
 	}
 	if (getenv("PB626_TEST_X11")) {
+		test_capture_geometry_notifications();
 		test_x11_capture();
 		return 0;
 	}

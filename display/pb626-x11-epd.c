@@ -88,6 +88,36 @@ static int screen_geometry(Display *display, Window root, int *offset)
 	return 0;
 }
 
+struct geometry_watch {
+	Window root;
+	int randr_event;
+};
+
+static Bool is_geometry_event(Display *display, XEvent *event, XPointer data)
+{
+	(void)display;
+	const struct geometry_watch *watch = (const struct geometry_watch *)data;
+	return (event->type == ConfigureNotify && event->xconfigure.window == watch->root) ||
+	       (watch->randr_event >= 0 &&
+	        (event->type == watch->randr_event + RRScreenChangeNotify ||
+	         event->type == watch->randr_event + RRNotify));
+}
+
+static void note_geometry_event(XEvent *event, const struct geometry_watch *watch)
+{
+	if (watch->randr_event >= 0 && event->type == watch->randr_event + RRScreenChangeNotify)
+		XRRUpdateConfiguration(event);
+}
+
+static int capture_geometry_changed(Display *display, struct geometry_watch *watch)
+{
+	XEvent event;
+	if (!XCheckIfEvent(display, &event, is_geometry_event, (XPointer)watch))
+		return 0;
+	note_geometry_event(&event, watch);
+	return 1;
+}
+
 static int power_action_args(const char *action, const char *arg, const char *extra)
 {
 	pid_t pid = fork();
@@ -1561,10 +1591,12 @@ int main(int argc, char **argv)
 	}
 	XSetErrorHandler(handle_x_error);
 	XSelectInput(display, root, PropertyChangeMask | StructureNotifyMask | SubstructureNotifyMask);
-	int randr_event, randr_error;
-	int randr = XRRQueryExtension(display, &randr_event, &randr_error);
-	if (randr)
+	struct geometry_watch watch = { .root = root };
+	int randr_error;
+	if (XRRQueryExtension(display, &watch.randr_event, &randr_error))
 		XRRSelectInput(display, root, RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask | RROutputChangeNotifyMask);
+	else
+		watch.randr_event = -1;
 	Atom buttons = XInternAtom(display, "_LINUX_DESKTOP_BUTTON", False);
 	Atom display_request = XInternAtom(display, "_LINUX_EINK_REQUEST", False);
 	int damage_event, damage_error;
@@ -1693,11 +1725,8 @@ int main(int argc, char **argv)
 					next_capture = window_capture_due(next_capture, now_us(), &window_coalescing);
 					dirty = 1;
 				}
-			} else if ((event.type == ConfigureNotify && event.xconfigure.window == root) ||
-				   (randr && (event.type == randr_event + RRScreenChangeNotify ||
-					      event.type == randr_event + RRNotify))) {
-				if (randr && event.type == randr_event + RRScreenChangeNotify)
-					XRRUpdateConfiguration(&event);
+			} else if (is_geometry_event(display, &event, (XPointer)&watch)) {
+				note_geometry_event(&event, &watch);
 				geometry_changed = 1;
 			} else if (!capture_paused && event.type == ClientMessage &&
 				   event.xclient.message_type == display_request && event.xclient.format == 32) {
@@ -1803,9 +1832,22 @@ int main(int argc, char **argv)
 					areas[0] = united(areas[0], area);
 				pointer = next;
 			}
-			for (int i = 0; i < count; i++)
-				if (capture(display, root, offset, areas[i], frame, pointer, controls.vertical, &stats, &shm))
-					goto failed;
+			int capture_error = 0;
+			for (int i = 0; i < count && !capture_error; i++)
+				capture_error = capture(display, root, offset, areas[i], frame, pointer,
+							controls.vertical, &stats, &shm);
+			/* RandR can resize the root between strips, making a read
+			 * fail with BadMatch or leaving a mixed-orientation frame.
+			 * Discard it and recapture all pixels before updating E Ink. */
+			if (capture_geometry_changed(display, &watch)) {
+				geometry_changed = lock_pending = dirty = 1;
+				capture_retry = window_coalescing = 0;
+				next_capture = layout_until = 0;
+				pointer = (struct rect){0};
+				continue;
+			}
+			if (capture_error)
+				goto failed;
 			/* A deferred capture already changed the logical frame even
 			 * if its retry has no remaining rectangles. */
 			captured = count != 0 || capture_retry;

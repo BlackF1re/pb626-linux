@@ -242,6 +242,7 @@ sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-w
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-battery-capacity.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-app-lists-toggle.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-rotation.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-lock-lifecycle.patch"
 printf '\nmsgid "Landscape"\nmsgstr "Альбомная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 printf '\nmsgid "Portrait"\nmsgstr "Портретная"\n' | sudo tee -a "$build/tmp/kaarne/po/ru.po" >/dev/null
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid.patch"
@@ -252,7 +253,7 @@ sudo install -m 644 "$repo/display/hid/pb626-hid-ui.c" "$build/tmp/kaarne/src/pb
 sudo tee -a "$build/tmp/kaarne/Makefile" < "$repo/display/hid/Makefile.inc" >/dev/null
 sudo install -m 644 "$repo/display/kaarne/settings-pages.inc" "$build/tmp/kaarne/src/settings-pages.inc"
 sudo install -m 644 "$repo/display/kaarne/settings-backend.c" "$build/tmp/kaarne/src/settings-backend.c"
-in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/pb626-hid-ui --self-test; strip --strip-unneeded build/pb626-hid-ui; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
+in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries build/test-idle-shell; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/pb626-hid-ui --self-test; strip --strip-unneeded build/pb626-hid-ui; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
 test -f "${kaarne_debs[0]}"
@@ -264,6 +265,8 @@ test "$(dpkg-deb -f "${kaarne_debs[0]}" Architecture)" = armhf
 in_build /bin/bash -euc 'dpkg -i /tmp/kaarne/dist/kaarne_*_armhf.deb'
 sudo install -m 755 tests/run-x11-test.sh "$build/tmp/pb626-run-x11-test"
 in_x11_test /tmp/kaarne/build/test-render
+sudo install -m 644 tests/check-lock-lifecycle.py "$build/tmp/pb626-check-lock-lifecycle.py"
+in_x11_test python3 /tmp/pb626-check-lock-lifecycle.py /tmp/kaarne/build/test-idle-shell
 in_build timeout 10 /usr/libexec/pb626/hid-ui --self-test
 in_x11_test /usr/libexec/pb626/hid-ui --layout-test
 sudo unshare --net -- chroot "$build" env PB626_TEST_SCREEN=1024x760 /tmp/pb626-run-x11-test /usr/libexec/pb626/hid-ui --layout-test
