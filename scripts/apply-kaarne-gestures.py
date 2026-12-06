@@ -26,6 +26,11 @@ edit("src/shell.c", [
     ('    case FocusOut:', '    case FocusOut:pg_page_cancel(s);'),
 ])
 edit("src/keyboard.c", [
+    ('    k.strut = atom(&k, "_NET_WM_STRUT");',
+     '    XSetSelectionOwner(k.display, k.command, k.window, CurrentTime);\n'
+     '    XChangeProperty(k.display, k.root, k.command, XA_WINDOW, 32, PropModeReplace,\n'
+     '                    (unsigned char *)&k.window, 1);\n'
+     '    k.strut = atom(&k, "_NET_WM_STRUT");'),
     ('static void process(Keyboard *k, XEvent *e) {\n',
      '#include "pb626-touch-gestures.inc"\nstatic void process(Keyboard *k, XEvent *e) {\n    if(tg_event(k,e))return;\n'),
     ('    k.loop = g_main_loop_new(NULL, FALSE);', '    tg_init(&k);\n    k.loop = g_main_loop_new(NULL, FALSE);'),

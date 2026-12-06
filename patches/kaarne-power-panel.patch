@@ -346,7 +346,7 @@ index cf828cb..0cf7dc8 100644
                  int right=signal[0]?max(112,ku_text_width(&s->ui,KU_META,signal)+16):0;
                  const char *sub=network->connected?_("Connected"):network->saved?_("Saved network"):"";
 diff --git a/src/shell.c b/src/shell.c
-index ded0585..9585b99 100644
+index ded0585..56b9b5d 100644
 --- a/src/shell.c
 +++ b/src/shell.c
 @@ -416,5 +416,9 @@ static bool sample_wifi(Shell *s){
@@ -364,9 +364,9 @@ index ded0585..9585b99 100644
      }
  }
 +/* The bridge accepts a root-coordinate rectangle for each battery gauge. */
-+static void refresh_battery_style(Shell *s,bool large,KuRect r,bool bolt){
++static void refresh_battery_style(Shell *s,bool large,KuRect r){
 +    static int last[2]={-1,-1};
-+    int state=(bypass_state==1)*2+bolt;
++    int state=bypass_state==1;
 +    int previous=last[large];
 +    last[large]=state;
 +    if(previous<0||previous==state||!custom_platform||!display_request)return;
@@ -394,7 +394,7 @@ index ded0585..9585b99 100644
 -            int filled=inside.w*clamp(s->battery,0,100)/100;
 -            if(filled>0)ku_surface(&s->ui,(KuRect){inside.x,inside.y,filled,inside.h},min(6,filled/2),KU_ACTION,KU_ACTION,0);
 +            ku_battery_level(&s->ui,inside,s->battery,bypass_state==1,6);
-+            refresh_battery_style(s,true,(KuRect){24,body.y,bar,body.h},s->battery_state.online);
++            refresh_battery_style(s,true,(KuRect){24,body.y,bar,body.h});
              snprintf(value,sizeof value,_("Charge: %d%%"),s->battery);
              text(s,(KuRect){40+bar,y,w-bar-16,64},KU_TITLE,KU_INK,value);
 @@ -1535,5 +1557,5 @@ static int quick_mask(Shell *s){
@@ -455,18 +455,17 @@ index ded0585..9585b99 100644
 +    int bars=wifi_bars(wifi_link_dbm(s));
      ku_wifi_status(&s->ui,r,bars,status_wifi_state(s));
  }
-@@ -2071,6 +2093,8 @@ static void draw_status(Shell *s){
+@@ -2071,6 +2093,7 @@ static void draw_status(Shell *s){
              int y=vertical?center-h/2:(thick-h)/2;
              if(!s->battery_label_visible)y+=8*scale/64;
 -            ku_battery_scaled(&s->ui,(KuRect){x,y,w,h},s->battery,s->battery_state.status==BAT_CHARGING,
 -                s->battery_state.status==BAT_FULL,s->battery_label_visible?label:"");
 +            ku_battery_power_scaled(&s->ui,(KuRect){x,y,w,h},s->battery,s->battery_state.online&&s->battery_bolt_visible,
 +                s->battery_state.status==BAT_FULL,bypass_state==1,s->battery_label_visible?label:"");
-+            refresh_battery_style(s,false,(KuRect){x,y+10*h/62,w,38*h/62-10*h/62},
-+                                  s->battery_state.online&&s->battery_bolt_visible);
++            refresh_battery_style(s,false,(KuRect){x,y+10*h/62,w,38*h/62-10*h/62});
          }
          center-=stride;
-@@ -2079,10 +2103,11 @@ static void draw_status(Shell *s){
+@@ -2079,10 +2102,11 @@ static void draw_status(Shell *s){
          if((s->wifi_enabled>=0||s->wifi>=0||s->wifi_monitor)&&center>=slot/2){
              KuRect r=status_slot(vertical,center,thick,slot);
 -            bool label=s->wifi_label_visible&&s->wifi==1&&s->wifi_enabled!=0&&s->wifi_dbm&&!s->wifi_monitor;
@@ -480,7 +479,7 @@ index ded0585..9585b99 100644
 +                snprintf(signal,sizeof signal,vertical&&thick<64?"%d":"%d dBm",dbm);
                  ku_text(&s->ui,(KuRect){r.x,r.y+(r.h+icon-h)/2,r.w,h},KU_META,KU_ACTION,signal,true);
              }
-@@ -2097,10 +2122,4 @@ static void draw_status(Shell *s){
+@@ -2097,10 +2121,4 @@ static void draw_status(Shell *s){
          center-=stride;
      }
 -    if(bypass_state==1&&center>=slot/2){
@@ -491,39 +490,92 @@ index ded0585..9585b99 100644
 -    }
      int text_end=min(span-16,center+slot/2);
      int start=16;
-@@ -2297,8 +2316,10 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
+@@ -2282,4 +2300,15 @@ static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
+ static int margins[4];
+ typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enabled;} QuickItem;
++static Window quick_keyboard_window;
++static int quick_keyboard_state(Shell *s){
++    Window win=XGetSelectionOwner(s->d,keyboard_request);
++    XWindowAttributes a;
++    if(!win||!XGetWindowAttributes(s->d,win,&a)){quick_keyboard_window=None;return -1;}
++    if(win!=quick_keyboard_window){
++        XSelectInput(s->d,win,a.your_event_mask|StructureNotifyMask);
++        quick_keyboard_window=win;
++    }
++    return a.map_state==IsViewable;
++}
+ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
+     bool wifi_busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
+@@ -2289,5 +2318,5 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
+         [Q_CAFFEINE]={quick_name(Q_CAFFEINE),"",s->caffeine?KU_CUP_STEAM:KU_CUP,CAFFEINE,0,s->caffeine,true},
+         [Q_REFRESH]={quick_name(Q_REFRESH),"@view-refresh",KU_REFRESH,REFRESH,0,false,true},
+-        [Q_ROTATE]={root_w>root_h?_("Portrait"):_("Landscape"),root_w>root_h?"@kaarne-orientation-portrait":"@kaarne-orientation-landscape",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)},
++        [Q_ROTATE]={root_w>root_h?_("Landscape"):_("Portrait"),root_w>root_h?"@kaarne-orientation-landscape":"@kaarne-orientation-portrait",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)},
+         [Q_POWER]={quick_name(Q_POWER),"@system-shutdown",KU_POWER,GO,POWER,false,true},
+         [Q_SETTINGS]={quick_name(Q_SETTINGS),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true},
+@@ -2297,8 +2326,15 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
          [Q_KEYBOARD]={quick_name(Q_KEYBOARD),"@input-keyboard",KU_KEYBOARD,KEYBOARD,0,false,true},
          [Q_SLEEP]={quick_name(Q_SLEEP),"@system-suspend",KU_MOON,POWER_ACTION,7,false,s->lifecycle_job.fd<0},
+-        [Q_BYPASS]={quick_name(Q_BYPASS),bypass_state==1?"@kaarne-bypass-on":"@kaarne-bypass-off",KU_POWER,BYPASS_TOGGLE,0,bypass_state==1,s->job.kind!=4&&!navigation_busy(s)&&!session_suspending}
 +        [Q_DISPLAY]={quick_name(Q_DISPLAY),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,false,true},
 +        [Q_NETWORK]={quick_name(Q_NETWORK),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,false,true},
-         [Q_BYPASS]={quick_name(Q_BYPASS),bypass_state==1?"@kaarne-bypass-on":"@kaarne-bypass-off",KU_POWER,BYPASS_TOGGLE,0,bypass_state==1,s->job.kind!=4&&!navigation_busy(s)&&!session_suspending}
++        [Q_BYPASS]={quick_name(Q_BYPASS),bypass_state<0?"":bypass_state?"@kaarne-bypass-on":"@kaarne-bypass-off",KU_POWER,BYPASS_TOGGLE,0,bypass_state==1,s->job.kind!=4&&!navigation_busy(s)&&!session_suspending}
      };
      int mask=quick_mask(s);
 -    if(bypass_state<0||!provider_supports("bypass-toggle"))mask&=~(1<<Q_BYPASS);
++    if(mask&(1<<Q_KEYBOARD)){
++        int visible=quick_keyboard_state(s);
++        all[Q_KEYBOARD].on=visible>0;
++        all[Q_KEYBOARD].enabled=visible>=0;
++    }
 +    if(!provider_supports("bypass-toggle"))mask&=~(1<<Q_BYPASS);
      if(s->wifi_enabled<0||(!custom_platform&&!has_program("rfkill")))mask&=~(1<<Q_WIFI);
      if(s->light_level<0)mask&=~(1<<Q_LIGHT);
-@@ -2978,5 +2999,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -2978,5 +3014,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
      case CAFFEINE:s->caffeine=!s->caffeine;idle_configure(s);if(s->quick)quick_update(s);break;
      case BYPASS_TOGGLE:
 -        if(bypass_state>=0&&provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
 +        if(provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
              platform(s,"bypass-toggle",NULL);
              if(s->quick)quick_update(s);
-@@ -3037,4 +3058,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -3037,4 +3073,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
          else if(arg==240||arg==241)s->tabs_hold=clamp(s->tabs_hold+(arg==240?-100:100),300,2000);
          else if(arg==250){s->battery_label_visible=!s->battery_label_visible;draw_panels(s,1,0);}
 +        else if(arg==252){s->battery_bolt_visible=!s->battery_bolt_visible;draw_panels(s,1,0);}
          else if(arg==251){s->wifi_label_visible=!s->wifi_label_visible;draw_panels(s,1,0);}
          else if(arg>=260&&arg<=264){s->status_mask^=1<<(arg-260);draw_panels(s,1,0);}
-@@ -3733,5 +3755,5 @@ int main(int argc,char **argv){
+@@ -3173,5 +3210,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+         commit_slider(s,LIGHT,value);break;}
+     case SYSTEM_SETTINGS:go(s,SETTINGS);break;
+-    case KEYBOARD:keyboard_message(s,1);break;
++    case KEYBOARD:if(s->quick)quick_close(s,true);keyboard_message(s,1);break;
+     case ROTATE_SCREEN:
+         if(s->quick)quick_close(s,true);
+@@ -3636,7 +3673,7 @@ static void event(Shell *s,XEvent *e){
+         else if(e->xconfigure.window==s->win){if(s->w!=e->xconfigure.width||s->h!=e->xconfigure.height)slider_cancel(s);s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
+         break;
+-    case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
+-    case DestroyNotify:if(e->xdestroywindow.window==tab_press)tab_cancel();break;
+-    case UnmapNotify:if(e->xunmap.window==tabs_dock||e->xunmap.window==tab_press)tab_cancel();if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
++    case MapNotify:if(s->quick&&e->xmap.window==quick_keyboard_window)quick_update(s);if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
++    case DestroyNotify:if(e->xdestroywindow.window==quick_keyboard_window){quick_keyboard_window=None;if(s->quick)quick_update(s);}if(e->xdestroywindow.window==tab_press)tab_cancel();break;
++    case UnmapNotify:if(s->quick&&e->xunmap.window==quick_keyboard_window)quick_update(s);if(e->xunmap.window==tabs_dock||e->xunmap.window==tab_press)tab_cancel();if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
+     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
+     case FocusIn:if((e->xfocus.window==s->win||e->xfocus.window==wifi_form_window)&&s->ic)XSetICFocus(s->ic);break;
+@@ -3659,4 +3696,5 @@ static void event(Shell *s,XEvent *e){
+     case KeyPress:key(s,&e->xkey);break;
+     case PropertyNotify:
++        if(s->quick&&e->xproperty.window==s->root&&e->xproperty.atom==keyboard_request)quick_update(s);
+         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
+         if(e->xproperty.window==wifi_form_window&&e->xproperty.atom==atom(s,"_KAARNE_MODAL_KEYBOARD_TOP"))s->dirty=1;
+@@ -3733,5 +3771,5 @@ int main(int argc,char **argv){
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
 -    s->battery_state=(Battery){-1,BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
 +    s->battery_state=(Battery){.percent=-1,.status=BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
      int link_fd=netlink_watch(NETLINK_ROUTE,RTMGRP_LINK);
      struct nl_sock *mode_sock=wifi_mode_watch();
-@@ -3928,5 +3950,12 @@ int main(int argc,char **argv){
+@@ -3928,10 +3966,17 @@ int main(int argc,char **argv){
          if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
              bool background=s->settings_poll;
 +            KsPage *page=s->view==EXT_SETTINGS_VIEW?extension_page(s):NULL;
@@ -536,7 +588,13 @@ index ded0585..9585b99 100644
 +            }
              if(s->settings_job.fd<0&&!background){sample_battery(s);refresh_timezone();draw_panels(s,1,0);if(s->confirm==7){KsPage *page=extension_page(s);s->confirm=0;if(page&&page->restart_field&&!extension_command(s,KS_WRITE_JOB,s->extensions->current,page->restart_field-1))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));}}
          }
-@@ -3953,7 +3982,7 @@ int main(int argc,char **argv){
+         if((p[6].revents&(POLLIN|POLLHUP|POLLERR))||(s->light_job.eof&&s->light_job.reaped)){
+             light_job_read(s);
+-            if(s->light_job.fd<0){sample_backlight(s);draw_panels(s,1,0);}
++            if(s->light_job.fd<0){sample_backlight(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}
+         }
+         if((p[7].revents&(POLLIN|POLLHUP|POLLERR))||(s->lifecycle_job.eof&&s->lifecycle_job.reaped)){
+@@ -3953,7 +3998,7 @@ int main(int argc,char **argv){
              mode_fd=mode_sock?nl_socket_get_fd(mode_sock):-1;
          }
 -        int old_radio=s->wifi_enabled,old_monitor=s->wifi_monitor;
