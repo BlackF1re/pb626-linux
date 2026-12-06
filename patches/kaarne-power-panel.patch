@@ -139,7 +139,7 @@ index 0230e23..7e17b95 100644
                  if(i==Q_COUNT&&*next=='\n')memcpy(s->quick_order,order,sizeof order);
              }
 diff --git a/src/settings-network.c b/src/settings-network.c
-index bf8425e..3f4d430 100644
+index bf8425e..d27dfd4 100644
 --- a/src/settings-network.c
 +++ b/src/settings-network.c
 @@ -55,7 +55,22 @@ static bool nm_wifi_device(GDBusConnection *bus,const char *owner,const char *pa
@@ -165,10 +165,12 @@ index bf8425e..3f4d430 100644
 +    g_autoptr(GPtrArray) networks=g_ptr_array_new_with_free_func(pb_network_free);
      char *selected=NULL;int total=0;
      if(requested&&g_str_has_prefix(requested,"nm:")&&g_variant_is_object_path(requested+3)&&g_strv_contains((const gchar *const *)devices,requested+3)&&nm_wifi_device(bus,owner,requested+3))selected=g_strdup(requested);
-@@ -89,7 +104,21 @@ static bool nm_wifi_read(GDBusConnection *bus,const char *owner,const char *requ
+@@ -88,8 +103,23 @@ static bool nm_wifi_read(GDBusConnection *bus,const char *owner,const char *requ
+             guint32 flags=0,wpa=0,rsn=0;g_variant_lookup(ap,"Flags","u",&flags);g_variant_lookup(ap,"WpaFlags","u",&wpa);g_variant_lookup(ap,"RsnFlags","u",&rsn);
              const char *kind=(wpa|rsn)&0x100?"WPA-PSK":rsn&0x400?"SAE":flags&1?"secured":"open";
-             g_autofree char *desc=g_strdup_printf("%s: %s (%s%s)",name,label,kind,!strcmp(active,aps[j])?", connected":"");
+-            g_autofree char *desc=g_strdup_printf("%s: %s (%s%s)",name,label,kind,!strcmp(active,aps[j])?", connected":"");
 -            g_autofree char *aid=g_strconcat("nm:",aps[j],NULL);if(g_hash_table_add(seen,g_strdup(aid))){option("network",aid,desc);total++;}
++            g_autofree char *desc=g_strdup_printf("%s: %s (%s)",name,label,kind);
 +            g_autofree char *aid=g_strconcat("nm:",aps[j],NULL);if(g_hash_table_add(seen,g_strdup(aid))){
 +                guint8 strength=0;
 +                PbNetwork *net=g_new0(PbNetwork,1);
@@ -185,10 +187,11 @@ index bf8425e..3f4d430 100644
 +    for(guint i=0;i<networks->len;i++){
 +        PbNetwork *net=g_ptr_array_index(networks,i);
 +        option("network",net->id,net->label);
++        if(net->connected)printf("wifi-meta\tnetwork\t%s\t-10001\t1\t0\n",net->id);
 +    }
      value("station",selected?selected:"none");g_free(selected);value("network","none");value("operation","none");return true;
  }
-@@ -175,17 +204,4 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
+@@ -175,17 +205,4 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
  static char *iwd_owner(GDBusConnection *bus);
  int pb_wifi_threshold(void);
 -typedef struct {
@@ -206,18 +209,81 @@ index bf8425e..3f4d430 100644
 -}
  bool wifi_read(const char *requested){
      option("station","none","Select adapter");option("network","none","Select network");
+diff --git a/src/settings-view.h b/src/settings-view.h
+index cf828cb..0cf7dc8 100644
+--- a/src/settings-view.h
++++ b/src/settings-view.h
+@@ -21,4 +21,25 @@ static int extension_columns(Shell *s,const KsField *f,int width,int height){
+     return 40+rows*68<=height?cols:0;
+ }
++static int wifi_scan_dbm(int strength){
++    return strength < -10000 || strength >= 0 ? 0 : (strength-50)/100;
++}
++static int wifi_bars(int dbm){
++    return !dbm?0:dbm>=-55?4:dbm>=-67?3:dbm>=-80?2:1;
++}
++static bool wifi_status_station(Shell *s,const KsField *station){
++    return station->actual>0&&station->actual<station->option_count&&
++        !strcmp(station->options[station->actual].label,s->wifi_interface);
++}
++static int wifi_link_dbm(Shell *s){
++    if(s->wifi!=1||s->wifi_enabled==0||s->wifi_monitor)return 0;
++    if(s->wifi_dbm)return s->wifi_dbm;
++    KsPage *p=extension_page(s);
++    if(s->view!=EXT_SETTINGS_VIEW||!p||!p->loaded||strcmp(p->id,"kaarne.wifi")||
++       p->count!=5||!wifi_status_station(s,&p->fields[0]))return 0;
++    KsField *net=&p->fields[1];
++    for(int i=1;i<net->option_count;i++)
++        if(net->options[i].connected)return wifi_scan_dbm(net->options[i].strength);
++    return 0;
++}
+ /* Keep radio controls and visible networks on the same page. */
+ static bool wifi_page(Shell *s,KsPage *p,bool busy){
+@@ -73,9 +94,10 @@ static bool wifi_page(Shell *s,KsPage *p,bool busy){
+             unsigned f=(net->draft==item?KU_SELECTED:0)|(radio_busy?KU_UNAVAILABLE:flags(s));
+             if(network->wifi){
+-                int strength=network->strength;
+-                int bars=strength < -10000?0:strength>=-5500?4:strength>=-6700?3:strength>=-8000?2:1;
++                int dbm=network->connected&&wifi_status_station(s,station)?
++                    wifi_link_dbm(s):wifi_scan_dbm(network->strength);
++                int bars=wifi_bars(dbm);
+                 if(f&KU_FOCUSED)ku_surface(&s->ui,r,8,KU_PAPER,KU_INK,3);
+                 ku_wifi_status(&s->ui,(KuRect){r.x+12,r.y+12,40,40},bars,0);
+-                char signal[32]="";if(strength>=-10000)snprintf(signal,sizeof signal,"%d dBm",strength/100);
++                char signal[32]="";if(dbm)snprintf(signal,sizeof signal,"%d dBm",dbm);
+                 int right=signal[0]?max(112,ku_text_width(&s->ui,KU_META,signal)+16):0;
+                 const char *sub=network->connected?_("Connected"):network->saved?_("Saved network"):"";
 diff --git a/src/shell.c b/src/shell.c
-index ded0585..5500de4 100644
+index ded0585..9a7ee6d 100644
 --- a/src/shell.c
 +++ b/src/shell.c
-@@ -1535,5 +1535,5 @@ static int quick_mask(Shell *s){
+@@ -416,5 +416,9 @@ static bool sample_wifi(Shell *s){
+         s->wifi_connectivity=0;connectivity_due=0;ssid_due=0;s->wifi_ssid[0]=0;
+         if(s->job.kind==10||s->job.kind==11)job_cancel(s);
+-    }else if(!s->wifi_dbm)s->wifi_dbm=previous_dbm;
++    }
++    if(previous_dbm!=s->wifi_dbm&&s->view==EXT_SETTINGS_VIEW&&s->extensions&&
++       s->extensions->current>=0&&!strcmp(s->extensions->pages[s->extensions->current]->id,"kaarne.wifi")){
++        s->dirty=1;s->damage=(KuRect){0};
++    }
+     if(s->wifi_enabled<0&&custom_platform&&access("/run/pb626-wifi-disabled",F_OK)==0)s->wifi_enabled=0;
+     if(s->wifi_enabled==0)s->wifi=0;
+@@ -1535,5 +1539,5 @@ static int quick_mask(Shell *s){
  static const char *quick_name(int id){
      const char *names[]={_("Wi-Fi"),_("Frontlight"),_("Caffeine"),_("Full refresh"),_("Rotate display"),
 -        _("Power"),_("Settings"),_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Sleep"),_("Bypass")};
 +        _("Power"),_("Settings"),_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Sleep"),_("Bypass"),_("Display"),_("Network")};
      return names[id];
  }
-@@ -2071,6 +2071,6 @@ static void draw_status(Shell *s){
+@@ -2046,6 +2050,5 @@ static int status_wifi_state(Shell *s){
+ }
+ static void status_wifi(Shell *s,KuRect r){
+-    int dbm=s->wifi_dbm;
+-    int bars=!dbm?0:dbm>=-55?4:dbm>=-67?3:dbm>=-80?2:1;
++    int bars=wifi_bars(wifi_link_dbm(s));
+     ku_wifi_status(&s->ui,r,bars,status_wifi_state(s));
+ }
+@@ -2071,6 +2074,6 @@ static void draw_status(Shell *s){
              int y=vertical?center-h/2:(thick-h)/2;
              if(!s->battery_label_visible)y+=8*scale/64;
 -            ku_battery_scaled(&s->ui,(KuRect){x,y,w,h},s->battery,s->battery_state.status==BAT_CHARGING,
@@ -226,7 +292,21 @@ index ded0585..5500de4 100644
 +                s->battery_state.status==BAT_FULL,s->battery_state.external,s->battery_label_visible?label:"");
          }
          center-=stride;
-@@ -2297,8 +2297,10 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
+@@ -2079,10 +2082,11 @@ static void draw_status(Shell *s){
+         if((s->wifi_enabled>=0||s->wifi>=0||s->wifi_monitor)&&center>=slot/2){
+             KuRect r=status_slot(vertical,center,thick,slot);
+-            bool label=s->wifi_label_visible&&s->wifi==1&&s->wifi_enabled!=0&&s->wifi_dbm&&!s->wifi_monitor;
++            int dbm=wifi_link_dbm(s);
++            bool label=s->wifi_label_visible&&dbm;
+             int h=label?max(8,24*scale/64):0;
+             status_wifi(s,(KuRect){r.x+(r.w-icon)/2,r.y+(r.h-h-icon)/2,icon,icon});
+             if(label){
+                 char signal[24];
+-                snprintf(signal,sizeof signal,vertical&&thick<64?"%d":"%d dBm",s->wifi_dbm);
++                snprintf(signal,sizeof signal,vertical&&thick<64?"%d":"%d dBm",dbm);
+                 ku_text(&s->ui,(KuRect){r.x,r.y+(r.h+icon-h)/2,r.w,h},KU_META,KU_ACTION,signal,true);
+             }
+@@ -2297,8 +2301,10 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
          [Q_KEYBOARD]={quick_name(Q_KEYBOARD),"@input-keyboard",KU_KEYBOARD,KEYBOARD,0,false,true},
          [Q_SLEEP]={quick_name(Q_SLEEP),"@system-suspend",KU_MOON,POWER_ACTION,7,false,s->lifecycle_job.fd<0},
 +        [Q_DISPLAY]={quick_name(Q_DISPLAY),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,false,true},
@@ -238,20 +318,43 @@ index ded0585..5500de4 100644
 +    if(!provider_supports("bypass-toggle"))mask&=~(1<<Q_BYPASS);
      if(s->wifi_enabled<0||(!custom_platform&&!has_program("rfkill")))mask&=~(1<<Q_WIFI);
      if(s->light_level<0)mask&=~(1<<Q_LIGHT);
-@@ -2978,5 +2980,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -2978,5 +2984,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
      case CAFFEINE:s->caffeine=!s->caffeine;idle_configure(s);if(s->quick)quick_update(s);break;
      case BYPASS_TOGGLE:
 -        if(bypass_state>=0&&provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
 +        if(provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
              platform(s,"bypass-toggle",NULL);
              if(s->quick)quick_update(s);
-@@ -3733,5 +3735,5 @@ int main(int argc,char **argv){
+@@ -3733,5 +3739,5 @@ int main(int argc,char **argv){
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
 -    s->battery_state=(Battery){-1,BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
 +    s->battery_state=(Battery){.percent=-1,.status=BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
      int link_fd=netlink_watch(NETLINK_ROUTE,RTMGRP_LINK);
      struct nl_sock *mode_sock=wifi_mode_watch();
+@@ -3928,5 +3934,12 @@ int main(int argc,char **argv){
+         if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
+             bool background=s->settings_poll;
++            KsPage *page=s->view==EXT_SETTINGS_VIEW?extension_page(s):NULL;
++            bool wifi_read=s->settings_job.kind==KS_READ_JOB&&page&&!strcmp(page->id,"kaarne.wifi");
++            int old_dbm=wifi_read?wifi_link_dbm(s):0;
+             settings_job_read(s);
++            if(wifi_read&&s->settings_job.fd<0){
++                bool changed=sample_wifi(s);
++                if(background&&(changed||old_dbm!=wifi_link_dbm(s)))draw_panels(s,1,0);
++            }
+             if(s->settings_job.fd<0&&!background){sample_battery(s);refresh_timezone();draw_panels(s,1,0);if(s->confirm==7){KsPage *page=extension_page(s);s->confirm=0;if(page&&page->restart_field&&!extension_command(s,KS_WRITE_JOB,s->extensions->current,page->restart_field-1))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));}}
+         }
+@@ -3953,7 +3966,7 @@ int main(int argc,char **argv){
+             mode_fd=mode_sock?nl_socket_get_fd(mode_sock):-1;
+         }
+-        int old_radio=s->wifi_enabled,old_monitor=s->wifi_monitor;
++        int old_radio=s->wifi_enabled,old_monitor=s->wifi_monitor,old_link=s->wifi;
+         if((link_event||mode_event)&&sample_wifi(s)){
+-            if((old_radio!=s->wifi_enabled||old_monitor!=s->wifi_monitor)&&s->view==EXT_SETTINGS_VIEW){KsPage *page=extension_page(s);if(page&&!strcmp(page->id,"kaarne.wifi")&&!extension_busy(s))page->refresh=true;}
++            if((old_radio!=s->wifi_enabled||old_monitor!=s->wifi_monitor||old_link!=s->wifi)&&s->view==EXT_SETTINGS_VIEW){KsPage *page=extension_page(s);if(page&&!strcmp(page->id,"kaarne.wifi")&&!extension_busy(s))page->refresh=true;}
+             draw_panels(s,1,0);
+             if(s->quick&&!modal)quick_update(s);
 diff --git a/src/shell.h b/src/shell.h
 index e58d8cf..f10485d 100644
 --- a/src/shell.h
