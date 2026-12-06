@@ -276,11 +276,10 @@
       .en="Application DPI", .ru="Масштаб приложений", .confirm_en="Apply display scale to new application windows?", .confirm_ru="Применить масштаб к новым окнам приложений?",
       .count=1, .fields=(const FieldDef[]){
         { .id="dpi", .type=KS_CHOICE, .en="Application DPI (new windows)", .ru="DPI приложений (новые окна)",
-          .option_count=17, .options=(const OptionDef[]){
-            {"auto","auto","auto"},
+          .option_count=16, .options=(const OptionDef[]){
             {"72","72","72"},
             {"84","84","84"},
-            {"96","96","96"},
+            {"96","96 (default)","96 (по умолчанию)"},
             {"108","108","108"},
             {"120","120","120"},
             {"132","132","132"},

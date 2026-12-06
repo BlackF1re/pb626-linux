@@ -244,17 +244,18 @@ static bool cpu(bool write,const char *requested){
     }
     g_free(current);globfree(&g);return success;
 }
-static bool dpi_valid(const char *v){return listed("auto 72 84 96 108 120 132 144 156 168 180 192 216 240 264 288 320",v);}
-static bool dpi_apply(const char *v){
-    if(!dpi_valid(v))return false;
-    if(strcmp(v,"auto")){
-        g_autofree char *text=g_strdup_printf("Xft.dpi: %s\n",v);
-        return execv_ok((const char *const[]){"xrdb","-nocpp","-merge",NULL},text);
-    }
-    g_autofree char *out=RUN("xrdb","-query");if(!out)return false;
-    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);GString *data=g_string_new("");
-    for(int i=0;lines[i];i++){char *p=strchr(lines[i],':');if(p){*p=0;bool ours=!strcmp(g_strstrip(lines[i]),"Xft.dpi");*p=':';if(ours)continue;}if(*lines[i])g_string_append_printf(data,"%s\n",lines[i]);}
-    bool ok=execv_ok((const char *const[]){"xrdb","-nocpp","-load",NULL},data->str);g_string_free(data,TRUE);return ok;
+static bool dpi_valid(const char *dpi){
+    return listed("72 84 96 108 120 132 144 156 168 180 192 216 240 264 288 320",dpi);
+}
+
+static const char *dpi_value(const char *dpi){
+    /* Use logical DPI for text, including profiles saved as "auto". */
+    return dpi_valid(dpi) ? dpi : "96";
+}
+
+static bool dpi_apply(const char *dpi){
+    g_autofree char *resource=g_strdup_printf("Xft.dpi: %s\n",dpi);
+    return execv_ok((const char *const[]){"xrdb","-nocpp","-merge",NULL},resource);
 }
 static void themes_in(GHashTable *t,const char *root){
     GDir *d=g_dir_open(root,0,NULL);if(!d)return;const char *name;
@@ -1176,6 +1177,8 @@ static bool pb_sensor_self_test(void){
 }
 static int pb_self_test(void){
     if(!pb_sensor_self_test())return 1;
+    if(strcmp(dpi_value(""),"96")||strcmp(dpi_value("auto"),"96")||
+       strcmp(dpi_value("invalid"),"96")||strcmp(dpi_value("144"),"144"))return 1;
     char *args[13]={0};
     char *touch[]={"power","0"},*led[]={"mode","heartbeat"},*usb[]={"mode","MTP"};
     char *wifi[]={"adapter","wlan0","mode","monitor"},*battery[]={"warning","15","critical","5"};
@@ -1208,7 +1211,10 @@ int main(int argc,char **argv){
         ks_file_close(&f);return fflush(stdout)==0?0:1;
     }
     if(argc==2&&!strcmp(argv[1],"--apply-xkb"))return restore_xkb()?0:1;
-    if(argc==2&&!strcmp(argv[1],"--apply-dpi")){g_autofree char *v=pref("application-dpi");return !*v||dpi_apply(v)?0:1;}
+    if(argc==2&&!strcmp(argv[1],"--apply-dpi")){
+        g_autofree char *saved=pref("application-dpi");
+        return dpi_apply(dpi_value(saved)) ? 0 : 1;
+    }
     if(argc==3&&g_str_has_suffix(argv[0],"poweroff-frame")){
         int w,h;return integer(argv[1],1,4096,&w)&&integer(argv[2],1,4096,&h)&&frame(w,h)?0:1;
     }
@@ -1222,7 +1228,11 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.identity"))ok=identity_read();
         else if(!strcmp(page,"kaarne.cpu"))ok=cpu(false,NULL);
         else if(!strcmp(page,"kaarne.storage"))ok=storage_read();
-        else if(!strcmp(page,"kaarne.dpi")){g_autofree char *p=pref("application-dpi");value("dpi",dpi_valid(p)?p:"auto");ok=true;}
+        else if(!strcmp(page,"kaarne.dpi")){
+            g_autofree char *saved=pref("application-dpi");
+            value("dpi",dpi_value(saved));
+            ok=true;
+        }
         else if(!strcmp(page,"kaarne.icons"))ok=icon_read();
         else if(!strcmp(page,"kaarne.font")){g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;value("current",*p?p:"System default");value("path","");value("operation","none");ok=true;}
         else if(!strcmp(page,"kaarne.about"))ok=about();
@@ -1243,10 +1253,11 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.identity")&&EXACT("hostname")&&*v[1]&&strlen(v[1])<=63&&v[1][0]!='-'&&v[1][strlen(v[1])-1]!='-'&&strspn(v[1],"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")==strlen(v[1]))ok=system_set("hostname",v[1]);
         else if(!strcmp(page,"kaarne.cpu")&&EXACT("governor"))ok=cpu(true,v[1]);
         else if(!strcmp(page,"kaarne.storage")&&EXACT("device","operation"))ok=storage_write(v[1],v[3]);
-        else if(!strcmp(page,"kaarne.dpi")&&EXACT("dpi")&&dpi_valid(v[1])){
-            g_autofree char *old=RUN("xrdb","-query"),*p=g_strdup_printf("%s\n",v[1]);
+        else if(!strcmp(page,"kaarne.dpi")&&EXACT("dpi")&&(dpi_valid(v[1])||!strcmp(v[1],"auto"))){
+            const char *dpi=dpi_value(v[1]);
+            g_autofree char *old=RUN("xrdb","-query"),*p=g_strdup_printf("%s\n",dpi);
             if(old){
-                ok=dpi_apply(v[1])&&save("application-dpi",p);
+                ok=dpi_apply(dpi)&&save("application-dpi",p);
                 if(!ok&&!execv_ok((const char *const[]){"xrdb","-nocpp","-load",NULL},old))return 3;
             }
         }
