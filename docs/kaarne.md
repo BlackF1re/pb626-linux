@@ -57,3 +57,5 @@ controller. These checks do not certify visual quality, touch behavior,
 or power behavior on the physical e-paper panel.
 
 The [USB HID peripherals](USB-HID.md) mode uses the same UI controls and keyboard layout, with individual reader-specific settings.
+
+Wi-Fi page discovery/reads and active scans have separate deadlines. The open page retries discovery even if the first read fails or periodic scans are disabled. Full refresh uses the existing E Ink X11 protocol when its bridge owns the selection. Status indicators pack visible content, retaining the separate input-power bolt, bypass fill and local E Ink gauge cleanup.

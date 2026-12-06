@@ -144,6 +144,9 @@ jobs:
           cp display/kaarne/settings-backend.c /tmp/pb626-kaarne-patch-check/src/settings-backend.c
           cp display/kaarne/pb626-wifi-network.inc /tmp/pb626-kaarne-patch-check/src/pb626-wifi-network.inc
           python3 scripts/apply-kaarne-gestures.py /tmp/pb626-kaarne-patch-check
+          python3 scripts/apply-kaarne-runtime-fixes.py /tmp/pb626-kaarne-patch-check
+          gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-runtime-policy.c -o /tmp/pb626-runtime-policy
+          /tmp/pb626-runtime-policy
           python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/kaarne/settings-pages.inc"
           gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-gestures.c -o /tmp/pb626-gestures-test
           /tmp/pb626-gestures-test
@@ -162,7 +165,7 @@ jobs:
           if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0; then
             bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render
           /tmp/pb626-kaarne-patch-check/build/auth_kaarne --self-test
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
           if ! pkg-config --exists atspi-2 gio-2.0 xi xkbcommon; then
@@ -178,6 +181,7 @@ jobs:
           python3 -m py_compile tests/check-app-lists-toggle.py tests/check-lock-lifecycle.py
           bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils
           sudo unshare --net -- sh tests/run-x11-test.sh xset q
+          sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/test-render
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           sudo unshare --net -- env PB626_TEST_SCREEN=1024x760 sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
