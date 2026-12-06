@@ -50,3 +50,11 @@ retained). Limit-mode inhibition is not bypass. The status bar shows the plug
 only in bypass mode, independently of external power presence. A root-owned
 read-only runtime state is published by the existing charge-policy helper; the
 shell does not write PMIC attributes or infer bypass from battery status.
+
+Power-supply change events start a non-retriggering three-second event timer;
+frequent notifications share one battery-check invocation. The minute-scale
+fallback and the separate critical-battery confirmation remain independent.
+The check has no systemd start-rate lockout. In the status bar, FULL requires
+100% raw and estimated SOC, online USB, enabled charging and near-zero battery
+current. Charge inhibition suppresses stale Full/Charging states without
+changing the coulomb-based SOC estimate.

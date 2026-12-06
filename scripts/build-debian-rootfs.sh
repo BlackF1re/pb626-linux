@@ -532,7 +532,7 @@ in_root /bin/bash -euo pipefail -c '
   systemd-analyze --man=no --generators=no --recursive-errors=one verify \
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
     pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-usb-mtp.service pb626-sd@mmcblk0p1.service \
-    pb626-battery.service pb626-battery.timer pb626-battery-confirm.timer \
+    pb626-battery.service pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer \
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \

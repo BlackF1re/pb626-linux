@@ -1,0 +1,12 @@
+[Unit]
+Description=Coalesce PocketBook power supply events
+Requires=pb626-boot-select.service
+After=pb626-boot-select.service
+ConditionPathExists=/run/pb626-normal-boot
+ConditionPathExists=/proc/device-tree/chosen/pb626,emmc-root
+
+[Timer]
+OnActiveSec=3s
+AccuracySec=1s
+Unit=pb626-battery.service
+RemainAfterElapse=no

@@ -191,7 +191,7 @@ static bool battery_sample(Charge c, bool checkpoint)
     }
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
-    bool is_full = raw == 100 && next.usb && next.flow == 0 &&
+    bool is_full = c.mode != BYPASS && raw == 100 && next.usb && next.flow == 0 &&
                    !strcmp(status, "Full") && charge_state() == 0;
     g_autofree char *previous = read_text(SAMPLE);
     bool same_boot = parse_sample(previous, &old) && old.boot <= next.boot && old.active <= next.active;
@@ -371,6 +371,13 @@ static int self_test(void){
         fputs("Battery test: counter wraparound and voltage rebound\n", stderr);
         return 1;
     }
+    /* With a stationary coulomb counter, a 100 -> 99 gauge change is not discharge. */
+    BatterySample steady = {.boot=160, .active=160, .counter=10, .rate=100,
+                            .full=1500000, .flow=0, .usb=1};
+    BatterySample charged = old;
+    charged.soc=100000;charged.flow=0;charged.usb=1;
+    estimate_battery(&steady, &charged, 99, true, false);
+    if (steady.soc != 100000 || displayed_percent(steady.soc) != 100) return 1;
     old.average = -98280;
     old.window = 60;
     next = (BatterySample){.boot=10, .active=10, .counter=10, .rate=100, .full=1500000, .flow=-1};

@@ -5,6 +5,8 @@ ConditionPathExists=/run/pb626-normal-boot
 Description=Check PocketBook battery and charger state
 ConditionPathExists=/proc/device-tree/chosen/pb626,emmc-root
 After=pb626-board.service
+# Event timer bounds ordinary requests; confirmation and resume must not be lost.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

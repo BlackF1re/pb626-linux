@@ -41,15 +41,28 @@ diff --git a/src/battery.c b/src/battery.c
  Battery battery_read(const char *root){
      Battery result={-1,BAT_UNKNOWN};
      DIR *dir=opendir(root);if(!dir)return result;
-@@ -30,6 +54,11 @@
+@@ -30,6 +54,24 @@
              if(!strcmp(v,"Charging"))status=BAT_CHARGING;
              else if(!strcmp(v,"Full"))status=BAT_FULL;
              else if(strcmp(v,"Unknown"))status=BAT_OTHER;
 +        }
-+        if (!strcmp(root, "/sys/class/power_supply") && !strcmp(e->d_name, "axp20x-battery")) {
-+            percent = pb626_capacity(percent);
-+            if (percent < 100 && status == BAT_FULL)
++        if (!strcmp(e->d_name, "axp20x-battery")) {
++            int raw = percent;
++            if (!strcmp(root, "/sys/class/power_supply"))
++                percent = pb626_capacity(percent);
++            /* AXP209 can retain Full/Charging briefly after inhibition. */
++            bool charger_auto = field(root,e->d_name,"charge_behaviour",v,sizeof v) &&
++                (!strcmp(v,"auto") || strstr(v,"[auto]") != NULL);
++            bool usb_online = field(root,"axp20x-usb","online",v,sizeof v) && !strcmp(v,"1");
++            if ((status == BAT_FULL || status == BAT_CHARGING) && (!charger_auto || !usb_online))
 +                status = BAT_OTHER;
++            if (status == BAT_FULL) {
++                int current;
++                if (raw != 100 || percent != 100 ||
++                    !field(root,e->d_name,"current_now",v,sizeof v) ||
++                    sscanf(v,"%d %c",&current,&extra) != 1 || current <= -10000 || current >= 10000)
++                    status = BAT_OTHER;
++            }
          }
          result=(Battery){percent,status};
          snprintf(chosen,sizeof chosen,"%s",e->d_name);

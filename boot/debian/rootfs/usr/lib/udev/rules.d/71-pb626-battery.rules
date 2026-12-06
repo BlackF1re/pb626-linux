@@ -1,2 +1,2 @@
-# Do not run a long task in udev; coalesce requests in the oneshot service.
-SUBSYSTEM=="power_supply", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start pb626-battery.service"
+# Schedule one bounded-latency check per burst; never restart the active timer.
+SUBSYSTEM=="power_supply", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start pb626-battery-event.timer"
