@@ -4,7 +4,7 @@ from pathlib import Path
 import configparser
 root = Path("boot/debian/rootfs/usr/lib")
 units = root / "systemd/system"
-sd = configparser.ConfigParser(interpolation=None)
+sd = configparser.ConfigParser(interpolation=None, strict=False)
 sd.read(units / "pb626-sd@.service")
 assert {"pb626-desktop.service", "pb626-usb-mtp.service"} <= set(sd["Unit"]["Before"].split())
 assert "media-sdcard.mount" in sd["Unit"]["After"].split()
