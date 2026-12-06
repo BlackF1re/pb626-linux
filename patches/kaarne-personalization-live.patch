@@ -2148,3 +2148,12 @@ index 0874453..b10709a 100644
                  s->view=EXT_SETTINGS_VIEW;s->app_page=0;body(s);
                  int last=body_page_max;
                  for(int page=0;page<=last;page++){
+@@ -270,7 +282,7 @@
+     s->panel_visible=0;s->tabs_visible=1;s->quick=1;
+     for(int edge=0;edge<4;edge++){
+         s->status_position=edge;geometry(s);quick_page=0;
+-        QuickItem items[12];int count=quick_items(s,items),seen=0;
++        QuickItem items[Q_COUNT];int count=quick_items(s,items),seen=0;
+         QuickLayout q=quick_layout(s,count);
+         assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
+         for(int page=0;page<q.pages;page++){

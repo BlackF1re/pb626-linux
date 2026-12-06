@@ -49,9 +49,9 @@ diff --git a/tests/docks.py b/tests/docks.py
                          settings_row("input",enter=True)
                          time.sleep(.3);x,y,w,h=geom(win)
 -                        click(x+w//2,y+192+(72 if specialized else 0))
-+                        # Keyboard is the first provider row, following the locale
-+                        # summary (72 px). The old separate touch page is gone.
-+                        click(x+w//2,y+BACK_HEADER+72+32)
++                        # Locale summary comes first; PB626 then adds Touch
++                        # gestures before Keyboard (provider declaration order).
++                        click(x+w//2,y+BACK_HEADER+72*(2 if specialized else 1)+32)
                          time.sleep(.7)
                      run("xdotool","key","Escape");time.sleep(.3)
                      open_keyboard()
