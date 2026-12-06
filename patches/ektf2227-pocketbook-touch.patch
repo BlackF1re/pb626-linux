@@ -15,7 +15,7 @@ diff --git a/drivers/input/touchscreen/ektf2227.c b/drivers/input/touchscreen/ek
 new file mode 100644
 --- /dev/null
 +++ b/drivers/input/touchscreen/ektf2227.c
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,334 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* ELAN eKTF2227, the eight-byte protocol used by PocketBook Touch Lux 3. */
 +#include <linux/delay.h>
@@ -38,7 +38,7 @@ new file mode 100644
 +	struct gpio_desc *reset;
 +	struct regulator *vcc;
 +	bool powered, irq_enabled;
-+	bool wanted, suspended;
++	bool suspended;
 +	struct mutex lock;
 +	int x, y;
 +};
@@ -170,7 +170,6 @@ new file mode 100644
 +	if (!ts)
 +		return -ENOMEM;
 +	mutex_init(&ts->lock);
-+	ts->wanted = true;
 +	mode = devm_gpiod_get_array(dev, "mode", GPIOD_OUT_LOW);
 +	if (IS_ERR(mode))
 +		return dev_err_probe(dev, PTR_ERR(mode), "could not select the touch power path\n");
@@ -267,7 +266,7 @@ new file mode 100644
 +	bool enabled;
 +
 +	mutex_lock(&ts->lock);
-+	enabled = ts->wanted && ts->powered && ts->irq_enabled;
++	enabled = ts->powered && ts->irq_enabled;
 +	mutex_unlock(&ts->lock);
 +	return sysfs_emit(buf, "%u\n", enabled);
 +}
@@ -289,12 +288,8 @@ new file mode 100644
 +		ret = -EBUSY;
 +	} else if (enable) {
 +		ret = ts->powered && ts->irq_enabled ? 0 : ektf2227_recover(client, ts);
-+		if (!ret)
-+			ts->wanted = true;
 +	} else {
 +		ret = ektf2227_stop(client, ts);
-+		if (!ret)
-+			ts->wanted = false;
 +	}
 +	mutex_unlock(&ts->lock);
 +	return ret ? ret : count;
@@ -324,11 +319,10 @@ new file mode 100644
 +{
 +	struct i2c_client *client = to_i2c_client(dev);
 +	struct ektf2227 *ts = i2c_get_clientdata(client);
-+	int ret = 0;
++	int ret;
 +
 +	mutex_lock(&ts->lock);
-+	if (ts->wanted)
-+		ret = ektf2227_recover(client, ts);
++	ret = ektf2227_recover(client, ts);
 +	ts->suspended = false;
 +	mutex_unlock(&ts->lock);
 +	return ret;

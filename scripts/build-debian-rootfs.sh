@@ -271,6 +271,7 @@ sudo install -m 644 "$repo/display/kaarne/settings-backend.c" "$build/tmp/kaarne
 sudo install -m 644 "$repo/display/kaarne/pb626-wifi-network.inc" "$build/tmp/kaarne/src/pb626-wifi-network.inc"
 sudo python3 "$repo/scripts/apply-kaarne-gestures.py" "$build/tmp/kaarne"
 sudo python3 "$repo/scripts/apply-kaarne-runtime-fixes.py" "$build/tmp/kaarne"
+sudo python3 "$repo/scripts/apply-kaarne-ui-review.py" "$build/tmp/kaarne"
 in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries build/test-idle-shell; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/pb626-hid-ui --self-test; strip --strip-unneeded build/pb626-hid-ui; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1

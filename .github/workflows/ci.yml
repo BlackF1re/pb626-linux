@@ -145,6 +145,7 @@ jobs:
           cp display/kaarne/pb626-wifi-network.inc /tmp/pb626-kaarne-patch-check/src/pb626-wifi-network.inc
           python3 scripts/apply-kaarne-gestures.py /tmp/pb626-kaarne-patch-check
           python3 scripts/apply-kaarne-runtime-fixes.py /tmp/pb626-kaarne-patch-check
+          python3 scripts/apply-kaarne-ui-review.py /tmp/pb626-kaarne-patch-check
           gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-runtime-policy.c -o /tmp/pb626-runtime-policy
           /tmp/pb626-runtime-policy
           python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/kaarne/settings-pages.inc"
@@ -165,7 +166,7 @@ jobs:
           if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0; then
             bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi
           /tmp/pb626-kaarne-patch-check/build/auth_kaarne --self-test
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
           if ! pkg-config --exists atspi-2 gio-2.0 xi xkbcommon; then

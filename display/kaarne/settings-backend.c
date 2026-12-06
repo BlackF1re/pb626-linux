@@ -388,6 +388,11 @@ static bool buttons_write(int n,char **v,bool power_only){
     for(int i=0;i<KA_MAX_KEYS;i++)g_string_append_printf(out,"%d %s %s %s\n",i,b.action[i][0],b.action[i][1],b.action[i][2]);
     bool ok=save("button-bindings.conf",out->str);g_string_free(out,TRUE);return ok;
 }
+static void storage_meta(const char *device){
+    g_autofree char *mount=RUN("lsblk","-dn","-o","MOUNTPOINT",device);
+    if(!mount){printf("disabled\tdevice\t%s\n",device);return;}
+    printf("storage-meta\tdevice\t%s\t%d\n",device,*g_strstrip(mount)!=0);
+}
 static bool storage_read(void){
     option("device","none","Select a device");
     const char *provider=getenv("KAARNE_STORAGE_COMMAND");
@@ -402,7 +407,7 @@ static bool storage_read(void){
         for(int i=0;i<64&&g_match_info_matches(mi);i++){
             g_autofree char *path=g_match_info_fetch(mi,1);
             g_autofree char *label=RUN("lsblk","-dn","-o","NAME,SIZE,FSTYPE,MOUNTPOINT",path);
-            option("device",path,label&&*label?g_strstrip(label):path);g_match_info_next(mi,NULL);
+            option("device",path,label&&*label?g_strstrip(label):path);storage_meta(path);g_match_info_next(mi,NULL);
         }
         g_match_info_free(mi);g_regex_unref(re);
     }else{
@@ -414,6 +419,7 @@ static bool storage_read(void){
             if(sscanf(lines[i],"%127s %15s %7s %7s",dev,type,rm,hot)!=4||strncmp(dev,"/dev/",5))continue;
             option("device",dev,lines[i]);
             if((strcmp(type,"part")&&strcmp(type,"disk"))||(strcmp(rm,"1")&&strcmp(hot,"1")))printf("disabled\tdevice\t%s\n",dev);
+            else storage_meta(dev);
         }
     }
     value("device","none");value("operation","none");return true;

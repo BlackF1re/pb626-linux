@@ -169,7 +169,8 @@ grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-b
 
 # Touch power: keep the evdev node while cutting the regulator.
 grep -Fq 'static DEVICE_ATTR_RW(touch_enabled);' patches/ektf2227-pocketbook-touch.patch
-grep -Fq 'if (ts->wanted)' patches/ektf2227-pocketbook-touch.patch
+if grep -Fq 'ts->wanted' patches/ektf2227-pocketbook-touch.patch; then exit 1; fi
+sed -n '/^+static int ektf2227_resume(/,/^+}/p' patches/ektf2227-pocketbook-touch.patch | grep -Fxq "$(printf '+\tret = ektf2227_recover(client, ts);')"
 grep -Fq 'regulator_disable(ts->vcc)' patches/ektf2227-pocketbook-touch.patch
 grep -Fq '/sys/bus/i2c/drivers/ektf2227/*/touch_enabled' boot/debian/pb626-device-ctl
 grep -Fq "printf 'touch-state" display/pb626-desktop-platform
