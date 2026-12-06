@@ -143,6 +143,9 @@ jobs:
           cp display/kaarne/settings-pages.inc /tmp/pb626-kaarne-patch-check/src/settings-pages.inc
           cp display/kaarne/settings-backend.c /tmp/pb626-kaarne-patch-check/src/settings-backend.c
           cp display/kaarne/pb626-wifi-network.inc /tmp/pb626-kaarne-patch-check/src/pb626-wifi-network.inc
+          python3 scripts/apply-kaarne-gestures.py /tmp/pb626-kaarne-patch-check
+          gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-gestures.c -o /tmp/pb626-gestures-test
+          /tmp/pb626-gestures-test
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/pb626-kaarne-patch-check/src \
             tests/test-monolithic-settings.c /tmp/pb626-kaarne-patch-check/src/settings-provider.c -o /tmp/pb626-fixed-pages
           /tmp/pb626-fixed-pages
@@ -164,7 +167,7 @@ jobs:
           if ! pkg-config --exists atspi-2 gio-2.0 xi xkbcommon; then
             bash scripts/install-ubuntu-build-tools.sh libatspi2.0-dev libglib2.0-dev libxi-dev libxkbcommon-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/pb626-hid-ui
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/pb626-hid-ui build/kaarne-keyboard
           timeout 10 /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --self-test
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-hid-descriptor.c -o /tmp/pb626-hid-descriptor
           for profile in keyboard touchpad controller; do /tmp/pb626-hid-descriptor "$profile" >/tmp/hid-descriptor; test -s /tmp/hid-descriptor; done

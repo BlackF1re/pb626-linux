@@ -37,3 +37,21 @@ The fresh reader image seeds user-owned Kaarne bindings: left/right keys, home t
 Touch power is an optional device capability (`KAARNE_TOUCH_POWER_STATE`, read-only state, and `touch-toggle` platform operation). The ELAN driver releases all contacts, drains IRQ, asserts reset and disables its regulator without removing the input device. The user choice survives suspend/resume; a reboot restores touch enabled. Other input devices and physical keys are unaffected. The board helper accepts no arbitrary path or GPIO argument.
 
 The packaged Matchbox adapter honors single-edge `_NET_WM_STRUT_PARTIAL` geometry and avoids its legacy incremental dock resizing for those clients. Kaarne reserves horizontal edges first; side panels occupy only the remaining height. Legacy docks without partial struts retain their original policy. The native client build checks actual dock rectangles with the patched WM on Xvfb.
+
+## Touch gesture policy
+
+The normal Kaarne keyboard process (not the HID keyboard) owns an XI2
+passive touch grab on the direct ELAN device only. The distributor integrates
+fixed C sources after the pinned downstream patch stack. Mouse and physical
+keys are not grabbed. Kaarne receives its native events with a timestamped
+marker and handles horizontal page swipes using existing PREV/NEXT targets;
+sliders, edit fields and non-paginated surfaces retain their behavior. Native
+KOReader and secure/unknown controls are passed through. External app drag
+scroll is translated to bounded wheel steps, while hold-and-drag is native
+text selection for supported AT-SPI text roles and xterm. The popup never
+steals focus. Cut requires a fresh verified editable selection; unknown or
+password fields never get Cut. Clipboard data is held only after explicit
+Copy/Cut, with a bounded UTF-8 selection. Settings > Input and language >
+Touch gestures saves user-owned preferences, read at the next contact.
+No kinetic animation. On-device testing of XI2 ownership, selection,
+rotation, lock, wheel behavior and application compatibility remains required.

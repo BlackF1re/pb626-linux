@@ -11,5 +11,6 @@ if [ -x /etc/pb626/connectivity ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/k
     export KAARNE_CONNECTIVITY_COMMAND=/etc/pb626/connectivity
 fi
 unset KAARNE_EXTERNAL_IDLE
+export PB626_SYSTEM_GESTURES=1
 exec /usr/bin/kaarne-session "$@"
 

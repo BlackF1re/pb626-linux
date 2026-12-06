@@ -1,0 +1,395 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Included only in the normal Kaarne keyboard, not in USB HID keyboard.
+ * One XI2 passive grab on the physical ELAN touchscreen; no resident daemon. */
+#include "pb626-gesture.h"
+#include <stdint.h>
+
+static struct {
+    int device,touch,source,x,y,last_x,last_y,axis;
+    int scroll_x,scroll_y,menu_width,menu_press,start,end;
+    bool live,accepted,down,terminal,editable,canvas_open,menu_visible;
+    guint timer,finish;
+    Window target,menu,primary_owner;
+    PgConfig config;
+    AtspiAccessible *object;
+    char *selected,*clipboard;
+    KuCanvas canvas;
+} tg;
+
+static Atom tg_atom(Keyboard *k,const char *name){return XInternAtom(k->display,name,False);}
+static Window tg_active(Keyboard *k){
+    Atom type;int fmt;unsigned long n,rest;unsigned char *p=NULL;Window w=None;
+    if(XGetWindowProperty(k->display,k->root,k->active,0,1,False,XA_WINDOW,&type,&fmt,&n,&rest,&p)==Success&&
+       type==XA_WINDOW&&fmt==32&&n==1)w=*(unsigned long *)p;
+    if(p)XFree(p);
+    return w;
+}
+static Window tg_parent(Keyboard *k,Window w){
+    Window root,parent,*children=NULL;unsigned n;
+    if(!XQueryTree(k->display,w,&root,&parent,&children,&n))return None;
+    if(children)XFree(children);
+    return parent;
+}
+static bool tg_within(Keyboard *k,Window child,Window parent){
+    for(int i=0;i<24&&child&&child!=k->root;i++,child=tg_parent(k,child))
+        if(child==parent)return true;
+    return false;
+}
+static Window tg_at(Keyboard *k,int x,int y){
+    Window w=k->root,child;int lx,ly;
+    for(int i=0;i<24;i++){
+        if(!XTranslateCoordinates(k->display,k->root,w,x,y,&lx,&ly,&child)||!child)break;
+        w=child;
+    }
+    return w;
+}
+/* 1 = native Kaarne, 2 = native/secure bypass, 3 = xterm, 0 = semantic probe. */
+static int tg_window_kind(Keyboard *k,Window w){
+    for(int i=0;i<24&&w&&w!=k->root;i++,w=tg_parent(k,w)){
+        if(w==tg.menu||w==k->window)return 2;
+        char *name=NULL;XClassHint hint={0};
+        XFetchName(k->display,w,&name);XGetClassHint(k->display,w,&hint);
+        const char *cl=hint.res_class?hint.res_class:"",*res=hint.res_name?hint.res_name:"",*title=name?name:"";
+        int kind=0;
+        if(!g_ascii_strncasecmp(cl,"kaarne",6)||!strncmp(title,"Kaarne",6))kind=1;
+        if(!g_ascii_strcasecmp(cl,"xterm")||!g_ascii_strcasecmp(res,"xterm"))kind=3;
+        if(!g_ascii_strcasecmp(cl,"koreader")||!g_ascii_strcasecmp(res,"koreader")||
+           !g_ascii_strncasecmp(cl,"xsecurelock",11)||!g_ascii_strncasecmp(res,"xsecurelock",11)||
+           !g_ascii_strncasecmp(title,"Kaarne Sleep",12)||!g_ascii_strncasecmp(cl,"auth_kaarne",11)||
+           !g_ascii_strncasecmp(cl,"saver_kaarne",12))kind=2;
+        if(name)XFree(name);
+        if(hint.res_class)XFree(hint.res_class);
+        if(hint.res_name)XFree(hint.res_name);
+        if(kind)return kind;
+    }
+    return 0;
+}
+static unsigned long tg_pid(Keyboard *k,Window w){
+    Atom atom=tg_atom(k,"_NET_WM_PID");
+    for(int i=0;i<24&&w&&w!=k->root;i++,w=tg_parent(k,w)){
+        Atom type;int fmt;unsigned long n,rest,pid=0;unsigned char *p=NULL;
+        if(XGetWindowProperty(k->display,w,atom,0,1,False,XA_CARDINAL,&type,&fmt,&n,&rest,&p)==Success&&
+           type==XA_CARDINAL&&fmt==32&&n==1)pid=*(unsigned long *)p;
+        if(p)XFree(p);
+        if(pid)return pid;
+    }
+    return 0;
+}
+static AtspiAccessible *tg_hit(Keyboard *k){
+    unsigned long pid=tg_pid(k,tg.target);
+    if(!pid)return NULL;
+    AtspiAccessible *desktop=atspi_get_desktop(0);
+    if(!desktop)return NULL;
+    AtspiAccessible *app=NULL,*hit=NULL;
+    int count=atspi_accessible_get_child_count(desktop,NULL);
+    for(int i=0;i<count&&i<48;i++){
+        AtspiAccessible *a=atspi_accessible_get_child_at_index(desktop,i,NULL);
+        if(a&&atspi_accessible_get_process_id(a,NULL)==pid){app=a;break;}
+        g_clear_object(&a);
+    }
+    g_object_unref(desktop);
+    if(!app)return NULL;
+    count=atspi_accessible_get_child_count(app,NULL);
+    for(int i=0;i<count&&i<16&&!hit;i++){
+        AtspiAccessible *a=atspi_accessible_get_child_at_index(app,i,NULL);
+        AtspiComponent *c=a?atspi_accessible_get_component_iface(a):NULL;
+        if(c&&atspi_component_contains(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL)){
+            hit=atspi_component_get_accessible_at_point(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL);
+            if(!hit)hit=g_object_ref(a);
+        }
+        g_clear_object(&c);g_clear_object(&a);
+    }
+    g_object_unref(app);
+    for(int i=0;i<8&&hit;i++){
+        AtspiComponent *c=atspi_accessible_get_component_iface(hit);
+        AtspiAccessible *next=c?atspi_component_get_accessible_at_point(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL):NULL;
+        g_clear_object(&c);
+        if(!next||next==hit){g_clear_object(&next);break;}
+        g_object_unref(hit);hit=next;
+    }
+    return hit;
+}
+static bool tg_editable(AtspiAccessible *a){
+    if(!a||atspi_accessible_get_role(a,NULL)==ATSPI_ROLE_PASSWORD_TEXT)return false;
+    AtspiStateSet *s=atspi_accessible_get_state_set(a);
+    bool ok=s&&atspi_state_set_contains(s,ATSPI_STATE_EDITABLE)&&
+        atspi_state_set_contains(s,ATSPI_STATE_ENABLED)&&!atspi_state_set_contains(s,ATSPI_STATE_DEFUNCT);
+    g_clear_object(&s);
+    AtspiEditableText *e=ok?atspi_accessible_get_editable_text_iface(a):NULL;
+    ok=e!=NULL;g_clear_object(&e);return ok;
+}
+static bool tg_semantics(Keyboard *k,bool select){
+    if(tg.terminal)return true;
+    g_clear_object(&tg.object);tg.object=tg_hit(k);
+    if(!tg.object)return false;
+    AtspiRole role=atspi_accessible_get_role(tg.object,NULL);
+    if(role==ATSPI_ROLE_PASSWORD_TEXT||role==ATSPI_ROLE_SLIDER||role==ATSPI_ROLE_SCROLL_BAR||
+       role==ATSPI_ROLE_PUSH_BUTTON||role==ATSPI_ROLE_CHECK_BOX||role==ATSPI_ROLE_RADIO_BUTTON||
+       role==ATSPI_ROLE_COMBO_BOX||role==ATSPI_ROLE_MENU_ITEM)return false;
+    AtspiText *text=atspi_accessible_get_text_iface(tg.object);
+    bool has_text=text!=NULL;g_clear_object(&text);
+    if(select)return has_text&&(role==ATSPI_ROLE_TEXT||role==ATSPI_ROLE_ENTRY||role==ATSPI_ROLE_PARAGRAPH||
+        role==ATSPI_ROLE_DOCUMENT_FRAME||role==ATSPI_ROLE_DOCUMENT_WEB||role==ATSPI_ROLE_TERMINAL||
+        role==ATSPI_ROLE_LABEL||tg_editable(tg.object));
+    if(has_text)return true;
+    AtspiAccessible *node=g_object_ref(tg.object);
+    bool scroll=false;
+    for(int i=0;i<8&&node;i++){
+        AtspiRole r=atspi_accessible_get_role(node,NULL);
+        if(r==ATSPI_ROLE_SCROLL_PANE||r==ATSPI_ROLE_VIEWPORT||r==ATSPI_ROLE_DOCUMENT_WEB||
+           r==ATSPI_ROLE_DOCUMENT_FRAME||r==ATSPI_ROLE_LIST||r==ATSPI_ROLE_TABLE||
+           r==ATSPI_ROLE_TREE||r==ATSPI_ROLE_TERMINAL){scroll=true;break;}
+        AtspiAccessible *parent=atspi_accessible_get_parent(node,NULL);
+        g_object_unref(node);node=parent;
+    }
+    g_clear_object(&node);return scroll;
+}
+static void tg_pointer(Keyboard *k,int x,int y){
+    XTestFakeMotionEvent(k->display,DefaultScreen(k->display),x,y,CurrentTime);
+}
+static void tg_button(Keyboard *k,unsigned b,bool press){XTestFakeButtonEvent(k->display,b,press,CurrentTime);}
+static void tg_hide(Keyboard *k){
+    if(tg.menu_visible)XUnmapWindow(k->display,tg.menu);
+    tg.menu_visible=false;tg.menu_press=0;
+    if(tg.finish){g_source_remove(tg.finish);tg.finish=0;}
+    g_clear_pointer(&tg.selected,g_free);g_clear_object(&tg.object);tg.editable=false;
+}
+static void tg_end_timer(void){if(tg.timer){g_source_remove(tg.timer);tg.timer=0;}}
+static void tg_allow(Keyboard *k,int mode){
+    XIAllowTouchEvents(k->display,tg.source,tg.touch,k->root,mode);
+    XFlush(k->display);
+}
+static void tg_cancel(Keyboard *k){
+    tg_end_timer();
+    if(tg.down){tg_button(k,Button1,false);tg.down=false;}
+    if(tg.live&&!tg.accepted)tg_allow(k,XIRejectTouch);
+    tg.live=false;tg.accepted=false;tg_hide(k);XFlush(k->display);
+}
+static void tg_accept(Keyboard *k){tg_allow(k,XIAcceptTouch);tg.accepted=true;}
+static void tg_reject(Keyboard *k){tg_end_timer();tg_allow(k,XIRejectTouch);tg.live=false;tg.accepted=false;g_clear_object(&tg.object);}
+static gboolean tg_hold(gpointer data){
+    Keyboard *k=data;tg.timer=0;
+    if(!tg.live||tg.axis!=PG_PENDING)return G_SOURCE_REMOVE;
+    if(!tg.config.menu||!tg_semantics(k,true)){tg_reject(k);return G_SOURCE_REMOVE;}
+    tg_accept(k);tg.axis=PG_HOLD;
+    tg_pointer(k,tg.x,tg.y);tg_button(k,Button1,true);tg.down=true;XFlush(k->display);
+    return G_SOURCE_REMOVE;
+}
+static bool tg_range(AtspiAccessible *a,int *start,int *end,char **str){
+    if(!a||atspi_accessible_get_role(a,NULL)==ATSPI_ROLE_PASSWORD_TEXT)return false;
+    AtspiText *text=atspi_accessible_get_text_iface(a);
+    if(!text)return false;
+    AtspiRange *range=atspi_text_get_n_selections(text,NULL)==1?atspi_text_get_selection(text,0,NULL):NULL;
+    bool ok=false;
+    if(range&&range->start_offset>=0&&range->end_offset>range->start_offset&&range->end_offset-range->start_offset<=32768){
+        char *value=atspi_text_get_text(text,range->start_offset,range->end_offset,NULL);
+        if(value&&*value&&strlen(value)<=65536&&g_utf8_validate(value,-1,NULL)){
+            *start=range->start_offset;*end=range->end_offset;*str=value;ok=true;
+        }else g_free(value);
+    }
+    g_free(range);g_object_unref(text);return ok;
+}
+static bool tg_same_target(Keyboard *k){
+    Window active=tg_active(k);
+    return active&&tg_within(k,tg.target,active);
+}
+static void tg_draw_menu(Keyboard *k){
+    if(!tg.canvas_open)return;
+    const char *lang=g_getenv("LANGUAGE");if(!lang||!*lang)lang=setlocale(LC_MESSAGES,NULL);
+    bool ru=lang&&!strncmp(lang,"ru",2);
+    ku_clear(&tg.canvas,(KuRect){0,0,tg.menu_width,64});
+    ku_surface(&tg.canvas,(KuRect){0,0,tg.menu_width,64},8,KU_PAPER,KU_INK,2);
+    ku_button(&tg.canvas,(KuRect){4,4,174,56},ru?"Копировать":"Copy",KU_SECONDARY_BUTTON,tg.menu_press==1?KU_FOCUSED:0);
+    if(tg.editable)ku_button(&tg.canvas,(KuRect){182,4,174,56},ru?"Вырезать":"Cut",KU_SECONDARY_BUTTON,tg.menu_press==2?KU_FOCUSED:0);
+    XFlush(k->display);
+}
+static bool tg_make_window(Keyboard *k){
+    if(tg.menu)return true;
+    XSetWindowAttributes attr={.override_redirect=True,.background_pixel=WhitePixel(k->display,DefaultScreen(k->display)),
+        .event_mask=ExposureMask|ButtonPressMask|ButtonReleaseMask};
+    tg.menu=XCreateWindow(k->display,k->root,0,0,1,1,0,CopyFromParent,InputOutput,CopyFromParent,
+        CWOverrideRedirect|CWBackPixel|CWEventMask,&attr);
+    if(!tg.menu)return false;
+    XStoreName(k->display,tg.menu,"Kaarne Selection");
+    XWMHints hints={.flags=InputHint,.input=False};XSetWMHints(k->display,tg.menu,&hints);
+    return true;
+}
+static void tg_show_menu(Keyboard *k){
+    if(!tg.selected||!tg_same_target(k)||!tg_make_window(k)){tg_hide(k);return;}
+    tg.menu_width=tg.editable?360:182;
+    XWindowAttributes root;
+    if(!XGetWindowAttributes(k->display,k->root,&root)){tg_hide(k);return;}
+    int x=CLAMP(tg.last_x-tg.menu_width/2,0,MAX(0,root.width-tg.menu_width));
+    int y=tg.last_y>=88?tg.last_y-80:tg.last_y+20;
+    int bottom=root.height;
+    if(k->visible&&k->bounds.y>0)bottom=MIN(bottom,k->bounds.y);
+    y=CLAMP(y,0,MAX(0,bottom-64));
+    XMoveResizeWindow(k->display,tg.menu,x,y,(unsigned)tg.menu_width,64);
+    if(!tg.canvas_open){
+        tg.canvas_open=ku_open(&tg.canvas,k->display,tg.menu,DefaultVisual(k->display,DefaultScreen(k->display)),
+            DefaultColormap(k->display,DefaultScreen(k->display)));
+        if(!tg.canvas_open){tg_hide(k);return;}
+    }
+    tg.menu_visible=true;XMapRaised(k->display,tg.menu);tg_draw_menu(k);
+}
+static gboolean tg_finish(gpointer data){
+    Keyboard *k=data;tg.finish=0;
+    if(!tg_same_target(k))return G_SOURCE_REMOVE;
+    if(tg.terminal){
+        Window owner=XGetSelectionOwner(k->display,XA_PRIMARY);
+        if(owner&&tg_within(k,owner,tg_active(k))&&tg_make_window(k)){
+            tg.primary_owner=owner;
+            XConvertSelection(k->display,XA_PRIMARY,tg_atom(k,"UTF8_STRING"),tg_atom(k,"_PB626_SELECTION"),tg.menu,CurrentTime);
+            XFlush(k->display);
+        }
+    }else if(tg_range(tg.object,&tg.start,&tg.end,&tg.selected)){
+        tg.editable=tg_editable(tg.object);tg_show_menu(k);
+    }
+    return G_SOURCE_REMOVE;
+}
+static void tg_scroll(Keyboard *k,int x,int y){
+    int *remainder=tg.axis==PG_HORIZONTAL?&tg.scroll_x:&tg.scroll_y;
+    *remainder+=tg.axis==PG_HORIZONTAL?x-tg.last_x:y-tg.last_y;
+    int step=tg.config.step;
+    tg_pointer(k,tg.x,tg.y);
+    for(int i=0;i<8&&abs(*remainder)>=step;i++){
+        unsigned b=tg.axis==PG_HORIZONTAL?(*remainder>0?6u:7u):(*remainder>0?4u:5u);
+        tg_button(k,b,true);tg_button(k,b,false);
+        *remainder+=*remainder>0?-step:step;
+    }
+    XFlush(k->display);
+}
+static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
+    int x=(int)e->root_x,y=(int)e->root_y;
+    if(kind==XI_TouchBegin){
+        if(tg.live){
+            XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);
+            tg_cancel(k);return;
+        }
+        Window w=tg_at(k,x,y);int mode=tg_window_kind(k,w);
+        if(w==tg.menu){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
+        tg_hide(k);tg.config=pg_config();
+        tg.source=e->deviceid;tg.touch=e->detail;tg.target=w;tg.live=true;tg.accepted=false;
+        tg.x=tg.last_x=x;tg.y=tg.last_y=y;tg.axis=PG_PENDING;tg.scroll_x=tg.scroll_y=0;tg.terminal=mode==3;
+        if(mode==1&&tg.config.enabled&&tg.config.pages){
+            unsigned long stamp=e->time;
+            XChangeProperty(k->display,w,tg_atom(k,"_PB626_TOUCH_BEGIN"),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&stamp,1);
+        }
+        if(mode==1||mode==2||!tg.config.enabled||(!tg.config.scroll&&!tg.config.menu)||w==k->root){tg_reject(k);return;}
+        tg.timer=g_timeout_add((guint)tg.config.hold,tg_hold,k);
+        return;
+    }
+    if(!tg.live||e->detail!=(unsigned)tg.touch||e->deviceid!=tg.source)return;
+    if(kind==XI_TouchUpdate){
+        if(tg.axis==PG_PENDING){
+            int dx=x-tg.x,dy=y-tg.y;
+            if(abs(dx)<16&&abs(dy)<16)return;
+            tg_end_timer();int axis=pg_axis(dx,dy,16);
+            if(axis==PG_PENDING){if(abs(dx)<36&&abs(dy)<36)return;axis=abs(dx)>abs(dy)?PG_HORIZONTAL:PG_VERTICAL;}
+            if(!tg.config.scroll||!tg_semantics(k,false)){tg_reject(k);return;}
+            tg_accept(k);tg.axis=axis;
+        }
+        if(tg.axis==PG_HOLD){tg_pointer(k,x,y);XFlush(k->display);}
+        else tg_scroll(k,x,y);
+        tg.last_x=x;tg.last_y=y;
+        return;
+    }
+    if(kind==XI_TouchEnd){
+        tg_end_timer();
+        if(!tg.accepted){tg_reject(k);return;}
+        if(tg.down){
+            tg_pointer(k,x,y);tg_button(k,Button1,false);tg.down=false;
+            /* A stationary hold selects one word through the app's native double-click. */
+            if(abs(x-tg.x)<16&&abs(y-tg.y)<16){tg_button(k,Button1,true);tg_button(k,Button1,false);}
+            tg.last_x=x;tg.last_y=y;tg.finish=g_timeout_add(90,tg_finish,k);
+        }
+        tg.live=false;tg.accepted=false;XFlush(k->display);
+    }
+}
+static void tg_copy(Keyboard *k,bool cut){
+    if(!tg.selected||!tg_same_target(k))return;
+    if(!tg.terminal){
+        int start,end;char *now=NULL;
+        bool same=tg_range(tg.object,&start,&end,&now)&&start==tg.start&&end==tg.end&&!strcmp(now,tg.selected);
+        g_free(now);if(!same)return;
+    }else if(XGetSelectionOwner(k->display,XA_PRIMARY)!=tg.primary_owner)return;
+    g_free(tg.clipboard);tg.clipboard=g_strdup(tg.selected);
+    XSetSelectionOwner(k->display,tg_atom(k,"CLIPBOARD"),tg.menu,CurrentTime);
+    if(cut&&tg.editable&&tg_editable(tg.object)&&XGetSelectionOwner(k->display,tg_atom(k,"CLIPBOARD"))==tg.menu){
+        AtspiEditableText *edit=atspi_accessible_get_editable_text_iface(tg.object);
+        if(edit){atspi_editable_text_delete_text(edit,tg.start,tg.end,NULL);g_object_unref(edit);}
+    }
+    XFlush(k->display);
+}
+static bool tg_event(Keyboard *k,XEvent *e){
+    if(e->type==GenericEvent&&e->xcookie.extension==k->xi_opcode&&
+       (e->xcookie.evtype==XI_TouchBegin||e->xcookie.evtype==XI_TouchUpdate||e->xcookie.evtype==XI_TouchEnd)){
+        if(XGetEventData(k->display,&e->xcookie)){
+            tg_touch(k,e->xcookie.evtype,e->xcookie.data);XFreeEventData(k->display,&e->xcookie);
+        }
+        return true;
+    }
+    if(e->type==SelectionRequest&&e->xselectionrequest.owner==tg.menu){
+        XSelectionRequestEvent *q=&e->xselectionrequest;
+        XEvent reply={0};reply.xselection.type=SelectionNotify;reply.xselection.display=q->display;
+        reply.xselection.requestor=q->requestor;reply.xselection.selection=q->selection;reply.xselection.target=q->target;
+        reply.xselection.time=q->time;reply.xselection.property=None;
+        Atom property=q->property?q->property:q->target,utf=tg_atom(k,"UTF8_STRING"),targets=tg_atom(k,"TARGETS");
+        if(tg.clipboard&&q->selection==tg_atom(k,"CLIPBOARD")){
+            if(q->target==targets){Atom list[]={targets,utf};XChangeProperty(k->display,q->requestor,property,XA_ATOM,32,PropModeReplace,(unsigned char *)list,2);reply.xselection.property=property;}
+            else if(q->target==utf){XChangeProperty(k->display,q->requestor,property,utf,8,PropModeReplace,(unsigned char *)tg.clipboard,(int)strlen(tg.clipboard));reply.xselection.property=property;}
+        }
+        XSendEvent(k->display,q->requestor,False,0,&reply);XFlush(k->display);return true;
+    }
+    if(e->type==SelectionClear&&e->xselectionclear.window==tg.menu){g_clear_pointer(&tg.clipboard,g_free);return true;}
+    if(e->type==SelectionNotify&&e->xselection.requestor==tg.menu){
+        Atom prop=e->xselection.property,type;int fmt;unsigned long n,rest;unsigned char *p=NULL;
+        if(prop!=None&&tg.terminal&&tg_same_target(k)&&XGetSelectionOwner(k->display,XA_PRIMARY)==tg.primary_owner&&
+           XGetWindowProperty(k->display,tg.menu,prop,0,16384,True,tg_atom(k,"UTF8_STRING"),&type,&fmt,&n,&rest,&p)==Success&&
+           type==tg_atom(k,"UTF8_STRING")&&fmt==8&&n&&n<=65536&&!rest&&g_utf8_validate((char *)p,(gssize)n,NULL)){
+            g_clear_pointer(&tg.selected,g_free);tg.selected=g_strndup((char *)p,n);tg_show_menu(k);
+        }
+        if(p)XFree(p);
+        return true;
+    }
+    if(tg.menu&&e->xany.window==tg.menu){
+        if(e->type==Expose&&e->xexpose.count==0)tg_draw_menu(k);
+        if(e->type==ButtonPress&&e->xbutton.button==Button1)tg.menu_press=e->xbutton.x<180?1:tg.editable?2:0;
+        if(e->type==ButtonRelease&&e->xbutton.button==Button1){
+            int hit=e->xbutton.x<180?1:tg.editable?2:0;
+            if(e->xbutton.x>=0&&e->xbutton.x<tg.menu_width&&e->xbutton.y>=0&&e->xbutton.y<64&&hit&&hit==tg.menu_press)tg_copy(k,hit==2);
+            tg_hide(k);
+        }
+        return true;
+    }
+    if((e->type==ConfigureNotify&&e->xconfigure.window==k->root)||
+       (e->type==PropertyNotify&&e->xproperty.atom==k->active&&tg.menu_visible&&!tg_same_target(k)))tg_cancel(k);
+    return false;
+}
+static void tg_init(Keyboard *k){
+    if(!getenv("PB626_SYSTEM_GESTURES")||!k->xi_opcode)return;
+    int n=0;XIDeviceInfo *devices=XIQueryDevice(k->display,XIAllDevices,&n);
+    if(!devices)return;
+    for(int i=0;i<n;i++){
+        if(!devices[i].enabled||!strstr(devices[i].name,"ELAN"))continue;
+        bool direct=false;
+        for(int j=0;j<devices[i].num_classes;j++)if(devices[i].classes[j]->type==XITouchClass&&
+            ((XITouchClassInfo *)devices[i].classes[j])->mode==XIDirectTouch)direct=true;
+        if(!direct)continue;
+        unsigned char bits[XIMaskLen(XI_TouchEnd)]={0};
+        XISetMask(bits,XI_TouchBegin);XISetMask(bits,XI_TouchUpdate);XISetMask(bits,XI_TouchEnd);
+        XIEventMask mask={devices[i].deviceid,sizeof bits,bits};
+        XIGrabModifiers mods={XIAnyModifier,0};
+        if(XIGrabTouchBegin(k->display,devices[i].deviceid,k->root,False,&mask,1,&mods)==Success&&mods.status==GrabSuccess)
+            tg.device=devices[i].deviceid;
+        break;
+    }
+    XIFreeDeviceInfo(devices);XFlush(k->display);
+}
+static void tg_shutdown(Keyboard *k){
+    tg_cancel(k);
+    if(tg.device){XIGrabModifiers mods={XIAnyModifier,0};XIUngrabTouchBegin(k->display,tg.device,k->root,1,&mods);}
+    if(tg.canvas_open)ku_close(&tg.canvas);
+    g_clear_pointer(&tg.clipboard,g_free);
+    if(tg.menu)XDestroyWindow(k->display,tg.menu);
+}

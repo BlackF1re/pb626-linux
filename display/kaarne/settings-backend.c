@@ -1093,7 +1093,23 @@ static int pb_adapter_settings(const char *verb,int n,char **v){
 }
 bool pb_network_read(const char *);
 bool pb_network_write(int,char **);
+#include "pb626-gesture.h"
+static int pb_gesture_settings(const char *verb,int n,char **v){
+    if(!strcmp(verb,"settings-read")&&n==0){
+        PgConfig c=pg_config();
+        number("enabled",c.enabled);number("pages",c.pages);number("scroll",c.scroll);
+        number("menu",c.menu);number("hold",c.hold);number("step",c.step);
+        return fflush(stdout)==0?0:1;
+    }
+    PgConfig c;
+    if(strcmp(verb,"settings-write")||!EXACT("enabled","pages","scroll","menu","hold","step")||
+       !integer(v[1],0,1,&c.enabled)||!integer(v[3],0,1,&c.pages)||!integer(v[5],0,1,&c.scroll)||
+       !integer(v[7],0,1,&c.menu)||!integer(v[9],300,1000,&c.hold)||!integer(v[11],24,96,&c.step)||!pg_valid(c))return 2;
+    char line[128];snprintf(line,sizeof line,"%d %d %d %d %d %d\n",c.enabled,c.pages,c.scroll,c.menu,c.hold,c.step);
+    return save("gestures.conf",line)?0:1;
+}
 static int pb_settings(const char *verb,const char *page,int n,char **v){
+    if(!strcmp(page,"pb626.gestures"))return pb_gesture_settings(verb,n,v);
     if(!strcmp(page,"pb626.wifi-network")){
         if(!strcmp(verb,"settings-read")&&EXACT("network"))return pb_network_read(v[1])&&fflush(stdout)==0?0:1;
         if(!strcmp(verb,"settings-write"))return pb_network_write(n,v)?0:1;

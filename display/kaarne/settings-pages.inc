@@ -212,6 +212,17 @@
         { .id="permission", .type=KS_STATUS, .en="Package administration", .ru="Управление пакетами", },
       } },
 
+    { .id="pb626.gestures", .group=2, .slot="-", .parent="input", .icon="input-mouse",
+      .en="Touch gestures", .ru="Сенсорные жесты", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=6, .fields=(const FieldDef[]){
+        { .id="enabled", .type=KS_SWITCH, .en="System touch gestures", .ru="Системные жесты" },
+        { .id="pages", .type=KS_SWITCH, .en="Swipe between pages", .ru="Свайпы для перелистывания", .enabled_source=1, .enabled_value="1" },
+        { .id="scroll", .type=KS_SWITCH, .en="Drag to scroll", .ru="Прокрутка движением пальца", .enabled_source=1, .enabled_value="1" },
+        { .id="menu", .type=KS_SWITCH, .en="Hold to select text", .ru="Выделение удержанием", .enabled_source=1, .enabled_value="1" },
+        { .id="hold", .type=KS_SLIDER, .en="Hold duration (ms)", .ru="Длительность удержания (мс)", .min=300, .max=1000, .step=50, .enabled_source=1, .enabled_value="1" },
+        { .id="step", .type=KS_SLIDER, .en="Scroll step (px)", .ru="Шаг прокрутки (пиксели)", .min=24, .max=96, .step=8, .enabled_source=1, .enabled_value="1" },
+      } },
+
     { .id="kaarne.keyboard", .group=2, .slot="keyboard", .parent="input", .icon="input-keyboard",
       .en="Keyboard", .ru="Клавиатура", .confirm_en="", .confirm_ru="",
       .count=8, .fields=(const FieldDef[]){
