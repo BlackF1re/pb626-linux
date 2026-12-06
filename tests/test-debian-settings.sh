@@ -37,7 +37,8 @@ printf '%s\n' "$*" >>"$PB626_TEST_SYSTEMCTL_LOG"
 case "$*" in
     'is-active --quiet pb626-usb-tether.service') exit "${PB626_TEST_TETHER_ACTIVE:-1}" ;;
     'is-active --quiet iwd.service') exit 0 ;;
-    'is-enabled --quiet ssh.socket') exit "${PB626_TEST_SSH_SOCKET:-1}" ;;
+    'is-enabled --quiet ssh.service') exit "${PB626_TEST_SSH_SERVICE:-1}" ;;
+    'is-active --quiet pb626-usb-mtp.service') exit "${PB626_TEST_MTP_ACTIVE:-1}" ;;
     'show -p ActiveState --value pb626-usb-mtp.service') printf '%s\n' "${PB626_TEST_MTP_STATE:-inactive}" ;;
     'show -p ActiveState --value pb626-usb-tether.service') printf '%s\n' "${PB626_TEST_TETHER_STATE:-inactive}" ;;
 esac
@@ -68,7 +69,19 @@ MOCK
 cat >"$tmp/bin/umount" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PB626_TEST_SD/unmount.log"
+[ "${PB626_TEST_UMOUNT_FAIL:-0}" = 0 ] || exit 1
 rm "$PB626_TEST_SD/mounted"
+MOCK
+cat >"$tmp/bin/sync" <<'MOCK'
+#!/bin/sh
+test "$*" = "-f $PB626_TEST_SD/media/sdcard" || exit 1
+printf '%s\n' "$*" >>"$PB626_TEST_SD/sync.log"
+[ "${PB626_TEST_SYNC_FAIL:-0}" = 0 ]
+MOCK
+cat >"$tmp/bin/fsck.fat" <<'MOCK'
+#!/bin/sh
+test "$*" = "-n $PB626_TEST_SD/dev/mmcblk0p1" || exit 1
+printf '%s\n' "$*" >>"$PB626_TEST_SD/fsck.log"
 MOCK
 cat >"$tmp/bin/mountpoint" <<'MOCK'
 #!/bin/sh
@@ -127,6 +140,7 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-normal-boot|$tmp/run/pb626-normal-boot|g" \
     -e "s|/run/pb626-hid-mode|$tmp/run/pb626-hid-mode|g" \
     -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
+    -e "s|/run/lock/pb626-sd.lock|$tmp/run/lock/pb626-sd.lock|g" \
     -e "s|/run/pb626-sleep-indicator|$tmp/indicator|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
@@ -198,9 +212,17 @@ admin sd-mount "$tmp/dev/mmcblk0p1"
 test "$(admin sd-status)" = mounted
 admin sd-autounmount "$tmp/dev/mmcblk2p1"
 test "$(admin sd-status)" = mounted
+if admin sd-check; then exit 1; fi
+if PB626_TEST_SYNC_FAIL=1 admin sd-unmount; then exit 1; fi
+test -e "$tmp/mounted"
+test ! -e "$tmp/unmount.log"
+if PB626_TEST_UMOUNT_FAIL=1 admin sd-unmount; then exit 1; fi
+test -e "$tmp/mounted"
 admin sd-unmount
-test "$(cat "$tmp/unmount.log")" = "$tmp/media/sdcard"
+test "$(tail -n 1 "$tmp/unmount.log")" = "$tmp/media/sdcard"
 test ! -e "$tmp/mounted"
+admin sd-check
+test "$(cat "$tmp/fsck.log")" = "-n $tmp/dev/mmcblk0p1"
 admin sd-mount "$tmp/dev/mmcblk0p1"
 rmdir "$tmp/block/mmcblk0p1"
 admin sd-autounmount "$tmp/dev/mmcblk0p1"
@@ -309,9 +331,9 @@ test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/trigger")" = none
 printf 'PB626_EPD_QUEUE=6\nPB626_EPD_PACKED=1\nPB626_EPD_CAPTURE_ROWS=64\n' >"$tmp/state/desktop.conf"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 admin ssh-access 1
-grep -Fxq 'enable --now ssh.service' "$PB626_TEST_SYSTEMCTL_LOG"
-PB626_TEST_SSH_SOCKET=0 admin ssh-access 1
-grep -Fxq 'start ssh.socket' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq 'enable --now ssh.socket' "$PB626_TEST_SYSTEMCTL_LOG"
+PB626_TEST_SSH_SERVICE=0 admin ssh-access 1
+grep -Fxq 'start ssh.service' "$PB626_TEST_SYSTEMCTL_LOG"
 admin ssh-access 0
 grep -Fxq 'disable --now ssh.socket ssh.service' "$PB626_TEST_SYSTEMCTL_LOG"
 admin desktop-display photo 16 du srgb 1.0 0 0

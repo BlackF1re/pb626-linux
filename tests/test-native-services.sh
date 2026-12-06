@@ -103,8 +103,8 @@ for contract in 'Requires=pb626-boot-select.service' 'After=pb626-boot-select.se
     'ExecStartPre=' 'ExecStartPre=/usr/bin/ssh-keygen -A' 'ExecStartPre=/usr/sbin/sshd -t'; do
     grep -Fxq "$contract" "$sshunit"
 done
-grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.service' scripts/build-debian-rootfs.sh
-grep -Fq 'for unit in iwd.service ssh.socket nftables.service' scripts/build-debian-rootfs.sh
+grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.socket' scripts/build-debian-rootfs.sh
+grep -Fq 'for unit in iwd.service ssh.service nftables.service' scripts/build-debian-rootfs.sh
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
 echo "Native service contracts passed"
 
