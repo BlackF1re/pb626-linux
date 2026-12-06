@@ -1,2 +1,2 @@
-Memory qualification: independent queue, packed transitions, strip height, SSH socket boot gate and Kaarne XRes keyboard fix
-Source: d90c7142678211fffc790dcde96eec6394c0e31d
+Full firmware qualification: latest Wi-Fi redesign, bypass, battery event policy, SSH socket activation, backlight and microSD fixes, touchscreen gestures and selection UI
+Source: e1c3f7ce8c8fdcbd68ca1d6df5fcb4a7aa8ac562
