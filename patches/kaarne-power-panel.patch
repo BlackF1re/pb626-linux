@@ -1,12 +1,13 @@
 diff --git a/include/kaarne/ui.h b/include/kaarne/ui.h
-index c119dae..ee77de3 100644
+index c119dae..10921aa 100644
 --- a/include/kaarne/ui.h
 +++ b/include/kaarne/ui.h
-@@ -71,4 +71,7 @@ void ku_light_status(KuCanvas *, KuRect, bool on, KuColor);
+@@ -71,4 +71,8 @@ void ku_light_status(KuCanvas *, KuRect, bool on, KuColor);
  void ku_round_control(KuCanvas *, KuRect, int kind, unsigned flags);
  /* 74 x 62 status indicator. Label and fill are independent; unknown=-1. */
++void ku_battery_terminal(KuCanvas *, KuRect);
 +void ku_power_bolt(KuCanvas *, KuRect);
-+void ku_battery_level(KuCanvas *, KuRect inside, int percent, bool bypass, int radius);
++void ku_battery_body(KuCanvas *, KuRect body, int percent, bool bypass, int radius, int stroke, int gap);
 +void ku_battery_power_scaled(KuCanvas *, KuRect, int percent, bool charging, bool full, bool bypass, const char *label);
  void ku_battery_scaled(KuCanvas *, KuRect, int percent, bool charging, bool full, const char *label);
  void ku_battery(KuCanvas *, int x, int y, int percent, bool charging, bool full, const char *label);
@@ -100,65 +101,119 @@ index 7ceeb19..57c4a64 100644
  Battery battery_read(const char *root);
  void battery_voltages(const char *root,int *battery_uv,int *input_uv);
 diff --git a/src/canvas.c b/src/canvas.c
-index 25832d1..2d5d5d2 100644
+index 25832d1..f491779 100644
 --- a/src/canvas.c
 +++ b/src/canvas.c
-@@ -224,18 +224,24 @@ static KuRect battery_rect(KuRect r,int x,int y,int w,int h){
+@@ -224,50 +224,105 @@ static KuRect battery_rect(KuRect r,int x,int y,int w,int h){
      return (KuRect){r.x+x*r.w/74,r.y+y*r.h/62,(x+w)*r.w/74-x*r.w/74,(y+h)*r.h/62-y*r.h/62};
  }
 -void ku_battery_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,const char *label){
-+void ku_battery_level(KuCanvas *c,KuRect inside,int percent,bool bypass,int radius){
++/* Evaluate rounded corners at pixel centres, symmetrically on both edges. */
++static int battery_inset(int row,int height,int radius){
++    int depth=min(row,height-1-row);
++    if(depth>=radius)return 0;
++    int dy=2*(radius-depth)-1;
++    for(int inset=0;inset<radius;inset++){
++        int dx=2*(radius-inset)-1;
++        if(dx*dx+dy*dy<=4*radius*radius)return inset;
++    }
++    return radius;
++}
++void ku_battery_terminal(KuCanvas *c,KuRect r){
++    if(!good(r))return;
++    int radius=min(r.w,(r.h+2)/5);
++    color(c,KU_ACTION);
++    for(int y=0;y<r.h;y++){
++        int width=r.w-battery_inset(y,r.h,radius);
++        if(width>0)XFillRectangle(c->display,c->drawable,c->gc,r.x,r.y+y,width,1);
++    }
++}
++static void ku_battery_level(KuCanvas *c,KuRect inside,int percent,bool bypass,int radius){
++    if(!good(inside))return;
++    int p=max(0,min(100,percent)),units=inside.w*p;
++    int width=units/100,rem=units%100;
++    if(!units)return;
++    radius=min(radius,min(inside.h,inside.w)/2);
++    int step=max(4,min(127,inside.h/3));
++    char dash[2]={(char)(step-1),1};
++    KuColor edge=rem>=75?KU_ACTION:rem>=50?KU_MUTED:rem>=25?KU_CONTROL:KU_LINE;
++    for(int y=0;y<inside.h;y++){
++        int left=battery_inset(y,inside.h,radius);
++        int right=p==100?width-left:width;
++        if(right>left){
++            color(c,KU_ACTION);
++            XFillRectangle(c->display,c->drawable,c->gc,inside.x+left,inside.y+y,right-left,1);
++        }
++        if(rem&&width>=left){
++            color(c,edge);
++            XDrawPoint(c->display,c->drawable,c->gc,inside.x+width,inside.y+y);
++        }
++        if(!bypass||y==0||y==inside.h-1)continue;
++        int inner=1+battery_inset(y-1,inside.h-2,max(0,radius-1));
++        int end=width-(p==100?inner:1);
++        if(end<=inner)continue;
++        color(c,KU_PAPER);
++        XSetLineAttributes(c->display,c->gc,0,LineOnOffDash,CapButt,JoinMiter);
++        XSetDashes(c->display,c->gc,(inner+y)%step,dash,2);
++        XDrawLine(c->display,c->drawable,c->gc,inside.x+inner,inside.y+y,inside.x+end-1,inside.y+y);
++    }
++    if(bypass)XSetLineAttributes(c->display,c->gc,0,LineSolid,CapButt,JoinMiter);
++}
++/* Use the same pixel-centre geometry for all three concentric contours. */
++static void battery_surface(KuCanvas *c,KuRect r,int radius,KuColor ink){
++    if(!good(r))return;
++    radius=min(radius,min(r.w,r.h)/2);
++    color(c,ink);
++    if(r.h>2*radius)
++        XFillRectangle(c->display,c->drawable,c->gc,r.x,r.y+radius,r.w,r.h-2*radius);
++    for(int y=0;y<radius;y++){
++        int cut=battery_inset(y,r.h,radius);
++        int width=r.w-2*cut;
++        if(width<=0)continue;
++        XFillRectangle(c->display,c->drawable,c->gc,r.x+cut,r.y+y,width,1);
++        XFillRectangle(c->display,c->drawable,c->gc,r.x+cut,r.y+r.h-1-y,width,1);
++    }
++}
++void ku_battery_body(KuCanvas *c,KuRect body,int percent,bool bypass,int radius,int stroke,int gap){
++    int margin=stroke+gap;
++    battery_surface(c,body,radius,KU_ACTION);
++    battery_surface(c,inset(body,stroke),max(0,radius-stroke),KU_PAPER);
++    ku_battery_level(c,inset(body,margin),percent,bypass,max(0,radius-margin));
++}
++void ku_power_bolt(KuCanvas *c,KuRect r){
++    if(!good(r))return;
++    int stroke=max(1,min(r.w,r.h)/3);
++    int pad=stroke/2;
++    int x=r.x+pad,y=r.y+pad,w=max(0,r.w-stroke),h=max(0,r.h-stroke);
++    XPoint bolt[]={{x+3*w/4,y},{x,y+3*h/5},{x+w,y+2*h/5},{x+w/4,y+h}};
++    color(c,KU_ACTION);
++    XSetLineAttributes(c->display,c->gc,stroke,LineSolid,CapRound,JoinRound);
++    XDrawLines(c->display,c->drawable,c->gc,bolt,4,CoordModeOrigin);
++    XSetLineAttributes(c->display,c->gc,0,LineSolid,CapButt,JoinMiter);
++}
++void ku_battery_power_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,bool bypass,const char *label){
      bool clipped=c->clipped;KuRect old=c->clip;
--    KuRect outer=clipped?ku_intersect(r,old):r;
-+    KuRect outer=clipped?ku_intersect(inside,old):inside;
+     KuRect outer=clipped?ku_intersect(r,old):r;
      if(outer.w<=0||outer.h<=0)return;
--    ku_clip(c,outer);
+     ku_clip(c,outer);
 -    KuRect terminal=battery_rect(r,67,17,6,13),body=battery_rect(r,0,10,69,28),inside=battery_rect(r,5,15,59,18);
 -    fill(c,terminal,max(1,r.h*3/62),KU_ACTION);
 -    ku_surface(c,body,max(1,r.h*8/62),KU_PAPER,KU_ACTION,max(1,r.h*3/62));
 -    int p=full?100:max(0,min(100,percent));
-+    int p=max(0,min(100,percent));
-     int units=inside.w*p;
-     int whole=units/100,rem=units%100;
-     if(whole){
-         ku_clip(c,ku_intersect(outer,(KuRect){inside.x,inside.y,whole,inside.h}));
+-    int units=inside.w*p;
+-    int whole=units/100,rem=units%100;
+-    if(whole){
+-        ku_clip(c,ku_intersect(outer,(KuRect){inside.x,inside.y,whole,inside.h}));
 -        fill(c,inside,max(1,r.h*3/62),KU_ACTION);
-+        if(bypass){
-+            KuRect level={inside.x,inside.y,whole,inside.h};
-+            if(whole==1)fill(c,level,0,KU_ACTION);
-+            else ku_surface(c,level,radius,KU_PAPER,KU_ACTION,1);
-+            KuRect core=inset(level,2);
-+            ku_clip(c,ku_intersect(outer,core));
-+            color(c,KU_ACTION);
-+            XSetLineAttributes(c->display,c->gc,0,LineSolid,CapButt,JoinMiter);
-+            for(int x=core.x-core.h;x<core.x+core.w;x+=max(4,inside.h/3))
-+                XDrawLine(c->display,c->drawable,c->gc,x,core.y+core.h,x+core.h,core.y);
-+        }else fill(c,inside,radius,KU_ACTION);
-     }
-     /* A sub-pixel edge uses the existing gray palette: even a 59px fill
-@@ -244,30 +250,36 @@ void ku_battery_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,
-         KuColor edge=rem>=75?KU_ACTION:rem>=50?KU_MUTED:rem>=25?KU_CONTROL:KU_LINE;
-         ku_clip(c,ku_intersect(outer,(KuRect){inside.x+whole,inside.y,1,inside.h}));
+-    }
+-    /* A sub-pixel edge uses the existing gray palette: even a 59px fill
+-       has a visually distinct transition for each integer percentage. */
+-    if(rem&&whole<inside.w){
+-        KuColor edge=rem>=75?KU_ACTION:rem>=50?KU_MUTED:rem>=25?KU_CONTROL:KU_LINE;
+-        ku_clip(c,ku_intersect(outer,(KuRect){inside.x+whole,inside.y,1,inside.h}));
 -        fill(c,inside,max(1,r.h*3/62),edge);
-+        fill(c,inside,radius,edge);
-     }
-+    restore_clip(c,clipped,old);
-+}
-+void ku_power_bolt(KuCanvas *c,KuRect r){
-+    if(r.w<1||r.h<1)return;
-+    int x=r.x,y=r.y,w=r.w-1,h=r.h-1;
-+    XPoint bolt[]={{x+w*3/4,y},{x,y+h*3/5},{x+w/2,y+h*3/5},
-+                   {x+w/4,y+h},{x+w,y+h*2/5},{x+w/2,y+h*2/5}};
-+    color(c,KU_ACTION);
-+    XFillPolygon(c->display,c->drawable,c->gc,bolt,6,Nonconvex,CoordModeOrigin);
-+    XDrawPoint(c->display,c->drawable,c->gc,x+w*3/4,y);
-+    XDrawPoint(c->display,c->drawable,c->gc,x+w/4,y+h);
-+}
-+void ku_battery_power_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,bool bypass,const char *label){
-+    bool clipped=c->clipped;KuRect old=c->clip;
-+    KuRect outer=clipped?ku_intersect(r,old):r;
-+    if(outer.w<=0||outer.h<=0)return;
-     ku_clip(c,outer);
+-    }
+-    ku_clip(c,outer);
 -    if(charging&&!full){
 -        /* Rounded version of the approved lightning silhouette; a paper
 -           outline separates the bolt from both empty and filled regions. */
@@ -179,13 +234,13 @@ index 25832d1..2d5d5d2 100644
 -        XDrawLines(c->display,c->drawable,c->gc,bolt,n,CoordModeOrigin);
 -        XSetLineAttributes(c->display,c->gc,0,LineSolid,CapButt,JoinMiter);
 -    }
-+    KuRect terminal=battery_rect(r,67,17,6,13),body=battery_rect(r,0,10,69,28),inside=battery_rect(r,5,15,59,18);
++    KuRect terminal=battery_rect(r,67,19,5,10),body=battery_rect(r,0,10,69,28);
 +    int reserve=max(2,r.w*14/74);
 +    if(charging)ku_power_bolt(c,(KuRect){body.x,body.y,max(1,reserve*3/4),body.h});
-+    body.x+=reserve;body.w-=reserve;inside.x+=reserve;inside.w-=reserve;
-+    fill(c,terminal,max(1,r.h*3/62),KU_ACTION);
-+    ku_surface(c,body,max(1,r.h*8/62),KU_PAPER,KU_ACTION,max(1,r.h*3/62));
-+    ku_battery_level(c,inside,full?100:percent,bypass,max(1,r.h*3/62));
++    body.x+=reserve;body.w-=reserve;
++    terminal.y=body.y+(body.h-terminal.h)/2;
++    ku_battery_terminal(c,terminal);
++    ku_battery_body(c,body,full?100:percent,bypass,max(1,r.h*8/62),max(1,r.h*3/62),max(1,r.h*2/62));
      if(label&&*label)ku_text(c,battery_rect(r,0,38,69,24),KU_META,KU_ACTION,label,true);
      restore_clip(c,clipped,old);
  }
@@ -346,7 +401,7 @@ index cf828cb..0cf7dc8 100644
                  int right=signal[0]?max(112,ku_text_width(&s->ui,KU_META,signal)+16):0;
                  const char *sub=network->connected?_("Connected"):network->saved?_("Saved network"):"";
 diff --git a/src/shell.c b/src/shell.c
-index ded0585..56b9b5d 100644
+index ded0585..c2bd5d4 100644
 --- a/src/shell.c
 +++ b/src/shell.c
 @@ -416,5 +416,9 @@ static bool sample_wifi(Shell *s){
@@ -381,30 +436,31 @@ index ded0585..56b9b5d 100644
 +}
  static void power_settings(Shell *s){
      int y=heading(s,_("Power & Battery"),1);
-@@ -1284,10 +1304,12 @@ static void power_settings(Shell *s){
+@@ -1284,10 +1304,10 @@ static void power_settings(Shell *s){
          if(input_uv>0)snprintf(input_text,sizeof input_text,_("Input voltage: %.2f V"),input_uv/1000000.0);
          if(!s->app_page){
 -            KuRect body={24,y+10,bar-10,44};
+-            ku_surface(&s->ui,(KuRect){24+bar-12,y+22,12,20},4,KU_ACTION,KU_ACTION,0);
+-            ku_surface(&s->ui,body,10,KU_PAPER,KU_ACTION,2);
+-            KuRect inside={body.x+5,body.y+5,body.w-10,body.h-10};
+-            int filled=inside.w*clamp(s->battery,0,100)/100;
+-            if(filled>0)ku_surface(&s->ui,(KuRect){inside.x,inside.y,filled,inside.h},min(6,filled/2),KU_ACTION,KU_ACTION,0);
 +            int reserve=24;
 +            KuRect body={24+reserve,y+10,bar-10-reserve,44};
 +            if(s->battery_state.online)ku_power_bolt(&s->ui,(KuRect){24,body.y,reserve-5,body.h});
-             ku_surface(&s->ui,(KuRect){24+bar-12,y+22,12,20},4,KU_ACTION,KU_ACTION,0);
-             ku_surface(&s->ui,body,10,KU_PAPER,KU_ACTION,2);
-             KuRect inside={body.x+5,body.y+5,body.w-10,body.h-10};
--            int filled=inside.w*clamp(s->battery,0,100)/100;
--            if(filled>0)ku_surface(&s->ui,(KuRect){inside.x,inside.y,filled,inside.h},min(6,filled/2),KU_ACTION,KU_ACTION,0);
-+            ku_battery_level(&s->ui,inside,s->battery,bypass_state==1,6);
++            ku_battery_terminal(&s->ui,(KuRect){24+bar-12,body.y+(body.h-16)/2,9,16});
++            ku_battery_body(&s->ui,body,s->battery,bypass_state==1,10,2,3);
 +            refresh_battery_style(s,true,(KuRect){24,body.y,bar,body.h});
              snprintf(value,sizeof value,_("Charge: %d%%"),s->battery);
              text(s,(KuRect){40+bar,y,w-bar-16,64},KU_TITLE,KU_INK,value);
-@@ -1535,5 +1557,5 @@ static int quick_mask(Shell *s){
+@@ -1535,5 +1555,5 @@ static int quick_mask(Shell *s){
  static const char *quick_name(int id){
      const char *names[]={_("Wi-Fi"),_("Frontlight"),_("Caffeine"),_("Full refresh"),_("Rotate display"),
 -        _("Power"),_("Settings"),_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Sleep"),_("Bypass")};
 +        _("Power"),_("Settings"),_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Sleep"),_("Bypass"),_("Display"),_("Network")};
      return names[id];
  }
-@@ -1588,14 +1610,15 @@ static void status_label_settings(Shell *s){
+@@ -1588,14 +1608,15 @@ static void status_label_settings(Shell *s){
          y=edge_selector(s,y,s->status_position,true);if(y<0)return;
      }
 -    const char *labels[]={_("Clock"),_("Date"),_("Frontlight"),_("Wi-Fi"),_("Battery"),_("Charge label"),_("Wi-Fi signal")};
@@ -426,7 +482,7 @@ index ded0585..56b9b5d 100644
 +    int first=separate_edge?1:0,toggle_pages=(count+per-1)/per;
      int pages=first+toggle_pages+(inline_size?0:split_sizes?2:1);
      s->app_page=clamp(s->app_page,0,pages-1);
-@@ -1615,15 +1638,15 @@ static void status_label_settings(Shell *s){
+@@ -1615,15 +1636,15 @@ static void status_label_settings(Shell *s){
          pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);return;
      }
 -    if(cols==2)ku_surface(&s->ui,(KuRect){s->w/2,y,1,min((min(per,7-page*per)+1)/2*72,s->body_h-y-(inline_size?0:PAGE_FOOTER+4))},0,KU_LINE,KU_LINE,0);
@@ -447,7 +503,7 @@ index ded0585..56b9b5d 100644
 +        int next=range_settings(s,y+((count+cols-1)/cols)*72,STATUS_SIZE,64+s->status_extra,24,96,4,_("Panel size: %d px"));
          range_settings(s,next,STATUS_GAP,s->status_gap,0,32,2,_("Icon spacing: %d px"));
      }
-@@ -2046,6 +2069,5 @@ static int status_wifi_state(Shell *s){
+@@ -2046,6 +2067,5 @@ static int status_wifi_state(Shell *s){
  }
  static void status_wifi(Shell *s,KuRect r){
 -    int dbm=s->wifi_dbm;
@@ -455,7 +511,7 @@ index ded0585..56b9b5d 100644
 +    int bars=wifi_bars(wifi_link_dbm(s));
      ku_wifi_status(&s->ui,r,bars,status_wifi_state(s));
  }
-@@ -2071,6 +2093,7 @@ static void draw_status(Shell *s){
+@@ -2071,6 +2091,7 @@ static void draw_status(Shell *s){
              int y=vertical?center-h/2:(thick-h)/2;
              if(!s->battery_label_visible)y+=8*scale/64;
 -            ku_battery_scaled(&s->ui,(KuRect){x,y,w,h},s->battery,s->battery_state.status==BAT_CHARGING,
@@ -465,7 +521,7 @@ index ded0585..56b9b5d 100644
 +            refresh_battery_style(s,false,(KuRect){x,y+10*h/62,w,38*h/62-10*h/62});
          }
          center-=stride;
-@@ -2079,10 +2102,11 @@ static void draw_status(Shell *s){
+@@ -2079,10 +2100,11 @@ static void draw_status(Shell *s){
          if((s->wifi_enabled>=0||s->wifi>=0||s->wifi_monitor)&&center>=slot/2){
              KuRect r=status_slot(vertical,center,thick,slot);
 -            bool label=s->wifi_label_visible&&s->wifi==1&&s->wifi_enabled!=0&&s->wifi_dbm&&!s->wifi_monitor;
@@ -479,7 +535,7 @@ index ded0585..56b9b5d 100644
 +                snprintf(signal,sizeof signal,vertical&&thick<64?"%d":"%d dBm",dbm);
                  ku_text(&s->ui,(KuRect){r.x,r.y+(r.h+icon-h)/2,r.w,h},KU_META,KU_ACTION,signal,true);
              }
-@@ -2097,10 +2121,4 @@ static void draw_status(Shell *s){
+@@ -2097,10 +2119,4 @@ static void draw_status(Shell *s){
          center-=stride;
      }
 -    if(bypass_state==1&&center>=slot/2){
@@ -490,7 +546,7 @@ index ded0585..56b9b5d 100644
 -    }
      int text_end=min(span-16,center+slot/2);
      int start=16;
-@@ -2282,4 +2300,15 @@ static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
+@@ -2282,4 +2298,15 @@ static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
  static int margins[4];
  typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enabled;} QuickItem;
 +static Window quick_keyboard_window;
@@ -506,14 +562,14 @@ index ded0585..56b9b5d 100644
 +}
  static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
      bool wifi_busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
-@@ -2289,5 +2318,5 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
+@@ -2289,5 +2316,5 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
          [Q_CAFFEINE]={quick_name(Q_CAFFEINE),"",s->caffeine?KU_CUP_STEAM:KU_CUP,CAFFEINE,0,s->caffeine,true},
          [Q_REFRESH]={quick_name(Q_REFRESH),"@view-refresh",KU_REFRESH,REFRESH,0,false,true},
 -        [Q_ROTATE]={root_w>root_h?_("Portrait"):_("Landscape"),root_w>root_h?"@kaarne-orientation-portrait":"@kaarne-orientation-landscape",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)},
 +        [Q_ROTATE]={root_w>root_h?_("Landscape"):_("Portrait"),root_w>root_h?"@kaarne-orientation-landscape":"@kaarne-orientation-portrait",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)},
          [Q_POWER]={quick_name(Q_POWER),"@system-shutdown",KU_POWER,GO,POWER,false,true},
          [Q_SETTINGS]={quick_name(Q_SETTINGS),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true},
-@@ -2297,8 +2326,15 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
+@@ -2297,8 +2324,15 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
          [Q_KEYBOARD]={quick_name(Q_KEYBOARD),"@input-keyboard",KU_KEYBOARD,KEYBOARD,0,false,true},
          [Q_SLEEP]={quick_name(Q_SLEEP),"@system-suspend",KU_MOON,POWER_ACTION,7,false,s->lifecycle_job.fd<0},
 -        [Q_BYPASS]={quick_name(Q_BYPASS),bypass_state==1?"@kaarne-bypass-on":"@kaarne-bypass-off",KU_POWER,BYPASS_TOGGLE,0,bypass_state==1,s->job.kind!=4&&!navigation_busy(s)&&!session_suspending}
@@ -531,27 +587,27 @@ index ded0585..56b9b5d 100644
 +    if(!provider_supports("bypass-toggle"))mask&=~(1<<Q_BYPASS);
      if(s->wifi_enabled<0||(!custom_platform&&!has_program("rfkill")))mask&=~(1<<Q_WIFI);
      if(s->light_level<0)mask&=~(1<<Q_LIGHT);
-@@ -2978,5 +3014,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -2978,5 +3012,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
      case CAFFEINE:s->caffeine=!s->caffeine;idle_configure(s);if(s->quick)quick_update(s);break;
      case BYPASS_TOGGLE:
 -        if(bypass_state>=0&&provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
 +        if(provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
              platform(s,"bypass-toggle",NULL);
              if(s->quick)quick_update(s);
-@@ -3037,4 +3073,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -3037,4 +3071,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
          else if(arg==240||arg==241)s->tabs_hold=clamp(s->tabs_hold+(arg==240?-100:100),300,2000);
          else if(arg==250){s->battery_label_visible=!s->battery_label_visible;draw_panels(s,1,0);}
 +        else if(arg==252){s->battery_bolt_visible=!s->battery_bolt_visible;draw_panels(s,1,0);}
          else if(arg==251){s->wifi_label_visible=!s->wifi_label_visible;draw_panels(s,1,0);}
          else if(arg>=260&&arg<=264){s->status_mask^=1<<(arg-260);draw_panels(s,1,0);}
-@@ -3173,5 +3210,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+@@ -3173,5 +3208,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
          commit_slider(s,LIGHT,value);break;}
      case SYSTEM_SETTINGS:go(s,SETTINGS);break;
 -    case KEYBOARD:keyboard_message(s,1);break;
 +    case KEYBOARD:if(s->quick)quick_close(s,true);keyboard_message(s,1);break;
      case ROTATE_SCREEN:
          if(s->quick)quick_close(s,true);
-@@ -3636,7 +3673,7 @@ static void event(Shell *s,XEvent *e){
+@@ -3636,7 +3671,7 @@ static void event(Shell *s,XEvent *e){
          else if(e->xconfigure.window==s->win){if(s->w!=e->xconfigure.width||s->h!=e->xconfigure.height)slider_cancel(s);s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
          break;
 -    case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
@@ -562,20 +618,20 @@ index ded0585..56b9b5d 100644
 +    case UnmapNotify:if(s->quick&&e->xunmap.window==quick_keyboard_window)quick_update(s);if(e->xunmap.window==tabs_dock||e->xunmap.window==tab_press)tab_cancel();if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
      case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
      case FocusIn:if((e->xfocus.window==s->win||e->xfocus.window==wifi_form_window)&&s->ic)XSetICFocus(s->ic);break;
-@@ -3659,4 +3696,5 @@ static void event(Shell *s,XEvent *e){
+@@ -3659,4 +3694,5 @@ static void event(Shell *s,XEvent *e){
      case KeyPress:key(s,&e->xkey);break;
      case PropertyNotify:
 +        if(s->quick&&e->xproperty.window==s->root&&e->xproperty.atom==keyboard_request)quick_update(s);
          if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
          if(e->xproperty.window==wifi_form_window&&e->xproperty.atom==atom(s,"_KAARNE_MODAL_KEYBOARD_TOP"))s->dirty=1;
-@@ -3733,5 +3771,5 @@ int main(int argc,char **argv){
+@@ -3733,5 +3769,5 @@ int main(int argc,char **argv){
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
 -    s->battery_state=(Battery){-1,BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
 +    s->battery_state=(Battery){.percent=-1,.status=BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
      int link_fd=netlink_watch(NETLINK_ROUTE,RTMGRP_LINK);
      struct nl_sock *mode_sock=wifi_mode_watch();
-@@ -3928,10 +3966,17 @@ int main(int argc,char **argv){
+@@ -3928,10 +3964,17 @@ int main(int argc,char **argv){
          if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
              bool background=s->settings_poll;
 +            KsPage *page=s->view==EXT_SETTINGS_VIEW?extension_page(s):NULL;
@@ -594,7 +650,7 @@ index ded0585..56b9b5d 100644
 +            if(s->light_job.fd<0){sample_backlight(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}
          }
          if((p[7].revents&(POLLIN|POLLHUP|POLLERR))||(s->lifecycle_job.eof&&s->lifecycle_job.reaped)){
-@@ -3953,7 +3998,7 @@ int main(int argc,char **argv){
+@@ -3953,7 +3996,7 @@ int main(int argc,char **argv){
              mode_fd=mode_sock?nl_socket_get_fd(mode_sock):-1;
          }
 -        int old_radio=s->wifi_enabled,old_monitor=s->wifi_monitor;
