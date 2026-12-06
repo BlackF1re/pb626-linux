@@ -8,7 +8,7 @@ int main(void){
     const int fields[]={6,9,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
-    int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==6&&!strcmp(c->pages[gestures]->parent,"input"));
+    int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));
     KsPage *u=c->pages[ks_find(c,"pb626.usb")];
     const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\n";
     assert(ks_state(u,hid,strlen(hid))&&ks_visible(u,1)&&ks_visible(u,5));

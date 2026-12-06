@@ -7,7 +7,7 @@ import shutil
 import sys
 root = Path(sys.argv[1])
 source = Path(__file__).resolve().parent.parent / "display/kaarne"
-for name in ("pb626-gesture.h", "pb626-page-gestures.inc", "pb626-touch-gestures.inc"):
+for name in ("pb626-gesture.h", "pb626-gesture-x11.h", "pb626-page-gestures.inc", "pb626-picker-gestures.inc", "pb626-touch-gestures.inc"):
     shutil.copyfile(source / name, root / "src" / name)
 shutil.copyfile(source / "kaarne-touch-gestures-symbolic.svg", root / "data/icons/KaarneUI/scalable/actions/kaarne-touch-gestures-symbolic.svg")
 def edit(path, pairs):
@@ -31,4 +31,11 @@ edit("src/keyboard.c", [
     ('    k.loop = g_main_loop_new(NULL, FALSE);', '    tg_init(&k);\n    k.loop = g_main_loop_new(NULL, FALSE);'),
     ('if(!k.disconnected){release_spares(&k);XCloseDisplay(k.display);}',
      'if(!k.disconnected){tg_shutdown(&k);release_spares(&k);XCloseDisplay(k.display);}'),
+])
+
+edit("src/file-picker.c", [
+    ('static int choose(Picker *p,int i){', '#include "pb626-picker-gestures.inc"\nstatic int choose(Picker *p,int i){'),
+    ('ExposureMask|StructureNotifyMask|KeyPressMask|ButtonPressMask|ButtonReleaseMask',
+     'ExposureMask|StructureNotifyMask|KeyPressMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask'),
+    ('        XEvent e;XNextEvent(p.d,&e);', '        XEvent e;XNextEvent(p.d,&e);\n        if(pg_picker_event(&p,&e)){pressed=-1;continue;}'),
 ])

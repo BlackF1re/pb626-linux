@@ -1,15 +1,6 @@
 /* Included in shell.c after slider/action declarations. */
-#include "pb626-gesture.h"
-static struct {Window window;int x,y,axis,view,page,app,quick;bool active,moved;} pg_page;
-static bool pg_touch_press(Shell *s,XButtonEvent *e){
-    Atom tag=XInternAtom(s->d,"_PB626_TOUCH_BEGIN",True),type;int format;
-    unsigned long count,rest;unsigned char *data=NULL;bool touch=false;
-    if(tag!=None&&XGetWindowProperty(s->d,e->window,tag,0,1,True,XA_CARDINAL,
-       &type,&format,&count,&rest,&data)==Success&&type==XA_CARDINAL&&format==32&&count==1)
-        touch=(uint32_t)*(unsigned long *)data==(uint32_t)e->time;
-    if(data)XFree(data);
-    return touch;
-}
+#include "pb626-gesture-x11.h"
+static struct {Window window;int x,y,axis,view,page,app,quick;bool active,moved;unsigned long at;} pg_page;
 static Target *pg_page_target(Shell *s,Window w,int direction){
     Target *t=w==overlay?overlay_targets:s->targets;
     int n=w==overlay?noverlay:s->target_count;
@@ -25,7 +16,7 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
     if(press){
         pg_page.active=false;
         PgConfig cfg=pg_config();
-        if(!cfg.enabled||!cfg.pages||!pg_touch_press(s,e)||s->blank.window||session_suspending||
+        if(!cfg.enabled||!cfg.pages||!pg_touch_tag(s->d,e->window,e->time)||s->blank.window||session_suspending||
            (modal&&!wifi_form_mapped)||dropdown||navigation_busy(s))return false;
         if(e->window!=(s->quick?overlay:wifi_form_mapped?wifi_form_window:s->win)||
            !pg_page_target(s,e->window,0))return false;
@@ -38,7 +29,7 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
         }
         pg_page.window=e->window;pg_page.x=e->x_root;pg_page.y=e->y_root;
         pg_page.axis=PG_PENDING;pg_page.moved=false;pg_page.active=true;
-        pg_page.view=s->view;pg_page.page=s->page;pg_page.app=s->app_page;pg_page.quick=quick_page;
+        pg_page.at=monotonic_ms();pg_page.view=s->view;pg_page.page=s->page;pg_page.app=s->app_page;pg_page.quick=quick_page;
         return false;
     }
     if(!pg_page.active)return false;
@@ -50,6 +41,7 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
         !navigation_busy(s)&&(!modal||wifi_form_mapped);
     pg_page.active=false;
     if(!moved&&valid)return false;
+    if(!pg_page.moved&&monotonic_ms()-pg_page.at>1000)valid=false;
     ku_cancel(&s->input);pressed_window=None;
     int delta=pg_page_delta(axis,dx,dy,max(56,root_w/10));
     if(valid&&delta){
@@ -63,6 +55,7 @@ static bool pg_page_motion(Shell *s,XMotionEvent *e){
     if(!(e->state&Button1Mask)){pg_page_cancel(s);return false;}
     int dx=e->x_root-pg_page.x,dy=e->y_root-pg_page.y;
     if(abs(dx)>=16||abs(dy)>=16){
+        if(!pg_page.moved&&pressed_window==None){pg_page_cancel(s);return true;}
         pg_page.moved=true;
         if(pg_page.axis==PG_PENDING)pg_page.axis=pg_axis(dx,dy,16);
         ku_cancel(&s->input);pressed_window=None;

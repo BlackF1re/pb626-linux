@@ -1098,14 +1098,18 @@ static int pb_gesture_settings(const char *verb,int n,char **v){
     if(!strcmp(verb,"settings-read")&&n==0){
         PgConfig c=pg_config();
         number("enabled",c.enabled);number("pages",c.pages);number("scroll",c.scroll);
-        number("menu",c.menu);number("hold",c.hold);number("step",c.step);
+        number("select",c.select);number("menu",c.menu);number("handles",c.handles);
+        number("hold",c.hold);number("step",c.step);value("exceptions",c.exceptions);
         return fflush(stdout)==0?0:1;
     }
-    PgConfig c;
-    if(strcmp(verb,"settings-write")||!EXACT("enabled","pages","scroll","menu","hold","step")||
+    PgConfig c=pg_defaults();
+    if(strcmp(verb,"settings-write")||!EXACT("enabled","pages","scroll","select","menu","handles","hold","step","exceptions")||
        !integer(v[1],0,1,&c.enabled)||!integer(v[3],0,1,&c.pages)||!integer(v[5],0,1,&c.scroll)||
-       !integer(v[7],0,1,&c.menu)||!integer(v[9],300,1000,&c.hold)||!integer(v[11],24,96,&c.step)||!pg_valid(c))return 2;
-    char line[128];snprintf(line,sizeof line,"%d %d %d %d %d %d\n",c.enabled,c.pages,c.scroll,c.menu,c.hold,c.step);
+       !integer(v[7],0,1,&c.select)||!integer(v[9],0,1,&c.menu)||!integer(v[11],0,1,&c.handles)||
+       !integer(v[13],300,1000,&c.hold)||!integer(v[15],24,96,&c.step)||strlen(v[17])>=sizeof c.exceptions)return 2;
+    memcpy(c.exceptions,v[17],strlen(v[17])+1);if(!pg_valid(c))return 2;
+    char line[384];snprintf(line,sizeof line,"%d %d %d %d %d %d %d %d\n%s\n",
+        c.enabled,c.pages,c.scroll,c.select,c.menu,c.handles,c.hold,c.step,c.exceptions);
     return save("gestures.conf",line)?0:1;
 }
 static int pb_settings(const char *verb,const char *page,int n,char **v){

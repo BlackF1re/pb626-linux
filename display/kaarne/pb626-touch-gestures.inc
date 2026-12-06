@@ -6,10 +6,13 @@
 
 static struct {
     int device,physical,touch,source,x,y,last_x,last_y,axis;
-    int scroll_x,scroll_y,menu_width,menu_press,start,end;
-    bool live,accepted,down,terminal,editable,canvas_open,menu_visible,selection_pending;
+    int scroll_x,scroll_y,menu_width,menu_press,start,end,handle_drag,handle_anchor,handle_dx,handle_dy;
+    int handle_x[2],handle_y[2],menu_count,menu_actions[4];
+    gint64 handle_last;
+    Time selection_time,clipboard_time;
+    bool live,accepted,down,terminal,legacy,primary,editable,canvas_open,menu_visible,selection_pending,paste_only;
     guint timer,finish;
-    Window target,menu,primary_owner;
+    Window target,menu,primary_owner,handles[2];
     PgConfig config;
     AtspiAccessible *object;
     char *selected,*clipboard;
@@ -43,19 +46,21 @@ static Window tg_at(Keyboard *k,int x,int y){
     }
     return w;
 }
-/* 1 = native Kaarne, 2 = native/secure bypass, 3 = xterm, 0 = semantic probe. */
+/* 1 = native Kaarne, 2 = native/secure bypass, 3 = xterm, 4 = legacy editor, 0 = semantic probe. */
 static int tg_window_kind(Keyboard *k,Window w){
     for(int i=0;i<24&&w&&w!=k->root;i++,w=tg_parent(k,w)){
-        if(w==tg.menu||w==k->window)return 2;
+        if(w==tg.menu||w==k->window||w==tg.handles[0]||w==tg.handles[1])return 2;
         char *name=NULL;XClassHint hint={0};
         XFetchName(k->display,w,&name);XGetClassHint(k->display,w,&hint);
         const char *cl=hint.res_class?hint.res_class:"",*res=hint.res_name?hint.res_name:"",*title=name?name:"";
         int kind=0;
         if(!g_ascii_strncasecmp(cl,"kaarne",6)||!strncmp(title,"Kaarne",6))kind=1;
-        if(!g_ascii_strcasecmp(cl,"xterm")||!g_ascii_strcasecmp(res,"xterm"))kind=3;
+        if(!g_ascii_strcasecmp(cl,"xterm")||!g_ascii_strcasecmp(res,"xterm")||!g_ascii_strcasecmp(cl,"uxterm"))kind=3;
+        if(!g_ascii_strcasecmp(cl,"nedit")||!g_ascii_strcasecmp(res,"nedit"))kind=4;
+        if(pg_excluded(&tg.config,cl)||pg_excluded(&tg.config,res))kind=2;
         if(!g_ascii_strcasecmp(cl,"koreader")||!g_ascii_strcasecmp(res,"koreader")||
            !g_ascii_strncasecmp(cl,"xsecurelock",11)||!g_ascii_strncasecmp(res,"xsecurelock",11)||
-           !g_ascii_strncasecmp(title,"Kaarne Sleep",12)||!g_ascii_strncasecmp(cl,"auth_kaarne",11)||
+           !g_ascii_strncasecmp(title,"Kaarne Sleep",12)||!g_ascii_strncasecmp(title,"Kaarne Unlock",13)||!g_ascii_strncasecmp(cl,"auth_kaarne",11)||
            !g_ascii_strncasecmp(cl,"saver_kaarne",12))kind=2;
         if(name)XFree(name);
         if(hint.res_class)XFree(hint.res_class);
@@ -81,8 +86,9 @@ static AtspiAccessible *tg_hit(Keyboard *k){
     AtspiAccessible *desktop=atspi_get_desktop(0);
     if(!desktop)return NULL;
     AtspiAccessible *app=NULL,*hit=NULL;
+    gint64 deadline=g_get_monotonic_time()+150000;
     int count=atspi_accessible_get_child_count(desktop,NULL);
-    for(int i=0;i<count&&i<48;i++){
+    for(int i=0;i<count&&i<48&&g_get_monotonic_time()<deadline;i++){
         AtspiAccessible *a=atspi_accessible_get_child_at_index(desktop,i,NULL);
         if(a&&atspi_accessible_get_process_id(a,NULL)==pid){app=a;break;}
         g_clear_object(&a);
@@ -90,7 +96,7 @@ static AtspiAccessible *tg_hit(Keyboard *k){
     g_object_unref(desktop);
     if(!app)return NULL;
     count=atspi_accessible_get_child_count(app,NULL);
-    for(int i=0;i<count&&i<16&&!hit;i++){
+    for(int i=0;i<count&&i<16&&!hit&&g_get_monotonic_time()<deadline;i++){
         AtspiAccessible *a=atspi_accessible_get_child_at_index(app,i,NULL);
         AtspiComponent *c=a?atspi_accessible_get_component_iface(a):NULL;
         if(c&&atspi_component_contains(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL)){
@@ -100,7 +106,7 @@ static AtspiAccessible *tg_hit(Keyboard *k){
         g_clear_object(&c);g_clear_object(&a);
     }
     g_object_unref(app);
-    for(int i=0;i<8&&hit;i++){
+    for(int i=0;i<8&&hit&&g_get_monotonic_time()<deadline;i++){
         AtspiComponent *c=atspi_accessible_get_component_iface(hit);
         AtspiAccessible *next=c?atspi_component_get_accessible_at_point(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL):NULL;
         g_clear_object(&c);
@@ -119,7 +125,10 @@ static bool tg_editable(AtspiAccessible *a){
     ok=e!=NULL;g_clear_object(&e);return ok;
 }
 static bool tg_semantics(Keyboard *k,bool select){
-    if(tg.terminal)return true;
+    if(tg.legacy){
+        XWindowAttributes a;
+        return XGetWindowAttributes(k->display,tg.target,&a)&&a.width>=120&&a.height>=96;
+    }
     g_clear_object(&tg.object);tg.object=tg_hit(k);
     if(!tg.object)return false;
     AtspiRole role=atspi_accessible_get_role(tg.object,NULL);
@@ -150,7 +159,8 @@ static void tg_pointer(Keyboard *k,int x,int y){
 static void tg_button(Keyboard *k,unsigned b,bool press){XTestFakeButtonEvent(k->display,b,press,CurrentTime);}
 static void tg_hide(Keyboard *k){
     if(tg.menu_visible)XUnmapWindow(k->display,tg.menu);
-    tg.menu_visible=false;tg.menu_press=0;tg.selection_pending=false;
+    tg.menu_visible=false;tg.menu_press=0;tg.selection_pending=false;tg.paste_only=false;tg.handle_drag=0;
+    for(int i=0;i<2;i++)if(tg.handles[i])XUnmapWindow(k->display,tg.handles[i]);
     if(tg.finish){g_source_remove(tg.finish);tg.finish=0;}
     g_clear_pointer(&tg.selected,g_free);g_clear_object(&tg.object);tg.editable=false;
 }
@@ -170,7 +180,7 @@ static void tg_reject(Keyboard *k){tg_end_timer();tg_allow(k,XIRejectTouch);tg.l
 static gboolean tg_hold(gpointer data){
     Keyboard *k=data;tg.timer=0;
     if(!tg.live||tg.axis!=PG_PENDING)return G_SOURCE_REMOVE;
-    if(!tg.config.menu||!tg_semantics(k,true)){tg_reject(k);return G_SOURCE_REMOVE;}
+    if(!tg.config.select||!tg_semantics(k,true)){tg_reject(k);return G_SOURCE_REMOVE;}
     tg_accept(k);tg.axis=PG_HOLD;
     tg_pointer(k,tg.x,tg.y);tg_button(k,Button1,true);tg.down=true;XFlush(k->display);
     return G_SOURCE_REMOVE;
@@ -188,6 +198,11 @@ static bool tg_range(AtspiAccessible *a,int *start,int *end,char **str){
         }else g_free(value);
     }
     g_free(range);g_object_unref(text);return ok;
+}
+static bool tg_keyboard_free(Keyboard *k){
+    int rc=XGrabKeyboard(k->display,k->root,False,GrabModeAsync,GrabModeAsync,CurrentTime);
+    if(rc!=GrabSuccess)return false;
+    XUngrabKeyboard(k->display,CurrentTime);XFlush(k->display);return true;
 }
 static bool tg_same_target(Keyboard *k){
     Window active=tg_active(k);
@@ -235,11 +250,11 @@ static void tg_show_menu(Keyboard *k){
 static gboolean tg_finish(gpointer data){
     Keyboard *k=data;tg.finish=0;
     if(!tg_same_target(k))return G_SOURCE_REMOVE;
-    if(tg.terminal){
+    if(tg.legacy){
         Window owner=XGetSelectionOwner(k->display,XA_PRIMARY);
         if(owner&&tg_within(k,owner,tg_active(k))&&tg_make_window(k)){
-            tg.primary_owner=owner;tg.selection_pending=true;
-            XConvertSelection(k->display,XA_PRIMARY,tg_atom(k,"UTF8_STRING"),tg_atom(k,"_PB626_SELECTION"),tg.menu,CurrentTime);
+            tg.primary_owner=owner;tg.primary=true;tg.selection_pending=true;
+            XConvertSelection(k->display,XA_PRIMARY,tg_atom(k,"UTF8_STRING"),tg_atom(k,"_PB626_SELECTION"),tg.menu,tg.selection_time);
             XFlush(k->display);
         }
     }else if(tg_range(tg.object,&tg.start,&tg.end,&tg.selected)){
@@ -264,19 +279,20 @@ static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
     if(kind==XI_TouchBegin){
         if(e->sourceid!=tg.physical){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
         if(tg.live){
-            XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);
+            XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,tg.accepted?XIAcceptTouch:XIRejectTouch);
             tg_cancel(k);return;
         }
+        tg.config=pg_config();
         Window w=tg_at(k,x,y);int mode=tg_window_kind(k,w);
-        if(w==tg.menu){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
-        tg_hide(k);tg.config=pg_config();
+        if(w==tg.menu||w==tg.handles[0]||w==tg.handles[1]){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
+        tg_hide(k);
         tg.source=e->deviceid;tg.touch=e->detail;tg.target=w;tg.live=true;tg.accepted=false;
-        tg.x=tg.last_x=x;tg.y=tg.last_y=y;tg.axis=PG_PENDING;tg.scroll_x=tg.scroll_y=0;tg.terminal=mode==3;
+        tg.x=tg.last_x=x;tg.y=tg.last_y=y;tg.axis=PG_PENDING;tg.scroll_x=tg.scroll_y=0;tg.terminal=mode==3;tg.legacy=mode==3||mode==4;tg.primary=false;
         if(mode==1&&tg.config.enabled&&tg.config.pages){
             unsigned long stamp=e->time;
             XChangeProperty(k->display,w,tg_atom(k,"_PB626_TOUCH_BEGIN"),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&stamp,1);
         }
-        if(mode==1||mode==2||!tg.config.enabled||(!tg.config.scroll&&!tg.config.menu)||w==k->root){tg_reject(k);return;}
+        if(mode==1||mode==2||!tg.config.enabled||(!tg.config.scroll&&!tg.config.select)||w==k->root||!tg_keyboard_free(k)){tg_reject(k);return;}
         tg.timer=g_timeout_add((guint)tg.config.hold,tg_hold,k);
         return;
     }
@@ -302,14 +318,15 @@ static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
             tg_pointer(k,x,y);tg_button(k,Button1,false);tg.down=false;
             /* A stationary hold selects one word through the app's native double-click. */
             if(abs(x-tg.x)<16&&abs(y-tg.y)<16){tg_button(k,Button1,true);tg_button(k,Button1,false);}
-            tg.last_x=x;tg.last_y=y;tg.finish=g_timeout_add(90,tg_finish,k);
+            tg.last_x=x;tg.last_y=y;tg.selection_time=e->time;
+            if(tg.config.menu||tg.config.handles)tg.finish=g_timeout_add(90,tg_finish,k);
         }
         tg.live=false;tg.accepted=false;XFlush(k->display);
     }
 }
 static void tg_copy(Keyboard *k,bool cut){
-    if(!tg.selected||!tg_same_target(k))return;
-    if(!tg.terminal){
+    if(!tg.selected||!tg_same_target(k)||!tg_keyboard_free(k))return;
+    if(!tg.primary){
         int start,end;char *now=NULL;
         bool same=tg_range(tg.object,&start,&end,&now)&&start==tg.start&&end==tg.end&&!strcmp(now,tg.selected);
         g_free(now);if(!same)return;
@@ -345,7 +362,7 @@ static bool tg_event(Keyboard *k,XEvent *e){
     if(e->type==SelectionClear&&e->xselectionclear.window==tg.menu){g_clear_pointer(&tg.clipboard,g_free);return true;}
     if(e->type==SelectionNotify&&e->xselection.requestor==tg.menu){
         Atom prop=e->xselection.property,type;int fmt;unsigned long n,rest;unsigned char *p=NULL;
-        if(tg.selection_pending&&e->xselection.selection==XA_PRIMARY&&prop==tg_atom(k,"_PB626_SELECTION")&&tg_same_target(k)&&XGetSelectionOwner(k->display,XA_PRIMARY)==tg.primary_owner&&
+        if(tg.selection_pending&&e->xselection.time==tg.selection_time&&e->xselection.selection==XA_PRIMARY&&prop==tg_atom(k,"_PB626_SELECTION")&&tg_same_target(k)&&XGetSelectionOwner(k->display,XA_PRIMARY)==tg.primary_owner&&
            XGetWindowProperty(k->display,tg.menu,prop,0,16384,True,tg_atom(k,"UTF8_STRING"),&type,&fmt,&n,&rest,&p)==Success&&
            type==tg_atom(k,"UTF8_STRING")&&fmt==8&&n&&n<=65536&&!rest&&g_utf8_validate((char *)p,(gssize)n,NULL)){
             g_clear_pointer(&tg.selected,g_free);tg.selected=g_strndup((char *)p,n);tg_show_menu(k);
@@ -364,7 +381,8 @@ static bool tg_event(Keyboard *k,XEvent *e){
         }
         return true;
     }
-    if(e->type==MapNotify&&e->xmap.window!=tg.menu&&e->xmap.window!=k->window&&tg_window_kind(k,e->xmap.window)==2)tg_cancel(k);
+    if(e->type==MapNotify&&e->xmap.window!=tg.menu&&e->xmap.window!=k->window&&e->xmap.window!=tg.handles[0]&&e->xmap.window!=tg.handles[1]&&tg_window_kind(k,e->xmap.window)==2)tg_cancel(k);
+    if(e->type==ClientMessage&&e->xclient.message_type==tg_atom(k,"_KAARNE_SESSION_LIFECYCLE")&&e->xclient.data.l[0]>=1&&e->xclient.data.l[0]<=4)tg_cancel(k);
     if((e->type==ConfigureNotify&&e->xconfigure.window==k->root)||
        (e->type==PropertyNotify&&e->xproperty.atom==k->active&&tg.menu_visible&&!tg_same_target(k)))tg_cancel(k);
     return false;
@@ -397,4 +415,5 @@ static void tg_shutdown(Keyboard *k){
     if(tg.canvas_open)ku_close(&tg.canvas);
     g_clear_pointer(&tg.clipboard,g_free);
     if(tg.menu)XDestroyWindow(k->display,tg.menu);
+    for(int i=0;i<2;i++)if(tg.handles[i])XDestroyWindow(k->display,tg.handles[i]);
 }

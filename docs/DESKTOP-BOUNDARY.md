@@ -52,6 +52,8 @@ text selection for supported AT-SPI text roles and xterm. The popup never
 steals focus. Cut requires a fresh verified editable selection; unknown or
 password fields never get Cut. Clipboard data is held only after explicit
 Copy/Cut, with a bounded UTF-8 selection. Settings > Input and language >
-Touch gestures saves user-owned preferences, read at the next contact.
+Touch gestures saves user-owned preferences, read at the next contact. The
+standalone file picker shares the swipe rules. Exceptions are exact,
+case-insensitive comma-separated WM_CLASS values.
 No kinetic animation. On-device testing of XI2 ownership, selection,
 rotation, lock, wheel behavior and application compatibility remains required.
