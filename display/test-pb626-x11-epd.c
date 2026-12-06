@@ -788,8 +788,41 @@ static void test_exact_preview_policy(void)
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
 }
 
+static void test_gauge_refresh(void)
+{
+	static struct shared_frame output;
+	static uint8_t desired[PACKED_PIXELS];
+	struct gauge_refresh gauges[2] = {{{7, 12, 10, 14}, 3}, {{32, 41, 36, 42}, 0}};
+	enum pb_rotation rotations[] = {PB_ROT_0, PB_ROT_90, PB_ROT_180, PB_ROT_270};
+	memset(desired, 0x77, sizeof desired);
+	for (size_t r = 0; r < sizeof rotations / sizeof rotations[0]; r++) {
+		capture_rotation = rotations[r];
+		for (int phase = 3; phase > 0; phase--) {
+			gauges[0].phase = gauges[1].phase = phase;
+			assert(prepare_gauges(gauges, desired, &output) == 10);
+			unsigned changed = 0;
+			for (size_t i = 0; i < PIXELS; i++)
+				changed += output.pixels[i] != KEEP;
+			assert(changed == 10);
+			for (int n = 0; n < 2; n++) {
+				struct rect a = gauges[n].area;
+				for (int y = a.top; y < a.bottom; y++)
+					for (int x = a.left; x < a.right; x++) {
+						int px, py, dx, dy;
+						capture_row_coordinates(capture_rotation, x, y, &px, &py, &dx, &dy);
+						assert(output.tiles[py / TILE][px / TILE]);
+						assert(output.pixels[py * WIDTH + px] ==
+						       (SCRUB | (phase == 3 ? 0 : phase == 2 ? WHITE : 7)));
+					}
+			}
+		}
+	}
+	capture_rotation = PB_ROT_0;
+}
+
 int main(void)
 {
+	test_gauge_refresh();
 	if (getenv("PB626_BENCH_RGB565")) {
 		bench_rgb565_candidate();
 		return 0;

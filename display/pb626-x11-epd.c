@@ -1410,6 +1410,38 @@ static unsigned int prepare_update(uint8_t *command, const uint8_t *desired,
 	return prepare(*command, desired, panel, frame);
 }
 
+/* Each phase is submitted separately. Advance only after the panel ACK. */
+struct gauge_refresh {
+	struct rect area;
+	unsigned phase;
+};
+
+static unsigned prepare_gauges(const struct gauge_refresh gauges[2], const uint8_t *desired,
+			       struct shared_frame *frame)
+{
+	unsigned count = 0;
+	memset(frame->tiles, 0, sizeof(frame->tiles));
+	memset(frame->pixels, KEEP, sizeof(frame->pixels));
+	for (int n = 0; n < 2; n++) {
+		if (!gauges[n].phase)
+			continue;
+		struct rect r = gauges[n].area;
+		for (int y = r.top; y < r.bottom; y++) {
+			int px, py, dx, dy;
+			capture_row_coordinates(capture_rotation, r.left, y, &px, &py, &dx, &dy);
+			for (int x = r.left; x < r.right; x++, px += dx, py += dy) {
+				size_t i = (size_t)py * WIDTH + px;
+				unsigned level = gauges[n].phase == 3 ? 0 :
+					gauges[n].phase == 2 ? WHITE : nibble_get(desired, i);
+				frame->pixels[i] = level | SCRUB;
+				frame->tiles[py / TILE][px / TILE] = 1;
+				count++;
+			}
+		}
+	}
+	return count;
+}
+
 static void acknowledge(uint8_t command, const struct shared_frame *frame,
 			const uint8_t *desired, uint8_t *panel)
 {
@@ -1640,6 +1672,7 @@ int main(int argc, char **argv)
 	int lock_pending = 0;
 	enum sleep_phase system_sleep = SLEEP_AWAKE;
 	int sleep_fd = -1, geometry_changed = 0;
+	struct gauge_refresh gauges[2] = {0};
 	nfds_t sleep_index = 0;
 	if (getenv("PB626_SYSTEM_SLEEP")) {
 		int fd = sleep_listener();
@@ -1759,6 +1792,19 @@ int main(int argc, char **argv)
 					}
 				} else if (!capture_paused && operation == 1) {
 					controls.clean_requested = 1;
+				} else if (!capture_paused && system_sleep == SLEEP_AWAKE &&
+					   (operation == 5 || operation == 6)) {
+					long *v = event.xclient.data.l;
+					if (v[1] >= 0 && v[2] >= 0 && v[1] <= WIDTH+HEIGHT && v[2] <= WIDTH+HEIGHT &&
+					    v[3] > 0 && v[3] <= 256 && v[4] > 0 && v[4] <= 96) {
+						int x = (int)v[1] - offset, y = (int)v[2] - capture_y_offset;
+						struct rect r = clipped((struct rect){x,y,x+(int)v[3],y+(int)v[4]}, 0);
+						if (nonempty(r)) {
+							gauges[operation-5] = (struct gauge_refresh){r,3};
+							dirty = 1;
+							next_capture = 0;
+						}
+					}
 				} else if (!capture_paused && operation == 2) {
 					controls.pointer_visible = event.xclient.data.l[1] == 1 || event.xclient.data.l[1] == 2;
 					controls.vertical = event.xclient.data.l[1] == 2;
@@ -1844,6 +1890,8 @@ int main(int argc, char **argv)
 			controls.clean_requested = dirty = 1;
 			next_capture = 0;
 		}
+		if (capture_paused || lock_pending || !has_frame || controls.clean_requested)
+			gauges[0].phase = gauges[1].phase = 0;
 		if (capture_paused && !lock_pending) {
 			dirty = pending = cleanup_count = 0;
 			goto wait_input;
@@ -1941,7 +1989,14 @@ int main(int argc, char **argv)
 
 		command = bound_preview(command, pending ? now - pending_since : 0);
 		uint64_t prepare_start = now_us();
-		unsigned int changes = prepare_update(&command, frame, previous, worker.frame, approximate, fast_mode);
+		int gauge_update = gauges[0].phase || gauges[1].phase;
+		unsigned int changes;
+		if (gauge_update) {
+			command = CLEAN;
+			changes = prepare_gauges(gauges, frame, worker.frame);
+		} else {
+			changes = prepare_update(&command, frame, previous, worker.frame, approximate, fast_mode);
+		}
 		/* A2 only when every changed pixel is an exact binary transition. */
         if (approximate && changes && command == PREVIEW && (fast_mode == FAST_A2 || fast_mode == FAST_AUTO) &&
             a2_eligible(worker.frame, previous))
@@ -1982,6 +2037,10 @@ int main(int argc, char **argv)
 			if (profile)
 				ack = now_us();
 			acknowledge(command, worker.frame, frame, previous);
+			if (gauge_update)
+				for (int n = 0; n < 2; n++)
+					if (gauges[n].phase)
+						gauges[n].phase--;
 			uint64_t update_ack = now_us();
 			if (dma_trace && update_ack - last_update >= 1000000)
 				fprintf(stderr, "epd-dma: update_ack mono_us=%llu previous_idle_us=%llu command=%c pixels=%u\n",
