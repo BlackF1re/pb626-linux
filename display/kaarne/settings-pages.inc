@@ -212,7 +212,7 @@
         { .id="permission", .type=KS_STATUS, .en="Package administration", .ru="Управление пакетами", },
       } },
 
-    { .id="pb626.gestures", .group=2, .slot="-", .parent="input", .icon="input-mouse",
+    { .id="pb626.gestures", .group=2, .slot="-", .parent="input", .icon="kaarne-touch-gestures",
       .en="Touch gestures", .ru="Сенсорные жесты", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=6, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="System touch gestures", .ru="Системные жесты" },

@@ -41,7 +41,7 @@ The packaged Matchbox adapter honors single-edge `_NET_WM_STRUT_PARTIAL` geometr
 ## Touch gesture policy
 
 The normal Kaarne keyboard process (not the HID keyboard) owns an XI2
-passive touch grab on the direct ELAN device only. The distributor integrates
+passive touch grab on the ELAN device\u0027s attached master, filtering by the physical ELAN source ID. The distributor integrates
 fixed C sources after the pinned downstream patch stack. Mouse and physical
 keys are not grabbed. Kaarne receives its native events with a timestamped
 marker and handles horizontal page swipes using existing PREV/NEXT targets;

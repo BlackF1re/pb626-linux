@@ -5,9 +5,9 @@
 #include <stdint.h>
 
 static struct {
-    int device,touch,source,x,y,last_x,last_y,axis;
+    int device,physical,touch,source,x,y,last_x,last_y,axis;
     int scroll_x,scroll_y,menu_width,menu_press,start,end;
-    bool live,accepted,down,terminal,editable,canvas_open,menu_visible;
+    bool live,accepted,down,terminal,editable,canvas_open,menu_visible,selection_pending;
     guint timer,finish;
     Window target,menu,primary_owner;
     PgConfig config;
@@ -150,7 +150,7 @@ static void tg_pointer(Keyboard *k,int x,int y){
 static void tg_button(Keyboard *k,unsigned b,bool press){XTestFakeButtonEvent(k->display,b,press,CurrentTime);}
 static void tg_hide(Keyboard *k){
     if(tg.menu_visible)XUnmapWindow(k->display,tg.menu);
-    tg.menu_visible=false;tg.menu_press=0;
+    tg.menu_visible=false;tg.menu_press=0;tg.selection_pending=false;
     if(tg.finish){g_source_remove(tg.finish);tg.finish=0;}
     g_clear_pointer(&tg.selected,g_free);g_clear_object(&tg.object);tg.editable=false;
 }
@@ -238,7 +238,7 @@ static gboolean tg_finish(gpointer data){
     if(tg.terminal){
         Window owner=XGetSelectionOwner(k->display,XA_PRIMARY);
         if(owner&&tg_within(k,owner,tg_active(k))&&tg_make_window(k)){
-            tg.primary_owner=owner;
+            tg.primary_owner=owner;tg.selection_pending=true;
             XConvertSelection(k->display,XA_PRIMARY,tg_atom(k,"UTF8_STRING"),tg_atom(k,"_PB626_SELECTION"),tg.menu,CurrentTime);
             XFlush(k->display);
         }
@@ -262,6 +262,7 @@ static void tg_scroll(Keyboard *k,int x,int y){
 static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
     int x=(int)e->root_x,y=(int)e->root_y;
     if(kind==XI_TouchBegin){
+        if(e->sourceid!=tg.physical){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
         if(tg.live){
             XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);
             tg_cancel(k);return;
@@ -279,7 +280,7 @@ static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
         tg.timer=g_timeout_add((guint)tg.config.hold,tg_hold,k);
         return;
     }
-    if(!tg.live||e->detail!=(unsigned)tg.touch||e->deviceid!=tg.source)return;
+    if(!tg.live||e->detail!=tg.touch||e->deviceid!=tg.source)return;
     if(kind==XI_TouchUpdate){
         if(tg.axis==PG_PENDING){
             int dx=x-tg.x,dy=y-tg.y;
@@ -344,12 +345,13 @@ static bool tg_event(Keyboard *k,XEvent *e){
     if(e->type==SelectionClear&&e->xselectionclear.window==tg.menu){g_clear_pointer(&tg.clipboard,g_free);return true;}
     if(e->type==SelectionNotify&&e->xselection.requestor==tg.menu){
         Atom prop=e->xselection.property,type;int fmt;unsigned long n,rest;unsigned char *p=NULL;
-        if(prop!=None&&tg.terminal&&tg_same_target(k)&&XGetSelectionOwner(k->display,XA_PRIMARY)==tg.primary_owner&&
+        if(tg.selection_pending&&e->xselection.selection==XA_PRIMARY&&prop==tg_atom(k,"_PB626_SELECTION")&&tg_same_target(k)&&XGetSelectionOwner(k->display,XA_PRIMARY)==tg.primary_owner&&
            XGetWindowProperty(k->display,tg.menu,prop,0,16384,True,tg_atom(k,"UTF8_STRING"),&type,&fmt,&n,&rest,&p)==Success&&
            type==tg_atom(k,"UTF8_STRING")&&fmt==8&&n&&n<=65536&&!rest&&g_utf8_validate((char *)p,(gssize)n,NULL)){
             g_clear_pointer(&tg.selected,g_free);tg.selected=g_strndup((char *)p,n);tg_show_menu(k);
         }
         if(p)XFree(p);
+        tg.selection_pending=false;
         return true;
     }
     if(tg.menu&&e->xany.window==tg.menu){
@@ -362,6 +364,7 @@ static bool tg_event(Keyboard *k,XEvent *e){
         }
         return true;
     }
+    if(e->type==MapNotify&&e->xmap.window!=tg.menu&&e->xmap.window!=k->window&&tg_window_kind(k,e->xmap.window)==2)tg_cancel(k);
     if((e->type==ConfigureNotify&&e->xconfigure.window==k->root)||
        (e->type==PropertyNotify&&e->xproperty.atom==k->active&&tg.menu_visible&&!tg_same_target(k)))tg_cancel(k);
     return false;
@@ -378,10 +381,12 @@ static void tg_init(Keyboard *k){
         if(!direct)continue;
         unsigned char bits[XIMaskLen(XI_TouchEnd)]={0};
         XISetMask(bits,XI_TouchBegin);XISetMask(bits,XI_TouchUpdate);XISetMask(bits,XI_TouchEnd);
-        XIEventMask mask={devices[i].deviceid,sizeof bits,bits};
+        int grab=devices[i].use==XISlavePointer?devices[i].attachment:devices[i].deviceid;
+        XIEventMask mask={grab,sizeof bits,bits};
         XIGrabModifiers mods={XIAnyModifier,0};
-        if(XIGrabTouchBegin(k->display,devices[i].deviceid,k->root,False,&mask,1,&mods)==Success&&mods.status==GrabSuccess)
-            tg.device=devices[i].deviceid;
+        if(XIGrabTouchBegin(k->display,grab,k->root,False,&mask,1,&mods)==Success&&mods.status==GrabSuccess){
+            tg.device=grab;tg.physical=devices[i].deviceid;
+        }else fprintf(stderr,"PB626: XI2 touch grab unavailable; using native input\n");
         break;
     }
     XIFreeDeviceInfo(devices);XFlush(k->display);

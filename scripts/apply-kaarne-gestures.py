@@ -9,6 +9,7 @@ root = Path(sys.argv[1])
 source = Path(__file__).resolve().parent.parent / "display/kaarne"
 for name in ("pb626-gesture.h", "pb626-page-gestures.inc", "pb626-touch-gestures.inc"):
     shutil.copyfile(source / name, root / "src" / name)
+shutil.copyfile(source / "kaarne-touch-gestures-symbolic.svg", root / "data/icons/KaarneUI/scalable/actions/kaarne-touch-gestures-symbolic.svg")
 def edit(path, pairs):
     p = root / path
     s = p.read_text()
