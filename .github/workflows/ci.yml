@@ -167,7 +167,7 @@ jobs:
           if ! pkg-config --exists atspi-2 gio-2.0 xi xkbcommon; then
             bash scripts/install-ubuntu-build-tools.sh libatspi2.0-dev libglib2.0-dev libxi-dev libxkbcommon-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/pb626-hid-ui build/kaarne-keyboard
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/pb626-hid-ui build/kaarne-keyboard build/kaarne-file-picker
           timeout 10 /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --self-test
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-hid-descriptor.c -o /tmp/pb626-hid-descriptor
           for profile in keyboard touchpad controller; do /tmp/pb626-hid-descriptor "$profile" >/tmp/hid-descriptor; test -s /tmp/hid-descriptor; done
