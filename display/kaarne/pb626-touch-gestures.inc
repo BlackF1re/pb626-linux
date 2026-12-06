@@ -3,6 +3,7 @@
  * One XI2 passive grab on the physical ELAN touchscreen; no resident daemon. */
 #include "pb626-gesture.h"
 #include <stdint.h>
+#include <sys/stat.h>
 
 static struct {
     int device,physical,touch,source,x,y,last_x,last_y,axis;
@@ -514,16 +515,35 @@ static bool tg_event(Keyboard *k,XEvent *e){
        (e->type==PropertyNotify&&e->xproperty.atom==k->active&&(tg.menu_visible||tg.selected||tg.paste_only)&&!tg_same_target(k)))tg_cancel(k);
     return false;
 }
+/* Xorg device names are arbitrary. Match the board's stable evdev alias. */
+static bool tg_board_touch(Keyboard *k,int id,const struct stat *board){
+    Atom property=XInternAtom(k->display,"Device Node",True),type=None;
+    int format=0;unsigned long count=0,rest=0;unsigned char *data=NULL;
+    bool match=false;
+    if(property!=None&&XIGetProperty(k->display,id,property,0,1024,False,XA_STRING,
+                                    &type,&format,&count,&rest,&data)==Success&&
+       type==XA_STRING&&format==8&&count>0&&count<4096&&!rest&&data){
+        char node[4096];struct stat st;
+        memcpy(node,data,count);node[count]=0;
+        match=!stat(node,&st)&&S_ISCHR(st.st_mode)&&st.st_rdev==board->st_rdev;
+    }
+    if(data)XFree(data);
+    return match;
+}
 static void tg_init(Keyboard *k){
     if(!getenv("PB626_SYSTEM_GESTURES")||!k->xi_opcode)return;
+    struct stat board;
+    if(stat("/dev/input/pb626_touch",&board)||!S_ISCHR(board.st_mode)){
+        fprintf(stderr,"PB626: touch alias unavailable; using native input\n");return;
+    }
     int n=0;XIDeviceInfo *devices=XIQueryDevice(k->display,XIAllDevices,&n);
     if(!devices)return;
     for(int i=0;i<n;i++){
-        if(!devices[i].enabled||!strstr(devices[i].name,"ELAN"))continue;
+        if(!devices[i].enabled||devices[i].use!=XISlavePointer)continue;
         bool direct=false;
         for(int j=0;j<devices[i].num_classes;j++)if(devices[i].classes[j]->type==XITouchClass&&
             ((XITouchClassInfo *)devices[i].classes[j])->mode==XIDirectTouch)direct=true;
-        if(!direct)continue;
+        if(!direct||!tg_board_touch(k,devices[i].deviceid,&board))continue;
         unsigned char bits[XIMaskLen(XI_TouchEnd)]={0};
         XISetMask(bits,XI_TouchBegin);XISetMask(bits,XI_TouchUpdate);XISetMask(bits,XI_TouchEnd);
         int grab=devices[i].use==XISlavePointer?devices[i].attachment:devices[i].deviceid;
@@ -531,9 +551,11 @@ static void tg_init(Keyboard *k){
         XIGrabModifiers mods={XIAnyModifier,0};
         if(XIGrabTouchBegin(k->display,grab,k->root,False,&mask,1,&mods)==Success&&mods.status==GrabSuccess){
             tg.device=grab;tg.physical=devices[i].deviceid;
+            fprintf(stderr,"PB626: XI2 gestures active (source %d, master %d)\n",tg.physical,tg.device);
         }else fprintf(stderr,"PB626: XI2 touch grab unavailable; using native input\n");
         break;
     }
+    if(!tg.device)fprintf(stderr,"PB626: no usable board touch grab; using native input\n");
     XIFreeDeviceInfo(devices);XFlush(k->display);
 }
 static void tg_shutdown(Keyboard *k){

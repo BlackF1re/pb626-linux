@@ -57,3 +57,11 @@ controller. These checks do not certify visual quality, touch behavior,
 or power behavior on the physical e-paper panel.
 
 The [USB HID peripherals](USB-HID.md) mode uses the same UI controls and keyboard layout, with individual reader-specific settings.
+
+Wi-Fi page reads and active scans have separate deadlines. The open page
+retries discovery even when its first read failed or automatic scans are
+disabled. Off and monitor mode remain non-scanning states. Full refresh
+uses the existing E Ink X11 request when its bridge owns the protocol;
+status indicators pack visible content from the trailing edge. System
+gestures identify the physical direct-touch source through its Device Node
+and /dev/input/pb626_touch, not its Xorg name.
