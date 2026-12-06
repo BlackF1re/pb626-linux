@@ -24,7 +24,7 @@ runtime=(
   systemd-sysv systemd-resolved systemd-timesyncd systemd-zram-generator udev
   dbus dbus-user-session libpam-systemd opendoas ca-certificates tzdata locales
   iproute2 iw iwd rfkill wireless-regdb firmware-realtek nftables dnsmasq-base umtp-responder
-  kmod procps psmisc util-linux util-linux-extra e2fsprogs usbutils i2c-tools
+  kmod procps psmisc util-linux util-linux-extra e2fsprogs dosfstools exfatprogs usbutils i2c-tools
   lm-sensors v4l-utils curl openssh-server nano htop mc evtest iputils-ping
   ncdu less file zip unzip
   libdecor-0-0 libwayland-cursor0 libwayland-egl1

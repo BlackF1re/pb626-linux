@@ -431,6 +431,23 @@ sd-status)
     elif device=$(sd_device); then printf 'Available: %s\n' "$device"
     else echo 'No external SD card detected'; fi
     ;;
+sd-check)
+    # Administrator-only, never repair or check a mounted volume.
+    [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
+    exec 9>/run/lock/pb626-sd.lock
+    flock -x -w 10 9 || exit 1
+    device=$(sd_device) || exit 1
+    if findmnt -rn -S "$device" >/dev/null || systemctl is-active --quiet pb626-usb-mtp.service; then
+        echo "Unmount the memory card and stop MTP before checking." >&2
+        exit 1
+    fi
+    case "$(blkid -p -s TYPE -o value "$device")" in
+        vfat) exec fsck.fat -n "$device";;
+        exfat) exec fsck.exfat -n "$device";;
+        ext4) exec e2fsck -f -n "$device";;
+        *) echo "Unsupported SD filesystem" >&2; exit 1;;
+    esac
+    ;;
 sd-mount|sd-unmount|sd-autounmount)
     case "$1:$#" in
         sd-mount:1|sd-unmount:1) ;;
@@ -442,7 +459,14 @@ sd-mount|sd-unmount|sd-autounmount)
             ;;
         *) exit 2 ;;
     esac
-    lock_state
+    # Keep slow storage I/O out of the battery/board settings lock.
+    # Manual eject also serializes with USB mode changes.
+    if [ "$1" = sd-unmount ]; then
+        exec 8>/run/lock/pb626-usb-mode.lock
+        flock -x -w 10 8 || exit 1
+    fi
+    exec 9>/run/lock/pb626-sd.lock
+    flock -x -w 30 9 || exit 1
     [ ! -L /media/sdcard ] || exit 1
     case "$1" in
     sd-unmount)
@@ -453,7 +477,10 @@ sd-mount|sd-unmount|sd-autounmount)
         if systemctl is-active --quiet pb626-usb-mtp.service; then
             systemctl stop pb626-usb-mtp.service
         fi
-        if mountpoint -q /media/sdcard; then umount /media/sdcard; fi
+        if mountpoint -q /media/sdcard; then
+            sync -f /media/sdcard || { echo "SD flush failed; not safe to eject" >&2; exit 1; }
+            umount /media/sdcard || { echo "SD is busy; close applications using it" >&2; exit 1; }
+        fi
         ;;
     sd-autounmount)
         source=$(findmnt -n -o SOURCE --mountpoint /media/sdcard) || exit 0
@@ -462,16 +489,24 @@ sd-mount|sd-unmount|sd-autounmount)
             systemctl stop pb626-usb-mtp.service
         fi
         if [ -e "/sys/class/block/${2##*/}" ]; then
-            umount /media/sdcard
+            # At orderly shutdown, log flush errors but still attempt a real unmount.
+            rc=0
+            sync -f /media/sdcard || { echo "SD shutdown flush failed" >&2; rc=1; }
+            umount /media/sdcard || { echo "SD shutdown unmount failed; filesystem may remain dirty" >&2; exit 1; }
+            exit "$rc"
         else
-            # On removal the card is already gone. Detach even if a reader is still open.
+            # Physical removal already happened: detach stale references, not a clean eject.
+            echo "SD removed while mounted; filesystem may be dirty" >&2
             umount -l /media/sdcard
         fi
         ;;
     sd-mount)
         device=$(sd_device) || { echo 'No external SD card detected' >&2; exit 1; }
         [ "$device" = "${2:-$device}" ] || exit 1
-        mountpoint -q /media/sdcard && exit 0
+        if mountpoint -q /media/sdcard; then
+            [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard)" = "$device" ] || exit 1
+            exit 0
+        fi
         fs=$(blkid -p -s TYPE -o value "$device") || exit 1
         case "$fs" in
             vfat|exfat) opts=nosuid,nodev,noexec,uid=1000,gid=1000,umask=022 ;;
@@ -880,10 +915,11 @@ ssh-access)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in
         1)
-            if systemctl is-enabled --quiet ssh.socket; then
-                exec systemctl start ssh.socket
+            # Preserve an explicit administrator choice of the traditional daemon.
+            if systemctl is-enabled --quiet ssh.service; then
+                exec systemctl start ssh.service
             fi
-            exec systemctl enable --now ssh.service
+            exec systemctl enable --now ssh.socket
             ;;
         0) exec systemctl disable --now ssh.socket ssh.service ;;
         *) exit 2 ;;

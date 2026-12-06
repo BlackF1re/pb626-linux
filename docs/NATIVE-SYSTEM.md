@@ -15,8 +15,11 @@ controls board state. No stock firmware binaries are distributed.
 - Settings > Network enables iwd, with DHCP/routes and systemd-resolved.
   Use Kaarne Wi-Fi settings, iwctl, resolvectl status and journalctl -u iwd; do not run
   another network manager alongside iwd. [USB sharing](USB-TETHERING.md)
-  is optional. OpenSSH starts automatically in normal boot (not charger
-  mode), generating unique missing host keys before starting. Password
+  is optional. OpenSSH listens through ssh.socket in normal boot (not charger mode),
+  generating unique missing host keys on first connection. The stock
+  Debian Accept=no socket starts ssh.service once; the daemon may remain
+  resident after the first connection. The per-network ingress guard remains
+  active while SSH is enabled. Password
   and public-key login are allowed for root and any login-capable user
   from loopback, RFC1918 IPv4, IPv4 link-local, IPv6 ULA/link-local
   addresses. This is a source-address restriction, not a guarantee that
@@ -67,3 +70,28 @@ mount/eject a detected MMC0 SD card, never formats it. SD I/O is not
 proof of SD boot or recovery.
 GPU/Lima, charger mode, sleep, mixed waveforms, shared DDX and DMA
 reclamation require separate hardware acceptance.
+
+## Idle memory qualification
+
+The target is 40–50 MiB unavailable (MemTotal minus MemAvailable) after a
+fresh normal boot, with the graphical shell running. Record the full
+`pb626-profile-memory` report via USB ACM, not SSH or a graphical terminal,
+after 60 and 180 seconds, first with Wi-Fi disabled and then enabled.
+Compare total observed PSS, anonymous pages, unreclaimable slab, page tables,
+CMA, zram and active services; do not subtract PSS from unavailable memory
+as if these accounted for disjoint categories. No target measurement has
+been made for this revision. Do not shrink CMA or scanout allocations
+without repeated restart, suspend and pressure tests.
+
+## SD shutdown and diagnosis
+
+The SD service orders shutdown after the desktop and MTP have stopped.
+Normal eject flushes the filesystem and requires a successful real unmount;
+lazy detach is only for physical removal of a still-mounted card, which
+cannot be a clean unmount. A previously dirty FAT card must be inspected
+while unmounted: run `sudo /usr/sbin/pb626-device-ctl sd-check` (or run as
+root). This invokes the filesystem-specific checker with no writes; it
+never repairs, formats or checks the eMMC. Back up the card before any
+manual repair. Compare kernel and SD-unit logs across a normal shutdown,
+reboot, explicit eject and hot removal; a dirty flag alone does not identify
+which previous shutdown/removal caused it.

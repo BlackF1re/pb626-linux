@@ -3,6 +3,7 @@ Description=PocketBook per-network SSH ingress policy
 Requires=pb626-boot-select.service
 After=pb626-boot-select.service dbus.service
 Wants=dbus.service
+StopWhenUnneeded=yes
 ConditionPathExists=/run/pb626-normal-boot
 
 [Service]

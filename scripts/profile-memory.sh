@@ -4,13 +4,18 @@ set -eu
 printf 'Kernel: '; uname -r
 printf '\nMemory (KiB):\n'
 grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapCached|AnonPages|Mapped|Shmem|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|CmaTotal|CmaFree|SwapTotal|SwapFree|Unevictable|Mlocked|VmallocUsed):' /proc/meminfo
+printf '\nMemory accounting (KiB):\n'
+awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "Unavailable (MemTotal - MemAvailable): %d\\n",t-a}' /proc/meminfo
+printf 'Uptime: '; cat /proc/uptime
 printf '\nProcess PSS (KiB, root sees all processes):\n'
 for p in /proc/[0-9]*; do
     [ -r "$p/smaps_rollup" ] || continue
     name=$(cat "$p/comm" 2>/dev/null) || continue
     pss=$(awk '/^Pss:/ {print $2}' "$p/smaps_rollup" 2>/dev/null) || continue
     [ -z "$pss" ] || printf '%s %s %s\n' "$pss" "${p##*/}" "$name"
-done | sort -nr
+done | sort -nr | awk '{sum+=$1; print} END {printf "Total observed PSS: %d KiB\\n",sum}'
+printf '\nActive services (read-only):\n'
+systemctl --no-pager --plain list-units --type=service --state=running || :
 printf '\nMemory reclaim counters (cumulative):\n'
 grep -E '^(pgmajfault|pswpin|pswpout|pgscan_[^ ]+|pgsteal_[^ ]+|allocstall[^ ]*|compact_[^ ]+|oom_kill) ' /proc/vmstat || :
 printf '\nMemory policy:\n'

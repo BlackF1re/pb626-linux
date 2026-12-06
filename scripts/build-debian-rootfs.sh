@@ -175,7 +175,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
+Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.
@@ -403,10 +403,10 @@ sudo install -d "$root/var/log/journal"
 ctl() { sudo systemctl --root="$root" "$@"; }
 ctl set-default pb626-boot.target
 ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-final-frame.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
-  systemd-resolved.service systemd-timesyncd.service ssh.service
+  systemd-resolved.service systemd-timesyncd.service ssh.socket
 # iwd starts on demand; user can enable it persistently from Settings.
 # D-Bus activation is permitted for the normal iwd clients.
-for unit in iwd.service ssh.socket nftables.service \
+for unit in iwd.service ssh.service nftables.service \
   apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer e2scrub_reap.service \
   systemd-networkd.service \
   systemd-networkd.socket systemd-networkd-wait-online.service getty@tty1.service; do
@@ -537,13 +537,15 @@ in_root /bin/bash -euo pipefail -c '
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
     serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket
-  udevadm verify /usr/lib/udev/rules.d/7*-pb626-*.rules
+  udevadm verify /usr/lib/udev/rules.d/*-pb626-*.rules
+  command -v fsck.fat
+  command -v fsck.exfat
 '
 test "$(ctl get-default)" = pb626-boot.target
-for unit in pb626-board.service pb626-desktop.service pb626-usb.service systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service ssh.service; do
+for unit in pb626-board.service pb626-desktop.service pb626-usb.service systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service ssh.socket; do
   test "$(ctl is-enabled "$unit")" = enabled
 done
-for unit in iwd.service ssh.socket man-db.timer e2scrub_all.timer e2scrub_reap.service; do
+for unit in iwd.service ssh.service man-db.timer e2scrub_all.timer e2scrub_reap.service; do
   test "$(ctl is-enabled "$unit" || :)" = disabled
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked
