@@ -1,2 +1,2 @@
-Full firmware qualification: latest Wi-Fi redesign, bypass, battery event policy, SSH socket activation, backlight and microSD fixes, touchscreen gestures and selection UI
-Source: e1c3f7ce8c8fdcbd68ca1d6df5fcb4a7aa8ac562
+Full firmware qualification: retry after correcting Kaarne keyboard navigation test and quick-item audit capacity
+Source: 07cff9b3bd2cd45387f3c45f94cd63f117fefbc7
