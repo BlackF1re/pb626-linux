@@ -133,6 +133,7 @@ jobs:
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-list-polish.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-device-feedback.patch"
           git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-bypass.patch"
+          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-power-panel.patch"
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/pb626-kaarne-patch-check/src tests/test-pb626-battery-ui.c /tmp/pb626-kaarne-patch-check/src/battery.c -o /tmp/pb626-battery-ui
           /tmp/pb626-battery-ui
           cp /tmp/pb626-kaarne-patch-check/src/keyboard.c /tmp/pb626-kaarne-patch-check/src/hid-keyboard.c

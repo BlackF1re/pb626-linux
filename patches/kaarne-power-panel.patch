@@ -1,0 +1,276 @@
+diff --git a/include/kaarne/ui.h b/include/kaarne/ui.h
+index c119dae..f454118 100644
+--- a/include/kaarne/ui.h
++++ b/include/kaarne/ui.h
+@@ -71,4 +71,5 @@ void ku_light_status(KuCanvas *, KuRect, bool on, KuColor);
+ void ku_round_control(KuCanvas *, KuRect, int kind, unsigned flags);
+ /* 74 x 62 status indicator. Label and fill are independent; unknown=-1. */
++void ku_battery_power_scaled(KuCanvas *, KuRect, int percent, bool charging, bool full, bool external, const char *label);
+ void ku_battery_scaled(KuCanvas *, KuRect, int percent, bool charging, bool full, const char *label);
+ void ku_battery(KuCanvas *, int x, int y, int percent, bool charging, bool full, const char *label);
+diff --git a/src/battery.c b/src/battery.c
+index 45b825a..6a10ba0 100644
+--- a/src/battery.c
++++ b/src/battery.c
+@@ -29,15 +29,20 @@ static int pb626_capacity(int raw)
+     unsigned int counter;
+     int rate, full, soc;
+-    struct timespec now;
++    struct timespec now, awake;
+     if (!read_ok || sscanf(line, "%lld %lld %u %d %d %d",
+                            &boot, &active, &counter, &rate, &full, &soc) != 6 ||
+-        clock_gettime(CLOCK_BOOTTIME, &now) || active < 0 || boot < active ||
+-        boot > now.tv_sec || now.tv_sec - boot > 150 || soc < 0 || soc > 100000)
+-        return raw;
++        clock_gettime(CLOCK_BOOTTIME, &now) || clock_gettime(CLOCK_MONOTONIC, &awake) ||
++        active < 0 || boot < active || active > awake.tv_sec ||
++        boot > now.tv_sec || soc < 0 || soc > 100000)
++        return -1;
++    /* Sleep does not age the last reliable reading. While awake, repeated
++     * telemetry failures must eventually show an unknown level. */
++    if (awake.tv_sec - active > 150)
++        return -1;
+     return (soc + 500) / 1000;
+ }
+
+ Battery battery_read(const char *root){
+-    Battery result={-1,BAT_UNKNOWN};
++    Battery result={.percent=-1,.status=BAT_UNKNOWN};
+     DIR *dir=opendir(root);if(!dir)return result;
+     struct dirent *e;char chosen[256]={0},v[64];
+@@ -57,4 +62,5 @@ Battery battery_read(const char *root){
+             else if(strcmp(v,"Unknown"))status=BAT_OTHER;
+         }
++        bool external = false;
+         if (!strcmp(e->d_name, "axp20x-battery")) {
+             int raw = percent;
+@@ -65,20 +71,23 @@ Battery battery_read(const char *root){
+                 (!strcmp(v,"auto") || strstr(v,"[auto]") != NULL);
+             bool usb_online = field(root,"axp20x-usb","online",v,sizeof v) && !strcmp(v,"1");
+-            if ((status == BAT_FULL || status == BAT_CHARGING) && (!charger_auto || !usb_online))
++            int current = 0;
++            bool measured = field(root,e->d_name,"current_now",v,sizeof v) &&
++                            sscanf(v,"%d %c",&current,&extra) == 1 &&
++                            current >= -2000000 && current <= 2000000;
++            external = usb_online && measured && current >= 0;
++            if ((status == BAT_FULL || status == BAT_CHARGING) && (!charger_auto || !usb_online || (measured && current < 0)))
+                 status = BAT_OTHER;
+             if (status == BAT_FULL) {
+-                int current;
+                 if (raw != 100 || percent != 100 ||
+-                    !field(root,e->d_name,"current_now",v,sizeof v) ||
+-                    sscanf(v,"%d %c",&current,&extra) != 1 || current <= -10000 || current >= 10000)
++                    !measured || current <= -10000 || current >= 10000)
+                     status = BAT_OTHER;
+             }
+         }
+-        result=(Battery){percent,status};
++        result=(Battery){percent,status,external};
+         snprintf(chosen,sizeof chosen,"%s",e->d_name);
+     }
+     closedir(dir);return result;
+ }
+-bool battery_equal(Battery a,Battery b){return a.percent==b.percent&&a.status==b.status;}
++bool battery_equal(Battery a,Battery b){return a.percent==b.percent&&a.status==b.status&&a.external==b.external;}
+ void battery_label(Battery b,char label[16]){
+     if(b.status==BAT_FULL)snprintf(label,16,"%s",gettext("FULL"));
+diff --git a/src/battery.h b/src/battery.h
+index 7ceeb19..a88b45d 100644
+--- a/src/battery.h
++++ b/src/battery.h
+@@ -4,5 +4,5 @@
+ #include <stdbool.h>
+ typedef enum { BAT_UNKNOWN, BAT_OTHER, BAT_CHARGING, BAT_FULL } BatteryStatus;
+-typedef struct { int percent; BatteryStatus status; } Battery;
++typedef struct { int percent; BatteryStatus status; bool external; } Battery;
+ Battery battery_read(const char *root);
+ void battery_voltages(const char *root,int *battery_uv,int *input_uv);
+diff --git a/src/canvas.c b/src/canvas.c
+index 25832d1..7e5fbb2 100644
+--- a/src/canvas.c
++++ b/src/canvas.c
+@@ -224,5 +224,5 @@ static KuRect battery_rect(KuRect r,int x,int y,int w,int h){
+     return (KuRect){r.x+x*r.w/74,r.y+y*r.h/62,(x+w)*r.w/74-x*r.w/74,(y+h)*r.h/62-y*r.h/62};
+ }
+-void ku_battery_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,const char *label){
++void ku_battery_power_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,bool external,const char *label){
+     bool clipped=c->clipped;KuRect old=c->clip;
+     KuRect outer=clipped?ku_intersect(r,old):r;
+@@ -237,5 +237,15 @@ void ku_battery_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,
+     if(whole){
+         ku_clip(c,ku_intersect(outer,(KuRect){inside.x,inside.y,whole,inside.h}));
+-        fill(c,inside,max(1,r.h*3/62),KU_ACTION);
++        if(external){
++            KuRect level={inside.x,inside.y,whole,inside.h};
++            int radius=max(1,r.h*3/62);
++            if(whole==1)fill(c,level,0,KU_ACTION);
++            else ku_surface(c,level,radius,KU_PAPER,KU_ACTION,1);
++            KuRect core=inset(level,2);
++            ku_clip(c,ku_intersect(outer,core));
++            color(c,KU_ACTION);
++            for(int x=core.x-core.h;x<core.x+core.w;x+=max(4,r.h/10))
++                XDrawLine(c->display,c->drawable,c->gc,x,core.y+core.h,x+core.h,core.y);
++        }else fill(c,inside,max(1,r.h*3/62),KU_ACTION);
+     }
+     /* A sub-pixel edge uses the existing gray palette: even a 59px fill
+@@ -270,4 +280,7 @@ void ku_battery_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,
+     restore_clip(c,clipped,old);
+ }
++void ku_battery_scaled(KuCanvas *c,KuRect r,int percent,bool charging,bool full,const char *label){
++    ku_battery_power_scaled(c,r,percent,charging,full,false,label);
++}
+ void ku_battery(KuCanvas *c,int x,int y,int percent,bool charging,bool full,const char *label){
+     ku_battery_scaled(c,(KuRect){x,y,74,62},percent,charging,full,label);
+diff --git a/src/config.c b/src/config.c
+index 0230e23..7e17b95 100644
+--- a/src/config.c
++++ b/src/config.c
+@@ -75,7 +75,12 @@ void config_load(Shell *s){
+                 }
+                 if(i==Q_BYPASS&&*next=='\n'&&mask==(1<<Q_BYPASS)-1){
++                    mask|=1<<Q_BYPASS;
+                     order[i++]=Q_BYPASS;
+                     if(s->quick_mask>=0)s->quick_mask|=1<<Q_BYPASS;
+                 }
++                if(i==Q_DISPLAY&&mask==(1<<Q_DISPLAY)-1){
++                    order[i++]=Q_DISPLAY;
++                    order[i++]=Q_NETWORK;
++                }
+                 if(i==Q_COUNT&&*next=='\n')memcpy(s->quick_order,order,sizeof order);
+             }
+diff --git a/src/settings-network.c b/src/settings-network.c
+index bf8425e..3f4d430 100644
+--- a/src/settings-network.c
++++ b/src/settings-network.c
+@@ -55,7 +55,22 @@ static bool nm_wifi_device(GDBusConnection *bus,const char *owner,const char *pa
+ }
+ static GVariant *nm_ssid(GVariant *p){return p?g_variant_lookup_value(p,"Ssid",G_VARIANT_TYPE("ay")):NULL;}
++typedef struct {
++    char *id,*label;
++    int strength;
++    bool connected,saved;
++} PbNetwork;
++static void pb_network_free(gpointer ptr){
++    PbNetwork *n=ptr;g_free(n->id);g_free(n->label);g_free(n);
++}
++static gint pb_network_compare(gconstpointer a,gconstpointer b){
++    const PbNetwork *x=*(PbNetwork *const *)a,*y=*(PbNetwork *const *)b;
++    if(x->connected!=y->connected)return x->connected?-1:1;
++    if(x->strength!=y->strength)return x->strength>y->strength?-1:1;
++    return strcmp(x->id,y->id);
++}
+ static bool nm_wifi_read(GDBusConnection *bus,const char *owner,const char *requested){
+     g_auto(GStrv) devices=nm_paths(bus,owner,NM_PATH,NM,"GetDevices");
+     if(!devices)return false;
++    g_autoptr(GPtrArray) networks=g_ptr_array_new_with_free_func(pb_network_free);
+     char *selected=NULL;int total=0;
+     if(requested&&g_str_has_prefix(requested,"nm:")&&g_variant_is_object_path(requested+3)&&g_strv_contains((const gchar *const *)devices,requested+3)&&nm_wifi_device(bus,owner,requested+3))selected=g_strdup(requested);
+@@ -89,7 +104,21 @@ static bool nm_wifi_read(GDBusConnection *bus,const char *owner,const char *requ
+             const char *kind=(wpa|rsn)&0x100?"WPA-PSK":rsn&0x400?"SAE":flags&1?"secured":"open";
+             g_autofree char *desc=g_strdup_printf("%s: %s (%s%s)",name,label,kind,!strcmp(active,aps[j])?", connected":"");
+-            g_autofree char *aid=g_strconcat("nm:",aps[j],NULL);if(g_hash_table_add(seen,g_strdup(aid))){option("network",aid,desc);total++;}
++            g_autofree char *aid=g_strconcat("nm:",aps[j],NULL);if(g_hash_table_add(seen,g_strdup(aid))){
++                guint8 strength=0;
++                PbNetwork *net=g_new0(PbNetwork,1);
++                net->id=g_steal_pointer(&aid);
++                net->label=g_steal_pointer(&desc);
++                net->connected=!strcmp(active,aps[j]);
++                net->strength=g_variant_lookup(ap,"Strength","y",&strength)?strength:-1;
++                g_ptr_array_add(networks,net);
++                total++;
++            }
+         }
+     }
++    g_ptr_array_sort(networks,pb_network_compare);
++    for(guint i=0;i<networks->len;i++){
++        PbNetwork *net=g_ptr_array_index(networks,i);
++        option("network",net->id,net->label);
++    }
+     value("station",selected?selected:"none");g_free(selected);value("network","none");value("operation","none");return true;
+ }
+@@ -175,17 +204,4 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
+ static char *iwd_owner(GDBusConnection *bus);
+ int pb_wifi_threshold(void);
+-typedef struct {
+-    char *id,*label;
+-    int strength;
+-    bool connected,saved;
+-} PbNetwork;
+-static void pb_network_free(gpointer ptr){
+-    PbNetwork *n=ptr;g_free(n->id);g_free(n->label);g_free(n);
+-}
+-static gint pb_network_compare(gconstpointer a,gconstpointer b){
+-    const PbNetwork *x=*(PbNetwork *const *)a,*y=*(PbNetwork *const *)b;
+-    if(x->strength!=y->strength)return x->strength>y->strength?-1:1;
+-    return strcmp(x->id,y->id);
+-}
+ bool wifi_read(const char *requested){
+     option("station","none","Select adapter");option("network","none","Select network");
+diff --git a/src/shell.c b/src/shell.c
+index ded0585..5500de4 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -1535,5 +1535,5 @@ static int quick_mask(Shell *s){
+ static const char *quick_name(int id){
+     const char *names[]={_("Wi-Fi"),_("Frontlight"),_("Caffeine"),_("Full refresh"),_("Rotate display"),
+-        _("Power"),_("Settings"),_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Sleep"),_("Bypass")};
++        _("Power"),_("Settings"),_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Sleep"),_("Bypass"),_("Display"),_("Network")};
+     return names[id];
+ }
+@@ -2071,6 +2071,6 @@ static void draw_status(Shell *s){
+             int y=vertical?center-h/2:(thick-h)/2;
+             if(!s->battery_label_visible)y+=8*scale/64;
+-            ku_battery_scaled(&s->ui,(KuRect){x,y,w,h},s->battery,s->battery_state.status==BAT_CHARGING,
+-                s->battery_state.status==BAT_FULL,s->battery_label_visible?label:"");
++            ku_battery_power_scaled(&s->ui,(KuRect){x,y,w,h},s->battery,s->battery_state.status==BAT_CHARGING,
++                s->battery_state.status==BAT_FULL,s->battery_state.external,s->battery_label_visible?label:"");
+         }
+         center-=stride;
+@@ -2297,8 +2297,10 @@ static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
+         [Q_KEYBOARD]={quick_name(Q_KEYBOARD),"@input-keyboard",KU_KEYBOARD,KEYBOARD,0,false,true},
+         [Q_SLEEP]={quick_name(Q_SLEEP),"@system-suspend",KU_MOON,POWER_ACTION,7,false,s->lifecycle_job.fd<0},
++        [Q_DISPLAY]={quick_name(Q_DISPLAY),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,false,true},
++        [Q_NETWORK]={quick_name(Q_NETWORK),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,false,true},
+         [Q_BYPASS]={quick_name(Q_BYPASS),bypass_state==1?"@kaarne-bypass-on":"@kaarne-bypass-off",KU_POWER,BYPASS_TOGGLE,0,bypass_state==1,s->job.kind!=4&&!navigation_busy(s)&&!session_suspending}
+     };
+     int mask=quick_mask(s);
+-    if(bypass_state<0||!provider_supports("bypass-toggle"))mask&=~(1<<Q_BYPASS);
++    if(!provider_supports("bypass-toggle"))mask&=~(1<<Q_BYPASS);
+     if(s->wifi_enabled<0||(!custom_platform&&!has_program("rfkill")))mask&=~(1<<Q_WIFI);
+     if(s->light_level<0)mask&=~(1<<Q_LIGHT);
+@@ -2978,5 +2980,5 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
+     case CAFFEINE:s->caffeine=!s->caffeine;idle_configure(s);if(s->quick)quick_update(s);break;
+     case BYPASS_TOGGLE:
+-        if(bypass_state>=0&&provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
++        if(provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
+             platform(s,"bypass-toggle",NULL);
+             if(s->quick)quick_update(s);
+@@ -3733,5 +3735,5 @@ int main(int argc,char **argv){
+     if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
+     fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
+-    s->battery_state=(Battery){-1,BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
++    s->battery_state=(Battery){.percent=-1,.status=BAT_UNKNOWN};battery_fd=netlink_watch(NETLINK_KOBJECT_UEVENT,1);
+     int link_fd=netlink_watch(NETLINK_ROUTE,RTMGRP_LINK);
+     struct nl_sock *mode_sock=wifi_mode_watch();
+diff --git a/src/shell.h b/src/shell.h
+index e58d8cf..f10485d 100644
+--- a/src/shell.h
++++ b/src/shell.h
+@@ -30,5 +30,5 @@ typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
+     QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS, USB_SETTINGS, LOCK_VIEW, POWERSAVE, QUICK_EDITOR, EXT_SETTINGS_VIEW } View;
+ typedef enum { Q_WIFI, Q_LIGHT, Q_CAFFEINE, Q_REFRESH, Q_ROTATE, Q_POWER, Q_SETTINGS,
+-    Q_HOME, Q_APPS, Q_WINDOWS, Q_KEYBOARD, Q_SLEEP, Q_BYPASS, Q_COUNT } QuickId;
++    Q_HOME, Q_APPS, Q_WINDOWS, Q_KEYBOARD, Q_SLEEP, Q_BYPASS, Q_DISPLAY, Q_NETWORK, Q_COUNT } QuickId;
+ typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
+ typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
+diff --git a/tests/export-shell.c b/tests/export-shell.c
+index 4372430..ccda186 100644
+--- a/tests/export-shell.c
++++ b/tests/export-shell.c
+@@ -40,5 +40,5 @@ static void fixture(Shell *s){
+     }
+     s->slot_count=6;s->catalog_epoch=1;
+-    s->battery=82;s->battery_state=(Battery){82,BAT_CHARGING};s->light=s->light_level=45;s->light_enabled=1;s->light_can_set=s->light_can_toggle=true;s->wifi=s->wifi_enabled=1;
++    s->battery=82;s->battery_state=(Battery){82,BAT_CHARGING,true};s->light=s->light_level=45;s->light_enabled=1;s->light_can_set=s->light_can_toggle=true;s->wifi=s->wifi_enabled=1;
+     strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
+     custom_platform=1;

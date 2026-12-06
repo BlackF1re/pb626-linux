@@ -261,6 +261,7 @@ sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-l
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-list-polish.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-wifi-device-feedback.patch"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-bypass.patch"
+sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-power-panel.patch"
 sudo cp "$build/tmp/kaarne/src/keyboard.c" "$build/tmp/kaarne/src/hid-keyboard.c"
 sudo git -C "$build/tmp/kaarne" apply --whitespace=error "$repo/patches/kaarne-hid-keyboard.patch"
 sudo install -m 644 "$repo/display/hid/pb626-hid-ui.c" "$build/tmp/kaarne/src/pb626-hid-ui.c"

@@ -115,14 +115,17 @@ static int displayed_percent(int soc)
 }
 
 /* Preserve the gauge as a reference and use coulombs to reject voltage
- * rebound. A wide disagreement invalidates the anchor (e.g. cell change). */
+ * rebound. The raw gauge anchors a new cell and the empty/full endpoints. */
 static void estimate_battery(BatterySample *next, const BatterySample *old,
                              int raw, bool same_boot, bool full)
 {
     next->soc = raw * 1000;
-    if (!old || old->full != next->full || old->rate != next->rate)
+    if (full || !old)
         return;
 
+    next->soc = old->soc;
+    if (old->rate != next->rate || old->full != next->full)
+        return;
     long long elapsed = same_boot ? next->boot - old->boot : 0;
     long long active = same_boot ? next->active - old->active : 0;
     uint32_t wrapped = next->counter - old->counter;
@@ -137,8 +140,13 @@ static void estimate_battery(BatterySample *next, const BatterySample *old,
         return;
 
     long long soc = old->soc + delta * 100000 / next->full;
-    if (!full && llabs(soc - next->soc) <= 3000 && raw > 2)
-        next->soc = (int)CLAMP(soc, MAX(next->soc - 1500, 0), MIN(next->soc + 1500, 100000));
+    /* On unplug/replug the interval can straddle actual charging. Only
+     * constrain its sign when both endpoints were on battery. */
+    if (!old->usb && !next->usb && delta > 0)
+        soc = old->soc;
+    if (!next->usb && next->flow < 0 && raw <= 2)
+        soc = MIN(soc, raw * 1000);
+    next->soc = (int)CLAMP(soc, 0, 100000);
 
     /* Only active time at the same power source and flow feeds the ETA. */
     if (!same_boot || elapsed - active > 2 || elapsed > 150 ||
@@ -165,15 +173,19 @@ static bool battery_sample(Charge c, bool checkpoint)
     g_autofree char *counter = read_text(BAT "axp209_coulomb");
     g_autofree char *current_text = read_text(BAT "current_now");
     g_autofree char *status = read_text(BAT "status");
-    if (!read_int(BAT "present", 1, 1, &present) || !read_int(BAT "capacity", 0, 100, &raw) ||
+    if (!read_int(BAT "present", 0, 1, &present))
+        return true;
+    if (!present) {
+        unlink(SAMPLE);
+        unlink(STATE CHECKPOINT);
+        return true;
+    }
+    if (!read_int(BAT "capacity", 0, 100, &raw) ||
         !read_int(USB "online", 0, 1, &next.usb) || !status || !counter ||
         sscanf(counter, "%u %d %c", &next.counter, &next.rate, &extra) != 2 ||
         !counter_rate(next.rate) || !current_text || sscanf(current_text, "%d %c", &current, &extra) != 1 ||
         current < -2000000 || current > 2000000) {
-        unlink(SAMPLE);
-        if (checkpoint)
-            (void)unlink(STATE CHECKPOINT);
-        return true;
+        return true; /* Preserve the integration baseline on transient read errors. */
     }
 
     next.boot = seconds(CLOCK_BOOTTIME);
@@ -184,10 +196,19 @@ static bool battery_sample(Charge c, bool checkpoint)
         full = c.mah * 1000;
     else if (!read_int(BAT "charge_full", 50000, 10000000, &full) &&
              !read_int(BAT "charge_full_design", 50000, 10000000, &full)) {
-        unlink(SAMPLE);
-        if (checkpoint)
-            (void)unlink(STATE CHECKPOINT);
-        return true;
+        /* The AXP driver need not expose the monitored battery's DT design
+         * capacity as a power_supply property. Read the board value in uAh. */
+        g_autofree char *data = NULL;
+        gsize len;
+        guint32 design;
+        if (!g_file_get_contents("/sys/firmware/devicetree/base/battery/charge-full-design-microamp-hours",
+                                 &data, &len, NULL) || len != sizeof design)
+            return true;
+        memcpy(&design, data, sizeof design);
+        design = GUINT32_FROM_BE(design);
+        if (design < 50000 || design > 10000000)
+            return true;
+        full = (int)design;
     }
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
@@ -206,8 +227,14 @@ static bool battery_sample(Charge c, bool checkpoint)
     g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d\n",
                                            next.boot, next.active, next.counter, next.rate, next.full,
                                            next.soc, next.average, next.window, next.flow, next.usb);
-    return checkpoint ? save(CHECKPOINT, line)
-                      : g_file_set_contents_full(SAMPLE, line, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, NULL);
+    if (checkpoint)
+        return save(CHECKPOINT, line);
+    /* The privileged controller normally runs with umask 077. Publish the
+     * complete, non-sensitive sample readable by the desktop at rename. */
+    mode_t previous_mask = umask(022);
+    bool ok = g_file_set_contents_full(SAMPLE, line, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, NULL);
+    umask(previous_mask);
+    return ok;
 }
 
 static bool charge_target(Charge c,int cap,bool old){
@@ -378,6 +405,13 @@ static int self_test(void){
     charged.soc=100000;charged.flow=0;charged.usb=1;
     estimate_battery(&steady, &charged, 99, true, false);
     if (steady.soc != 100000 || displayed_percent(steady.soc) != 100) return 1;
+    BatterySample discharging = old;
+    discharging.soc = 50000;
+    for (int raw = 50; raw <= 55; raw++) {
+        BatterySample rebound = next;
+        estimate_battery(&rebound, &discharging, raw, true, false);
+        if (rebound.soc != 49891) return 1;
+    }
     old.average = -98280;
     old.window = 60;
     next = (BatterySample){.boot=10, .active=10, .counter=10, .rate=100, .full=1500000, .flow=-1};

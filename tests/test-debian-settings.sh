@@ -557,6 +557,7 @@ printf '1500000\n' >"$tmp/power_supply/battery/charge_full_design"
 printf '10000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
 printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
 admin battery-check
+test "$(stat -c %a "$tmp/run/pb626-battery-sample")" = 644
 test "$(cut -d' ' -f3-6 "$tmp/run/pb626-battery-sample")" = '10000 100 1500000 99000'
 "$tmp/power-policy" charge-reset
 test "$(cut -d' ' -f3-6 "$tmp/state/battery-sample")" = '10000 100 1500000 99000'

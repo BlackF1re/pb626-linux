@@ -39,6 +39,11 @@ int main(void){
     set(root,names[2],"100\n");set(root,names[5],"-12000\n");check(root,100,BAT_OTHER);
     set(root,names[5],"0\n");set(root,names[6],"0\n");check(root,100,BAT_OTHER);
     set(root,names[6],"1\n");check(root,100,BAT_FULL);
+    assert(battery_read(root).external);
+    set(root,names[5],"-500");assert(!battery_read(root).external);
+    set(root,names[5],"invalid");assert(!battery_read(root).external);
+    set(root,names[5],"50000");assert(battery_read(root).external);
+    set(root,names[6],"0");assert(!battery_read(root).external);
     for(size_t i=0;i<sizeof names/sizeof names[0];i++){path(p,root,names[i]);assert(!unlink(p));}
     path(p,root,"axp20x-battery");assert(!rmdir(p));path(p,root,"axp20x-usb");assert(!rmdir(p));assert(!rmdir(root));
     puts("PB626 battery status regression: OK");return 0;
