@@ -471,3 +471,34 @@ board scalar reads, asynchronous job naming and direct storage actions:
 Update CLEANUP-STATUS.md and request one full firmware build for the combined
 batch. Physical qualification, remaining software tasks and upstream Kaarne
 extraction remain open. Main is unchanged.
+
+## Tenth cleanup checkpoint
+
+Stage eight firmware request 47840849094 was cancelled by the next
+same-branch request (cancel-in-progress). Stage nine CI 47844221538 and
+Recovery 47844221505 passed on 2338195; full firmware 47844206940 was still
+building Debian rootfs. Do not replace its request while it is running.
+
+- 219d48f: lazily cache themed icon bounds inside each icon cache entry and
+  native Wi-Fi bounds by state and sampled size. Replacement and cache clear
+  reset themed geometry automatically. No new allocation or timer. CI
+  47845818955 and Recovery 47845819572 passed.
+- 24ada3e: separate cursor accumulation, frame advancement, signed delta
+  accounting and retry restoration from HID endpoint writes; retain pacing,
+  sensitivity, acceleration and thresholds. Test 32-bit timestamp wrap,
+  positive/negative motion, clamping, retry and acceleration. CI 47845926770
+  and Recovery 47845926682 passed, including the existing report tests.
+- 876775e: shared Wi-Fi glyph descriptors for bounds and rendering; verify
+  every outline mask is a bitwise subset of the corresponding solid mask
+  at the same row offset. No change to masks, theme colors or layout.
+  CI 47846327636 and Recovery 47846327599 passed.
+- 2f95efb: Xvfb pixel-envelope tests for three themes, three sizes, signal
+  levels and special states; deterministic alpha cache replacement/missing
+  icon fixture in compiled audit. New tests require their own qualification.
+- aa51bb1: shared battery vertical geometry for layout, draw, label and
+  refresh request; retain the intentional large-gauge proportions. Test
+  exact full/half-size coordinates.
+
+Update the status register; defer the next full firmware request until
+stage nine finishes rather than cancelling another long-running build.
+No upstream Kaarne changes, physical tuning or main merge.
