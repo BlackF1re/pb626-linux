@@ -6305,7 +6305,7 @@ index 22422dae1ae7b0bb9365c8db977f300c6cfa63f9..5b9987d174bb1851c2c4f87cffbec9ba
 diff --git a/tests/keyboard.py b/tests/keyboard.py
 --- a/tests/keyboard.py
 +++ b/tests/keyboard.py
-@@ -214,6 +214,40 @@
+@@ -214,6 +214,42 @@
                  wait_for(lambda: not mapped(), "keyboard did not hide again")
                  wait_for(lambda: pixmap_bytes(kid) <= hidden_bytes + 4096,
                           "keyboard pixmaps accumulated after hide/show")
@@ -6337,6 +6337,8 @@ diff --git a/tests/keyboard.py b/tests/keyboard.py
 +                tid = wait_for(lambda: (m.group(1) if (m := re.search(
 +                    r'(0x[0-9a-f]+) "PB626 terminal fixture"', run("xwininfo", "-root", "-tree"))) else None),
 +                    "terminal window was not created")
++                wait_for(lambda: "Map State: IsViewable" in run("xwininfo", "-id", tid),
++                         "terminal window was not mapped")
 +                run("xdotool", "windowfocus", "--sync", tid)
 +                run("xdotool", "mousemove", "--window", tid, "40", "40", "click", "1")
 +                wait_for(mapped, "terminal click did not open keyboard")
