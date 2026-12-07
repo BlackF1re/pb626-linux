@@ -526,10 +526,29 @@ for link in up dormant unknown testing; do
     admin suspend-idle
     test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 done
+# Reject incomplete, whitespace-modified and contradictory link samples.
+for invalid in 'down' 'down \n' ' down\n' 'down\nup\n' 'down\n\n'; do
+    printf '%b' "$invalid" >"$tmp/net/wlan0/operstate"
+    admin suspend-idle
+    test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+done
 printf 'down\n' >"$tmp/net/wlan0/operstate"
 printf 'up\n' >"$tmp/net/usb0/operstate"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+# A malformed preference cannot disable the unattended link gate.
+for invalid in '0' '0\n\n' '0\n1\n' '0 \n'; do
+    printf '%b' "$invalid" >"$tmp/state/idle-network"
+    admin suspend-idle
+    test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+done
+admin idle-network 0
+admin suspend-idle
+grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
+admin system-sleep-prepare
+admin system-sleep-finish
+admin idle-network 1
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 # Explicit suspend does not inherit the conservative automatic link gate.
 admin suspend
 grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"

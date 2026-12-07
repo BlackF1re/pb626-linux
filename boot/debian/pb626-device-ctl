@@ -92,11 +92,13 @@ usb_unplugged() {
 }
 idle_allowed() {
     battery_capacity >/dev/null || return 1
-    if [ -r "$state/idle-network" ] && [ "$(cat "$state/idle-network")" = 0 ]; then return 0; fi
+    # An explicit, complete preference may bypass the link gate.
+    # Malformed preferences fall back to conservative live link checks.
+    if [ -r "$state/idle-network" ] && read_scalar "$state/idle-network" && [ "$scalar" = 0 ]; then return 0; fi
     for iface in /sys/class/net/*; do
         [ -d "$iface" ] && [ "${iface##*/}" != lo ] || continue
-        read -r link <"$iface/operstate" || return 1
-        case "$link" in down|lowerlayerdown|notpresent) ;; *) return 1 ;; esac
+        read_scalar "$iface/operstate" || return 1
+        case "$scalar" in down|lowerlayerdown|notpresent) ;; *) return 1 ;; esac
     done
 }
 lock_state() {
