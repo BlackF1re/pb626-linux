@@ -161,6 +161,8 @@ jobs:
             at-spi2-core python3-gi gir1.2-gtk-3.0 mousepad lxterminal gir1.2-atspi-2.0
           sudo sh tests/test-chroot-pty.sh
           sudo unshare --net -- sh tests/run-x11-test.sh xset q
+          gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-touch-gestures.c -lX11 -o /tmp/pb626-touch-gestures-test
+          sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-touch-gestures-test
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/test-render
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           sudo unshare --net -- env PB626_TEST_SCREEN=1024x760 sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
