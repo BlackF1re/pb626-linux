@@ -59,6 +59,23 @@ jobs:
                 --name pb626-native-debian13-armhf --dir "$role"
             (cd "$role" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
             printf '%s\t%s\t%s\n' "$role" "$run" "$sha" >> audit/revisions.tsv
+            # The tar transport omits ACL/xattrs; compare the real direct
+            # ext4 filesystem instead. Sparse scratch, one image at a time.
+            (
+              image=$(mktemp "$RUNNER_TEMP/pb626-ext4.XXXXXX")
+              mountpoint=$(mktemp -d "$RUNNER_TEMP/pb626-ext4-mount.XXXXXX")
+              cleanup() {
+                  if mountpoint -q "$mountpoint"; then sudo umount "$mountpoint"; fi
+                  rmdir "$mountpoint"
+                  rm -f "$image"
+              }
+              trap cleanup EXIT
+              gzip -dc "$role/pb626-rootfs.ext4.gz" | dd of="$image" bs=4M conv=sparse status=none
+              sudo mount -t ext4 -o loop,ro,noload,nodev,nosuid,noexec "$image" "$mountpoint"
+              sudo python3 scripts/rootfs-inventory.py --tree-xattrs "$mountpoint" > "audit/$role-xattrs.jsonl"
+              printf '%s ext4 paths with ACL/xattrs: ' "$role"
+              wc -l < "audit/$role-xattrs.jsonl"
+            )
             gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
                 --jq '.artifacts[].name' | LC_ALL=C sort > "audit/$role-artifacts.txt"
             for deliverable in pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
@@ -87,6 +104,8 @@ jobs:
               test "$rc" -le 1
           }
           compare artifacts.txt
+          compare xattrs.jsonl
+          cat audit/xattrs.jsonl.diff
           for deliverable in native pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
               compare "$deliverable.sha256"
           done

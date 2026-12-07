@@ -16,6 +16,25 @@ spec.loader.exec_module(inv)
 
 
 class InventoryTests(unittest.TestCase):
+    def test_tree_xattrs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            file = root/"file"
+            file.touch()
+            try:
+                os.setxattr(file, "user.pb626-test", b"\x00\xff")
+            except OSError as error:
+                self.skipTest(f"xattrs unavailable on fixture filesystem: {error}")
+            os.link(file, root/"hardlink")
+            (root/"symlink").symlink_to("file")
+            digest = hashlib.sha256(b"\x00\xff").hexdigest()
+            rows = dict(inv.tree_xattrs(root))
+            self.assertEqual(rows["file"], [["user.pb626-test", digest]])
+            self.assertEqual(rows["hardlink"], rows["file"])
+            self.assertNotIn("symlink", rows)
+            os.setxattr(file, "user.pb626-test", b"other")
+            self.assertNotEqual(dict(inv.tree_xattrs(root))["file"], rows["file"])
+
     def test_archive_matches_tree(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)/"root"

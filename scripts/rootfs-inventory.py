@@ -29,6 +29,21 @@ def tree_entries(root):
     return visit(root, ".")
 
 
+def tree_xattrs(root):
+    """Nonempty inode xattrs, including ACLs and capabilities, no symlink follow.
+
+    A failure to list or read an attribute is an audit failure, not absence.
+    Hash binary values (the ACL and capability encodings are binary).
+    """
+    for row in tree_entries(root):
+        name = row[0]
+        path = os.path.join(root, name)
+        attrs = sorted(os.listxattr(path, follow_symlinks=False))
+        if attrs:
+            yield [name, [[attr, hashlib.sha256(os.getxattr(
+                path, attr, follow_symlinks=False)).hexdigest()] for attr in attrs]]
+
+
 def archive_path(path):
     parts = path.split("/")
     if not path or path.startswith("/") or ".." in parts:
@@ -152,6 +167,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--tree")
+    group.add_argument("--tree-xattrs", help="compare actual mounted filesystem ACLs and xattrs")
     group.add_argument("--archive")
     group.add_argument("--compare", nargs=2, metavar=("BASELINE", "CANDIDATE"),
                        help="compare two verified native artifact directories")
@@ -164,7 +180,10 @@ def main():
         for row in compare_artifacts(*args.compare):
             print(json.dumps(row, ensure_ascii=True, separators=(",", ":")))
         return
-    entries = tree_entries(args.tree) if args.tree else archive_entries(args.archive, args.hash_contents)
+    if args.tree_xattrs:
+        entries = tree_xattrs(args.tree_xattrs)
+    else:
+        entries = tree_entries(args.tree) if args.tree else archive_entries(args.archive, args.hash_contents)
     for row in inventory(entries):
         print(row)
 
