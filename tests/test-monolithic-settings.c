@@ -9,8 +9,9 @@ int main(void){
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));
-    KsPage *storage=c->pages[ks_find(c,"kaarne.storage")];
-    assert(storage->count==1&&!strcmp(storage->fields[0].id,"device"));
+    int storage_index=ks_find(c,"kaarne.storage");assert(storage_index>=0);
+    KsPage *storage=c->pages[storage_index];
+    assert(storage->count==1&&!strcmp(storage->fields[0].id,"device")&&!*storage->confirm);
     const char *devices="option\tdevice\tnone\tNone\noption\tdevice\t/dev/mmcblk0p1\tSD\nstorage-meta\tdevice\t/dev/mmcblk0p1\t1\noption\tdevice\t/dev/mmcblk1\tUnknown\ndisabled\tdevice\t/dev/mmcblk1\nvalue\tdevice\tnone\n";
     assert(ks_state(storage,devices,strlen(devices)));
     assert(storage->fields[0].options[1].storage&&storage->fields[0].options[1].mounted);

@@ -262,7 +262,7 @@
       } },
 
     { .id="kaarne.storage", .group=3, .slot="storage", .parent="root", .icon="drive-harddisk",
-      .en="Storage", .ru="Накопители",
+      .en="Storage", .ru="Накопители", .confirm_en="", .confirm_ru="",
       .count=1, .fields=(const FieldDef[]){
         { .id="device", .type=KS_CHOICE, .en="Device / capacity / mount point", .ru="Устройство / объём / точка подключения", .dynamic=true, },
       } },

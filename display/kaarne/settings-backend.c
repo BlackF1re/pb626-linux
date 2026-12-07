@@ -482,7 +482,7 @@ static bool storage_read(void){
 }
 static bool storage_write(const char *path,const char *op){
     if(strcmp(op,"mount")&&strcmp(op,"unmount"))return false;
-    if(strncmp(path,"/dev/",5)||strspn(path+5,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=strlen(path+5))return false;
+    if(strncmp(path,"/dev/",5)||!path[5]||strspn(path+5,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=strlen(path+5))return false;
     const char *provider=getenv("KAARNE_STORAGE_COMMAND");
     if(provider&&provider[0]=='/')return DO(provider,op,path);
     g_autofree char *out=RUN("lsblk","-dn","-o","TYPE,RM,HOTPLUG",path);

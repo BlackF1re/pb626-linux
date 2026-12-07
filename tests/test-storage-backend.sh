@@ -41,6 +41,7 @@ if grep -q "$(printf '^value\toperation\t')" "$tmp/out"; then exit 1; fi
 printf '%s\n' 'unmount /dev/mmcblk0p1' 'mount /dev/mmcblk1' >"$tmp/expected"
 cmp "$tmp/expected" "$tmp/actions"
 if "$backend" settings-write kaarne.storage device /dev/../sda operation mount; then exit 1; fi
+if "$backend" settings-write kaarne.storage device /dev/ operation mount; then exit 1; fi
 if "$backend" settings-write kaarne.storage device /dev/mmcblk0p1 operation erase; then exit 1; fi
 test "$(wc -l <"$tmp/actions")" -eq 2
 unset KAARNE_STORAGE_COMMAND
