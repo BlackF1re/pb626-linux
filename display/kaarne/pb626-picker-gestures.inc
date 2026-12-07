@@ -6,7 +6,7 @@ static bool pg_picker_event(Picker *p,XEvent *e){
         pg_picker.active=false;return false;
     }
     if(e->type==ButtonPress&&e->xbutton.button==Button1){
-        PgConfig c=pg_config();
+        PgConfig c=pg_cached_config();
         pg_picker.active=c.enabled&&c.pages&&pages(p)>1&&pg_touch_tag(p->d,p->win,e->xbutton.time);
         pg_picker.x=e->xbutton.x_root;pg_picker.y=e->xbutton.y_root;pg_picker.page=p->page;
         pg_picker.axis=PG_PENDING;pg_picker.moved=false;

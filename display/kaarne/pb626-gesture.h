@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <sys/stat.h>
 
 typedef struct {int enabled,pages,scroll,select,menu,handles,hold,step;char exceptions[256];} PgConfig;
 static inline PgConfig pg_defaults(void){
@@ -29,11 +30,16 @@ static inline bool pg_parse(const char *line,PgConfig *out){
     if(!pg_valid(c))return false;
     *out=c;return true;
 }
-static inline PgConfig pg_config(void){
-    PgConfig c=pg_defaults(),v;char path[4096],line[512];
+static inline bool pg_config_path(char path[4096]){
+
     const char *base=getenv("XDG_CONFIG_HOME"),*suffix="/kaarne/gestures.conf";
     if(!base||!*base){base=getenv("HOME");suffix="/.config/kaarne/gestures.conf";}
-    if(!base||snprintf(path,sizeof path,"%s%s",base,suffix)>=(int)sizeof path)return c;
+    if(!base)return false;
+    int n=snprintf(path,4096,"%s%s",base,suffix);
+    return n>=0&&n<4096;
+}
+static inline PgConfig pg_read_config(const char *path){
+    PgConfig c=pg_defaults(),v;char line[512];
     FILE *file=fopen(path,"r");if(!file)return c;
     bool ok=fgets(line,sizeof line,file)&&pg_parse(line,&v);
     if(ok&&fgets(line,sizeof line,file)){
@@ -42,6 +48,29 @@ static inline PgConfig pg_config(void){
         else memcpy(v.exceptions,line,strlen(line)+1);
     }
     fclose(file);return ok&&pg_valid(v)?v:c;
+}
+static inline PgConfig pg_config(void){
+    char path[4096];
+    return pg_config_path(path)?pg_read_config(path):pg_defaults();
+}
+/* The settings writer replaces the file atomically. Check metadata at the
+ * start of a gesture, never open and parse it on every touch. */
+static inline PgConfig pg_cached_config(void){
+    static PgConfig cached;
+    static struct stat previous;
+    static char previous_path[4096];
+    static bool valid;
+    char path[4096];struct stat current;
+    if(!pg_config_path(path)||stat(path,&current)!=0){
+        valid=false;return pg_defaults();
+    }
+    if(!valid||strcmp(path,previous_path)||current.st_dev!=previous.st_dev||
+       current.st_ino!=previous.st_ino||current.st_size!=previous.st_size||
+       current.st_mtime!=previous.st_mtime||current.st_ctime!=previous.st_ctime){
+        cached=pg_read_config(path);previous=current;
+        memcpy(previous_path,path,strlen(path)+1);valid=true;
+    }
+    return cached;
 }
 static inline bool pg_excluded(const PgConfig *c,const char *name){
     if(!name||!*name)return false;

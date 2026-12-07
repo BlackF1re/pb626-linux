@@ -15,7 +15,7 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
     if(e->button!=Button1)return false;
     if(press){
         pg_page.active=false;
-        PgConfig cfg=pg_config();
+        PgConfig cfg=pg_cached_config();
         if(!cfg.enabled||!cfg.pages||!pg_touch_tag(s->d,e->window,e->time)||s->blank.window||session_suspending||
            (modal&&!wifi_form_mapped)||dropdown||navigation_busy(s))return false;
         if(e->window!=(s->quick?overlay:wifi_form_mapped?wifi_form_window:s->win)||

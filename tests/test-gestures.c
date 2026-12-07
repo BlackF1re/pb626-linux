@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#define _POSIX_C_SOURCE 200809L
 #include "pb626-gesture.h"
+#include <unistd.h>
 #include <assert.h>
 int main(void){
     PgConfig c=pg_defaults();assert(pg_valid(c)&&c.hold==500&&c.step==48);
@@ -17,5 +19,19 @@ int main(void){
     assert(!pg_page_delta(PG_HORIZONTAL,30,0,76));
     assert(!pg_page_delta(PG_VERTICAL,200,0,76));
     assert(!pg_page_delta(PG_HORIZONTAL,100,90,76));
+    char dir[]="/tmp/pb626-gesture-XXXXXX",sub[128],path[4096],replacement[160];
+    assert(mkdtemp(dir));assert(setenv("XDG_CONFIG_HOME",dir,1)==0);
+    snprintf(sub,sizeof sub,"%s/kaarne",dir);assert(mkdir(sub,0700)==0);
+    assert(pg_cached_config().hold==500);
+    assert(pg_config_path(path));
+    snprintf(replacement,sizeof replacement,"%s/new",sub);
+    FILE *file=fopen(replacement,"w");assert(file);
+    assert(fputs("1 1 1 1 1 1 550 64\n",file)>=0);assert(fclose(file)==0);
+    assert(rename(replacement,path)==0);assert(pg_cached_config().hold==550);
+    file=fopen(replacement,"w");assert(file);
+    assert(fputs("1 1 1 1 1 1 600 64\n",file)>=0);assert(fclose(file)==0);
+    assert(rename(replacement,path)==0);assert(pg_cached_config().hold==600);
+    assert(unlink(path)==0);assert(pg_cached_config().hold==500);
+    assert(rmdir(sub)==0);assert(rmdir(dir)==0);
     puts("Gesture policy: OK");return 0;
 }

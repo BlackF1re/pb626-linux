@@ -247,3 +247,10 @@ expiry and logind inhibitor handling as desktop requests. Sleep prepare/finish
 serialize charge and solar changes using sleep -> settings lock order. Battery
 and frontlight retain their common lock because solar policy changes both.
 Tests exercise the legacy aliases through actual prepare/finish fixtures.
+
+## Gesture configuration cache
+
+The three gesture consumers share the metadata-validated configuration cache.
+Atomic settings replacements and file removal invalidate it; parsing stays in
+one function. Fixtures cover replacement and deletion, including equal-size
+configuration changes. No new polling service or input behavior change.

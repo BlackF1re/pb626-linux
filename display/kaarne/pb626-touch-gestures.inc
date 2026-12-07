@@ -375,7 +375,7 @@ static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
             XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,tg.accepted?XIAcceptTouch:XIRejectTouch);
             tg_cancel(k);return;
         }
-        tg.config=pg_config();
+        tg.config=pg_cached_config();
         Window w=tg_at(k,x,y);int mode=tg_window_kind(k,w);
         if(w==tg.menu||w==tg.handles[0]||w==tg.handles[1]){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
         tg_hide(k);
