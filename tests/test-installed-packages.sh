@@ -33,8 +33,8 @@ EOF
 chmod 755 "$tmp/dpkg" "$tmp/dpkg-query"
 export TEST_LOG="$tmp/log" PATH="$tmp:$PATH"
 sh tests/check-installed-packages.sh
-test "$(wc -l <"$TEST_LOG")" -eq 10
-test "$(grep -cx pb626-runtime "$TEST_LOG")" -eq 1
+printf '%s\n' pb626-runtime pb626-settings pb626-x11-clients kaarne koreader hicolor-icon-theme ncdu less file zip unzip >"$tmp/expected"
+cmp "$tmp/expected" "$TEST_LOG"
 for FAIL in status query verify mismatch depends-query depends audit audit-text; do
     export FAIL
     if sh tests/check-installed-packages.sh; then echo "Accepted $FAIL" >&2; exit 1; fi
