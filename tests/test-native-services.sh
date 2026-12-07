@@ -149,6 +149,59 @@ rm -f "$fixture/session"
 if PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" sh "$fixture/dispatcher"; then exit 1; fi
 test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop
 
+# Exercise the actual launcher with fake device files and no X server.
+mkdir -p "$fixture/desktop-work" "$fixture/chosen" "$fixture/input" "$fixture/dev" "$fixture/config"
+printf '%s\n' waveform >"$fixture/wave"
+touch "$fixture/chosen/pb626,display-bringup" "$fixture/debian_version"
+cp display/xorg-debian.conf "$fixture/config/xorg.conf"
+printf '%s\n' '#!/bin/sh' 'exit 0' >"$fixture/xauth"
+cat >"$fixture/xinit" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$PB626_BUTTON_DEVICES" "${PB626_POWER_DEVICE:-}" "${PB626_POINTER_FALLBACK:-}" >"$TEST_DESKTOP_ENV"
+EOF
+chmod +x "$fixture/xauth" "$fixture/xinit"
+sed -e "s|^work=/run/pb626-desktop$|work=$fixture/desktop-work|" \
+    -e "s|/proc/device-tree/chosen|$fixture/chosen|g" \
+    -e "s|/sys/class/input|$fixture/input|g" \
+    -e "s|\[ -c \"/dev/input/|[ -f \"$fixture/dev/|g" \
+    -e "s|/etc/pb626/|$fixture/config/|g" \
+    -e "s|/etc/debian_version|$fixture/debian_version|g" \
+    display/pb626-desktop >"$fixture/desktop"
+launch_fixture() {
+    PATH="$fixture:$PATH" RUNTIME_DIRECTORY="$fixture/desktop-work" \
+        PB626_POWER_DEVICE= PB626_POINTER_FALLBACK= PB626_XORG_DEPTH= \
+        TEST_DESKTOP_ENV="$fixture/desktop-env" bash "$fixture/desktop" "$fixture/wave"
+}
+for entry in '0:GPIO Keys' '1:ELAN touchscreen' '2:axp20x-pek' '3:1c22800.lradc' '4:unknown' '5:elan second'; do
+    id=${entry%%:*}
+    mkdir -p "$fixture/input/event$id/device"
+    printf '%s\n' "${entry#*:}" >"$fixture/input/event$id/device/name"
+    touch "$fixture/dev/event$id"
+done
+printf '%s\n' stale >"$fixture/desktop-work/xorg.conf"
+launch_fixture
+{
+    for pair in '1:1' '2:5'; do
+        printf 'Section "InputDevice"\n    Identifier "input%s"\n    Driver "evdev"\n    Option "Device" "/dev/input/event%s"\nEndSection\n' "${pair%%:*}" "${pair#*:}"
+    done
+    cat display/xorg-debian.conf
+    printf 'Section "ServerLayout"\n    Identifier "PocketBook"\n    Screen "PocketBook"\n    InputDevice "input1" "CorePointer"\n    InputDevice "input2" "CorePointer"\nEndSection\n'
+} >"$fixture/expected-xorg"
+cmp "$fixture/expected-xorg" "$fixture/desktop-work/xorg.conf"
+printf '%s\n' ' /dev/input/event0 /dev/input/event3' /dev/input/event2 '' >"$fixture/expected-env"
+cmp "$fixture/expected-env" "$fixture/desktop-env"
+test ! -e "$fixture/desktop-work/layout"
+# A missing touch device must leave exactly the base config and enable fallback.
+rm "$fixture/dev/event1" "$fixture/dev/event5"
+launch_fixture
+{
+    cat display/xorg-debian.conf
+    printf 'Section "ServerLayout"\n    Identifier "PocketBook"\n    Screen "PocketBook"\nEndSection\n'
+} >"$fixture/expected-xorg"
+cmp "$fixture/expected-xorg" "$fixture/desktop-work/xorg.conf"
+printf '%s\n' ' /dev/input/event0 /dev/input/event3' /dev/input/event2 1 >"$fixture/expected-env"
+cmp "$fixture/expected-env" "$fixture/desktop-env"
+
 # Hardware bridge forwards raw edges; it cannot choose user actions.
 if grep -Eq 'dispatch_binding|default_button_bindings|load_button_bindings|keyboard_focus\(|XTestFake' display/pb626-x11-epd.c; then exit 1; fi
 grep -Fq '_LINUX_DESKTOP_BUTTON' display/pb626-x11-epd.c
