@@ -461,7 +461,7 @@ in_root /bin/bash -euo pipefail -c '
   sh -n /usr/libexec/pb626-usb-mtp
   test -x /usr/bin/umtprd
   test "$(readlink /etc/systemd/system/umtp-responder.service)" = /dev/null
-  bash -n /usr/bin/pb626-xsession
+  sh -n /usr/bin/pb626-xsession
   sh -n /usr/sbin/pb626-device-ctl
   sh -n /usr/libexec/pb626/button-actions/control
   /usr/libexec/pb626/desktop-platform discover | grep -E "^operations[[:space:]].*locale"
