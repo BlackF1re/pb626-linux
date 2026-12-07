@@ -35,6 +35,18 @@ static inline bool pb_link_parse(const char *text,int *dbm,char bssid[18]){
     }
     *dbm=value;snprintf(bssid,18,"%s",addr);return true;
 }
+/* A helper's byte limit excludes the trailing NUL. Never double the
+ * allocation past that limit merely to fit the terminator. Zero is failure.
+ * Current callers use limits far below SIZE_MAX. */
+static inline size_t pb_job_capacity(size_t cap,size_t len,size_t extra,size_t limit){
+    if(limit==(size_t)-1||len>limit||extra>limit-len||cap>limit+1)return 0;
+    size_t needed=len+extra+1;
+    if(cap>=needed)return cap;
+    size_t maximum=limit+1;
+    size_t grown=cap? (cap>maximum/2?maximum:cap*2):16384;
+    if(grown>maximum)grown=maximum;
+    return grown<needed?needed:grown;
+}
 /* Take only visible logical bounds, from the trailing edge. */
 static inline bool pb_status_take(int *cursor,int extent,int gap,int padding,int *start){
     if(extent<=0||*cursor-padding<extent)return false;

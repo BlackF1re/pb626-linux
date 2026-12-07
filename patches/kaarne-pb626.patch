@@ -1237,14 +1237,17 @@ diff --git a/src/catalog.c b/src/catalog.c
      if(j->fd<0)return;
      while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
 -        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)?524288u:JOB_LIMIT)){cancel_slot(s,j);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
-+        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)?524288u:JOB_LIMIT)){
++        size_t limit=(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)?524288u:JOB_LIMIT;
++        size_t cap=pb_job_capacity(j->cap,j->len,(size_t)n,limit);
++        if(!cap){
 +            bool background=j->kind==KS_READ_JOB&&s->settings_poll;
 +            cancel_slot(s,j);
 +            if(background)return;
 +            snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
-         if(j->len+(size_t)n+1>j->cap){
-             size_t cap=j->cap?j->cap*2:16384;
-             if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
+-        if(j->len+(size_t)n+1>j->cap){
+-            size_t cap=j->cap?j->cap*2:16384;
+-            if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
++        if(cap!=j->cap){
 @@ -355,6 +410,15 @@
      if(!j->reaped)return;
      int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
