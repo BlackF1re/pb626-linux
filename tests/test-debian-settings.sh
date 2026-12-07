@@ -151,6 +151,7 @@ MOCK
 chmod 755 "$tmp/power-policy"
 sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/usr/libexec/pb626/session-event|$tmp/session-event|g" \
+    -e "s|/run/pb626-governor\.|$tmp/run/pb626-governor.|g" \
     -e "s|/run/pb626-solar-phase|$tmp/run/pb626-solar-phase|g" \
     -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
     -e "s|/sys/class/power_supply|$tmp/power_supply|g" \
@@ -270,6 +271,17 @@ test "$(cat "$tmp/locale.conf")" = 'LANG=C.UTF-8'
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test ! -e "$tmp/mounted"
+# Public storage aliases must use the same validated, locked transaction.
+if admin storage-mount || admin storage-unmount ||
+   admin storage-mount "$tmp/dev/mmcblk2p1" ||
+   admin storage-mount "$tmp/dev/mmcblk0p1" extra; then exit 1; fi
+admin storage-mount "$tmp/dev/mmcblk0p1"
+test "$(admin sd-status)" = mounted
+if admin storage-unmount "$tmp/dev/mmcblk2p1"; then exit 1; fi
+test -e "$tmp/mounted"
+admin storage-unmount "$tmp/dev/mmcblk0p1"
+test ! -e "$tmp/mounted"
+rm -f "$tmp/unmount.log"
 admin sd-mount "$tmp/dev/mmcblk0p1"
 test "$(admin sd-status)" = mounted
 admin sd-autounmount "$tmp/dev/mmcblk2p1"
@@ -357,6 +369,9 @@ cmp "$tmp/expected-power-log" "$PB626_TEST_POWER_LOG"
 test "$(cat "$tmp/cpufreq/policy0/scaling_min_freq")" = 120000
 test "$(cat "$tmp/cpufreq/policy0/scaling_max_freq")" = 1008000
 test "$(cat "$tmp/cpufreq/policy0/scaling_governor")" = ondemand
+# The transient rollback snapshot is removed on success.
+test -z "$(find "$tmp/run" -name 'pb626-governor.*' -print)"
+test -z "$(find "$tmp/state" -name '.governor.*' -print)"
 test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_rate")" = 50000
 test "$(cat "$tmp/cpufreq/policy0/ondemand/up_threshold")" = 75
 test "$(admin light-status)" = '0 37'

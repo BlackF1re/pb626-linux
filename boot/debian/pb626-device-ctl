@@ -132,7 +132,8 @@ valid_governor() {
 }
 apply_governor() {
     valid_governor "$1"
-    snapshot=$(mktemp "$state/.governor.XXXXXX") || return 1
+    # Rollback is local to this transaction, not persistent policy.
+    snapshot=$(mktemp /run/pb626-governor.XXXXXX) || return 1
     for policy in /sys/devices/system/cpu/cpufreq/policy*; do
         [ -r "$policy/scaling_available_governors" ] || continue
         if ! grep -qw "$1" "$policy/scaling_available_governors" || [ ! -w "$policy/scaling_governor" ]; then
@@ -311,6 +312,12 @@ case "${1:-}" in
         if [ "$1" = suspend ]; then set -- sleep-now s2idle 0
         else set -- sleep-idle s2idle 0; fi
         ;;
+    storage-mount|storage-unmount)
+        # The explicit device remains mandatory; validate it once in the
+        # shared SD transaction under its resource lock.
+        [ "$#" -eq 2 ] || exit 2
+        set -- "sd-${1#storage-}" "$2"
+        ;;
 esac
 case "${1:-}" in
 charge-policy-read|usb-wake-read|solar-light-read|poweroff-schedule-read)
@@ -462,16 +469,6 @@ storage-list)
         printf '[{"path":"%s","label":"SD","size":"","mountpoints":["/media/sdcard"]}]\n' "$device"
     else
         printf '[{"path":"%s","label":"SD","size":"","mountpoints":[]}]\n' "$device"
-    fi
-    ;;
-storage-mount|storage-unmount)
-    [ "$#" -eq 2 ] || exit 2
-    device=$(sd_device) || exit 1
-    [ "$2" = "$device" ] || exit 1
-    if [ "$1" = storage-mount ]; then
-        exec "$0" sd-mount "$device"
-    else
-        exec "$0" sd-unmount "$device"
     fi
     ;;
 sd-status)
