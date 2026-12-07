@@ -8,9 +8,11 @@ S=/sys/class/block/mmcblk2
 # Independent recovery-side expected geometry; never trust a host-supplied
 # layout for authorization. Derive transfer bounds from the checked size.
 readonly rootfs_sectors=14260224 sector_bytes=512 chunk_bytes=4194304
-readonly rootfs_bytes=$((rootfs_sectors * sector_bytes))
-readonly rootfs_chunks=$(((rootfs_bytes + chunk_bytes - 1) / chunk_bytes))
-readonly rootfs_tail=$((rootfs_bytes - (rootfs_chunks - 1) * chunk_bytes))
+# Work in sectors until the final chunk to keep shell arithmetic small
+# even on a 32-bit recovery build.
+readonly chunk_sectors=$((chunk_bytes / sector_bytes))
+readonly rootfs_chunks=$(((rootfs_sectors + chunk_sectors - 1) / chunk_sectors))
+readonly rootfs_tail=$(((rootfs_sectors - (rootfs_chunks - 1) * chunk_sectors) * sector_bytes))
 data_dir=/run/pb626-install-data
 mnt=/run/pb626-install-root
 fail() { echo "$*" >&2; exit 1; }

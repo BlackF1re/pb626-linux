@@ -192,6 +192,15 @@ def direct_fixture():
         assert image.read_bytes()[80*512:81*512]==data
         for kind,index,length in (("kernel","3","512"),("rootfs","1741","4194304"),("spl","1","24576"),("kernel","0","513")):
             run(["chunk-hash",cid,kind,index,length],ok=False)
+        # Exercise the exact final partial chunk without allocating a full
+        # image in RAM or writing a real disk.
+        with part.open("r+b") as f:
+            f.truncate(7301234688)
+        tail = bytes(3145728)
+        assert run(["chunk-hash",cid,"rootfs","1740",str(len(tail))]) == (
+            b"BLOCK 1740 " + hashlib.sha256(tail).hexdigest().encode() + b"\n")
+        run(["chunk-hash",cid,"rootfs","1740","4194304"],ok=False)
+        run(["chunk-hash",cid,"rootfs","1739","3145728"],ok=False)
         # An unauthorized candidate is rejected even if header/length match.
         run(["write",cid,"spl-candidate","0","raw","24576","0"*64,"24576"],bytes(24576),False)
 
