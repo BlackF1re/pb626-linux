@@ -110,6 +110,27 @@ cat >"$tmp/bin/ip" <<'MOCK'
 #!/bin/sh
 test "$1" = link && test "$2" = set && test "$3" = dev && test "$4" = wlan-test
 MOCK
+# Check the real session event dispatcher without starting a graphical session
+# or running any session-owned program as root.
+cat >"$tmp/bin/runuser" <<'MOCK'
+#!/bin/sh
+set -eu
+[ "$1" = -u ] && [ "$2" = reader ] && [ "$3" = -- ] && [ "$4" = env ] && [ "$5" = -i ] || exit 1
+shift 5
+[ "$1" = PATH=/usr/bin:/bin ] && [ "$2" = HOME=/home/reader ] && [ "$3" = USER=reader ] &&
+[ "$4" = LOGNAME=reader ] && [ "$5" = DISPLAY=:0 ] &&
+[ "$6" = XAUTHORITY=/run/pb626-desktop/Xauthority ] && [ "$7" = XDG_RUNTIME_DIR=/run/pb626-desktop/session ] || exit 1
+shift 7
+[ "$1" = "$PB626_TEST_SESSION_HANDLER" ]
+shift
+printf '%s\n' "$*" >>"$PB626_TEST_SESSION_LOG"
+MOCK
+export PB626_TEST_SESSION_HANDLER="$tmp/session-handler" PB626_TEST_SESSION_LOG="$tmp/session-events"
+sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
+    -e "s|/etc/pb626/session-event|$tmp/session-handler|g" \
+    display/pb626-session-event >"$tmp/session-event"
+printf '%s\n' '#!/bin/sh' 'exit 99' >"$tmp/session-handler"
+chmod 755 "$tmp/session-event" "$tmp/session-handler"
 chmod 755 "$tmp/bin/"*
 # Compile the native helper against the disposable sysfs fixture only.
 sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
@@ -129,6 +150,7 @@ exec "$PB626_TEST_POWER_POLICY" "$@"
 MOCK
 chmod 755 "$tmp/power-policy"
 sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
+    -e "s|/usr/libexec/pb626/session-event|$tmp/session-event|g" \
     -e "s|/run/pb626-solar-phase|$tmp/run/pb626-solar-phase|g" \
     -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
     -e "s|/sys/class/power_supply|$tmp/power_supply|g" \
@@ -489,8 +511,26 @@ if admin power-gestures s2idle light 500; then exit 1; fi
 if admin power-gestures-status; then exit 1; fi
 if admin power-key suspend; then exit 1; fi
 if admin power-key-status; then exit 1; fi
-if admin session-event power-tap 3; then exit 1; fi
-if admin session-event power-tap 1 extra; then exit 1; fi
+: >"$PB626_TEST_SESSION_LOG"
+admin session-event power-tap 1
+admin session-event power-tap 2
+admin session-event sleep
+admin session-event wake
+admin session-event wake --wait-frame
+admin session-event wake-presented
+printf '%s\n' 'power-tap 1' 'power-tap 2' sleep wake 'wake --wait-frame' wake-presented >"$tmp/expected-events"
+cmp "$tmp/expected-events" "$PB626_TEST_SESSION_LOG"
+for invalid in 'power-tap 3' 'power-tap 1 extra' 'sleep extra' 'wake --other' 'wake-presented extra' 'unknown' ''; do
+    rc=0; admin session-event $invalid || rc=$?
+    test "$rc" = 2
+done
+cmp "$tmp/expected-events" "$PB626_TEST_SESSION_LOG"
+rm "$tmp/session-handler"
+admin session-event sleep
+admin session-event wake --wait-frame
+admin session-event wake-presented
+if admin session-event power-tap 1; then exit 1; fi
+cmp "$tmp/expected-events" "$PB626_TEST_SESSION_LOG"
 # Removed policy commands must not silently save unused preferences.
 if admin idle-policy 35 2 0 8 12 20 2 4 8 12 20; then exit 1; fi
 if admin idle-policy-status; then exit 1; fi

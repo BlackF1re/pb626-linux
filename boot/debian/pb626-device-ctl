@@ -615,15 +615,8 @@ idle-network-status)
     if [ -r "$state/idle-network" ]; then cat "$state/idle-network"; else echo 1; fi
     ;;
 session-event)
-    case "${2:-}" in
-        power-tap)
-            [ "$#" -eq 3 ] || exit 2
-            case "$3" in 1|2) ;; *) exit 2 ;; esac
-            ;;
-        sleep|wake-presented) [ "$#" -eq 2 ] || exit 2 ;;
-        wake) [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ "$3" = --wait-frame ]; } || exit 2 ;;
-        *) exit 2 ;;
-    esac
+    # The installed dispatcher validates the event before crossing into the
+    # unprivileged session; keep that contract in one trusted entry point.
     shift
     exec /usr/libexec/pb626/session-event "$@"
     ;;
