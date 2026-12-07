@@ -6,7 +6,7 @@
 Рабочая ветка: feature/repository-cleanup, [PR №37](https://github.com/BlackF1re/pb626-linux/pull/37).
 Базовая ревизия: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884.
 Последняя подтверждённая полная сборка: 347b1107f03e4a9e2baaf72c8520c6972249277e (47880116082).
-Этап 17: программные результаты до 1fefdc9 проверены CI/Recovery; новые тесты 931acfc и итоговая ARM-сборка ожидают проверки. Физическая квалификация не выполнена.
+Этап 18: CI/Recovery этапа 17 прошли, полная сборка обнаружила цикл SSH; исправление c4ef6d6, повторная сборка 47890372262 ожидает завершения. CI/Recovery новой модели OSK и планировщика на c1b013f прошли. Проверка Dillo/NEdit на dbe2c20 ожидает завершения. Физическая квалификация не выполнена.
 
 - 🟢 — реализовано и подтверждено доступными программными проверками, либо обязательный механизм сохранён. Это не подтверждение физического поведения.
 - 🟡 — отложено владельцем, требует аппаратных испытаний/измерений или ожидает завершения проверки реализации.
@@ -26,7 +26,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟡 Аппаратный watchdog в бодрствовании: совместимость с глубоким сном, abort/reset, физическая квалификация.
 - 🔴 pstore: установить возможность сохранения аварийного журнала, резервирование памяти и контракт SPL; реализовать при подтверждении. Контракт retained-DRAM resume запрещает DDR reset/RAM sizing и восстанавливает первые 64 training bytes; это не доказывает сохранность области ramoops при cold/watchdog reboot. Нужно проверить безопасный carveout с CMA и фактическое сохранение после reset, не включать наугад.
 - 🟡 TPS65185: установить причину six-rail timeout. Нужен журнал/rail state реального отказа.
-- 🔴 Автоматический вызов OSK в сторонних приложениях. В GTK исправлено повторное открытие по нажатию на уже сфокусированное поле после перезапуска OSK; xterm fallback сохранён (744d6a5, 27629d9; CI 47861484183, Recovery 47861482638). Dillo/NEdit и реальный touch требуют проверки.
+- 🔴 Автоматический вызов OSK в сторонних приложениях. В GTK исправлено повторное открытие по нажатию на уже сфокусированное поле после перезапуска OSK; xterm fallback сохранён (744d6a5, 27629d9; CI 47861484183, Recovery 47861482638). Dillo/NEdit и реальный touch требуют проверки. 7326811/0310473: изучена архитектура Onboard, общий predicate editable/focused/valid, отложенная сверка AT-SPI focus/caret с X11 ownership, явное скрытие не отменяется caret; GTK/xterm CI 47891406034 PASS. Реальные legacy приложения в dbe2c20 — тест 47892263166 pending, универсальный автопоказ не подтверждён.
 - 🟡 Самопроизвольное закрытие OSK: ручной режим исправлен, необходимы испытания.
 - 🟡 USB HID: рывки курсора; двухпальцевая прокрутка на реальном устройстве. Нужен trace на устройстве и сравнение фактического движения.
 - 🟡 Полное электрическое отключение АКБ: подтвердить возможность по схеме и PMIC; не имитировать.
@@ -72,7 +72,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 Дополнительно: desktop-platform discover читает catalog за один проход вместо двух; проверен полный ответ, включая отсутствие optional capability, settings/confirm, provider и 0/1/2 touch attributes (12de84b; CI 47856290314, Recovery 47856290523).
 - 🟢 CPUFreq, LED, touch и SD: чтение scalar без cat, LED path без subshell, проверка live touch один раз перед записью, проверка результата после записи; malformed LED max отклоняется до изменения trigger (7716a37, 32d3edc; CI 47843337611).
 - 🟢 Ревизия оставшихся повторных чтений sysfs, запусков процессов, частоты периодических операций и записи на eMMC. 50b0ea7: устранены идентичные записи scalar preferences (fixture проверяет inode); 3d4eec1: диагностика PSS без awk на каждый PID и единый scalar emitter focused power report; CI/Recovery прошли. cf070e6: строгий scalar read для idle-network и operstate, без cat и без принятия неполных/противоречивых значений за разрешение unattended sleep; CI 47879423093 и Recovery 47879422996 прошли. 3862c6a: временный governor rollback перенесён в /run, e8fa1a0: RTC epoch/event_count/wakealarm readback через строгий decimal parser, ошибка чтения не принимается за пустой alarm. CI 47882846342 / Recovery 47882846634 PASS (11 RTC сценариев). Live hardware readbacks, повторное подтверждение critical battery и измерения во времени сохранены намеренно. Дальнейшее снижение нагрузки — по измерениям §15.
-- 🟡 Полная ревизия power/light locks и комбинаций конкурентных аппаратных операций. 50b0ea7: изменения light/LED preference во сне не включают физический выход; awake восстанавливает предпочтения отдельно, существующие lock/policy сохранены. Последовательности sleep/preference/restore/dim/undim/awake проверены на host; физические комбинации остаются. 931acfc: добавлены contention/retry tests sleep → settings, сохранение pending request при занятом settings lock и независимый light-level при занятом sleep lock; CI 47884860977 / Recovery 47884860848 ожидаются. Физические проверки остаются отдельно.
+- 🟡 Полная ревизия power/light locks и комбинаций конкурентных аппаратных операций. 50b0ea7: изменения light/LED preference во сне не включают физический выход; awake восстанавливает предпочтения отдельно, существующие lock/policy сохранены. Последовательности sleep/preference/restore/dim/undim/awake проверены на host; физические комбинации остаются. 931acfc: добавлены contention/retry tests sleep → settings, сохранение pending request при занятом settings lock и независимый light-level при занятом sleep lock; CI 47884860977 / Recovery 47884860848 ожидаются. Физические проверки остаются отдельно. CI/Recovery 47885229667/47885229516 PASS; физическое испытание отдельно.
 - 🟡 Длительная физическая проверка блокировок и сна.
 
 ## 5. АКБ и телеметрия
@@ -91,7 +91,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Единое чтение RSSI для статусбара и настроек независимо от открытой страницы; parser fixtures.
 - 🟢 Именованные KA_LINK_JOB и KA_CONNECTIVITY_JOB; отдельные дедлайны link и HTTP, гистерезис, captive portal, опциональность проверки; HTTP не читает RSSI.
 - 🟢 Остальные числовые job IDs в catalog/shell/settings-view заменены именованными константами с прежними значениями; общая классификация disposable jobs (568e723; CI 47843337611).
-- 🔴 Дальнейшая ревизия планирования, отмены, приоритетов и частоты запросов; не объединять независимые job slots ценой блокировки операций. 6ebf0c5/d6cb55d: ёмкость буфера helper ограничена фактическим лимитом плюс NUL (512 КиБ/8 МиБ); переполнение и точная граница проверены. Исправлен контекст патча; CI 47878110962 / Recovery 47878110079 прошли. Остальные свойства планировщика остаются.
+- 🟢 Дальнейшая ревизия планирования, отмены, приоритетов и частоты запросов; не объединять независимые job slots ценой блокировки операций. 6ebf0c5/d6cb55d: ёмкость буфера helper ограничена фактическим лимитом плюс NUL (512 КиБ/8 МиБ); переполнение и точная граница проверены. Исправлен контекст патча; CI 47878110962 / Recovery 47878110079 прошли. c1b013f: реальные отдельные группы процессов для general/light/lifecycle, settings read/write fixture; проверены независимость слотов, отмена, дедлайны, сохранение lifecycle при settings write и запрет конкурирующего same-slot job. CI 47891406034 / Recovery 47891405961 PASS. Полная ARM-сборка с новым fixture ещё нужна.
 - 🟢 Сохранены iwd off/monitor, ручное сканирование, SSH, Console/Charge/MTP/HID/Tethering и согласование Wi-Fi/USB.
 - 🟢 Live USB online read перед unattended sleep; тесты malformed/incomplete scalar.
 - 🟢 Единая USB lock function с сохранением Wi-Fi→USB lock order и длительности HID lease. UDC status читается один раз, ошибки и противоречивые markers дают Unknown. Матрица 30 переходов контроллера, включая Unknown, lock contention, отсутствие Wi-Fi route и service failures (53f90c6; CI 47851269461, Recovery 47851269733).
@@ -112,7 +112,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Общие формулы верхней и нижней границ батареи для layout, renderer и refresh request (aa51bb1; CI 47846747780, Recovery 47846747851). Большой gauge имеет намеренно отдельные пропорции, использует общий body/bolt/terminal renderer.
 - 🟡 Проверить комбинации видимости статусбара, повороты и реальные области обновлений.
 - 🟢 Единый keyboard.c для normal/HID, layout/render/keys, разные sinks; manual lifetime независим от AT-SPI focus, явные ownership modes, тест ручного режима.
-- 🔴 Упростить автоматическое появление OSK и устранить отсутствие автопоказа в сторонних приложениях. Общая coalesced обработка XI2 release, bounded AT-SPI hit test без нового polling, проверка focus/ownership, host GTK restart/xterm/manual fixtures прошли (744d6a5, 91d34b3, 27629d9). Не объявлять универсальный автопоказ без проверок Dillo/NEdit.
+- 🔴 Упростить автоматическое появление OSK и устранить отсутствие автопоказа в сторонних приложениях. Общая coalesced обработка XI2 release, bounded AT-SPI hit test без нового polling, проверка focus/ownership, host GTK restart/xterm/manual fixtures прошли (744d6a5, 91d34b3, 27629d9). Не объявлять универсальный автопоказ без проверок Dillo/NEdit. 7326811/0310473: изучена архитектура Onboard, общий predicate editable/focused/valid, отложенная сверка AT-SPI focus/caret с X11 ownership, явное скрытие не отменяется caret; GTK/xterm CI 47891406034 PASS. Реальные legacy приложения в dbe2c20 — тест 47892263166 pending, универсальный автопоказ не подтверждён.
 - 🟡 Dillo, NEdit, xterm, GTK и modal settings; проверить отсутствие самопроизвольного закрытия.
 - 🟢 HID: pair_delta отдельно от отправки отчётов; чистые тесты scroll/pinch, запаздывающего второго контакта, сохранены pipe report/timing/busy endpoint tests.
 - 🟢 Относительное движение HID: чистые функции accumulate/advance/take/restore/pending отделены от USB I/O; сохранены точные коэффициенты и pacing; тесты wrap 32-bit X timestamp, negative/saturated deltas, busy recovery, acceleration (24ada3e; CI 47845926770, Recovery 47845926682).
@@ -196,7 +196,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 ## 13. Тесты
 
 - 🟢 systemd-analyze verify, udevadm verify, dpkg --verify и проверка установленного payload.
-- 🔴 Проверка графа установленной ARM rootfs: 4f6e614 расширяет systemd-analyze verify на реальные default/multi-user/sleep/suspend/poweroff/reboot targets; отказ при сообщении о разрыве цикла даже при exit 0. CI/Recovery 47883134673 / 47883134772 PASS; нужен результат полной ARM-сборки. Физические boot/wake/shutdown остаются §15. Сохранить функциональные fixtures и policy assertions.
+- 🔴 Проверка графа установленной ARM rootfs: 4f6e614 расширяет systemd-analyze verify на реальные default/multi-user/sleep/suspend/poweroff/reboot targets; отказ при сообщении о разрыве цикла даже при exit 0. CI/Recovery 47883134673 / 47883134772 PASS; нужен результат полной ARM-сборки. Физические boot/wake/shutdown остаются §15. Сохранить функциональные fixtures и policy assertions. 47885218601 FAIL: явное Before=sockets.target из Debian ssh.socket образует цикл через boot-select/basic.target. c4ef6d6 заменяет неработающий drop-in локальным unit, сохраняя socket activation, порт, SSH guard и оба запрета запуска; CI/Recovery 47889972832/47889972856 PASS. Повторная ARM 47890372262 pending.
 - 🟢 Жесты, config replacement/deletion, manual OSK, pure HID pair, report timing/busy endpoint, actual storage backend.
 - 🟢 HID trace replay fixture проверяет точные mouse reports и отказ при нарушении хронологии (86a6bc5; CI 47849646129).
 - 🔴 Дополнительные тесты касание→действие вне HID. Host CI теперь выполняет полный keyboard fixture (Xvfb, D-Bus, Openbox, GTK/AT-SPI, xterm), включая restart/focus и manual lifetime; 47861484183 прошёл. Реальные XI2 touch sequences и остальные действия остаются.
@@ -257,8 +257,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 Не заводить бессрочные пункты «дальнейшая ревизия». Закрытие source review
 не означает измеренную экономию или успешное физическое испытание.
 
-- Jobs: проверить disposable cancellation/timeout и одновременные независимые
-  general/settings/light/lifecycle slots; сохранить приоритеты и дедлайны.
+- Jobs: c1b013f — software fixture PASS (47891406034); повторить в ARM qualification.
 - OSK: тест фокусировки Dillo/NEdit с открытием/закрытием; не применять
   эвристику ко всем окнам без проверки. Проверить реальные XI2 touch events.
 - pstore: сначала доказать безопасный carveout и сохранность через reset

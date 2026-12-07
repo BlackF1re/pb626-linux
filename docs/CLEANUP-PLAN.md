@@ -908,3 +908,34 @@ reclassification. In particular, original root-cause tasks remain visible.
 Request full stage 17 qualification on the resulting checkpoint. Preserve main
 and pinned upstream unchanged. Final comparison and hardware acceptance remain
 open; this is not a release/merge approval.
+
+## Stage 18: boot graph correction, event-driven OSK and job isolation
+
+- Stage 17 CI/Recovery 47885229667/47885229516 passed; full 47885218601
+  failed installed Debian rootfs graph on an SSH ordering cycle. Debian's
+  vendor socket has explicit Before=sockets.target, which a drop-in cannot
+  remove. c4ef6d6 provides a local complete socket unit, preserving the
+  port, service activation, normal boot and disable markers, guard and
+  shutdown ordering. CI/Recovery 47889972832/47889972856 passed. Full rerun
+  47890372262 requested on a0fb499; no claim of completion yet.
+- Onboard 1.4.1 AT-SPI tracker/AutoShow were reviewed: deferred focus events,
+  current editable object, single-line caret recovery, manual visibility lock.
+  7326811/0310473 adopt these principles in existing C code without importing
+  Onboard, dependencies, or resident processes. Initial patch application
+  failed because of a missing final newline; corrected in 0310473.
+  CI 47891025261 and CI/Recovery 47891406034/47891405961 passed, including
+  GTK focus/Tab, explicit dismissal and caret, xterm and manual lifetime.
+- c1b013f exercises real isolated helper process groups and settings fixtures,
+  slot independence, deadlines, cancellation and lifecycle priority. The new
+  fixture also runs during full ARM qualification; no hardware is invoked.
+- dbe2c20 probes NEdit (Motif) and Dillo (FLTK) in isolated X11/AT-SPI,
+  verifies manual toggle and requires automatic show if an editable semantic
+  focus is exposed. Missing accessibility is reported, not counted as an
+  automatic-show pass. CI 47892263166 pending; Recovery 47892263218 passed.
+- Do not enable ramoops speculatively: retained-DRAM resume is not evidence
+  of surviving a watchdog/cold reset; a valid carveout and physical retention
+  proof remain required. Historical rootfs tar without ACL/xattr flags cannot
+  prove historical ACL/xattr equality; final direct-image comparison remains open.
+
+No main/upstream changes. The latest full request does not include later OSK
+or job fixture changes; repeat after the active build ends and latest CI passes.
