@@ -100,4 +100,21 @@ static inline int pg_axis(int dx,int dy,int slop){
 static inline int pg_page_delta(int axis,int dx,int dy,int threshold){
     return axis==PG_HORIZONTAL&&abs(dx)>=threshold&&abs(dx)*3>=abs(dy)*4?(dx<0?1:-1):0;
 }
+/* Shared touch-only page drag state. Once movement crosses the slop,
+ * a return to the original point must not become a click. */
+typedef struct {int x,y,axis;bool moved;} PgDrag;
+static inline PgDrag pg_drag_begin(int x,int y){
+    return (PgDrag){.x=x,.y=y,.axis=PG_PENDING};
+}
+static inline bool pg_drag_motion(PgDrag *drag,int x,int y){
+    int dx=x-drag->x,dy=y-drag->y;
+    if(abs(dx)<16&&abs(dy)<16)return false;
+    drag->moved=true;
+    if(drag->axis==PG_PENDING)drag->axis=pg_axis(dx,dy,16);
+    return true;
+}
+static inline int pg_drag_finish(PgDrag *drag,int x,int y,int threshold){
+    pg_drag_motion(drag,x,y);
+    return pg_page_delta(drag->axis,x-drag->x,y-drag->y,threshold);
+}
 #endif

@@ -1,6 +1,6 @@
 /* Included in shell.c after slider/action declarations. */
 #include "pb626-gesture-x11.h"
-static struct {Window window;int x,y,axis,view,page,app,quick;bool active,moved;unsigned long at;} pg_page;
+static struct {Window window;PgDrag drag;int view,page,app,quick;bool active;unsigned long at;} pg_page;
 static Target *pg_page_target(Shell *s,Window w,int direction){
     Target *t=w==overlay?overlay_targets:s->targets;
     int n=w==overlay?noverlay:s->target_count;
@@ -27,23 +27,20 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
                t[i].action==EXT_TEXT||t[i].action==EXT_FILTER)return false;
             break;
         }
-        pg_page.window=e->window;pg_page.x=e->x_root;pg_page.y=e->y_root;
-        pg_page.axis=PG_PENDING;pg_page.moved=false;pg_page.active=true;
+        pg_page.window=e->window;pg_page.drag=pg_drag_begin(e->x_root,e->y_root);pg_page.active=true;
         pg_page.at=monotonic_ms();pg_page.view=s->view;pg_page.page=s->page;pg_page.app=s->app_page;pg_page.quick=quick_page;
         return false;
     }
     if(!pg_page.active)return false;
-    int dx=e->x_root-pg_page.x,dy=e->y_root-pg_page.y;
-    int axis=pg_page.axis==PG_PENDING?pg_axis(dx,dy,16):pg_page.axis;
-    bool moved=pg_page.moved||abs(dx)>=16||abs(dy)>=16;
+    bool had_motion=pg_page.drag.moved;
+    int delta=pg_drag_finish(&pg_page.drag,e->x_root,e->y_root,max(56,root_w/10));
     bool valid=e->window==pg_page.window&&pg_page.view==s->view&&pg_page.page==s->page&&
         pg_page.app==s->app_page&&pg_page.quick==quick_page&&!session_suspending&&!s->blank.window&&
         !navigation_busy(s)&&(!modal||wifi_form_mapped);
     pg_page.active=false;
-    if(!moved&&valid)return false;
-    if(!pg_page.moved&&monotonic_ms()-pg_page.at>1000)valid=false;
+    if(!pg_page.drag.moved&&valid)return false;
+    if(!had_motion&&monotonic_ms()-pg_page.at>1000)valid=false;
     ku_cancel(&s->input);pressed_window=None;
-    int delta=pg_page_delta(axis,dx,dy,max(56,root_w/10));
     if(valid&&delta){
         Target *t=pg_page_target(s,e->window,delta);
         if(t){Target target=*t;action(s,target.action,target.arg,target.rect,target.rect.x);}
@@ -53,12 +50,10 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
 static bool pg_page_motion(Shell *s,XMotionEvent *e){
     if(!pg_page.active||e->window!=pg_page.window)return false;
     if(!(e->state&Button1Mask)){pg_page_cancel(s);return false;}
-    int dx=e->x_root-pg_page.x,dy=e->y_root-pg_page.y;
-    if(abs(dx)>=16||abs(dy)>=16){
-        if(!pg_page.moved&&pressed_window==None){pg_page_cancel(s);return true;}
-        pg_page.moved=true;
-        if(pg_page.axis==PG_PENDING)pg_page.axis=pg_axis(dx,dy,16);
+    bool had_motion=pg_page.drag.moved;
+    if(pg_drag_motion(&pg_page.drag,e->x_root,e->y_root)){
+        if(!had_motion&&pressed_window==None){pg_page_cancel(s);return true;}
         ku_cancel(&s->input);pressed_window=None;
     }
-    return pg_page.moved;
+    return pg_page.drag.moved;
 }

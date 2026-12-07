@@ -22,6 +22,17 @@ int main(void){
     assert(!pg_page_delta(PG_HORIZONTAL,30,0,76));
     assert(!pg_page_delta(PG_VERTICAL,200,0,76));
     assert(!pg_page_delta(PG_HORIZONTAL,100,90,76));
+    PgDrag drag=pg_drag_begin(100,100);
+    assert(!pg_drag_motion(&drag,110,105)&&!drag.moved);
+    assert(pg_drag_motion(&drag,70,100)&&drag.moved&&drag.axis==PG_HORIZONTAL);
+    assert(!pg_drag_finish(&drag,100,100,76)&&drag.moved);
+    drag=pg_drag_begin(100,100);
+    assert(pg_drag_motion(&drag,100,160)&&drag.axis==PG_VERTICAL);
+    assert(!pg_drag_finish(&drag,10,100,76));
+    drag=pg_drag_begin(100,100);
+    assert(pg_drag_finish(&drag,10,100,76)==1&&drag.moved);
+    drag=pg_drag_begin(100,100);
+    assert(!pg_drag_finish(&drag,104,104,76)&&!drag.moved);
     char dir[]="/tmp/pb626-gesture-XXXXXX",sub[128],path[4096],replacement[160];
     assert(mkdtemp(dir));assert(setenv("XDG_CONFIG_HOME",dir,1)==0);
     snprintf(sub,sizeof sub,"%s/kaarne",dir);assert(mkdir(sub,0700)==0);
