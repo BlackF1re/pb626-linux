@@ -61,8 +61,9 @@ Do not trade verified electrical behavior for fewer lines.
 [~] 5. Input and interface (keyboard sharing/manual lifetime, gesture/touch caches and quick/status changes implemented; storage, geometry and physical gesture tests pending)
     - Explicit keyboard ownership/modes; manual lifetime independent of
       accessibility; verify Dillo, NEdit, xterm, GTK and modal settings.
-    - Record real XI2/HID contact sequences; separate gesture interpretation,
-      relative motion and reports; fix jerks and two-finger scroll.
+    - Two-contact gesture interpretation is separated from HID reports and
+      tested without USB I/O. Record real XI2/HID contact sequences; finish
+      relative motion separation and investigate jerks/two-finger scrolling.
     - Cache gesture config and touch state with correct invalidation on changes
       and resume. Driver must still restore touch after system sleep.
     - Derive quick-button visual state and invalidation from per-cell model;
@@ -93,8 +94,10 @@ Do not trade verified electrical behavior for fewer lines.
     - Separate unqualified Lima/SPI modules only if equivalent opt-in access
       and no lost support. Preserve diagnostic kernel features pending failure
       analysis. No unsafe watchdog enabling; qualify suspend/abort/reset.
-    - Single machine-readable board/image constants for installer, recovery and
-      host tooling; independent device geometry/CID checks stay.
+    - Host installer, Windows verification and image builder now share the
+      board layout manifest. Recovery keeps independent expected geometry and
+      live CID/geometry checks; transfer bounds derive from its checked size.
+      Remaining standalone tools and protocol constants need review.
     - Share FEL source preparation for Linux/Windows; keep independent serial
       and TCP recovery, verified backup/restore, CRC/SHA and calibration.
       Isolate old Recovery class after checking actual callers and fixtures.
@@ -380,3 +383,28 @@ Request another full firmware build. Keep main unchanged. Device geometry and
 installer factoring, direct storage UI actions, input traces, renderer and
 session cleanup, diagnostic consolidation and physical qualification remain
 open. No runtime speed or energy savings are claimed without measurement.
+
+## Seventh cleanup checkpoint
+
+CI 47828981542 and Recovery 47828981386 passed on 811a438. Its full
+firmware run 47828971024 was still in progress when work continued.
+
+- d910ce5: the host installer, dump tool, Windows verifier and image builder
+  share scripts/installer/pb626-layout.json (included in the Windows kit and
+  its required-file validation). The host tests pin the exact qualified
+  partition layout and sizes. The recovery shell still checks the physical
+  media independently; it never authorizes writes using a host-supplied layout.
+  Recovery 47830356884 passed; CI 47830356908 requested.
+- 9530000: two-contact gesture interpretation produces relative scroll/pinch
+  deltas separately from USB report emission. Pure gesture fixtures complement
+  existing pipe-based report and timing tests. No thresholds, sensitivity or
+  gesture policy changed. CI 47830547139 and Recovery 47830547160 requested.
+- 65c4bd7: derive recovery extent count and final size with sector arithmetic
+  (no multi-gigabyte shell multiplication), and test the actual last partial
+  chunk and invalid lengths against a sparse file-backed disk fixture.
+
+Upstream Kaarne extraction remains deferred. Remaining software work includes
+storage action protocol, input replay, renderer and session review, diagnostics,
+standalone recovery tools, documentation and installed-system behavior tests.
+Physical fault analysis and performance qualification remain open. Do not
+infer that a successful build resolves HID jerks or electrical failures.
