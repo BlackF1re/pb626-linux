@@ -164,6 +164,7 @@ jobs:
           gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-touch-gestures.c -lX11 -o /tmp/pb626-touch-gestures-test
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-touch-gestures-test
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/test-render
+          sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/audit-compiled --audit-panel-damage
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           sudo unshare --net -- env PB626_TEST_SCREEN=1024x760 sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           # Exercise the normal keyboard with GTK/AT-SPI and real applications
