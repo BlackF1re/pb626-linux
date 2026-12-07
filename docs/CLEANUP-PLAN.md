@@ -704,3 +704,33 @@ new artifact is available.
   include the emitted inventory, via the existing request marker.
 - E Ink a0f458f: renderer job 146774799777 passed, Recovery 47861011794
   passed; overall CI 47861011380 failed at the same terminal fixture race.
+
+- 27629d9: corrected xterm fixture mapping race. Full CI 47861484183,
+  Recovery 47861482638 passed. New host OSK fixture reached GTK restart,
+  noneditable/manual cases and xterm, reported shown pixmaps=497040,
+  hidden=0 bytes. This is Xvfb/Openbox mouse input, not physical XI2 touch
+  or installed ARM/Matchbox on the new revision. Dillo/NEdit remain open.
+- 47861802808: successful second payload audit, artifact 16079595093,
+  baseline 91e1eb3 vs b8963fa. Emitted candidate metadata exactly matches
+  archive. Same 15 removals and unchanged metadata/package name set; 42
+  file contents changed (two additional project executables pb626-usb and
+  desktop-platform compared with the first audit). Resolver backup and
+  build-generated caches/bookkeeping distinguished from project code.
+- Reviewed the bridge/renderer ACK contract: renderer commits transitions
+  only after successful scanout; bridge checks matching command ACK before
+  updating previous/gauge phase/ready; failed submit invalidates readiness,
+  restarts worker and requests full reset. Combined with f8196ff/a0f458f
+  summary and age regression tests, software contract checked; physical
+  rollback remains open. No panel timing or electrical changes.
+- c340b44: diagnostic memory accounting now reads meminfo once, preserves
+  field order/format and reports unknown for missing MemTotal/Available.
+  Exact-output and missing-field fixture added. Recovery 47862041312 passed;
+  CI 47862041336 pending at checkpoint.
+- pstore feasibility: retained resume is not equivalent to watchdog/cold
+  reset retention; SPL contract excludes reset/sizing only on retained path.
+  Do not reserve arbitrary RAM or enable ramoops without a checked physical
+  carveout, CMA compatibility and actual cold/watchdog reset evidence.
+
+Request full stage 14 qualification after completed 47857253319; CI of the
+latest diagnostic change is also part of the full build. No merge to main
+or changes to upstream Kaarne. Repeat payload audit on resulting artifact.
