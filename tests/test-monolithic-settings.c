@@ -9,6 +9,13 @@ int main(void){
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));
+    KsPage *storage=c->pages[ks_find(c,"kaarne.storage")];
+    assert(storage->count==1&&!strcmp(storage->fields[0].id,"device"));
+    const char *devices="option\tdevice\tnone\tNone\noption\tdevice\t/dev/mmcblk0p1\tSD\nstorage-meta\tdevice\t/dev/mmcblk0p1\t1\noption\tdevice\t/dev/mmcblk1\tUnknown\ndisabled\tdevice\t/dev/mmcblk1\nvalue\tdevice\tnone\n";
+    assert(ks_state(storage,devices,strlen(devices)));
+    assert(storage->fields[0].options[1].storage&&storage->fields[0].options[1].mounted);
+    assert(storage->fields[0].options[2].disabled&&!storage->fields[0].options[2].storage);
+    assert(!ks_changed(storage)&&storage->fields[0].draft==0);
     KsPage *u=c->pages[ks_find(c,"pb626.usb")];
     const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\n";
     assert(ks_state(u,hid,strlen(hid))&&ks_visible(u,1)&&ks_visible(u,5));

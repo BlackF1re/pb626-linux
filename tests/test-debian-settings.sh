@@ -385,6 +385,15 @@ admin restore-board
 test "$(admin led-status)" = off
 admin led on
 test "$(admin led-status)" = on
+printf '1\n2\n' >"$tmp/leds/led/brightness"
+test "$(admin led-status)" = unavailable
+printf '1\n' >"$tmp/leds/led/brightness"
+printf '0\n' >"$tmp/leds/led/max_brightness"
+printf 'heartbeat\n' >"$tmp/leds/led/trigger"
+if admin led on; then exit 1; fi
+test "$(cat "$tmp/leds/led/trigger")" = heartbeat
+printf '1\n' >"$tmp/leds/led/max_brightness"
+admin led on
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/brightness")" = 1
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/trigger")" = none
 # If the PE8 node is absent, do not fall back to the Wi-Fi driver's LED.

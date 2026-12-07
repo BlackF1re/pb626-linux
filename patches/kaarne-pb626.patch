@@ -1011,35 +1011,10 @@ index cf0ae99f629b51a12b94baa4ead7e2f1897b1ae1..c154f8146db3e8d629c20337e0c3cc11
 diff --git a/src/catalog.c b/src/catalog.c
 --- a/src/catalog.c
 +++ b/src/catalog.c
-@@ -166,28 +166,50 @@
--int extension_command(Shell *s,int kind,int page,int field){
--    if(!s->extensions||page<0||page>=s->extensions->count)return 0;
--    KsPage *p=s->extensions->pages[page];
--    const char *helper="/usr/libexec/kaarne/settings-backend";
--    char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
--    char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
--    if(kind==KS_WRITE_JOB){
--        if(s->light_job.fd>=0||s->lifecycle_job.fd>=0||s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9||s->job.kind==KA_WIFI_JOB)return 0;
--        if(field>=0){
--            if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
--            args[n++]=p->fields[field].id;
--        }else for(int i=0;i<p->count;i++){
--            KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
--            const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
--            if(f->type==KS_SECRET)secret=f->input;
--            args[n++]=f->id;args[n++]=(char *)v;
--        }
--    }else if(kind==KS_READ_JOB){
--        if(p->refresh_field&&s->extensions->read_value[0]){
--            args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
--        }
--    }else return 0;
--    args[n]=NULL;
--    if(!start_input(s,kind,args,secret))return 0;
--    ks_clear_input(p);s->extensions->job_page=page;s->extensions->job_field=field;
--    if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
--    return 1;
--}
+@@ -163,34 +163,56 @@
+     if(kind!=KA_LIFECYCLE_JOB&&s->settings_job.kind==KS_WRITE_JOB)return 0;
+     return start(s,kind,args);
+ }
 +static bool settings_write_allowed(const Shell *s){
 +    return s->light_job.fd<0&&s->lifecycle_job.fd<0&&s->job.kind!=4&&s->job.kind!=7&&
 +        s->job.kind!=8&&s->job.kind!=9&&s->job.kind!=KA_WIFI_JOB;
@@ -1064,32 +1039,40 @@ diff --git a/src/catalog.c b/src/catalog.c
 +        "device",o->id,"operation",o->mounted?"unmount":"mount",NULL};
 +    return extension_start(s,KS_WRITE_JOB,page,-1,args,NULL);
 +}
-+int extension_command(Shell *s,int kind,int page,int field){
-+    if(!s->extensions||page<0||page>=s->extensions->count)return 0;
-+    KsPage *p=s->extensions->pages[page];
-+    const char *helper="/usr/libexec/kaarne/settings-backend";
-+    char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
-+    char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
-+    if(kind==KS_WRITE_JOB){
+ int extension_command(Shell *s,int kind,int page,int field){
+     if(!s->extensions||page<0||page>=s->extensions->count)return 0;
+     KsPage *p=s->extensions->pages[page];
+     const char *helper="/usr/libexec/kaarne/settings-backend";
+     char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
+     char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
+     if(kind==KS_WRITE_JOB){
+-        if(s->light_job.fd>=0||s->lifecycle_job.fd>=0||s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9||s->job.kind==KA_WIFI_JOB)return 0;
 +        if(!settings_write_allowed(s)||!strcmp(p->id,"kaarne.storage"))return 0;
-+        if(field>=0){
-+            if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
-+            args[n++]=p->fields[field].id;
-+        }else for(int i=0;i<p->count;i++){
-+            KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
-+            const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
-+            if(f->type==KS_SECRET)secret=f->input;
-+            args[n++]=f->id;args[n++]=(char *)v;
-+        }
-+    }else if(kind==KS_READ_JOB){
-+        if(p->refresh_field&&s->extensions->read_value[0]){
-+            args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
+         if(field>=0){
+             if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
+             args[n++]=p->fields[field].id;
+         }else for(int i=0;i<p->count;i++){
+             KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
+             const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
+             if(f->type==KS_SECRET)secret=f->input;
+             args[n++]=f->id;args[n++]=(char *)v;
+         }
+     }else if(kind==KS_READ_JOB){
+         if(p->refresh_field&&s->extensions->read_value[0]){
+             args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
 +            if(field==-2&&!strcmp(p->id,"kaarne.wifi")){args[n++]="scan";args[n++]="1";}
-+        }
-+    }else return 0;
-+    args[n]=NULL;
+         }
+     }else return 0;
+     args[n]=NULL;
+-    if(!start_input(s,kind,args,secret))return 0;
+-    ks_clear_input(p);s->extensions->job_page=page;s->extensions->job_field=field;
+-    if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
+-    return 1;
 +    return extension_start(s,kind,page,field,args,secret);
-+}
+ }
+ int extension_file_command(Shell *s,int page,int field,const char *dir){
+     KsCatalog *c=s->extensions;
+     if(!c||page<0||page>=c->count||field<0||field>=c->pages[page]->count||!dir||strlen(dir)>=KS_VALUE)return 0;
 @@ -222,7 +244,23 @@
              if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
          }

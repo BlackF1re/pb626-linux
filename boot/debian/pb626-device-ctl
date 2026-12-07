@@ -178,7 +178,6 @@ apply_led() {
     case "$1" in on|off|heartbeat) ;; *) return 2 ;; esac
     led_path || return 1
     if [ "$1" = heartbeat ]; then printf 'heartbeat\n' >"$led/trigger"; return; fi
-    if [ -w "$led/trigger" ]; then printf 'none\n' >"$led/trigger" || return 1; fi
     raw=0
     if [ "$1" = on ]; then
         read_scalar "$led/max_brightness" || return 1
@@ -186,6 +185,7 @@ apply_led() {
         case "$raw" in ''|*[!0-9]*) return 1 ;; esac
         [ "$raw" -gt 0 ] || return 1
     fi
+    if [ -w "$led/trigger" ]; then printf 'none\n' >"$led/trigger" || return 1; fi
     printf '%s\n' "$raw" >"$led/brightness"
 }
 # Only an SD card physically attached to external MMC0 is eligible.

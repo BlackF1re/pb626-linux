@@ -34,11 +34,15 @@ grep -Fx "$(printf 'storage-meta\tdevice\t/dev/mmcblk0p1\t1')" "$tmp/out"
 grep -Fx "$(printf 'storage-meta\tdevice\t/dev/mmcblk1\t0')" "$tmp/out"
 grep -Fx "$(printf 'disabled\tdevice\t/dev/mmcblk2')" "$tmp/out"
 test "$(wc -l <"$tmp/calls")" -eq 3
-"$backend" settings-write kaarne.storage device /dev/mmcblk0p1 operation mount
-grep -Fx 'mount /dev/mmcblk0p1' "$tmp/actions"
+grep -Fx "$(printf 'value\tdevice\tnone')" "$tmp/out"
+if grep -q "$(printf '^value\toperation\t')" "$tmp/out"; then exit 1; fi
+"$backend" settings-write kaarne.storage device /dev/mmcblk0p1 operation unmount
+"$backend" settings-write kaarne.storage device /dev/mmcblk1 operation mount
+printf '%s\n' 'unmount /dev/mmcblk0p1' 'mount /dev/mmcblk1' >"$tmp/expected"
+cmp "$tmp/expected" "$tmp/actions"
 if "$backend" settings-write kaarne.storage device /dev/../sda operation mount; then exit 1; fi
 if "$backend" settings-write kaarne.storage device /dev/mmcblk0p1 operation erase; then exit 1; fi
-test "$(wc -l <"$tmp/actions")" -eq 1
+test "$(wc -l <"$tmp/actions")" -eq 2
 unset KAARNE_STORAGE_COMMAND
 : >"$tmp/calls"
 "$backend" settings-read kaarne.storage >"$tmp/out"
