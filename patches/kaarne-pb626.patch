@@ -5495,7 +5495,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    case SETTINGS_QUERY:
 +        if(arg==-1){settings_query[0]=0;ku_edit_init(&settings_edit,settings_query,sizeof settings_query);s->app_page=0;}
 +        else{if(r.w>64)settings_edit.cursor=ku_field_cursor(&s->ui,r,settings_edit.text,settings_edit.cursor,keyboard,x);edit_keyboard(s,1);}
-+        if(s->ic)XSetICFocus(s->ic);break;
++        if(s->ic){XSetICFocus(s->ic);}break;
 +    case SETTINGS_RESULT:
 +        if(s->view!=SETTINGS_SEARCH)break;
 +        if(arg<0){int view=-arg-1;go(s,view);}
