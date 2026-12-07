@@ -24,7 +24,7 @@ Do not trade verified electrical behavior for fewer lines.
     - Correct SSH, bypass, session visual, journal and qualification docs.
       Investigate whether shutdown image support was actually lost before
       changing behavior. Preserve recorded evidence and private-data ignores.
-[~] 2. One source of truth for Kaarne (shared preparation and exact final patch implemented; upstream extraction and HID sharing pending)
+[~] 2. One source of truth for Kaarne (shared preparation, final patch and shared HID keyboard implemented; upstream extraction pending)
     - Single preparation script used by CI and the firmware build, including
       docks test patch, exact pinned upstream and all overlays in original order.
     - Compare assembled source trees byte-for-byte with the qualified build
@@ -36,7 +36,7 @@ Do not trade verified electrical behavior for fewer lines.
       are obsolete. Keep equivalent test fixtures; pin the integrated revision.
     - Replace copied HID keyboard with shared UI/layout and distinct output
       backends; retain standalone HID functionality and ordinary OSK.
-[~] 3. Device operations and telemetry (button wrappers, shared battery schema, sample errors and Wi-Fi lock implemented; remaining lock and suspend work pending)
+[~] 3. Device operations and telemetry (button wrappers, shared battery schema, sample errors and Wi-Fi lock implemented; legacy suspend aliases and sleep/settings lock order implemented; physical suspend qualification pending)
     - Inventory all control callers and privilege allowlists; consolidate legacy
       suspend/suspend-idle and current sleep paths without changing gates.
     - Replace duplicate button-action wrappers with one validated dispatcher and
@@ -48,7 +48,7 @@ Do not trade verified electrical behavior for fewer lines.
       absent battery. Keep raw PMIC critical shutdown independent.
     - Test counter reset, capacity change, power transition, reboot, absent
       battery and stale/failed samples; do not fake battery isolation.
-[ ] 4. Network and USB
+[~] 4. Network and USB (live link snapshot and independent probe implemented; USB hardware qualification pending)
     - One session connection snapshot with radio, interface, BSSID, actual RSSI
       freshness and connectivity state; no dependence on open settings page.
     - Separate internet probes from signal acquisition; remove duplicate stale
@@ -58,7 +58,7 @@ Do not trade verified electrical behavior for fewer lines.
     - Validate USB state machine across Console/Charge/MTP/HID/Tethering, boot,
       unplug/replug and sleep. Investigate MUSB disconnects with logs; do not
       claim the previous recovery fix solved the electrical/controller cause.
-[ ] 5. Input and interface
+[~] 5. Input and interface (keyboard sharing/manual lifetime, gesture/touch caches and quick/status changes implemented; storage, geometry and physical gesture tests pending)
     - Explicit keyboard ownership/modes; manual lifetime independent of
       accessibility; verify Dillo, NEdit, xterm, GTK and modal settings.
     - Record real XI2/HID contact sequences; separate gesture interpretation,
@@ -81,7 +81,7 @@ Do not trade verified electrical behavior for fewer lines.
       validate rollback and TPS65185 diagnostics, no voltage/timing guesses.
     - One managed startup path and explicit manual diagnostic path, preserve
       privilege split, fallback buttons and other DE compatibility.
-[~] 7. Kernel, DT, SPL and recovery (shared FEL preparation implemented; DT/suspend consolidation and image constants pending)
+[~] 7. Kernel, DT, SPL and recovery (shared FEL preparation implemented; DT consolidation implemented with equivalence gate; suspend patch consolidation and image constants pending)
     - Consolidate ELAN binding and profile-specific MMC declarations into final
       board description; compare all effective DTBs (properties/phandles,
       addresses, GPIO, regulators) and verify variants.
@@ -263,3 +263,20 @@ remains disabled by the common profile and explicitly enabled only through
 the existing native/SD recovery helpers. The firmware build compares all four
 sorted, decompiled DTBs against the previously built revision on the same
 kernel/configuration. This is a migration gate, not a new hardware policy.
+
+## Third cleanup checkpoint
+
+The preceding full firmware run 47804116407, CI 47804128211 and Recovery
+47804128276 completed successfully on 7ccf052acecf39f040d1f69be1ef59c049ff5a44.
+The next batch is published together, with one full firmware request:
+shared HID/OSK source and manual lifetime, independent link telemetry,
+cache and rendering corrections, unified sleep transaction, gesture config
+cache, DT consolidation and updated boot/bug-report documentation.
+Added manual keyboard and config-replacement tests; the full firmware gate
+compares effective DTs to the preceding image. No new hardware qualification
+is implied by these changes. Outstanding work includes generic upstream
+extraction, actual HID trace replay, direct storage operations, renderer and
+session simplification, suspend-patch consolidation, image constants and
+installer factoring, diagnostics consolidation, remaining geometry/dirty-region
+coverage and all physical root-cause investigations. Preserve the historical
+qualification record and opt-in experimental features pending evidence.

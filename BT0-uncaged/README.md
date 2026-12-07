@@ -6,8 +6,9 @@ See [source provenance](SOURCE.md), [resume ABI](RESUME.md),
 [boot chain](../docs/BOOT.md), [LED codes](../docs/BOOTLOADER-ERRORS.md)
 and [machine-code validation](emulator/README.md).
 
-Cold Menu/FEL has been demonstrated on the reader; deep resume remains
-unqualified. External SD recovery failed. Use the complete same-run
+Cold Menu/FEL and individual deep-resume trials have succeeded on the reader.
+The current image still requires complete physical qualification; see the
+[recorded trials](../docs/PB626_FULL_QUALIFICATION.md). External SD recovery failed. Use the complete same-run
 Windows installer; never flash an unrelated board or a standalone SPL.
 Keep original backup, calibration and a working FEL recovery route.
 
