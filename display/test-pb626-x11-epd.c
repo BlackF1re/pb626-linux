@@ -5,6 +5,32 @@
 
 #include <assert.h>
 
+/* Independent reference: the former second pass over prepared pixels. */
+static int a2_eligible(const struct shared_frame *frame, const uint8_t *panel)
+{
+    unsigned int changes = 0;
+    for (int ty = 0; ty < TILE_ROWS; ty++)
+        for (int tx = 0; tx < TILE_COLS; tx++) {
+            if (!frame->tiles[ty][tx])
+                continue;
+            int right, bottom;
+            tile_bounds(tx, ty, &right, &bottom);
+            for (int y = ty * TILE; y < bottom; y++)
+                for (int x = tx * TILE; x < right; x++) {
+                    size_t i = y * WIDTH + x;
+                    uint8_t sample = frame->pixels[i];
+                    if (sample == KEEP)
+                        continue;
+                    unsigned int old = nibble_get(panel, i), level = sample & WHITE;
+                    if ((sample & SCRUB) ||
+                        !((old == 0 && level == WHITE) || (old == WHITE && level == 0)))
+                        return 0;
+                    changes++;
+                }
+        }
+    return changes != 0;
+}
+
 static void test_dma_idle_blockers(void)
 {
 	assert(parse_capture_rows(NULL) == PB626_CAPTURE_ROWS);
@@ -942,6 +968,45 @@ static void test_exact_preview_policy(void)
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
 }
 
+static void test_approximate_preview_policy(void)
+{
+	static uint8_t desired[PACKED_PIXELS], panel[PACKED_PIXELS];
+	static struct shared_frame actual, expected;
+	const enum fast_profile profiles[] = { FAST_A2, FAST_AUTO };
+	const size_t pixel = WIDTH + 1;
+	/* Compare the old emitted-frame predicate against the fused one.
+	 * Repeat with a second binary transition, including mixed tiles. */
+	for (unsigned int m = 0; m < sizeof(profiles)/sizeof(profiles[0]); m++)
+		for (unsigned int mixed = 0; mixed < 2; mixed++)
+			for (unsigned int old = 0; old <= WHITE; old++)
+				for (unsigned int target = 0; target <= WHITE; target++) {
+					memset(desired, 0xff, sizeof desired);
+					memset(panel, 0xff, sizeof panel);
+					memset(dirty_tiles, 0, sizeof dirty_tiles);
+					nibble_set(desired, pixel, target);
+					nibble_set(panel, pixel, old);
+					/* Unchanged gray must not prevent an A2 preview. */
+					nibble_set(desired, pixel + 1, 7);
+					nibble_set(panel, pixel + 1, 7);
+					if (mixed)
+						nibble_set(desired, pixel + 2, 0);
+					dirty_tiles[0][0] = 1;
+					unsigned int count = prepare(PREVIEW, desired, panel, &expected);
+					int eligible = a2_eligible(&expected, panel);
+					int remains = dirty_tiles[0][0];
+					dirty_tiles[0][0] = 1;
+					uint8_t command = PREVIEW;
+					assert(prepare_update(&command, desired, panel, &actual, 1, profiles[m]) == count);
+					assert(command == (eligible ? PREVIEW_A2 : PREVIEW));
+					assert(!memcmp(actual.tiles, expected.tiles, sizeof actual.tiles));
+					assert(dirty_tiles[0][0] == remains);
+					for (int y = 0; y < TILE; y++)
+						for (int x = 0; x < TILE; x++)
+							assert(actual.pixels[y * WIDTH + x] == expected.pixels[y * WIDTH + x]);
+				}
+	memset(dirty_tiles, 0, sizeof dirty_tiles);
+}
+
 static void test_gauge_refresh(void)
 {
 	static struct shared_frame output, expected;
@@ -1052,6 +1117,7 @@ int main(void)
 	test_rotation_mapping();
 	test_optional_halo_filters();
 	test_exact_preview_policy();
+	test_approximate_preview_policy();
 	test_mixed_cleanup_history();
 	test_combined_cleanup();
 	test_prospective_local_cleanup();

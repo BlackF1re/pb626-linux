@@ -1057,31 +1057,6 @@ static int submit(struct worker *worker, uint8_t command)
  * Check the committed source levels; preview pixels outside selected tiles
  * may hold stale values in the shared frame.
  */
-static int a2_eligible(const struct shared_frame *frame, const uint8_t *panel)
-{
-    unsigned int changes = 0;
-    for (int ty = 0; ty < TILE_ROWS; ty++)
-        for (int tx = 0; tx < TILE_COLS; tx++) {
-            if (!frame->tiles[ty][tx])
-                continue;
-            int right, bottom;
-            tile_bounds(tx, ty, &right, &bottom);
-            for (int y = ty * TILE; y < bottom; y++)
-                for (int x = tx * TILE; x < right; x++) {
-                    size_t i = y * WIDTH + x;
-                    uint8_t sample = frame->pixels[i];
-                    if (sample == KEEP)
-                        continue;
-                    unsigned int old = nibble_get(panel, i), level = sample & WHITE;
-                    if ((sample & SCRUB) ||
-                        !((old == 0 && level == WHITE) || (old == WHITE && level == 0)))
-                        return 0;
-                    changes++;
-                }
-        }
-    return changes != 0;
-}
-
 enum fast_profile { FAST_DU, FAST_A2, FAST_DU4, FAST_AUTO };
 /* Bridge-local scheduling command; wire protocol remains GC16/CLEAN. */
 enum { SETTLE_CLEAN = 'S', SETTLE_LOCAL_CLEAN = 'H' };
@@ -1321,7 +1296,8 @@ static int exact_du4_candidate(const uint8_t *desired, const uint8_t *panel)
 	return gray;
 }
 
-enum { TARGET_GRAY = 1, TARGET_NOT_DU4 = 2, SOURCE_GRAY = 4, SCRUB_NEXT = 8 };
+enum { TARGET_GRAY = 1, TARGET_NOT_DU4 = 2, SOURCE_GRAY = 4, SCRUB_NEXT = 8,
+       PREVIEW_NOT_A2 = 16 };
 
 static int local_scrub_halo(const uint8_t *desired, const uint8_t *panel, int x, int y)
 {
@@ -1393,7 +1369,7 @@ static unsigned int prepare_internal(uint8_t command, const uint8_t *desired, co
 							      local_scrub_halo(desired, panel, x, y)));
 					uint8_t level = target;
 					differs |= target != old;
-					if (classes && target != old) {
+					if (classes && command == SETTLE && target != old) {
 						if (target != 0 && target != WHITE) *classes |= TARGET_GRAY;
 						if (target % 5) *classes |= TARGET_NOT_DU4;
 						if (old != 0 && old != WHITE) *classes |= SOURCE_GRAY;
@@ -1404,6 +1380,10 @@ static unsigned int prepare_internal(uint8_t command, const uint8_t *desired, co
 					else if (command == PREVIEW_DU4)
 						level = target != old ? preview_level4(target) : old;
 					if (scrub || (command != CLEAN && level != old)) {
+						if (classes && command == PREVIEW &&
+						    (scrub || !((old == 0 && level == WHITE) ||
+								(old == WHITE && level == 0))))
+							*classes |= PREVIEW_NOT_A2;
 						frame->pixels[i] = level | (scrub ? SCRUB : 0);
 						frame->tiles[ty][tx] = 1;
 						changes++;
@@ -1457,6 +1437,15 @@ static unsigned int prepare_update(uint8_t *command, const uint8_t *desired,
 			}
 			return prepare(SETTLE, desired, panel, frame);
 		}
+		return changes;
+	}
+	if (approximate && *command == PREVIEW && (fast == FAST_A2 || fast == FAST_AUTO)) {
+		/* Classify actual emitted levels, not requested gray targets.
+		 * Unchanged and deferred pixels do not constrain A2. */
+		unsigned int classes = 0;
+		unsigned int changes = prepare_internal(PREVIEW, desired, panel, frame, &classes);
+		if (changes && !(classes & PREVIEW_NOT_A2))
+			*command = PREVIEW_A2;
 		return changes;
 	}
 	return prepare(*command, desired, panel, frame);
@@ -2036,10 +2025,6 @@ int main(int argc, char **argv)
 		} else {
 			changes = prepare_update(&command, frame, previous, worker.frame, approximate, fast_mode);
 		}
-		/* A2 only when every changed pixel is an exact binary transition. */
-        if (approximate && changes && command == PREVIEW && (fast_mode == FAST_A2 || fast_mode == FAST_AUTO) &&
-            a2_eligible(worker.frame, previous))
-            command = PREVIEW_A2;
         uint64_t submit_start = profile ? now_us() : 0;
 		if (changes) {
 			uint8_t wire = (command == SETTLE_CLEAN || command == SETTLE_LOCAL_CLEAN) ? CLEAN : command;
