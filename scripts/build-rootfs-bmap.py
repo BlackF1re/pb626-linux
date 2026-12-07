@@ -58,6 +58,8 @@ def build_map(image, packed=None):
     hashes = {}
     cursor = 0
     index = {}
+    zero_chunk = bytes(CHUNK)
+    zero_members = {}
     # Every chunk is an independent gzip member, including omitted zero
     # chunks. A traditional gzip reader still reconstructs the exact image.
     with image.open("rb") as f, (packed.open("xb") if packed else open(os.devnull,"wb")) as out:
@@ -67,13 +69,18 @@ def build_map(image, packed=None):
             while cursor < len(merged) and merged[cursor][1] <= a:
                 cursor += 1
             free = cursor < len(merged) and merged[cursor][0] <= a and merged[cursor][1] >= b
-            f.seek(start)
             data = f.read(end-start)
             if len(data)!=end-start:
                 raise ValueError("Short ext4 chunk")
-            omit = free and idx != 0 and data == bytes(end-start)
+            omit = free and idx != 0 and data == (zero_chunk if len(data) == CHUNK else bytes(len(data)))
             if packed:
-                member = gzip.compress(data, compresslevel=1, mtime=0)
+                # mtime=0 makes equal zero chunks byte-identical gzip members.
+                if omit and len(data) in zero_members:
+                    member = zero_members[len(data)]
+                else:
+                    member = gzip.compress(data, compresslevel=1, mtime=0)
+                    if omit:
+                        zero_members[len(data)] = member
                 offset = out.tell()
                 out.write(member)
                 if not omit:
