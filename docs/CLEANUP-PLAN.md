@@ -988,3 +988,14 @@ or job fixture changes; repeat after the active build ends and latest CI passes.
   not a PASS of behavioral equivalence; no paths excluded.
 - Keep the five open items and physical qualification open. Full build
   47894356525 on 2bbac32 was still running when reviewed.
+
+### Stage 20 full-build evidence
+
+- Full ARM build 47894356525 at 2bbac32 concluded success. Debian rootfs
+  job 146893487912 reports Installed boot/suspend/shutdown unit graph: OK;
+  Installer validation 146899804606 and Qualification 146900184576 passed.
+- 650d30f only changes audit tooling, its fixture and documents, not the
+  installed firmware. Request expanded comparison of this successful
+  2bbac32 delivery against the original baseline. Expanded audit
+  47897068008 on a0fb499 was still in progress when reviewed. No new full
+  build requested; the exact final revision gate remains open.
