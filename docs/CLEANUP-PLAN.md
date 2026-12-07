@@ -749,3 +749,8 @@ chroot had private procfs but no mounted devpts instance. Add a test-only
 namespace launcher with private devpts, support both ptmx node and symlink,
 and retain the actual xterm assertion. Use it for both screen orientations;
 no production rootfs mount or package changes. New full build requested.
+
+- Added native CI regression using a minimal chroot and util-linux script
+  to allocate a real PTY for legacy node, relative symlink, absolute symlink
+  and missing ptmx entry points. Verify proc/devpts mounts disappear after
+  each invocation and host D-Bus/runtime paths are not inherited.
