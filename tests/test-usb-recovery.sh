@@ -16,26 +16,40 @@ done
 printf 'test-udc\n' >"$t/g/UDC"
 test "$(sh "$t/pb626-usb" mode)" = Console
 ln -s "$t/g/functions/ffs.mtp" "$t/g/configs/c.1/ffs.mtp"
+if sh "$t/pb626-usb" mode; then exit 1; fi # ACM + MTP is contradictory.
+rm "$t/g/configs/c.1/acm.usb0"
 test "$(sh "$t/pb626-usb" mode)" = MTP
 rm "$t/g/configs/c.1/ffs.mtp"
+ln -s "$t/g/functions/acm.usb0" "$t/g/configs/c.1/acm.usb0"
 ln -s "$t/g/functions/rndis.tether" "$t/g/configs/c.1/rndis.tether"
 test "$(sh "$t/pb626-usb" mode)" = Tethering
 rm "$t/g/configs/c.1/rndis.tether"
 : >"$t/run/pb626-hid-mode"
+if sh "$t/pb626-usb" mode; then exit 1; fi # Bound ACM is not HID.
+rm "$t/g/configs/c.1/acm.usb0"
+ln -s "$t/g/functions/hid.input" "$t/g/configs/c.1/hid.input"
 test "$(sh "$t/pb626-usb" mode)" = HID
 : >"$t/run/pb626-usb-charge-only"
 if sh "$t/pb626-usb" mode; then exit 1; fi
 rm "$t/run/pb626-usb-charge-only"
-ln -s "$t/g/functions/hid.input" "$t/g/configs/c.1/hid.input"
 printf '\n' >"$t/g/UDC"
 if sh "$t/pb626-usb" mode; then exit 1; fi
 rm "$t/g/configs/c.1/hid.input"
+ln -s "$t/g/functions/acm.usb0" "$t/g/configs/c.1/acm.usb0"
 test "$(sh "$t/pb626-usb" mode)" = HID
+printf 'test-udc\n' >"$t/run/pb626-usb-sleep-udc"
+sh "$t/pb626-usb-sleep" post suspend
+test -z "$(cat "$t/g/UDC")"
+test ! -e "$t/run/pb626-usb-sleep-udc"
+test ! -e "$t/udc/test-udc/soft_connect"
 rm "$t/run/pb626-hid-mode"
 printf '\n' >"$t/g/UDC"
 if sh "$t/pb626-usb" mode; then exit 1; fi
 touch "$t/run/pb626-usb-charge-only"
 test "$(sh "$t/pb626-usb" mode)" = Charge
+printf 'test-udc\n' >"$t/g/UDC"
+if sh "$t/pb626-usb" mode; then exit 1; fi
+printf '\n' >"$t/g/UDC"
 printf 'test-udc\n' >"$t/run/pb626-usb-sleep-udc"
 sh "$t/pb626-usb-sleep" post suspend
 test -z "$(cat "$t/g/UDC")"

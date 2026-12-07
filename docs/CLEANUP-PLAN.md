@@ -613,3 +613,12 @@ Request one full firmware build for checkpoints 12–13 via the existing
 firmware-build-request marker, after the successful stage 10–11 run.
 Keep the payload comparison and installed ARM/HID checks open until the
 new artifact is available.
+
+## Checkpoint 14 — in progress
+
+- USB: classify only coherent bound/idle marker and function-link combinations
+  (RNDIS + ACM remains valid), distinguish failed UDC reads in bind/unbind/start,
+  and do not restore an obsolete ACM binding when idle HID was selected.
+  Extend actual-script fixtures for conflicting links and markers, active HID,
+  and pending resume in idle HID. CI and real configfs/FunctionFS validation
+  pending. No changes to MUSB timing, hardware or service lock order.

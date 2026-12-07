@@ -16,8 +16,11 @@ device_name() {
     printf '%s\n' "$name"
 }
 bind() {
-    [ -z "$(cat "$g/UDC")" ] || return 0
-    for n in $(seq 1 15); do
+    IFS= read -r bound_udc <"$g/UDC" || return 1
+    [ -z "$bound_udc" ] || return 0
+    n=0
+    while [ "$n" -lt 15 ]; do
+        n=$((n+1))
         for udc in /sys/class/udc/*; do
             [ -d "$udc" ] || continue
             if echo "${udc##*/}" >"$g/UDC"; then return 0; fi
@@ -28,7 +31,8 @@ bind() {
     return 1
 }
 unbind() {
-    [ -z "$(cat "$g/UDC")" ] || echo '' >"$g/UDC"
+    IFS= read -r bound_udc <"$g/UDC" || return 1
+    [ -z "$bound_udc" ] || echo '' >"$g/UDC"
 }
 acm_config() {
     echo 0x0525 >"$g/idVendor"
@@ -117,7 +121,8 @@ start)
     grep -q ' /sys/kernel/config configfs ' /proc/mounts ||
         mount -t configfs configfs /sys/kernel/config
     mkdir -p "$g/strings/0x409" "$cfg/strings/0x409" "$g/functions/acm.usb0"
-    [ -z "$(cat "$g/UDC")" ] || exit 0
+    IFS= read -r bound_udc <"$g/UDC" || exit 1
+    [ -z "$bound_udc" ] || exit 0
     rm -f "$hid_selected" "$charge_selected"
     # No gadget is bound. Clean only stale project-owned functions.
     hid_cleanup
@@ -146,18 +151,32 @@ mode)
     # Read UDC once, and distinguish an unreadable attribute from an
     # intentionally unbound gadget. Conflicting selection flags are unknown.
     if ! IFS= read -r udc 2>/dev/null <"$g/UDC"; then echo Unknown; exit 1; fi
+    # Tethering legitimately has RNDIS + ACM. All other bound modes
+    # have exactly one function; idle HID/Charge retain only ACM.
+    acm=0; rndis=0; ffs=0; hid_link=0
+    [ ! -L "$cfg/acm.usb0" ] || acm=1
+    [ ! -L "$cfg/rndis.tether" ] || rndis=1
+    [ ! -L "$cfg/ffs.mtp" ] || ffs=1
+    [ ! -L "$cfg/hid.input" ] || hid_link=1
+    links=$acm$rndis$ffs$hid_link
+    selection=normal
     if [ -f "$hid_selected" ]; then
-        if [ -f "$charge_selected" ] || { [ -L "$cfg/hid.input" ] && [ -z "$udc" ]; }; then
-            echo Unknown; exit 1
-        fi
-        echo HID
-    elif [ -z "$udc" ]; then
-        if [ -f "$charge_selected" ]; then echo Charge; else echo Unknown; exit 1; fi
-    elif [ -L "$cfg/ffs.mtp" ]; then echo MTP
-    elif [ -L "$cfg/rndis.tether" ]; then echo Tethering
-    elif [ -L "$cfg/acm.usb0" ]; then echo Console
-    else echo Unknown; exit 1
+        selection=hid
     fi
+    if [ -f "$charge_selected" ]; then
+        if [ "$selection" = hid ]; then echo Unknown; exit 1; fi
+        selection=charge
+    fi
+    connection=bound
+    [ -n "$udc" ] || connection=idle
+    case "$selection:$connection:$links" in
+        hid:idle:1000|hid:bound:0001) echo HID ;;
+        charge:idle:1000) echo Charge ;;
+        normal:bound:1000) echo Console ;;
+        normal:bound:0010) echo MTP ;;
+        normal:bound:1100) echo Tethering ;;
+        *) echo Unknown; exit 1 ;;
+    esac
     ;;
 tether-on)
     [ ! -f "$hid_selected" ] || exit 1
