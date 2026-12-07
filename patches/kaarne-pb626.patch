@@ -1731,7 +1731,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
 +    Keyboard *k = data;
 +    if (event->source && !k->manual && !k->owner && !k->preview) {
 +        bool caret = g_str_has_prefix(event->type, "object:text-caret-moved");
-+        bool gain = event->detail1 || !strcmp(event->type, "focus:");
++        bool gain = event->detail1 || g_str_has_prefix(event->type, "focus");
 +        /* A late loss from the previous field must not replace a pending
 +         * gain. Caret events are only a fallback when the OSK is hidden. */
 +        if ((!caret && gain) ||
