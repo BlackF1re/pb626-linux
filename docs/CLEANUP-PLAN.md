@@ -502,3 +502,36 @@ building Debian rootfs. Do not replace its request while it is running.
 Update the status register; defer the next full firmware request until
 stage nine finishes rather than cancelling another long-running build.
 No upstream Kaarne changes, physical tuning or main merge.
+
+## Eleventh cleanup checkpoint
+
+Stage nine firmware 47844206940 completed successfully, including installed
+storage actions in the compiled ARM/X11 audits. Final stage ten CI 47846953008
+and Recovery 47846953079 passed on d11a354. Stage ten battery geometry
+(aa51bb1) and Wi-Fi pixel bounds (2f95efb) also passed their individual CI.
+
+- 67996ad / 8db22d9: derive standalone recovery and PowerShell image extents
+  from sector counts, retaining independent RAM recovery geometry validation.
+  Cover final eMMC chunk, out-of-range index, maximum SD sector count and
+  existing partial SD operations. CI 47848097647 / 47848254199 and Recovery
+  47848097734 / 47848254296 passed.
+- c549258: quantize UI and monochrome capture rows immediately, retain the
+  contrast rolling window, cache pointer visibility per capture. No-op and
+  paused-pointer tests extend reference comparison. CI 47848508246 and
+  Recovery 47848508248 passed.
+- ded3f21: isolate the legacy Python serial class, preserve its compatibility
+  test and include module in the Windows kit. Independent PowerShell serial
+  workflow unchanged. CI 47848814894 and Recovery 47848814951 passed.
+- 36fa47b: share host payload encoding and exact image iteration; derive boot
+  extents from the layout manifest, avoid reading nonexistent backup chunks,
+  avoid a second SHA256 for acknowledgement. CI 47849013721 and Recovery
+  47849013800 passed.
+- 86a6bc5: bounded explicit HID pad trace recording and offline replay through
+  production touch/tick/physical functions, reporting hex bytes to stdout only.
+  No X/USB for replay, no recording of keyboard input, private exclusive file,
+  fixed-layout trace. Recovery 47849646059 passed; CI 47849646129 pending.
+  Physical traces and root-cause investigation remain separate.
+
+Request combined stage 10–11 firmware now that stage nine finished. Do not
+claim physical validation from software tests. Main and upstream Kaarne
+remain unchanged.

@@ -6,7 +6,7 @@
 Рабочая ветка: feature/repository-cleanup, [PR №37](https://github.com/BlackF1re/pb626-linux/pull/37).
 Базовая ревизия: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884.
 Последняя подтверждённая полная сборка: cf633e258030fad75f26d28213c0a83498017e80.
-В этот реестр включены программные изменения до aa51bb18771d2985ee0df9fdf783de614cec2f36 (checkpoint 10).
+В этот реестр включены программные изменения до 86a6bc5f322dd30916239db3011c827bd279f7a8 (checkpoint 11).
 
 - 🟢 — реализовано и подтверждено доступными программными проверками, либо обязательный механизм сохранён. Это не подтверждение физического поведения.
 - 🟡 — отложено владельцем, требует аппаратных испытаний/измерений или ожидает завершения проверки реализации.
@@ -106,16 +106,17 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Frontlight bounds и отрисовка используют один asset; общая геометрия батареи, скрытые slots, динамическая молния, outline unknown, monochrome.
 - 🟢 Кэш bounds значков подсветки/тачскрина привязан к записи icon cache и размеру; Wi-Fi bounds к размеру и состоянию. При обычном обновлении часов повторный обход растров не нужен (219d48f; CI 47845818955, Recovery 47845819572).
 - 🟢 Wi-Fi masks: единые descriptors для измерения и рисования, заполнение/outline выбираются в цикле; побитово подтверждено включение outline в solid, сохранена стабильная геометрия (876775e; CI 47846327636, Recovery 47846327599).
-- 🟡 Общие формулы верхней и нижней границ батареи для layout, renderer и refresh request (aa51bb1); ожидается итоговый CI. Большой gauge имеет намеренно отдельные пропорции, использует общий body/bolt/terminal renderer.
+- 🟢 Общие формулы верхней и нижней границ батареи для layout, renderer и refresh request (aa51bb1; CI 47846747780, Recovery 47846747851). Большой gauge имеет намеренно отдельные пропорции, использует общий body/bolt/terminal renderer.
 - 🟡 Проверить комбинации видимости статусбара, повороты и реальные области обновлений.
 - 🟢 Единый keyboard.c для normal/HID, layout/render/keys, разные sinks; manual lifetime независим от AT-SPI focus, явные ownership modes, тест ручного режима.
 - 🔴 Упростить автоматическое появление OSK и устранить отсутствие автопоказа в сторонних приложениях.
 - 🟡 Dillo, NEdit, xterm, GTK и modal settings; проверить отсутствие самопроизвольного закрытия.
 - 🟢 HID: pair_delta отдельно от отправки отчётов; чистые тесты scroll/pinch, запаздывающего второго контакта, сохранены pipe report/timing/busy endpoint tests.
 - 🟢 Относительное движение HID: чистые функции accumulate/advance/take/restore/pending отделены от USB I/O; сохранены точные коэффициенты и pacing; тесты wrap 32-bit X timestamp, negative/saturated deltas, busy recovery, acceleration (24ada3e; CI 47845926770, Recovery 47845926682).
-- 🔴 Дальнейшая ревизия получения координат и накопления contact frames; trace replay. Не перенастраивать интерполяцию/ускорение без реальных traces.
+- 🟡 Опциональная запись touch/tick/physical и воспроизведение через штатную модель жестов без X/USB; приватный новый файл, лимит 20 000 записей, контроль формата и времени (86a6bc5, Recovery 47849646059 прошёл, CI 47849646129 проверяется).
+- 🔴 Дальнейшая ревизия получения координат и накопления contact frames. Не перенастраивать интерполяцию/ускорение без реальных traces.
 - 🟡 Записать реальные XI2/HID contact traces.
-- 🔴 Реализовать воспроизведение физических последовательностей; найти и исправить рывки/двухпальцевую прокрутку.
+- 🔴 Найти и исправить рывки/двухпальцевую прокрутку по записанным физическим последовательностям.
 - 🟡 Испытать все HID-жесты на физическом USB.
 - 🟢 Накопители: один lsblk snapshot для подписи и mountpoint; generic discovery один процесс; тесты пустых/экранированных полей, неизвестного состояния и числа вызовов.
 - 🟢 Устранено скрытое поле operation и изменение device draft; одна динамическая модель списка устройств, прямой асинхронный запрос device/op из mount state, общие правила запуска settings job и повторное чтение. Backend wire protocol сохранён (6dda8f3, 32d3edc, e69e35b; CI 47843337611, Recovery 47843337273).
@@ -132,7 +133,8 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Удалены always-zero layout deadline и timing calls выключенного capture profiler.
 - 🟢 Скрытие fallback pointer обновляет его старую область.
 - 🟢 Renderer: подготовка переходов отделена от фиксации предыдущего изображения после STREAMOFF, тесты partial/KEEP/scrub, перехода 256 и повторного кадра; пустые spans не очищаются; profiling-only timing и подсчёт scans пропускаются (08dfd0e, CI 47839843801, Recovery 47839843679).
-- 🔴 Дальнейшая ревизия захвата, преобразования, планирования обновлений, повторных обходов пикселей и памяти.
+- 🟢 X11 capture: UI/mono преобразуют текущую строку без lookahead; contrast profiles сохраняют три строки; указатель определяется один раз на capture. Тесты неизменившегося кадра и paused pointer (c549258, CI 47848508246, Recovery 47848508248).
+- 🔴 Дальнейшая ревизия планирования обновлений, повторных обходов пикселей и памяти.
 - 🔴 Окончательно согласовать dirty/pending/confirmed модели моста, renderer и frame ACK.
 - 🟡 Проверить rollback, TPS65185 recovery, качество частичных обновлений, артефакты и реальную скорость; не менять напряжения/тайминги без доказательств.
 - 🟢 Генерация Xorg layout за один проход; промежуточный файл устранён; сохранены физические кнопки, pointer fallback, privilege split.
@@ -156,10 +158,12 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 pb626-layout.json: sector, chunk, eMMC и partition layout общие для install-direct.py, build-direct-image.sh, dump-network.py, windows-fel.py.
 - 🟢 Manifest включён в Windows kit и required-file validation; вычисляются размер rootfs, число и длина chunks; точный layout pin в тестах.
 - 🟢 Recovery независимо проверяет живое устройство/CID/геометрию, выводит bounds из собственной проверяемой геометрии; секторная арифметика и проверка последнего частичного блока.
-- 🔴 Константы остальных standalone recovery tools и протоколов; финальная ревизия артефактов.
+- 🟢 Standalone recovery shell и PowerShell выводят extents из независимо проверяемой секторной геометрии; тест последнего eMMC chunk, 1 TiB SD arithmetic, partial SD (67996ad, 8db22d9; CI 47848097647 / 47848254199, Recovery 47848097734 / 47848254296).
+- 🔴 Финальная ревизия артефактов и оставшихся protocol constants.
 - 🟢 Общая pin/hash-verified подготовка FEL для Linux, Windows, SPL kit; раздельная платформенная компиляция и cache keys.
-- 🔴 Проверить потребителей старого Recovery class и изолировать его от основного installer без потери emergency fallback.
-- 🔴 Упростить внутреннюю организацию installer и повторяющиеся backup/restore операции.
+- 🟢 Старый Python Recovery class вынесен в serial-recovery.py; единственный найденный потребитель в baseline — compatibility test. Модуль включён в Windows kit, отдельные PowerShell emergency tools не зависят от него (ded3f21; CI 47848814894, Recovery 47848814951).
+- 🟢 Общие host chunk encoding, exact image iteration и boot extent в layout manifest; исключены чтения отсутствующих chunks при backup, повторный SHA-256 при ACK; тесты raw/gzip, exact extent, interrupted backup, restored ACK (36fa47b; CI 47849013721, Recovery 47849013800).
+- 🔴 Финальная ревизия оставшейся структуры installer/backup/restore.
 - 🟢 Сохранены независимый FEL, serial и TCP recovery, CID/geometry, SHA256/CRC, same-run validation, read-only lock, write bounds, factory calibration и bootloader indication.
 - 🟡 Реальное backup/restore и аварийная загрузка текущей прошивки.
 
@@ -187,10 +191,12 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 systemd-analyze verify, udevadm verify, dpkg --verify и проверка установленного payload.
 - 🔴 Полная загрузочная транзакция systemd; заменить оставшиеся brittle grep-only assertions функциональными там, где целесообразно; явные тестовые интерфейсы вместо хрупких path substitutions, где оправдано.
 - 🟢 Жесты, config replacement/deletion, manual OSK, pure HID pair, report timing/busy endpoint, actual storage backend.
-- 🔴 XI2 trace replay, касание→действие.
+- 🟡 HID trace replay fixture проверяет точные mouse reports и отказ при нарушении хронологии (86a6bc5); ожидается CI.
+- 🔴 Дополнительные тесты касание→действие вне HID.
 - 🟢 Тесты модели storage actions и backend mount/unmount, пустого/недопустимого пути, disabled metadata (CI 47843337611).
-- 🟡 Интеграционный fixture прямого асинхронного запроса через установленный backend с mock provider, проверкой busy, refresh и неизменённого draft (db0d34c); должен пройти обе ориентации в полной сборке.
-- 🟡 Проверки bounds по пикселям Xvfb для трёх тем, размеров 10/23/40 и всех уровней Wi-Fi/особых состояний (2f95efb); интеграционная проверка replacement/missing icon и размера ожидает полной ARM-сборки.
+- 🟢 Интеграционный fixture прямого асинхронного запроса через установленный backend с mock provider, проверкой busy, refresh и неизменённого draft (db0d34c); обе ориентации прошли в полной сборке 47844206940.
+- 🟢 Проверки bounds по пикселям Xvfb для трёх тем, размеров 10/23/40 и всех уровней Wi-Fi/особых состояний (2f95efb; CI 47846525440, Recovery 47846525457).
+- 🟡 Интеграционная проверка replacement/missing icon и размера ожидает полной ARM-сборки.
 - 🟡 Реальный статусбар и dirty regions быстрых кнопок на устройстве.
 - 🟢 Battery parser/failure/critical sequences, восстановление power policy, buttons, locks, session events/privilege boundary.
 - 🔴 Полный автомат USB и fault combinations.
@@ -216,9 +222,11 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟡 Полная сборка этапа 8: [47840849094](https://github.com/BlackF1re/pb626-linux/actions/runs/47840849094), ревизия bdccfff, отменена при запуске этапа 9 (branch concurrency). CI 47840867349 и Recovery 47840866980 прошли.
 - 🟢 Программные изменения этапа 9 до e69e35b прошли CI 47843337611 и Recovery 47843337273.
 - 🟢 CI 47844221538 и Recovery 47844221505 на 2338195 прошли.
-- 🟡 [Полная сборка этапа 9](https://github.com/BlackF1re/pb626-linux/actions/runs/47844206940) выполняется; установленный storage fixture проверяется в Debian rootfs.
+- 🟢 [Полная сборка этапа 9](https://github.com/BlackF1re/pb626-linux/actions/runs/47844206940) завершилась успешно на 2338195, включая Debian rootfs и установленный storage fixture.
 - 🟢 CI и Recovery для 219d48f, 24ada3e, 876775e прошли.
-- 🟡 Итоговые проверки этапа 10 и полная сборка остаются открытыми. Не отправлять новый firmware request до окончания этапа 9, чтобы не отменить действующую сборку.
+- 🟢 Итоговые CI 47846953008 и Recovery 47846953079 на d11a354 прошли.
+- 🟢 CI/Recovery для 67996ad, 8db22d9, c549258, ded3f21, 36fa47b прошли.
+- 🟡 Итоговый CI для HID trace и полная сборка объединённых этапов 10–11 остаются открытыми.
 - 🔴 Сравнить весь состав прошивки с baseline.
 - 🟡 Загрузка текущей прошивки; длительное бодрствование, overnight same-workload soak.
 - 🟡 Длительный deep sleep, многократные sleep/wake, RTC, watchdog, abort/reset, аварийное восстановление.
@@ -233,8 +241,9 @@ recovery ради уменьшения числа строк. Зелёный п�
 ## 16. Очередь оставшейся работы
 
 Сначала независимые программные пакеты: renderer/ACK и сессия; системный
-контроллер и дальнейшая ревизия jobs; HID trace replay;
-installer/Recovery; диагностика; rootfs build; функциональные тесты и документы.
+контроллер и дальнейшая ревизия jobs; диагностика; rootfs build;
+оставшаяся ревизия installer/Recovery; функциональные тесты и документы.
+HID: получить реальные traces и проверить причины рывков.
 Параллельно собирать физические доказательства, когда устройство доступно.
 Каждый пакет заканчивается CI/Recovery и при необходимости общей сборкой.
 Не считать успешную сборку основанием для включения неиспытанных
