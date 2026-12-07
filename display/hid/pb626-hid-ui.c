@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,12 +69,23 @@ typedef struct {
     int sensitivity,acceleration,scroll,pinch,pages,map[10];
     unsigned phys,mouse_buttons,game_buttons; int gx,gy;
     Touchpad motion;
+    FILE *trace;unsigned trace_records;
 } Hid;
 static volatile sig_atomic_t stopped;
 static bool write_failed;
 static uint64_t now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+t.tv_nsec/1000000;}
 static void stop_signal(int sig){(void)sig;stopped=1;}
 static int bound(int x,int lo,int hi){return x<lo?lo:x>hi?hi:x;}
+enum { TRACE_LIMIT=20000 };
+static void trace_close(Hid *h){
+    if(h->trace){if(fclose(h->trace))fprintf(stderr,"HID trace close failed\n");h->trace=NULL;}
+}
+static void trace_event(Hid *h,const char *format,...){
+    if(!h->trace)return;
+    va_list args;va_start(args,format);
+    int rc=vfprintf(h->trace,format,args);va_end(args);
+    if(rc<0||++h->trace_records>=TRACE_LIMIT)trace_close(h);
+}
 static bool report(int fd,const unsigned char *data,size_t size){
     if(fd<0)return false;
     struct pollfd p={fd,POLLOUT,0};int rc;
@@ -364,6 +376,8 @@ static void flush_pad_frame(Hid *h){
 
 static void pad_tick(Hid *h,uint64_t at){
     Touchpad *p=&h->motion;
+    if(h->trace&&(p->frame_pending||p->cursor.next))
+        trace_event(h,"tick %llu\n",(unsigned long long)at);
     if(p->frame_pending&&at-p->frame_at>=FRAME_WAIT_MS)flush_pad_frame(h);
     cursor_tick(h,at);
 }
@@ -469,6 +483,9 @@ static void touch_end(Hid *h,Contact *t,uint64_t at){
 }
 
 static void touch(Hid *h,unsigned id,int kind,double x,double y,Time stamp,int source,uint64_t at){
+    if(h->trace&&h->configured)
+        trace_event(h,"touch %llu %u %d %u %d %.17g %.17g\n",
+                    (unsigned long long)at,id,kind,(uint32_t)stamp,source,x,y);
     Touchpad *p=&h->motion;
     if(p->frame_pending&&(p->frame_time!=stamp||p->frame_source!=source))flush_pad_frame(h);
     int j=-1;
@@ -508,6 +525,7 @@ static void touch(Hid *h,unsigned id,int kind,double x,double y,Time stamp,int s
     else sync_buttons(h);
 }
 static void physical(Hid *h,long k,long v){
+    if(h->trace&&h->configured)trace_event(h,"physical %ld %ld\n",k,v);
     if(k==-1){
         if(h->mode==MODE_PAD&&h->configured&&h->phys&&(h->pages==1||h->pages==3))finish_pad_motion(h);
         h->phys=0;sync_buttons(h);return;
@@ -629,6 +647,8 @@ static void events(Hid *h){
         XEvent e;XNextEvent(h->d,&e);
         if(e.type==ConfigureNotify&&e.xconfigure.window==h->root){
             if(e.xconfigure.width!=h->w||e.xconfigure.height!=h->h){
+                /* A trace describes one fixed layout. End it before a resize. */
+                trace_close(h);
                 neutral(h);memset(h->t,0,sizeof h->t);h->motion=(Touchpad){0};h->phys=h->mouse_buttons=h->game_buttons=0;h->gx=h->gy=0;
                 h->w=e.xconfigure.width;h->h=e.xconfigure.height;
                 if(h->w<360||h->h<360){h->quit=true;continue;}
@@ -661,6 +681,7 @@ static void events(Hid *h){
     }
 }
 static void cleanup(Hid *h){
+    trace_close(h);
     if(h->mode==MODE_KEYBOARD)clear_press(&h->keyboard);
     neutral(h);
     if(h->fd>=0)close(h->fd);
@@ -904,18 +925,85 @@ static int selftest(void){
     if(!key_tap(f[1],4,2)||!expect_reports(f[0],key,sizeof key,"keyboard"))return 1;
     close(f[0]);close(f[1]);return write_failed?1:0;
 }
+/* Reuse the production touch/tick/physical paths, but direct every report
+ * into a private pipe. No X display, USB node, lease or preferences are read. */
+static bool replay_reports(int fd){
+    unsigned char r[9];ssize_t n;
+    while((n=read(fd,r,1))==1){
+        int size=r[0]==1?6:r[0]==2?9:0;
+        if(!size||read(fd,r+1,(size_t)size-1)!=size-1)return false;
+        for(int i=0;i<size;i++)printf("%s%02x",i?" ":"",r[i]);
+        putchar('\n');
+    }
+    return n<0&&errno==EAGAIN&&!ferror(stdout);
+}
+static int replay_pad(const char *path){
+    FILE *in=fopen(path,"r");if(!in)return 1;
+    Hid h={.mode=MODE_PAD,.fd=-1,.lease=-1,.configured=true};
+    char line[512],extra;
+    int version;
+    if(!fgets(line,sizeof line,in)||
+       sscanf(line,"PB626_PAD_TRACE %d %d %d %d %d %d %d %d %c",&version,&h.w,&h.h,
+              &h.sensitivity,&h.acceleration,&h.scroll,&h.pinch,&h.pages,&extra)!=8||
+       version!=1||h.w<360||h.w>4096||h.h<360||h.h>4096||
+       h.sensitivity<25||h.sensitivity>300||h.acceleration<0||h.acceleration>200||
+       h.scroll<1||h.scroll>10||h.pinch<0||h.pinch>1||h.pages<0||h.pages>3){
+        fclose(in);return 2;
+    }
+    int f[2];if(pipe2(f,O_CLOEXEC|O_NONBLOCK)){fclose(in);return 1;}
+    h.fd=f[1];layout(&h);
+    unsigned count=0;uint64_t previous=0;bool valid=true;
+    while(fgets(line,sizeof line,in)){
+        unsigned long long at;unsigned id,stamp;int kind,source;double x,y;long k,v;
+        if(++count>TRACE_LIMIT||!strchr(line,'\n')){valid=false;break;}
+        if(sscanf(line,"touch %llu %u %d %u %d %lf %lf %c",&at,&id,&kind,&stamp,&source,&x,&y,&extra)==7){
+            if(!at||at<previous||at>UINT64_MAX-1000||kind<TOUCH_BEGIN||kind>TOUCH_END||
+               source<0||!isfinite(x)||!isfinite(y)||fabs(x)>8192||fabs(y)>8192){valid=false;break;}
+            previous=at;touch(&h,id,kind,x,y,stamp,source,at);
+        }else if(sscanf(line,"tick %llu %c",&at,&extra)==1){
+            if(!at||at<previous||at>UINT64_MAX-1000){valid=false;break;}
+            previous=at;pad_tick(&h,at);
+        }else if(sscanf(line,"physical %ld %ld %c",&k,&v,&extra)==2){
+            if(k< -1||k>3||v<0||v>2){valid=false;break;}
+            physical(&h,k,v);
+        }else{valid=false;break;}
+        if(write_failed||!replay_reports(f[0])){valid=false;break;}
+    }
+    valid=valid&&!ferror(in);
+    fclose(in);close(f[0]);close(f[1]);
+    if(!valid)fprintf(stderr,"Invalid HID trace or report at record %u\n",count);
+    return valid&&!fflush(stdout)?0:2;
+}
+static bool trace_start(Hid *h,const char *path){
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+    if(fd<0)return false;
+    h->trace=fdopen(fd,"w");if(!h->trace){close(fd);return false;}
+    if(fprintf(h->trace,"PB626_PAD_TRACE 1 %d %d %d %d %d %d %d\n",
+               h->w,h->h,h->sensitivity,h->acceleration,h->scroll,h->pinch,h->pages)<0){
+        trace_close(h);return false;
+    }
+    return true;
+}
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return selftest();
     if(argc==2&&!strcmp(argv[1],"--layout-test"))return layout_test();
-    if(argc!=2)return 2;
+    if(argc==3&&!strcmp(argv[1],"--replay-pad"))return replay_pad(argv[2]);
+    const char *trace_path=argc==3&&!strcmp(argv[1],"--record-pad")?argv[2]:NULL;
+    if(argc!=2&&!trace_path)return 2;
+    const char *profile=trace_path?"touchpad":argv[1];
     Hid h={.fd=-1,.lease=-1};
-    if(!strcmp(argv[1],"keyboard"))h.mode=MODE_KEYBOARD;
-    else if(!strcmp(argv[1],"touchpad"))h.mode=MODE_PAD;
-    else if(!strcmp(argv[1],"controller"))h.mode=MODE_GAME;else return 2;
+    if(!strcmp(profile,"keyboard"))h.mode=MODE_KEYBOARD;
+    else if(!strcmp(profile,"touchpad"))h.mode=MODE_PAD;
+    else if(!strcmp(profile,"controller"))h.mode=MODE_GAME;else return 2;
     setlocale(LC_ALL,"");signal(SIGTERM,stop_signal);signal(SIGINT,stop_signal);signal(SIGPIPE,SIG_IGN);
     load_prefs(&h);
     if(!setup(&h)){cleanup(&h);return 1;}
-    if(!lease_start(&h,argv[1])){
+    if(trace_path)setlocale(LC_NUMERIC,"C");
+    if(trace_path&&!trace_start(&h,trace_path)){
+        fprintf(stderr,"Cannot create HID trace: %s\n",strerror(errno));
+        cleanup(&h);return 1;
+    }
+    if(!lease_start(&h,profile)){
         h.failed=true;render(&h);uint64_t until=now()+2500;
         while(!h.quit&&!stopped&&now()<until){events(&h);struct timespec t={0,20000000};nanosleep(&t,NULL);}
         cleanup(&h);return 1;
