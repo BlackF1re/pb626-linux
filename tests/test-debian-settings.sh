@@ -156,6 +156,12 @@ admin wifi-mode wlan-test monitor
 test "$(cat "$PB626_TEST_MODE")" = monitor
 admin wifi-mode wlan-test managed
 test "$(cat "$PB626_TEST_MODE")" = managed
+# Independent network and board operations must not contend on settings.lock.
+flock -n "$tmp/state/settings.lock" sh "$tmp/admin" wifi-mode wlan-test managed
+flock -n "$tmp/state/wifi.lock" sh "$tmp/admin" battery-settings 10 3
+# A held USB lease prevents concurrent Wi-Fi mode transitions.
+if flock -n "$tmp/run/lock/pb626-usb-mode.lock" sh "$tmp/admin" wifi-mode wlan-test monitor; then exit 1; fi
+test "$(cat "$PB626_TEST_MODE")" = managed
 if PB626_TEST_FAIL_MODE=monitor admin wifi-mode wlan-test monitor; then exit 1; fi
 test "$(cat "$PB626_TEST_MODE")" = managed
 if PB626_TEST_TETHER_ACTIVE=0 admin wifi-mode wlan-test monitor; then exit 1; fi

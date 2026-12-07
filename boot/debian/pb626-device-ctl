@@ -75,7 +75,8 @@ idle_allowed() {
 }
 lock_state() {
     mkdir -p "$state"
-    exec 9>"$state/settings.lock"
+    # Network transactions can wait on iwd; never block battery/light policy.
+    exec 9>"$state/${1:-settings}.lock"
     flock -x -w 5 9 || { echo "Board settings are busy; retry" >&2; exit 1; }
 }
 # Called under settings.lock. Merge only the validated section's keys;
@@ -765,23 +766,23 @@ suspend|suspend-idle)
 wifi-update|wifi-connect)
     [ "$#" -eq 9 ] || exit 2
     if [ "$1" = wifi-connect ]; then verb=--connect; else verb=--update-visible; fi
-    lock_state
+    lock_state wifi
     shift
     exec /usr/libexec/pb626/wifi-profile "$verb" "$@"
     ;;
 wifi-network-read)
     [ "$#" -eq 2 ] || exit 2
-    lock_state
+    lock_state wifi
     exec /usr/libexec/pb626/wifi-profile --read-network "$2"
     ;;
 wifi-profile-read)
     [ "$#" -eq 2 ] || exit 2
-    lock_state
+    lock_state wifi
     exec /usr/libexec/pb626/wifi-profile --read "$2"
     ;;
 wifi-profile)
     [ "$#" -eq 7 ] || exit 2
-    lock_state
+    lock_state wifi
     exec /usr/libexec/pb626/wifi-profile "$2" "$3" "$4" "$5" "$6" "$7"
     ;;
 wifi-mode)
@@ -791,7 +792,10 @@ wifi-mode)
     [ "${#iface}" -le 15 ] || exit 2
     case "$mode" in managed|monitor) ;; *) exit 2;; esac
     [ -e "/sys/class/net/$iface/phy80211" ] || exit 1
-    lock_state
+    lock_state wifi
+    # Lock order: Wi-Fi, then USB. Serialize tether stop/start with mode changes.
+    exec 8>/run/lock/pb626-usb-mode.lock
+    flock -x -w 5 8 || exit 1
     systemctl is-active --quiet pb626-usb-tether.service && exit 1
     previous=$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')
     case "$previous" in managed|monitor) ;; *) exit 1;; esac
@@ -813,7 +817,7 @@ wifi-mode)
     ;;
 wifi-on)
     [ "$#" -eq 1 ] || exit 2
-    lock_state
+    lock_state wifi
     rfkill unblock wifi
     # An explicit radio-on returns to managed mode. If monitor was active
     # when the radio was switched off, do not start iwd over that interface.
@@ -904,7 +908,10 @@ usb-mode)
     ;;
 wifi-off)
     [ "$#" -eq 1 ] || exit 2
-    lock_state
+    lock_state wifi
+    # Lock order: Wi-Fi, then USB. Serialize tether stop/start with mode changes.
+    exec 8>/run/lock/pb626-usb-mode.lock
+    flock -x -w 5 8 || exit 1
     systemctl stop pb626-usb-tether.service
     systemctl disable --now iwd.service
     # Block after stopping iwd, then explicitly lower wireless interfaces.

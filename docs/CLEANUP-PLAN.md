@@ -188,3 +188,14 @@ writer distinguishes update, deliberate deferral, read/publish failure and
 absent battery; transient failure preserves the old sample but now reports
 failure. Tests exercise malformed data, future timestamps, awake/boot age,
 rate/capacity change, counter reset, transient failure and battery removal.
+
+## Independent network lock
+
+Wi-Fi profile, mode and radio operations use `wifi.lock` rather than the board
+settings lock. Wi-Fi off and mode switching additionally serialize with the
+existing USB-mode lease (Wi-Fi -> USB; never the reverse). This avoids a
+long iwd operation blocking battery and frontlight updates and prevents a
+concurrent USB tether transition during Wi-Fi mode/off. Storage/USB and sleep
+lock semantics otherwise stay unchanged. Tests hold each resource lock while
+exercising an independent operation and reject a concurrent USB mode change.
+Remaining power/sleep/light lock review is not complete.
