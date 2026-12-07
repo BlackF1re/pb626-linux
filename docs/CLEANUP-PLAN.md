@@ -784,3 +784,10 @@ no production rootfs mount or package changes. New full build requested.
   pair validation; keep streaming checks for the large image and other
   files, preserve independent recovery CID/geometry and CRC constraints.
   Add invalid alias and verified-bytes fixtures. No on-device writes.
+
+- On-demand diagnostics: eliminate one awk fork per process by reading
+  only to the Pss field; validate amount/unit, skip vanished or malformed
+  samples. Focused power report uses one shared scalar emitter and shell
+  reads for USB IDs, CPU idle and sleep attributes; preserve generic full
+  snapshot handling of multiline files. Existing privacy/format fixtures
+  retained and malformed PSS fixtures added. No periodic process added.
