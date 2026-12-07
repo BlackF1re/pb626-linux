@@ -21,7 +21,7 @@ jobs:
         id: host-cache
         with:
           path: fel-host-cache
-          key: pb626-fel-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-fel-host.sh', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch') }}
+          key: pb626-fel-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-fel-host.sh', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch', 'scripts/prepare-sunxi-tools.sh', 'scripts/sunxi-tools-revision') }}
       - name: Compile on cache miss
         if: steps.host-cache.outputs.cache-hit != 'true'
         run: bash BT0-uncaged/build-fel-host.sh fel-host-cache

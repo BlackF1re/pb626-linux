@@ -161,3 +161,11 @@ order, the complete host CI patch application, provenance and all three kernel
 cache keys. The pinned revision is read from `scripts/kernel-revision`.
 The old 18-patch order is unchanged; no kernel driver code was modified.
 The host renderer fixture now uses the UAPI after patch application.
+
+## Shared FEL source preparation
+
+The Linux FEL host build, Windows host build and source SPL kit use the same
+pinned and hash-verified source preparation. Archive vs checkout mode retains
+the existing caller-specific version/build policy. All three relevant cache
+keys include the helper and pin. Standalone laboratory FEL verification retains
+its independent expected revision and input checks.

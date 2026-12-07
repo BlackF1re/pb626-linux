@@ -65,7 +65,7 @@ jobs:
           bash -n scripts/build-megi-kernel.sh scripts/kernel-patches.sh
           bash scripts/kernel-patches.sh fingerprint
           bash -n BT0-uncaged/build-from-source.sh
-          bash -n BT0-uncaged/build-fel-host.sh
+          bash -n BT0-uncaged/build-fel-host.sh scripts/prepare-sunxi-tools.sh
           python3 -m py_compile scripts/prepare-fel-inputs.py
           python3 scripts/build-matchbox-themes.py /tmp/pb626-test-themes
           for size in 32 48 56 64; do
