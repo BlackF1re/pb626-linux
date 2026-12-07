@@ -943,7 +943,7 @@ diff --git a/src/canvas.c b/src/canvas.c
  static const uint64_t glyph_disconnected[]={UINT64_C(0x0e00000000),UINT64_C(0x1f00000000),UINT64_C(0x1f80000000),UINT64_C(0x1fc7ffe000),UINT64_C(0x0fe7fffc00),UINT64_C(0x07f3ffff00),UINT64_C(0x03f9ffffc0),UINT64_C(0x01fcffffe0),UINT64_C(0x1cfe003ff8),UINT64_C(0x3e7f0007fc),UINT64_C(0x7f3f9f01fe),UINT64_C(0x7f1fcfe0fe),UINT64_C(0x7c0fe7f83e),UINT64_C(0x3867f3fe1c),UINT64_C(0x00f3f9ff00),UINT64_C(0x01f9fcff80),UINT64_C(0x03fcfe3fc0),UINT64_C(0x03f07f0fc0),UINT64_C(0x01e13f8780),UINT64_C(0x00039fc000),UINT64_C(0x000fcfe000),UINT64_C(0x000fe7f000),UINT64_C(0x001ff3f800),UINT64_C(0x000f81fc00),UINT64_C(0x000e00fe00),UINT64_C(0x00003c7f00),UINT64_C(0x00007e3f80),UINT64_C(0x0000ff1fc0),UINT64_C(0x0000ff0fe0),UINT64_C(0x0000ff07f0),UINT64_C(0x0000ff03f8),UINT64_C(0x00007e01f8),UINT64_C(0x00003c00f8),UINT64_C(0x0000000070)};
  #define GLYPH_disconnected glyph_disconnected,3,(int)(sizeof glyph_disconnected/sizeof glyph_disconnected[0])
  static const uint64_t glyph_alert[]={UINT64_C(0x0007ffe000),UINT64_C(0x003ffffc00),UINT64_C(0x00ffffff00),UINT64_C(0x03ffffffc0),UINT64_C(0x07ffffffe0),UINT64_C(0x1ffc003ff8),UINT64_C(0x3fe00007fc),UINT64_C(0x7f80ff01fe),UINT64_C(0x7f07ffe0fe),UINT64_C(0x7c1ffff83e),UINT64_C(0x387ffffe1c),UINT64_C(0x00ffffff00),UINT64_C(0x01ff00ff80),UINT64_C(0x03fc003fc0),UINT64_C(0x03f0000fc0),UINT64_C(0x01e1ff8780),UINT64_C(0x0003ffc000),UINT64_C(0x000fffe100),UINT64_C(0x000fffcfe0),UINT64_C(0x001fff9ff0),UINT64_C(0x000f813c78),UINT64_C(0x000e007c7c),UINT64_C(0x00003c7c7c),UINT64_C(0x00007e7c7c),UINT64_C(0x0000ff7c7c),UINT64_C(0x0000ff7ffc),UINT64_C(0x0000ff7c7c),UINT64_C(0x0000ff3c78),UINT64_C(0x00007e1ef0),UINT64_C(0x00003c0fe0),UINT64_C(0x0000000100)};
-@@ -401,26 +476,61 @@ static const uint64_t glyph_bulb[]={UINT64_C(0x0000180000),UINT64_C(0x0001ff0000
+@@ -401,26 +476,70 @@ static const uint64_t glyph_bulb[]={UINT64_C(0x0000180000),UINT64_C(0x0001ff0000
  static const uint64_t glyph_bulb_on[]={UINT64_C(0x0000100000),UINT64_C(0x0000100000),UINT64_C(0x0000100000),UINT64_C(0x0010100800),UINT64_C(0x0018101800),UINT64_C(0x0008001000),UINT64_C(0x000c002000),UINT64_C(0x0000000000),UINT64_C(0x0000ff0000),UINT64_C(0x0c0301c020),UINT64_C(0x07043060c0),UINT64_C(0x0188e03180),UINT64_C(0x0013001800),UINT64_C(0x0032000800),UINT64_C(0x0024000c00),UINT64_C(0x0024000400),UINT64_C(0x0068000400),UINT64_C(0x0068000400),UINT64_C(0x3e6024047c),UINT64_C(0x0061258400),UINT64_C(0x0021ff0400),UINT64_C(0x0020820c00),UINT64_C(0x0030420800),UINT64_C(0x0010421800),UINT64_C(0x0088401100),UINT64_C(0x030c0421c0),UINT64_C(0x0e04246060),UINT64_C(0x0006244000),UINT64_C(0x0002244000),UINT64_C(0x0002244000),UINT64_C(0x000224c000),UINT64_C(0x0001ff8000),UINT64_C(0x0001008000),UINT64_C(0x00017f8000),UINT64_C(0x0001008000),UINT64_C(0x00013f8000),UINT64_C(0x0001808000),UINT64_C(0x0001830000),UINT64_C(0x00007e0000),UINT64_C(0x00003c0000)};
  #define GLYPH_bulb_on glyph_bulb_on,0,(int)(sizeof glyph_bulb_on/sizeof glyph_bulb_on[0])
  static void glyph_mask(KuCanvas *c,KuRect r,const uint64_t *rows,int first,int count,KuColor col){
@@ -966,6 +966,16 @@ diff --git a/src/canvas.c b/src/canvas.c
      }
      color(c,col);if(n)XFillRectangles(c->display,c->drawable,c->gc,rects,n);
  }
++typedef struct {const uint64_t *rows;int first,count;} WifiGlyph;
++static const WifiGlyph wifi_solid[]={
++    {GLYPH_wifi0},{GLYPH_wifi1},{GLYPH_wifi2},{GLYPH_wifi3}
++};
++static const WifiGlyph wifi_outline[]={
++    {GLYPH_wifi0_outline},{GLYPH_wifi1_outline},{GLYPH_wifi2_outline},{GLYPH_wifi3_outline}
++};
++static const WifiGlyph wifi_special[]={
++    {GLYPH_disconnected},{GLYPH_alert},{GLYPH_monitor}
++};
 +/* Tight bounds of the same sampled native glyphs as glyph_mask(). */
 +static void glyph_bounds_add(KuRect *b,int side,const uint64_t *rows,int first,int count){
 +    for(int y=0;y<side;y++){
@@ -985,34 +995,38 @@ diff --git a/src/canvas.c b/src/canvas.c
 +    if(state<1||state>3)state=0;
 +    if(cache[state].side==side)return cache[state].bounds;
 +    KuRect b={0};
-+    if(state==1)glyph_bounds_add(&b,side,GLYPH_disconnected);
-+    else if(state==2)glyph_bounds_add(&b,side,GLYPH_alert);
-+    else if(state==3)glyph_bounds_add(&b,side,GLYPH_monitor);
-+    else {glyph_bounds_add(&b,side,GLYPH_wifi0);glyph_bounds_add(&b,side,GLYPH_wifi1);
-+        glyph_bounds_add(&b,side,GLYPH_wifi2);glyph_bounds_add(&b,side,GLYPH_wifi3);}
++    if(state){
++        const WifiGlyph *g=&wifi_special[state-1];
++        glyph_bounds_add(&b,side,g->rows,g->first,g->count);
++    }else for(int i=0;i<4;i++){
++        const WifiGlyph *g=&wifi_solid[i];
++        glyph_bounds_add(&b,side,g->rows,g->first,g->count);
++    }
 +    cache[state].side=side;
 +    cache[state].bounds=b.w?b:(KuRect){0,0,side,side};
 +    return cache[state].bounds;
 +}
  void ku_wifi_status(KuCanvas *c,KuRect r,int bars,int state){
-     if(state==1)glyph_mask(c,r,GLYPH_disconnected,KU_ACTION);
-     else if(state==2)glyph_mask(c,r,GLYPH_alert,KU_ACTION);
-     else if(state==3)glyph_mask(c,r,GLYPH_monitor,KU_ACTION);
-     else{
+-    if(state==1)glyph_mask(c,r,GLYPH_disconnected,KU_ACTION);
+-    else if(state==2)glyph_mask(c,r,GLYPH_alert,KU_ACTION);
+-    else if(state==3)glyph_mask(c,r,GLYPH_monitor,KU_ACTION);
+-    else{
 -        glyph_mask(c,r,GLYPH_wifi0,bars>=1?KU_ACTION:KU_LINE);
 -        glyph_mask(c,r,GLYPH_wifi1,bars>=2?KU_ACTION:KU_LINE);
 -        glyph_mask(c,r,GLYPH_wifi2,bars>=3?KU_ACTION:KU_LINE);
 -        glyph_mask(c,r,GLYPH_wifi3,bars>=4?KU_ACTION:KU_LINE);
-+        bool mono=c->colors[KU_LINE].pixel==c->colors[KU_PAPER].pixel;
-+        if(mono&&bars<1)glyph_mask(c,r,GLYPH_wifi0_outline,KU_INK);
-+        else glyph_mask(c,r,GLYPH_wifi0,bars>=1?KU_ACTION:KU_LINE);
-+        if(mono&&bars<2)glyph_mask(c,r,GLYPH_wifi1_outline,KU_INK);
-+        else glyph_mask(c,r,GLYPH_wifi1,bars>=2?KU_ACTION:KU_LINE);
-+        if(mono&&bars<3)glyph_mask(c,r,GLYPH_wifi2_outline,KU_INK);
-+        else glyph_mask(c,r,GLYPH_wifi2,bars>=3?KU_ACTION:KU_LINE);
-+        if(mono&&bars<4)glyph_mask(c,r,GLYPH_wifi3_outline,KU_INK);
-+        else glyph_mask(c,r,GLYPH_wifi3,bars>=4?KU_ACTION:KU_LINE);
-     }
+-    }
++    if(state>=1&&state<=3){
++        const WifiGlyph *g=&wifi_special[state-1];
++        glyph_mask(c,r,g->rows,g->first,g->count,KU_ACTION);
++        return;
++    }
++    bool mono=c->colors[KU_LINE].pixel==c->colors[KU_PAPER].pixel;
++    for(int i=0;i<4;i++){
++        bool filled=bars>=i+1,outline=mono&&!filled;
++        const WifiGlyph *g=outline?&wifi_outline[i]:&wifi_solid[i];
++        glyph_mask(c,r,g->rows,g->first,g->count,outline?KU_INK:filled?KU_ACTION:KU_LINE);
++    }
  }
  void ku_light_status(KuCanvas *c,KuRect r,bool on,KuColor ink){
 diff --git a/src/catalog.c b/src/catalog.c
