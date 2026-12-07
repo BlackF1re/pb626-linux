@@ -5,7 +5,10 @@ disk=/dev/mmcblk2
 sys=/sys/class/block/mmcblk2
 chosen=/sys/firmware/devicetree/base/chosen
 scanner=/run/pb626-restore-scan
-chunk=4194304
+# Independent recovery-side geometry: these are checked against the
+# actual card before authorization. Keep the wire chunk size unchanged.
+readonly sector=512 user_sectors=15269888 boot_sectors=8192 chunk=4194304
+readonly chunk_sectors=$((chunk/sector))
 
 fail() { echo "$*" >&2; exit 1; }
 
@@ -20,10 +23,10 @@ probe() {
     tr '\000' '\n' <"$compatible" | grep -qx elan,ektf2227 || fail "Wrong board variant"
     test "$(cat "$sys/device/name")" = 8WPD3R || fail "Unexpected eMMC model"
     test "$(cat "$sys/removable")" = 0 || fail "Target is removable"
-    test "$(blockdev --getss "$disk")" = 512 || fail "Unexpected sector size"
-    test "$(blockdev --getsz "$disk")" = 15269888 || fail "Unexpected user area size"
+    test "$(blockdev --getss "$disk")" = "$sector" || fail "Unexpected sector size"
+    test "$(blockdev --getsz "$disk")" = "$user_sectors" || fail "Unexpected user area size"
     for region in boot0 boot1; do
-        test "$(blockdev --getsz "$disk$region")" = 8192 || fail "Unexpected boot area size"
+        test "$(blockdev --getsz "$disk$region")" = "$boot_sectors" || fail "Unexpected boot area size"
         test "$(cat "$sys$region/force_ro")" = 1 || fail "Boot area is not locked"
     done
     for node in "$disk" "$disk"boot[01] "$disk"p[0-9]*; do
@@ -55,7 +58,7 @@ sd_device() {
     test -b "$sd_path" || fail "SD block node missing"
     test "$(cat "$sd_sys/device/type")" = SD || fail "Not an SD card"
     test "$(cat "$sd_sys/removable")" = 1 || fail "SD is not removable"
-    test "$(blockdev --getss "$sd_path")" = 512 || fail "Unexpected SD sector size"
+    test "$(blockdev --getss "$sd_path")" = "$sector" || fail "Unexpected SD sector size"
     sd_cid=$(cat "$sd_sys/device/cid")
     test "${#sd_cid}" = 32 || fail "Invalid SD CID"
     case "$sd_cid" in *[!0-9a-f]*) fail "Invalid SD CID" ;; esac
@@ -82,19 +85,21 @@ sd_identity() {
 }
 
 select_region() {
-    tail=$chunk
     case "$1" in
-        user) device=$disk; blocks=1864; force_ro= ;;
-        boot0|boot1) device=$disk$1; blocks=1; force_ro=$sys$1/force_ro ;;
+        user) device=$disk; sectors=$user_sectors; force_ro= ;;
+        boot0|boot1) device=$disk$1; sectors=$boot_sectors; force_ro=$sys$1/force_ro ;;
         sd)
             sd_identity
             device=$sd_path
-            blocks=$(((sd_sectors+8191)/8192))
-            tail=$(((sd_sectors-(blocks-1)*8192)*512))
+            sectors=$sd_sectors
             force_ro=
             ;;
         *) fail "Unknown region" ;;
     esac
+    # Avoid byte-sized arithmetic on the 32-bit recovery shell, including
+    # the addition overflow at the maximum supported SD capacity.
+    blocks=$(( (sectors-1)/chunk_sectors+1 ))
+    tail=$(( (sectors-(blocks-1)*chunk_sectors)*sector ))
 }
 
 block_length() {
@@ -152,7 +157,7 @@ decode_chunk() {
         gzip)
             data=$work/chunk
             # Bound decompression even if the input was corrupted.
-            (ulimit -f 8192; gzip -dc "$work/payload" >"$data")
+            (ulimit -f "$((chunk/512))"; gzip -dc "$work/payload" >"$data")
             ;;
         *) fail "Unknown compression" ;;
     esac
@@ -175,9 +180,11 @@ if test -r /etc/pb626-image-id && grep -qx pb626-debian13-recovery-v1 /etc/pb626
     if test -n "$ready"; then
         # The host may open ACM while the boot-time storage check is still
         # in progress. This is a bounded readiness wait, not a retry of I/O.
-        for attempt in $(seq 1 35); do
+        attempt=0
+        while test "$attempt" -lt 35; do
             test ! -e "$ready" || break
             sleep 1
+            attempt=$((attempt+1))
         done
         test -e "$ready" || fail "Storage recovery not ready: $ready"
     fi

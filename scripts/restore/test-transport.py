@@ -114,6 +114,32 @@ def main():
             os.close(master)
             os.close(slave)
 
+        # Exercise the last user chunk without allocating a 7.8 GB image.
+        with image.open("wb") as f:
+            f.truncate(15269888 * 512)
+        script.write_text(mock)
+        env = dict(os.environ, PB626_TCP="1")
+        frame = subprocess.run(
+            ["busybox", "sh", str(script), "backup-read-packed", "user", "1863"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=20, check=True,
+        ).stdout
+        digest = hashlib.sha256(bytes(len(data))).hexdigest()
+        assert frame == f"\nPB626_DATA 0 {digest} zero\n\nPB626_DATA_END\n".encode()
+        rejected = subprocess.run(
+            ["busybox", "sh", str(script), "backup-read", "user", "1864"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
+        )
+        assert rejected.returncode != 0 and b"Block index outside region" in rejected.stderr
+        # Pure region bounds on the maximum supported SD geometry. No I/O.
+        geometry = source.split("operation=$1", 1)[0]
+        script.write_text(geometry + """
+sd_identity() { sd_path=/nonexistent; sd_sectors=2147483648; }
+select_region sd
+test "$blocks" = 262144 && test "$tail" = "$chunk"
+""")
+        subprocess.run(["busybox", "sh", str(script)], check=True, timeout=5)
+
         # SD operations on a regular file: use the real region selection,
         # length arithmetic, framing, decoder and readback. Replace only
         # the hardware discovery and lock ioctls, never access real MMC.
