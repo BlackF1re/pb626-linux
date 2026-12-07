@@ -1,0 +1,68 @@
+name: Kaarne consolidation export
+# Temporary migration verification; never writes repository content.
+on:
+  push:
+    branches: [feature/kaarne-consolidation-export]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate exact downstream patch and verify equality
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=$PWD
+          pin=$(cat scripts/kaarne-revision)
+          git init -q /tmp/old
+          git -C /tmp/old fetch -q --depth=1 https://github.com/BlackF1re/kaarne.git "$pin"
+          git -C /tmp/old checkout -q --detach FETCH_HEAD
+          test "$(git -C /tmp/old rev-parse HEAD)" = "$pin"
+          git clone -q --no-hardlinks /tmp/old /tmp/new
+          sh scripts/prepare-kaarne.sh /tmp/old
+          git -C /tmp/old add -A
+          old_tree=$(git -C /tmp/old write-tree)
+          # Keep device-specific source overlays as normal editable files.
+          copy_overlay() {
+            local source=$1 target=$2
+            cmp "$repo/$source" "/tmp/old/$target"
+            git -C /tmp/old restore --staged -- "$target"
+            install -m 644 "$repo/$source" "/tmp/new/$target"
+          }
+          for name in settings-pages.inc settings-backend.c pb626-wifi-network.inc pb626-gesture.h pb626-gesture-x11.h pb626-page-gestures.inc pb626-picker-gestures.inc pb626-touch-gestures.inc pb626-runtime-policy.h; do
+            copy_overlay "display/kaarne/$name" "src/$name"
+          done
+          copy_overlay display/hid/pb626-hid-ui.c src/pb626-hid-ui.c
+          copy_overlay display/kaarne/kaarne-touch-gestures-symbolic.svg data/icons/KaarneUI/scalable/actions/kaarne-touch-gestures-symbolic.svg
+          for name in coffee-symbolic.svg kaarne-touchscreen-off-symbolic.svg; do
+            copy_overlay "display/kaarne/ui-review/$name" "data/icons/KaarneUI/scalable/actions/$name"
+          done
+          # Preserve the device-specific Makefile fragment without duplicating it.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('/tmp/old/Makefile')
+          data = p.read_bytes()
+          tail = Path('display/hid/Makefile.inc').read_bytes()
+          assert data.endswith(tail)
+          p.write_bytes(data[:-len(tail)])
+          PY
+          git -C /tmp/old add Makefile
+          git -C /tmp/old diff --cached --binary --no-renames --full-index > /tmp/kaarne-pb626.patch
+          git -C /tmp/new apply --whitespace=nowarn /tmp/kaarne-pb626.patch
+          cat display/hid/Makefile.inc >> /tmp/new/Makefile
+          git -C /tmp/new add -A
+          new_tree=$(git -C /tmp/new write-tree)
+          test "$old_tree" = "$new_tree"
+          printf 'EQUIVALENT_TREE %s\n' "$new_tree"
+          wc -lc /tmp/kaarne-pb626.patch
+          sha256sum /tmp/kaarne-pb626.patch
+          # Machine-readable, ASCII-only log transport; only public source.
+          base64 -w 1200 /tmp/kaarne-pb626.patch | sed 's/^/KAARNE_PATCH_DATA:/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: consolidated-kaarne-patch
+          path: /tmp/kaarne-pb626.patch
+          if-no-files-found: error
