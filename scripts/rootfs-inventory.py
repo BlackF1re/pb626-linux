@@ -36,7 +36,7 @@ def archive_path(path):
     return "/".join(part for part in parts if part not in ("", ".")) or "."
 
 
-def archive_entries(archive, hash_contents=False):
+def archive_entries(archive, hash_contents=False, hardlink_groups=None):
     kinds = {
         tarfile.REGTYPE: "-", tarfile.AREGTYPE: "-", tarfile.LNKTYPE: "-",
         tarfile.DIRTYPE: "d", tarfile.SYMTYPE: "l", tarfile.FIFOTYPE: "p",
@@ -67,6 +67,9 @@ def archive_entries(archive, hash_contents=False):
                 digests[path] = digest
             device = [member.devmajor, member.devminor] if kind in ("c", "b") else None
             yield row + [digest, device]
+    # The regular member chosen by tar as the data carrier depends on
+    # traversal order. Compare equivalence classes, not link direction.
+    roots, groups = {}, {}
     for row in pending:
         path = row[0]
         target = path
@@ -79,7 +82,12 @@ def archive_entries(archive, hash_contents=False):
         if target not in digests:
             raise ValueError(f"Missing regular hardlink target: {path!r}")
         digests[path] = digests[target]
+        if hardlink_groups is not None:
+            root = roots[path] = roots.get(target, target)
+            groups.setdefault(root, {root}).add(path)
         yield row + [digests[path], None]
+    if hardlink_groups is not None:
+        hardlink_groups.update(tuple(sorted(group)) for group in groups.values())
 
 
 def inventory(entries):
@@ -93,7 +101,8 @@ def inventory(entries):
 def artifact_inventory(directory):
     directory = Path(directory)
     rows = {}
-    for row in archive_entries(directory/"pb626-native-rootfs.tar.gz", True):
+    hardlink_groups = set()
+    for row in archive_entries(directory/"pb626-native-rootfs.tar.gz", True, hardlink_groups):
         if row[0] in rows:
             raise ValueError(f"Duplicate path: {row[0]!r}")
         rows[row[0]] = row
@@ -104,12 +113,12 @@ def artifact_inventory(directory):
         if emitted != [rows[path][:6] for path in sorted(rows)]:
             raise ValueError(f"Emitted metadata differs from archive: {directory}")
     packages = Counter((directory/"DEBIAN-PACKAGES.txt").read_text().splitlines())
-    return rows, packages, manifest.exists()
+    return rows, packages, manifest.exists(), hardlink_groups
 
 
 def compare_artifacts(baseline, candidate):
-    old, old_packages, old_manifest = artifact_inventory(baseline)
-    new, new_packages, new_manifest = artifact_inventory(candidate)
+    old, old_packages, old_manifest, old_links = artifact_inventory(baseline)
+    new, new_packages, new_manifest, new_links = artifact_inventory(candidate)
     changes = []
     counts = {"added": 0, "removed": 0, "metadata_changed": 0, "contents_changed": 0}
     for path in sorted(old.keys() | new.keys()):
@@ -131,7 +140,10 @@ def compare_artifacts(baseline, candidate):
         changes.append({"path": path, "changes": kinds, "before": before, "after": after})
     yield {"baseline_paths": len(old), "candidate_paths": len(new),
            "baseline_manifest_verified": old_manifest, "candidate_manifest_verified": new_manifest,
-           "counts": counts, "package_lines_removed": sorted((old_packages-new_packages).elements()),
+           "counts": counts,
+           "hardlink_groups_removed": sorted(old_links-new_links),
+           "hardlink_groups_added": sorted(new_links-old_links),
+           "package_lines_removed": sorted((old_packages-new_packages).elements()),
            "package_lines_added": sorted((new_packages-old_packages).elements())}
     yield from changes
 

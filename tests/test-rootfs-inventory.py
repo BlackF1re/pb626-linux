@@ -57,7 +57,9 @@ class InventoryTests(unittest.TestCase):
                 member.type = tarfile.CHRTYPE
                 member.devmajor, member.devminor = 10, 20
                 out.addfile(member)
-            rows = {row[0]: row for row in inv.archive_entries(path, True)}
+            groups = set()
+            rows = {row[0]: row for row in inv.archive_entries(path, True, groups)}
+            self.assertEqual(groups, {("file", "first", "second")})
             self.assertEqual(rows["first"][6], hashlib.sha256(b"abc").hexdigest())
             self.assertEqual(rows["second"][6], rows["file"][6])
             self.assertEqual(rows["device"][7], [10, 20])
@@ -103,6 +105,32 @@ class InventoryTests(unittest.TestCase):
                 stream.write("[]\n")
             with self.assertRaisesRegex(ValueError, "Emitted metadata differs"):
                 list(inv.compare_artifacts(base/"old", base/"new"))
+
+    def test_compare_hardlink_topology_independent_of_carrier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            for name, carrier in (("old", "a"), ("reverse", "b"), ("split", None)):
+                root = base/name
+                root.mkdir()
+                with tarfile.open(root/"pb626-native-rootfs.tar.gz", "w:gz") as out:
+                    for member_name in ("a", "b"):
+                        member = tarfile.TarInfo(member_name)
+                        if carrier is not None and member_name != carrier:
+                            member.type = tarfile.LNKTYPE
+                            member.linkname = carrier
+                            out.addfile(member)
+                        else:
+                            member.size = 3
+                            out.addfile(member, io.BytesIO(b"abc"))
+                (root/"DEBIAN-PACKAGES.txt").write_text("pkg\t1\n")
+            summary, *changes = inv.compare_artifacts(base/"old", base/"reverse")
+            self.assertFalse(changes)
+            self.assertFalse(summary["hardlink_groups_added"])
+            self.assertFalse(summary["hardlink_groups_removed"])
+            summary, *changes = inv.compare_artifacts(base/"old", base/"split")
+            self.assertFalse(changes)  # bytes and conventional metadata match
+            self.assertEqual(summary["hardlink_groups_removed"], [("a", "b")])
+            self.assertFalse(summary["hardlink_groups_added"])
 
     def test_reject_ambiguous_inventory(self):
         row = inv.entry("a", "-", 0o644, 0, 0)
