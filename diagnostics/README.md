@@ -124,3 +124,21 @@ repository's `scripts/profile-memory.sh` remain compatibility entry points.
 The full diagnostics snapshot and memory report share the process PSS reader.
 No new daemon or sampling interval is introduced. The focused report keeps
 its previous omission of device serial numbers and network addresses.
+
+### Focused power report and inventory boundaries
+
+`pb626-diagnostics --power` reads the same allowlisted power supply, sleep,
+CPU idle and runtime PM fields as the memory report; it does not collect
+PSS, logs or network addresses, wait for a sampling interval, suspend or
+start a benchmark. The full snapshot shares the power-supply field list.
+
+The legacy `inspect-pb626` (`scripts/inspect-live.sh`) intentionally stays
+standalone for FEL/Alpine rescue: it includes potentially identifying kernel
+messages and works without Debian or systemd. `probe-pb626`
+(`scripts/probe-device.sh`) is a smaller public-shareable inventory, with a
+separate explicit allowlist and a synthetic-root privacy test. Do not replace
+it with the detailed diagnostic report, which can include network/boot logs.
+`pb626-suspend-test` is the controlled hardware qualification workflow,
+not an ordinary inventory. `pb626-diag-clock` is a small on-demand timing
+helper; active benchmarks remain opt-in and never run in focused reports.
+No additional resident services or required dependencies are introduced.

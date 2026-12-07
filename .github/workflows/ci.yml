@@ -82,6 +82,8 @@ jobs:
           sh diagnostics/pb626-diagnostics --help
           if sh diagnostics/pb626-diagnostics --memory --bench; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --bench --memory; then exit 1; fi
+          if sh diagnostics/pb626-diagnostics --power --suspend; then exit 1; fi
+          if sh diagnostics/pb626-diagnostics --interval 1 --power; then exit 1; fi
           python3 diagnostics/pb626-suspend-test --help
           if sh diagnostics/pb626-diagnostics --interval 0; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --input /dev/sda 1; then exit 1; fi
