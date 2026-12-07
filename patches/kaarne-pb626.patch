@@ -2989,7 +2989,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    int y=heading(s,p->label,1),w=s->w-48;
 +    if(!p->loaded){text(s,(KuRect){24,y,w,64},KU_BODY,KU_INK,busy?_("Loading…"):_("Unknown"));return true;}
 +    KsField *dev=&p->fields[0];
-+    int total=max(0,dev->option_count-1),per=max(1,(s->body_h-y-76)/80);
++    int total=max(0,dev->option_count-1),per=max(1,(s->body_h-y-PAGE_FOOTER-8)/80);
 +    int pages=max(1,(total+per-1)/per);
 +    s->app_page=clamp(s->app_page,0,pages-1);
 +    if(!total)text(s,(KuRect){24,y,w,64},KU_BODY,KU_MUTED,_("No removable storage"));
@@ -2999,7 +2999,8 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +        ku_text(&s->ui,(KuRect){24,y+32,w-bw-12,32},KU_META,KU_MUTED,o->label,false);
 +        if(o->storage)extension_button(s,(KuRect){24+w-bw,y,bw,64},o->mounted?_("Unmount safely"):_("Mount"),KU_SECONDARY_BUTTON,STORAGE_TOGGLE,i,!busy&&!o->disabled);
 +    }
-     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+-    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
++    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 -    if(!ready&&y+40<=s->body_h)text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));
      return true;
  }
@@ -6631,7 +6632,6 @@ diff --git a/src/wifi.c b/src/wifi.c
      /* A call to the well-known name allows the system bus to activate iwd.
         The credential exchange still uses the pinned unique owner. */
 diff --git a/tests/docks.py b/tests/docks.py
-index e2dc5ea188d6b067f75fc98e7f102ce040846b27..f0e242a8d7c34b17263a3a7c7bb6f1ec46b57e1e 100644
 --- a/tests/docks.py
 +++ b/tests/docks.py
 @@ -9,7 +9,7 @@ import subprocess
@@ -6694,9 +6694,9 @@ index e2dc5ea188d6b067f75fc98e7f102ce040846b27..f0e242a8d7c34b17263a3a7c7bb6f1ec
 -                    click(x+3*w//4,y+h-112)
 +                    # First number field: 36 px label offset, 64 px controls.
 +                    click(x+w-56,y+BACK_HEADER+36+32);time.sleep(.25)
-+                    # The eight-field form spans multiple pages. Apply is now
-+                    # full width, above the enlarged pagination footer.
-+                    click(x+w//2,y+h-PAGE_FOOTER-76+32)
++                    # The paginated form has Revert on the left and Apply on
++                    # the right, above the enlarged pagination footer.
++                    click(x+3*w//4,y+h-PAGE_FOOTER-76+32)
                      keyboard=cfg/"keyboard.conf"
                      wait(lambda:keyboard.exists() and keyboard.read_text().split()[0]=="451","Keyboard setting persisted")
                      values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.keyboard",e=child_env)
@@ -6861,7 +6861,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
                  for(int page=0;page<=last;page++){
                      s->app_page=page;body(s);
                      audit_targets(s,p->id,s->targets,s->target_count,s->w,s->body_h);
-+                    review_snapshot(s,p->id,page);
++                    char name[KS_VALUE+32];snprintf(name,sizeof name,"theme-%d-%s",s->theme,p->id);review_snapshot(s,name,page);
                  }
                  ks_unload(p);
              }
@@ -7095,8 +7095,8 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +            s->quick=1;assert(quick_background(s));quick_geometry(s);XMapRaised(s->d,overlay);
 +            for(int page=0;page<=quick_page_max;page++){quick_page=page;quick_draw(s);char name[32];snprintf(name,sizeof name,"theme-%d-shutter",theme);review_snapshot(s,name,page);}
 +            XUnmapWindow(s->d,overlay);XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;s->quick=0;
++            audit_compiled_pages(s);
 +        }
-+        s->theme=0;apply_theme(s);panels(s);audit_compiled_pages(s);
 +        XCloseDisplay(s->d);return 0;
 +    }
 +    if(compiled_only){audit_status_bounds(s);audit_status_damage(s);audit_compiled_pages(s);audit_storage_actions(s);audit_list_dividers(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
