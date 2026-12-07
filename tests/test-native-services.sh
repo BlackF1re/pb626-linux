@@ -139,7 +139,7 @@ grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' .github/workflows/
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 printf '%s\n' '#!/bin/sh' 'exit 0' >"$fixture/xset"
-printf '%s\n' '#!/bin/sh' 'printf "%s\n" ok > "$TEST_SESSION_RESULT"' 'printf "%s\n" "$" > "$TEST_SESSION_PID"' >"$fixture/session"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" ok > "$TEST_SESSION_RESULT"' 'printf "%s\n" "$$" > "$TEST_SESSION_PID"' >"$fixture/session"
 chmod +x "$fixture/xset" "$fixture/session"
 sed "s|^session=/etc/pb626/session$|session=$fixture/session|" display/pb626-xsession >"$fixture/dispatcher"
 PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" TEST_SESSION_RESULT="$fixture/result" TEST_SESSION_PID="$fixture/session-pid" sh "$fixture/dispatcher" &
