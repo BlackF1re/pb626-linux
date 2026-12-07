@@ -811,3 +811,6 @@ checks. Diagnostics CI 47870065586 and Recovery 47870065472 passed on
 3d4eec1. Soak b45d9c4 Recovery 47870771401 passed, CI 47870771298 still
 running. Do not infer physical qualification or close broad audit tasks
 from these partial improvements.
+
+Soak CI 47870771298 subsequently completed successfully; Recovery
+47870771401 was already successful. Full ARM retry remains independent.
