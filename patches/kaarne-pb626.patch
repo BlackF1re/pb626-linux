@@ -1011,13 +1011,49 @@ index cf0ae99f629b51a12b94baa4ead7e2f1897b1ae1..c154f8146db3e8d629c20337e0c3cc11
 diff --git a/src/catalog.c b/src/catalog.c
 --- a/src/catalog.c
 +++ b/src/catalog.c
-@@ -163,34 +163,56 @@
+@@ -112,7 +112,7 @@
+ }
+ int catalog_start(Shell *s){
+     char *args[]={KAARNE_HELPER,"catalog",NULL};
+-    if(!start(s,1,args))return 0;
++    if(!start(s,KA_CATALOG_JOB,args))return 0;
+     s->need_catalog=0;return 1;
+ }
+ Icon *icon_get(Shell *s,const char *id){
+@@ -132,7 +132,7 @@
+         int seen=0;for(int j=0;j<count;j++)if(!strcmp(args[j+2],id))seen=1;
+         if(!seen)args[2+count++]=id;
+     }
+-    if(!count||!start(s,2,args))return 0;
++    if(!count||!start(s,KA_ICONS_JOB,args))return 0;
+     s->job.count=count;
+     for(int i=0;i<count;i++)s->job.ids[i]=strdup(args[2+i]);
+     return 1;
+@@ -146,7 +146,7 @@
+         if(!names[i]||names[i][0]!='@'||icon_get(s,names[i]))continue;
+         args[2+count++]=(char *)names[i];
+     }
+-    if(!count||!start(s,2,args))return 0;
++    if(!count||!start(s,KA_ICONS_JOB,args))return 0;
+     s->job.count=count;
+     for(int i=0;i<count;i++)s->job.ids[i]=strdup(args[2+i]);
+     return 1;
+@@ -154,7 +154,7 @@
+ int run_command(Shell *s,const char *file,const char *op,const char *value){
+     if(!file||!*file)return 0;
+     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
+-    int kind=4;
++    int kind=KA_SYSTEM_JOB;
+     if(!strcmp(op,"reboot")||!strcmp(op,"poweroff")||!strcmp(op,"suspend")||!strcmp(op,"suspend-idle")||!strcmp(op,"poweroff-idle")||
+        (!strcmp(op,"button-action")&&value&&(!strcmp(value,"sys-reboot")||!strcmp(value,"sys-poweroff"))))kind=KA_LIFECYCLE_JOB;
+     else if(!strcmp(op,"light-level")||!strcmp(op,"frontlight"))kind=KA_LIGHT_LEVEL_JOB;
+@@ -163,6 +163,30 @@
      if(kind!=KA_LIFECYCLE_JOB&&s->settings_job.kind==KS_WRITE_JOB)return 0;
      return start(s,kind,args);
  }
 +static bool settings_write_allowed(const Shell *s){
-+    return s->light_job.fd<0&&s->lifecycle_job.fd<0&&s->job.kind!=4&&s->job.kind!=7&&
-+        s->job.kind!=8&&s->job.kind!=9&&s->job.kind!=KA_WIFI_JOB;
++    return s->light_job.fd<0&&s->lifecycle_job.fd<0&&s->job.kind!=KA_SYSTEM_JOB&&s->job.kind!=KA_TETHER_JOB&&
++        s->job.kind!=KA_IDLE_DIM_JOB&&s->job.kind!=KA_IDLE_RESTORE_JOB&&s->job.kind!=KA_WIFI_JOB;
 +}
 +static int extension_start(Shell *s,int kind,int page,int field,char **args,const char *secret){
 +    if(!start_input(s,kind,args,secret))return 0;
@@ -1042,7 +1078,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  int extension_command(Shell *s,int kind,int page,int field){
      if(!s->extensions||page<0||page>=s->extensions->count)return 0;
      KsPage *p=s->extensions->pages[page];
-     const char *helper="/usr/libexec/kaarne/settings-backend";
+@@ -170,7 +194,7 @@
      char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
      char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
      if(kind==KS_WRITE_JOB){
@@ -1051,12 +1087,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          if(field>=0){
              if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
              args[n++]=p->fields[field].id;
-         }else for(int i=0;i<p->count;i++){
-             KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
-             const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
-             if(f->type==KS_SECRET)secret=f->input;
-             args[n++]=f->id;args[n++]=(char *)v;
-         }
+@@ -183,13 +207,11 @@
      }else if(kind==KS_READ_JOB){
          if(p->refresh_field&&s->extensions->read_value[0]){
              args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
@@ -1072,8 +1103,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  int extension_file_command(Shell *s,int page,int field,const char *dir){
      KsCatalog *c=s->extensions;
-     if(!c||page<0||page>=c->count||field<0||field>=c->pages[page]->count||!dir||strlen(dir)>=KS_VALUE)return 0;
-@@ -222,7 +244,23 @@
+@@ -222,27 +244,48 @@
              if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
          }
      }
@@ -1098,9 +1128,14 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
      if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;
-@@ -233,16 +271,21 @@
+     char *args[]={(char *)file,restore?"light-undim":"light-dim",(char *)value,NULL};
+-    return start(s,restore?9:8,args);
++    return start(s,restore?KA_IDLE_RESTORE_JOB:KA_IDLE_DIM_JOB,args);
+ }
+ int tether_command(Shell *s,const char *file,const char *op){
      if(!file||!*file||(s->settings_job.kind==KS_WRITE_JOB&&strcmp(op,"status")))return 0;
-     char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
+-    char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
++    char *args[]={(char *)file,(char *)op,NULL};return start(s,KA_TETHER_JOB,args);
  }
 +#include "pb626-runtime-policy.h"
 +static void connectivity_result(Shell *s,enum PbProbe probe){
@@ -1125,7 +1160,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  static int slot_wait_ms(Job *j){
      if(j->fd<0)return -1;
-@@ -259,9 +302,12 @@
+@@ -259,23 +302,26 @@
      Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};
      for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
          Job *j=jobs[i];if(slot_wait_ms(j)!=0)continue;
@@ -1138,9 +1173,28 @@ diff --git a/src/catalog.c b/src/catalog.c
 +        if(background)continue;
 +        if(kind==KA_CONNECTIVITY_JOB){connectivity_result(s,PB_PROBE_FAILURE);continue;}
 +        if(kind==KA_LINK_JOB){s->wifi_ssid[0]=0;s->dirty=1;s->damage=(KuRect){0};continue;}
-         if(kind==5||kind==6)s->form_ready=1;
-         if(kind==7)s->tether_state=-1;
-         if(kind==8)s->idle_restore_pending=true;
+-        if(kind==5||kind==6)s->form_ready=1;
++        if(kind==KA_DETAILS_JOB||kind==KA_SHORTCUT_JOB)s->form_ready=1;
+-        if(kind==7)s->tether_state=-1;
++        if(kind==KA_TETHER_JOB)s->tether_state=-1;
+-        if(kind==8)s->idle_restore_pending=true;
++        if(kind==KA_IDLE_DIM_JOB)s->idle_restore_pending=true;
+         snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));
+         s->dirty=1;s->damage=(KuRect){0};
+     }
+ }
+ int request_details(Shell *s,int i){
+     if(i<0||i>=s->app_count)return 0;
+-    char *args[]={KAARNE_HELPER,"details",s->apps[i].id,NULL};return start(s,5,args);
++    char *args[]={KAARNE_HELPER,"details",s->apps[i].id,NULL};return start(s,KA_DETAILS_JOB,args);
+ }
+ int save_shortcut(Shell *s,const char *id){
+     char *args[]={KAARNE_HELPER,"shortcut",(char *)id,s->form_name,s->form_exec,s->form_path,s->form_icon,s->form_terminal?"true":"false",NULL};
+-    return start(s,6,args);
++    return start(s,KA_SHORTCUT_JOB,args);
+ }
+ int launch_app(Shell *s,int i){
+     if(i<0||i>=s->app_count)return 0;
 @@ -313,7 +359,12 @@
      }
  }
@@ -1184,10 +1238,28 @@ diff --git a/src/catalog.c b/src/catalog.c
      if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok?1:(!WIFEXITED(j->status)||WEXITSTATUS(j->status)==3)?-1:0,j->data,j->len);}
      else if(j->kind==KA_BANNER_JOB){
          bool valid=ok&&j->data&&j->len==KA_BANNER_W*KA_BANNER_H;
-@@ -375,7 +439,25 @@
+@@ -362,20 +426,38 @@
+         free(s->banner);s->banner=NULL;s->banner_failed=!valid;
+         if(valid){s->banner=(unsigned char *)j->data;j->data=NULL;}
+     }
+-    else if(ok&&j->kind==1){
++    else if(ok&&j->kind==KA_CATALOG_JOB){
+         ku_cancel(&s->input);
+         if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}
+         if(parse_catalog(s,j->data))j->data=NULL;
+         else snprintf(s->message,sizeof s->message,"%s",_("Not enough memory"));
+     }
+-    else if(ok&&j->kind==2&&j->len==(size_t)j->count*(1+ICON_SIZE*ICON_SIZE)){
++    else if(ok&&j->kind==KA_ICONS_JOB&&j->len==(size_t)j->count*(1+ICON_SIZE*ICON_SIZE)){
+         for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],(unsigned char *)j->data+i*(1+ICON_SIZE*ICON_SIZE));
+-    }else if(ok&&j->kind==5&&j->data){
++    }else if(ok&&j->kind==KA_DETAILS_JOB&&j->data){
+         char *fields[5]={j->data};int n=1;for(char *p=j->data;*p&&n<5;p++)if(*p=='\t'){*p=0;fields[n++]=p+1;}
          if(n==5){snprintf(s->form_name,sizeof s->form_name,"%s",fields[0]);snprintf(s->form_exec,sizeof s->form_exec,"%s",fields[1]);snprintf(s->form_path,sizeof s->form_path,"%s",fields[2]);snprintf(s->form_icon,sizeof s->form_icon,"%s",fields[3]);s->form_terminal=atoi(fields[4])!=0;s->form_ready=1;}
-     }else if(ok&&j->kind==6){s->need_catalog=1;s->form_ready=2;}
-     else if(!ok&&(j->kind==5||j->kind==6)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
+-    }else if(ok&&j->kind==6){s->need_catalog=1;s->form_ready=2;}
++    }else if(ok&&j->kind==KA_SHORTCUT_JOB){s->need_catalog=1;s->form_ready=2;}
+-    else if(!ok&&(j->kind==5||j->kind==6)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
++    else if(!ok&&(j->kind==KA_DETAILS_JOB||j->kind==KA_SHORTCUT_JOB)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
 -    else if(j->kind==11){
 +    else if(j->kind==KA_LINK_JOB){
 +        if(ok&&j->data){char *end=strchr(j->data,'\n');int dbm=0;char bssid[18];
@@ -1211,7 +1283,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          bool valid=ok&&j->data&&j->len>0&&j->len<sizeof s->wifi_ssid;
          for(size_t i=0;valid&&i<j->len;i++)
              if((unsigned char)j->data[i]<32||j->data[i]==127)valid=false;
-@@ -387,14 +469,16 @@
+@@ -387,17 +469,19 @@
          }
          cancel_slot(s,j);return;
      }
@@ -1232,7 +1304,32 @@ diff --git a/src/catalog.c b/src/catalog.c
 +        connectivity_result(s,probe);
          cancel_slot(s,j);return;
      }
-     else if(j->kind==7){
+-    else if(j->kind==7){
++    else if(j->kind==KA_TETHER_JOB){
+         s->tether_state=-1;
+         if(ok&&j->data){
+             if(!strcmp(j->data,"on\n"))s->tether_state=1;
+@@ -406,14 +490,14 @@
+         }
+         if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+     }
+-    else if(j->kind==8||j->kind==9){
++    else if(j->kind==KA_IDLE_DIM_JOB||j->kind==KA_IDLE_RESTORE_JOB){
+-        if(j->kind==9&&ok)s->idle_dim_active=false;
++        if(j->kind==KA_IDLE_RESTORE_JOB&&ok)s->idle_dim_active=false;
+-        if(j->kind==8&&!ok)s->idle_restore_pending=true;
++        if(j->kind==KA_IDLE_DIM_JOB&&!ok)s->idle_restore_pending=true;
+         if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+     }
+-    else if((j->kind==4||j->kind==KA_WIFI_JOB||j->kind==KA_LIGHT_LEVEL_JOB||j->kind==KA_LIGHT_TOGGLE_JOB||j->kind==KA_LIFECYCLE_JOB)&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
++    else if((j->kind==KA_SYSTEM_JOB||j->kind==KA_WIFI_JOB||j->kind==KA_LIGHT_LEVEL_JOB||j->kind==KA_LIGHT_TOGGLE_JOB||j->kind==KA_LIFECYCLE_JOB)&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+-    else if(!ok&&j->kind==1)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));
++    else if(!ok&&j->kind==KA_CATALOG_JOB)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));
+-    else if(!ok&&j->kind==2){unsigned char empty[1+ICON_SIZE*ICON_SIZE]={0};for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],empty);}
++    else if(!ok&&j->kind==KA_ICONS_JOB){unsigned char empty[1+ICON_SIZE*ICON_SIZE]={0};for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],empty);}
+     cancel_slot(s,j);s->dirty=1;s->damage=(KuRect){0};
+ }
+ void job_read(Shell *s){read_slot(s,&s->job);}
 diff --git a/src/config.c b/src/config.c
 index f35d7fbf4b229fddba9a0c2a5c5134db311b7313..9b2af2ecddf0ac69d6e667425ce763b71a15cdc5 100644
 --- a/src/config.c
@@ -2433,7 +2530,8 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 -    if(strcmp(p->id,"kaarne.wifi")||p->count!=4)return false;
 +    if(strcmp(p->id,"kaarne.wifi")||p->count!=5)return false;
      KsField *station=&p->fields[0],*net=&p->fields[1],*secret=&p->fields[2],*op=&p->fields[3];
-     bool ready=p->loaded&&!busy,radio_busy=s->job.kind==4||s->job.kind==KA_WIFI_JOB;
+-    bool ready=p->loaded&&!busy,radio_busy=s->job.kind==4||s->job.kind==KA_WIFI_JOB;
++    bool ready=p->loaded&&!busy,radio_busy=s->job.kind==KA_SYSTEM_JOB||s->job.kind==KA_WIFI_JOB;
 -    int required=88+72+(s->wifi_enabled>=0?72:0)+(station->option_count>2&&ready?72:0)+(ready&&op->draft==1&&net->draft>0?108:0);
 -    if(s->body_h<required+148)return false;
 -    int w=s->w-48,y=heading(s,p->label,1);
@@ -2920,6 +3018,15 @@ diff --git a/src/shell.c b/src/shell.c
  static unsigned long tether_retry_at,tether_retry_until;
  static char menu_id[4097],shortcut_id[128];
  static Slot *snapshot;
+@@ -185,7 +196,7 @@
+     if(f){if(fgets(name,sizeof name,f))name[strcspn(name,"\r\n")]=0;fclose(f);}
+     if(!strcmp(name,s->icon_theme))return;
+     memcpy(s->icon_theme,name,sizeof name);
+-    if(s->job.kind==2)job_cancel(s);
++    if(s->job.kind==KA_ICONS_JOB)job_cancel(s);
+     icon_cache_clear(s);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,1,1);
+ }
+ static void reload_settings_style(Shell *s){
 @@ -237,13 +248,14 @@
  static int read_number(const char *path,int fallback){
      FILE *f=fopen(path,"r");int v=fallback;if(f){if(fscanf(f,"%d",&v)!=1)v=fallback;fclose(f);}return v;
@@ -3224,8 +3331,12 @@ diff --git a/src/shell.c b/src/shell.c
          }else{
              int tw=(s->w-48-(columns-1)*8)/columns;
              tile(s,(KuRect){24+(shown%columns)*(tw+8),y+(shown/columns)*112,tw,104},i,APP,i,0);
-@@ -750,11 +860,11 @@
-         ku_text(&s->ui,(KuRect){24,y+48,s->w-48,56},KU_BODY,KU_INK,s->job.kind==1?_("Loading applications…"):_("No matching applications"),true);
+@@ -747,14 +857,14 @@
+     }
+     if(!count){
+         ku_icon(&s->ui,(KuRect){(s->w-40)/2,y+4,40,40},KU_SEARCH,KU_MUTED);
+-        ku_text(&s->ui,(KuRect){24,y+48,s->w-48,56},KU_BODY,KU_INK,s->job.kind==1?_("Loading applications…"):_("No matching applications"),true);
++        ku_text(&s->ui,(KuRect){24,y+48,s->w-48,56},KU_BODY,KU_INK,s->job.kind==KA_CATALOG_JOB?_("Loading applications…"):_("No matching applications"),true);
          if(*s->query&&bottom-y>=192)button(s,(KuRect){(s->w-240)/2,y+112,240,64},_("Clear search"),KU_SECONDARY_BUTTON,QUERY,-1);
      }
 -    pagination(s,bottom-68,s->app_page,pages);
@@ -3420,10 +3531,12 @@ diff --git a/src/shell.c b/src/shell.c
          if(!s->app_page)settings_row(s,(KuRect){24,y,s->w-48,64},_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0);
          y+=72;
      }
-@@ -1155,21 +1297,17 @@
+@@ -1154,26 +1296,22 @@
+ }
  static void network_settings(Shell *s){
      int y=heading(s,_("Network"),1);
-     bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
+-    bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
++    bool busy=s->job.kind==KA_SYSTEM_JOB||s->job.kind==KA_TETHER_JOB||s->job.kind==KA_WIFI_JOB;
 -    if(s->wifi_enabled>=0){
 +    bool separate=ks_find(s->extensions,"kaarne.wifi")>=0;
 +    if(!separate&&s->wifi_enabled>=0){
@@ -3446,6 +3559,11 @@ diff --git a/src/shell.c b/src/shell.c
  }
  static void usb_settings(Shell *s){
      int y=heading(s,_("USB"),1);
+-    bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
++    bool busy=s->job.kind==KA_SYSTEM_JOB||s->job.kind==KA_TETHER_JOB||s->job.kind==KA_WIFI_JOB;
+     if(getenv("KAARNE_TETHER_COMMAND")){
+         const char *state=s->tether_state==1?_("Enabled"):s->tether_state==0?_("Disabled"):s->tether_state==2?_("Applying…"):_("Unknown");
+         if(s->body_h-y<232&&s->w>=440){
 @@ -1188,26 +1326,39 @@
              check_enabled(s,(KuRect){24,y,s->w-48,64},_("Share network over USB"),s->tether_state,TETHER_ACTION,0,!busy);y+=72;
          }
@@ -4006,6 +4124,15 @@ diff --git a/src/shell.c b/src/shell.c
      button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("Desktop settings"),KU_SECONDARY_BUTTON,GO,DESKTOP);
  }
  static char *form_buffer(Shell *s,int field,size_t *size){
+@@ -1661,7 +1914,7 @@
+ static void form_view(Shell *s){
+     int rename=s->view==RENAME;
+     int y=heading(s,rename?_("Name"):_("Shortcut properties"),1);
+-    if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,s->job.kind==6?_("Saving…"):_("Loading…"));return;}
++    if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,s->job.kind==KA_SHORTCUT_JOB?_("Saving…"):_("Loading…"));return;}
+     const char *labels[]={_("Name"),_("Command"),_("Working directory"),_("Icon name or path")};
+     int end=rename?1:4;
+     int columns=!rename&&s->body_h<700&&s->w>=440?2:1;
 @@ -1691,20 +1944,15 @@
      int y=heading(s,_("Screen lock"),1);
      if(has_program("kaarne-lock-settings"))settings_row(s,(KuRect){24,y,s->w-48,64},_("PIN and pattern settings"),"@system-lock-screen",KU_POWER,LOCK_SETTINGS,0);
@@ -4395,13 +4522,13 @@ diff --git a/src/shell.c b/src/shell.c
 +    return a.map_state==IsViewable;
 +}
 +static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
-+    bool wifi_busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
++    bool wifi_busy=s->job.kind==KA_SYSTEM_JOB||s->job.kind==KA_TETHER_JOB||s->job.kind==KA_WIFI_JOB;
 +    QuickItem all[Q_COUNT]={
 +        [Q_WIFI]={s->wifi_enabled&&wifi_name(s)?wifi_name(s):quick_name(Q_WIFI),s->wifi_enabled?"@network-wireless":"",KU_WIFI,WIFI,0,s->wifi_enabled>0,!wifi_busy},
 +        [Q_LIGHT]={quick_name(Q_LIGHT),s->light_enabled?"@kaarne-frontlight-on":"@kaarne-frontlight-off",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled>0,!light_busy(s)},
 +        [Q_CAFFEINE]={quick_name(Q_CAFFEINE),"@coffee",KU_MOON,CAFFEINE,0,s->caffeine,true},
 +        [Q_REFRESH]={quick_name(Q_REFRESH),"@view-refresh",KU_REFRESH,REFRESH,0,false,true},
-+        [Q_ROTATE]={root_w>root_h?_("Landscape"):_("Portrait"),root_w>root_h?"@kaarne-orientation-landscape":"@kaarne-orientation-portrait",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=4&&!navigation_busy(s)},
++        [Q_ROTATE]={root_w>root_h?_("Landscape"):_("Portrait"),root_w>root_h?"@kaarne-orientation-landscape":"@kaarne-orientation-portrait",KU_REFRESH,ROTATE_SCREEN,0,false,s->job.kind!=KA_SYSTEM_JOB&&!navigation_busy(s)},
 +        [Q_POWER]={quick_name(Q_POWER),"@system-shutdown",KU_POWER,GO,POWER,false,true},
 +        [Q_SETTINGS]={quick_name(Q_SETTINGS),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true},
 +        [Q_HOME]={quick_name(Q_HOME),"@go-home",KU_HOME,GO,HOME,false,true},
@@ -4411,7 +4538,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        [Q_SLEEP]={quick_name(Q_SLEEP),"@system-suspend",KU_MOON,POWER_ACTION,7,false,s->lifecycle_job.fd<0},
 +        [Q_DISPLAY]={quick_name(Q_DISPLAY),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,false,true},
 +        [Q_NETWORK]={quick_name(Q_NETWORK),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,false,true},
-+        [Q_BYPASS]={quick_name(Q_BYPASS),bypass_state<0?"":bypass_state?"@kaarne-bypass-on":"@kaarne-bypass-off",KU_POWER,BYPASS_TOGGLE,0,bypass_state==1,s->job.kind!=4&&!navigation_busy(s)&&!session_suspending}
++        [Q_BYPASS]={quick_name(Q_BYPASS),bypass_state<0?"":bypass_state?"@kaarne-bypass-on":"@kaarne-bypass-off",KU_POWER,BYPASS_TOGGLE,0,bypass_state==1,s->job.kind!=KA_SYSTEM_JOB&&!navigation_busy(s)&&!session_suspending}
 +    };
 +    int mask=quick_mask(s);
 +    if(mask&(1<<Q_KEYBOARD)){
@@ -4546,7 +4673,12 @@ diff --git a/src/shell.c b/src/shell.c
      }
      noverlay=min(s->target_count,32);memcpy(overlay_targets,s->targets,(size_t)noverlay*sizeof(Target));
      s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
-@@ -2325,7 +2685,7 @@
+@@ -2321,11 +2681,11 @@
+ static void query_tether(Shell *s,const char *op){
+     bool status=!strcmp(op,"status");
+     const char *helper=getenv("KAARNE_TETHER_COMMAND");if(!helper||!*helper)return;
+-    if(s->job.kind==2)job_cancel(s);
++    if(s->job.kind==KA_ICONS_JOB)job_cancel(s);
      if(s->job.fd>=0&&status){tether_refresh=true;return;}
      if(!tether_command(s,helper,op)){snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));return;}
      tether_refresh=false;
@@ -4555,10 +4687,12 @@ diff --git a/src/shell.c b/src/shell.c
      if(!status)tether_retry_until=monotonic_ms()+45000ul;
  }
  static void history_push(int view){
-@@ -2335,7 +2695,8 @@
+@@ -2334,8 +2694,9 @@
+     }
      history[history_count++]=view;
  }
- static bool navigation_busy(Shell *s){return (s->view==SHORTCUT&&s->job.kind==6)||s->settings_job.kind==KS_WRITE_JOB||(s->extensions&&s->extensions->restart_pending);}
+-static bool navigation_busy(Shell *s){return (s->view==SHORTCUT&&s->job.kind==6)||s->settings_job.kind==KS_WRITE_JOB||(s->extensions&&s->extensions->restart_pending);}
++static bool navigation_busy(Shell *s){return (s->view==SHORTCUT&&s->job.kind==KA_SHORTCUT_JOB)||s->settings_job.kind==KS_WRITE_JOB||(s->extensions&&s->extensions->restart_pending);}
 -static void go(Shell *s,int view){
 +static bool is_app_list(int view){return view==APPS||view==WINDOWS;}
 +static void show_view(Shell *s,int view,bool raise){
@@ -4573,6 +4707,15 @@ diff --git a/src/shell.c b/src/shell.c
          if(s->view==FOLDER_PICK){
              memcpy(s->query,picker_saved_query,sizeof s->query);s->category=picker_saved_category;
              ku_edit_init(&s->edit,s->query,sizeof s->query);
+@@ -2360,7 +2722,7 @@
+                 category_saved_category=s->category;category_saved_page=s->app_page;category_origin_saved=true;
+             }
+         }
+-        if(s->view==SHORTCUT&&s->job.kind==5)job_cancel(s);
++        if(s->view==SHORTCUT&&s->job.kind==KA_DETAILS_JOB)job_cancel(s);
+         view_pages[s->view]=s->app_page;view_focus[s->view]=s->input.focus;
+         if(view>WINDOWS){
+             int ancestor=history_count-1;
 @@ -2374,14 +2736,17 @@
      if(!same){s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};}
      dropdown=0;ku_cancel(&s->input);
@@ -4638,16 +4781,42 @@ diff --git a/src/shell.c b/src/shell.c
  static void close_dropdown(Shell *s){
      dropdown=0;ku_cancel(&s->input);s->input.focus=dropdown_focus;
      s->dirty=1;s->damage=(KuRect){0};
-@@ -2451,7 +2845,7 @@
+@@ -2450,8 +2844,8 @@
+     if(custom_platform&&!provider_supports(op)&&strcmp(op,"button-action"))
          helper="/usr/libexec/kaarne/platform";
      if(!helper||!*helper){snprintf(s->message,sizeof s->message,"%s",_("System action unavailable"));return;}
-     if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
+-    if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
++    if(s->job.kind==KA_CATALOG_JOB){job_cancel(s);s->need_catalog=1;}
 -    else if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
-+    else if(s->job.kind==2||s->job.kind==KA_CONNECTIVITY_JOB||s->job.kind==KA_LINK_JOB||s->job.kind==KA_BANNER_JOB)job_cancel(s);
++    else if(ka_disposable_job(s->job.kind))job_cancel(s);
      if(!run_command(s,helper,op,value))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
  }
  static void request_sleep(Shell *s,bool idle){
-@@ -2512,21 +2906,22 @@
+@@ -2481,14 +2875,14 @@
+ static int light_requested=-1,light_toggle_pending=-1;
+ static unsigned long light_next;
+ static int light_current(Shell *s){return s->light_enabled>=0?s->light_level:s->light;}
+-static bool light_busy(Shell *s){return s->light_job.kind==KA_LIGHT_TOGGLE_JOB||light_toggle_pending>=0||s->job.kind==7||s->job.kind==8||s->job.kind==9;}
++static bool light_busy(Shell *s){return s->light_job.kind==KA_LIGHT_TOGGLE_JOB||light_toggle_pending>=0||s->job.kind==KA_TETHER_JOB||s->job.kind==KA_IDLE_DIM_JOB||s->job.kind==KA_IDLE_RESTORE_JOB;}
+ static void light_queue(Shell *s,int level){
+     if(!s->light_can_set||light_busy(s)||session_suspending)return;
+     light_requested=clamp(level,s->light_enabled>=0?1:0,100);
+ }
+ static void light_tick(Shell *s){
+     if(session_suspending){light_requested=light_toggle_pending=-1;return;}
+-    if(s->settings_job.kind==KS_WRITE_JOB||s->light_job.fd>=0||s->job.kind==8||s->job.kind==9||s->job.kind==7)return;
++    if(s->settings_job.kind==KS_WRITE_JOB||s->light_job.fd>=0||s->job.kind==KA_IDLE_DIM_JOB||s->job.kind==KA_IDLE_RESTORE_JOB||s->job.kind==KA_TETHER_JOB)return;
+     const char *helper=getenv("KAARNE_PLATFORM");
+     const char *op=light_toggle_pending>=0?(light_toggle_pending?"light-on":"light-off"):(s->light_enabled>=0?"light-level":"frontlight");
+     if(custom_platform&&!provider_supports(op))helper="/usr/libexec/kaarne/platform";
+@@ -2506,27 +2900,28 @@
+     light_next=monotonic_ms()+80;
+ }
+ static int light_wait(Shell *s){
+-    if(session_suspending||s->settings_job.kind==KS_WRITE_JOB||s->light_job.fd>=0||s->job.kind==7||s->job.kind==8||s->job.kind==9)return -1;
++    if(session_suspending||s->settings_job.kind==KS_WRITE_JOB||s->light_job.fd>=0||s->job.kind==KA_TETHER_JOB||s->job.kind==KA_IDLE_DIM_JOB||s->job.kind==KA_IDLE_RESTORE_JOB)return -1;
+     if(light_toggle_pending>=0)return 0;
+     if(light_requested<0)return -1;
      unsigned long now=monotonic_ms();return light_next<=now?0:(int)(light_next-now);
  }
  static int range_maximum(int action){
@@ -4781,7 +4950,7 @@ diff --git a/src/shell.c b/src/shell.c
      case QUICK_OPEN:show_quick(s);break;
 +    case CAFFEINE:s->caffeine=!s->caffeine;idle_configure(s);if(s->quick)quick_update(s);break;
 +    case BYPASS_TOGGLE:
-+        if(provider_supports("bypass-toggle")&&s->job.kind!=4&&!navigation_busy(s)&&!session_suspending){
++        if(provider_supports("bypass-toggle")&&s->job.kind!=KA_SYSTEM_JOB&&!navigation_busy(s)&&!session_suspending){
 +            platform(s,"bypass-toggle",NULL);
 +            if(s->quick)quick_update(s);
 +        }
@@ -4839,9 +5008,30 @@ diff --git a/src/shell.c b/src/shell.c
      case ADD_PAGE:{int n=page_count(s)*page_size(s);if(n+page_size(s)<=SLOT_LIMIT&&slots_reserve(s,n+page_size(s))){s->slot_count=n+page_size(s);selected_page=n/page_size(s);config_save(s);}break;}
      case SELECT_PAGE:selected_page=arg;break;
      case PAGE_OPEN:s->page=selected_page;config_save(s);go(s,HOME);break;
-@@ -2818,7 +3290,6 @@
+@@ -2778,7 +3250,7 @@
+         s->form_name[0]=s->form_exec[0]=s->form_path[0]=s->form_icon[0]=0;
+         s->form_terminal=0;s->form_ready=1;shortcut_id[0]=0;go(s,SHORTCUT);break;
+     case SHORTCUT_EDIT:
+-        if(s->job.kind==2)job_cancel(s);
++        if(s->job.kind==KA_ICONS_JOB)job_cancel(s);
+         if(request_details(s,arg)){
+             s->form_ready=0;shortcut_id[0]=0;
+             if(!strncmp(s->apps[arg].id,"kaarne-custom-",14))snprintf(shortcut_id,sizeof shortcut_id,"%.*s",(int)sizeof shortcut_id-1,s->apps[arg].id);
+@@ -2803,7 +3275,7 @@
+         }else{
+             if(!*s->form_exec){snprintf(s->message,sizeof s->message,"%s",_("Command is required"));break;}
+             if(!*shortcut_id)snprintf(shortcut_id,sizeof shortcut_id,"kaarne-custom-%ld-%lu.desktop",(long)getpid(),monotonic_ms());
+-            if(s->job.kind==2)job_cancel(s);
++            if(s->job.kind==KA_ICONS_JOB)job_cancel(s);
+             if(!save_shortcut(s,shortcut_id))snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
+             else {edit_keyboard(s,0);s->form_ready=0;}
+         }break;
+@@ -2816,9 +3288,8 @@
+         if(page_count(s)>1){pending_power=arg;s->confirm=3;}
+         else snprintf(s->message,sizeof s->message,"%s",_("At least one page is required"));
          break;
-     case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=KA_WIFI_JOB)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
+-    case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=KA_WIFI_JOB)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
++    case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=KA_SYSTEM_JOB&&s->job.kind!=KA_TETHER_JOB&&s->job.kind!=KA_WIFI_JOB)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
      case TETHER_ACTION:if(s->tether_state==0||s->tether_state==1)query_tether(s,s->tether_state?"off":"on");break;
 -    case NETWORK_REFRESH:sample(s);if(s->view==USB_SETTINGS){tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}break;
      case LIGHT:{
@@ -4857,8 +5047,8 @@ diff --git a/src/shell.c b/src/shell.c
 +    case KEYBOARD:if(s->quick)quick_close(s,true);keyboard_message(s,1);break;
 +    case ROTATE_SCREEN:
 +        if(s->quick)quick_close(s,true);
-+        if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
-+        else if(s->job.kind==2||s->job.kind==KA_CONNECTIVITY_JOB||s->job.kind==KA_LINK_JOB||s->job.kind==KA_BANNER_JOB)job_cancel(s);
++        if(s->job.kind==KA_CATALOG_JOB){job_cancel(s);s->need_catalog=1;}
++        else if(ka_disposable_job(s->job.kind))job_cancel(s);
 +        if(!run_command(s,"/usr/libexec/pb626/rotate-screen","next",NULL))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 +        break;
 +    case REFRESH:
@@ -5172,15 +5362,17 @@ diff --git a/src/shell.c b/src/shell.c
          while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
          tab_tick(s);quick_hold_tick(s);light_tick(s);reload_settings_style(s);
          if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;back_to(s,DESKTOP);}
-@@ -3366,13 +3918,10 @@
+@@ -3365,14 +3917,11 @@
+         }
          if(*power_key_pending){
              if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
-             if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
+-            if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
++            if(s->job.kind==KA_CATALOG_JOB){job_cancel(s);s->need_catalog=1;}
 -            else if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
 -            /* Locking is independent of the application helper. Other
 -               power actions are attempted now, not delayed unexpectedly
 -               until an unrelated privileged operation completes. */
-+            else if(s->job.kind==2||s->job.kind==KA_CONNECTIVITY_JOB||s->job.kind==KA_LINK_JOB||s->job.kind==KA_BANNER_JOB)job_cancel(s);
++            else if(ka_disposable_job(s->job.kind))job_cancel(s);
 +            /* Attempt power actions without waiting for unrelated helpers. */
              if(!session_suspending){
 -                if(!strcmp(power_key_pending,"lock"))spawn_command(s,"kaarne-session-event","toggle");
@@ -5194,7 +5386,7 @@ diff --git a/src/shell.c b/src/shell.c
          }
          if(touch_pending&&!session_suspending){
 -            if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
-+            if(s->job.kind==2||s->job.kind==KA_CONNECTIVITY_JOB||s->job.kind==KA_LINK_JOB||s->job.kind==KA_BANNER_JOB)job_cancel(s);
++            if(ka_disposable_job(s->job.kind))job_cancel(s);
              if(s->job.fd<0){
                  touch_pending=false;
                  if(touch_allowed(s)){
@@ -5324,7 +5516,7 @@ diff --git a/src/shell.c b/src/shell.c
          }
          if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
 -            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==KA_WIFI_JOB&&s->view==EXT_SETTINGS_VIEW){KsPage *page=extension_page(s);if(page&&!strcmp(page->id,"kaarne.wifi"))page->refresh=true;}if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
-+            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if((kind==KA_CONNECTIVITY_JOB||kind==KA_LINK_JOB)&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==KA_WIFI_JOB&&s->view==EXT_SETTINGS_VIEW){KsPage *page=extension_page(s);if(page&&!strcmp(page->id,"kaarne.wifi"))page->refresh=true;}if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
++            int kind=s->job.kind;bool named=kind==KA_ICONS_JOB&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==KA_ICONS_JOB||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if((kind==KA_CONNECTIVITY_JOB||kind==KA_LINK_JOB)&&s->job.fd<0)draw_panels(s,1,0);if((kind==KA_SYSTEM_JOB||kind==KA_WIFI_JOB||kind==KA_TETHER_JOB||kind==KA_IDLE_DIM_JOB||kind==KA_IDLE_RESTORE_JOB)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);if(kind==KA_SYSTEM_JOB&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==KA_WIFI_JOB&&s->view==EXT_SETTINGS_VIEW){KsPage *page=extension_page(s);if(page&&!strcmp(page->id,"kaarne.wifi"))page->refresh=true;}if(kind==KA_TETHER_JOB&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
          }
          if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
 +            bool background=s->settings_poll;
@@ -5445,12 +5637,19 @@ diff --git a/src/shell.h b/src/shell.h
      int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
      bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
      int app_count,slot_count,icon_clock,window_count;
-@@ -74,7 +84,8 @@
+@@ -74,7 +84,15 @@
  void light_job_read(Shell *);
  void lifecycle_job_read(Shell *);
  void lifecycle_job_cancel(Shell *);
 -enum { KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18, KA_BANNER_JOB=19 };
-+enum { KA_CONNECTIVITY_JOB=10, KA_LINK_JOB=11, KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18, KA_BANNER_JOB=19 };
++/* Job IDs are internal; retain the established values and slot policy. */
++enum { KA_CATALOG_JOB=1, KA_ICONS_JOB=2, KA_SYSTEM_JOB=4, KA_DETAILS_JOB=5,
++       KA_SHORTCUT_JOB=6, KA_TETHER_JOB=7, KA_IDLE_DIM_JOB=8, KA_IDLE_RESTORE_JOB=9,
++       KA_CONNECTIVITY_JOB=10, KA_LINK_JOB=11, KA_LIGHT_LEVEL_JOB=14,
++       KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18, KA_BANNER_JOB=19 };
++static inline bool ka_disposable_job(int kind){
++    return kind==KA_ICONS_JOB||kind==KA_CONNECTIVITY_JOB||kind==KA_LINK_JOB||kind==KA_BANNER_JOB;
++}
 +int storage_command(Shell *,int);
  int app_find(Shell *,const char *);
  void catalog_free(Shell *);
