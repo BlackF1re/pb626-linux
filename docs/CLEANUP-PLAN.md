@@ -678,3 +678,29 @@ new artifact is available.
   age before retry. Keep full barriers, pixel history and worker protocol
   unchanged. Test two edge tiles, cleanup-only state and age preservation;
   existing gauge/preview/settle tests use the common tile summary. CI pending.
+
+### Checkpoint 14 evidence and intermediate payload review
+
+- Full firmware 47857253319 on b8963fa completed successfully, including
+  installed ARM HID replay, icon fixture, rootfs, installer and qualification.
+- USB 05cddc6: CI 47858440969 and Recovery 47858441023 succeeded;
+  13013dd: CI 47858597699 and Recovery 47858597756 succeeded.
+- OSK 744d6a5: CI 47859052300 and Recovery 47859052581 succeeded (compile
+  and existing tests). New host interaction test in 91d34b3 caught a
+  fixture race at xterm X_SetInputFocus before window mapping; the preceding
+  GTK restart/focus cases completed. Wait explicitly for IsViewable in
+  27629d9, retain the terminal assertion. New CI 47861484183 pending.
+- Hash inventory 4078818: CI 47860175165 and Recovery 47860175151 succeeded.
+- Payload audit 47860611144 (artifact 16078676827) succeeded. Verified
+  baseline 91e1eb3 against b983cbf: 22878 -> 22863 paths, 0 added,
+  15 removed, 0 metadata changes, 40 content changes. All removals are
+  the 14 replaced button-action wrappers and obsolete GTK3 CSS. Only
+  three project package versions changed; no package names added/removed.
+  Content changes are project scripts/binaries, fontconfig caches, dpkg
+  bookkeeping and etc/.resolv.conf.systemd-resolved.bak (build-dependent;
+  investigate provenance before removing or changing its fallback contract).
+  Neither older artifact had an emitted manifest. No conclusion about
+  ACL/xattrs or hardlink topology. Repeat audit for b8963fa, which does
+  include the emitted inventory, via the existing request marker.
+- E Ink a0f458f: renderer job 146774799777 passed, Recovery 47861011794
+  passed; overall CI 47861011380 failed at the same terminal fixture race.

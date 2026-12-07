@@ -5,7 +5,7 @@
 отмечаются независимо. Связанный документ: [план и история проверок](CLEANUP-PLAN.md).
 Рабочая ветка: feature/repository-cleanup, [PR №37](https://github.com/BlackF1re/pb626-linux/pull/37).
 Базовая ревизия: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884.
-Последняя подтверждённая полная сборка: b983cbf1ce7979fd7493f45580b88b9bc290099e (47850139771).
+Последняя подтверждённая полная сборка: b8963fa2e2aa54377931aeb0a01c94ae34b5fc17 (47857253319).
 В этот реестр включены программные изменения до dd7cc28a7c32fb3e104bfd8e2da5c895c0ed1b00 (checkpoint 12) и частичный checkpoint 13: dc4c7aa, 12de84b, f8196ff. Все три прошли CI/Recovery; физическая квалификация не выполнена.
 
 - 🟢 — реализовано и подтверждено доступными программными проверками, либо обязательный механизм сохранён. Это не подтверждение физического поведения.
@@ -95,7 +95,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Сохранены iwd off/monitor, ручное сканирование, SSH, Console/Charge/MTP/HID/Tethering и согласование Wi-Fi/USB.
 - 🟢 Live USB online read перед unattended sleep; тесты malformed/incomplete scalar.
 - 🟢 Единая USB lock function с сохранением Wi-Fi→USB lock order и длительности HID lease. UDC status читается один раз, ошибки и противоречивые markers дают Unknown. Матрица 30 переходов контроллера, включая Unknown, lock contention, отсутствие Wi-Fi route и service failures (53f90c6; CI 47851269461, Recovery 47851269733).
-- 🔴 Дополнительная проверка отказов реального configfs/FunctionFS, служб MTP/tether и сочетаний suspend/hotplug с USB-транзакцией.
+- 🔴 Дополнительная проверка отказов реального configfs/FunctionFS, служб MTP/tether и сочетаний suspend/hotplug с USB-транзакцией. Расширены классификация связей/markers, fail-closed UDC read, сохранение idle HID при resume и legacy MTP из Charge; CI/Recovery 05cddc6 и 13013dd прошли. Физический configfs/FunctionFS не подтверждён.
 - 🟡 Реальные Wi-Fi и HTTP-переходы, все USB режимы, boot, unplug/replug, suspend/resume.
 - 🔴 Первопричина MUSB.
 
@@ -203,8 +203,8 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Тесты модели storage actions и backend mount/unmount, пустого/недопустимого пути, disabled metadata (CI 47843337611).
 - 🟢 Интеграционный fixture прямого асинхронного запроса через установленный backend с mock provider, проверкой busy, refresh и неизменённого draft (db0d34c); обе ориентации прошли в полной сборке 47844206940.
 - 🟢 Проверки bounds по пикселям Xvfb для трёх тем, размеров 10/23/40 и всех уровней Wi-Fi/особых состояний (2f95efb; CI 47846525440, Recovery 47846525457).
-- 🟡 Интеграционная проверка replacement/missing icon и размера ожидает полной ARM-сборки.
-- 🟡 Replay HID через установленный ARM binary добавлен в rootfs build (5add48f); ещё не выполнен на этой ревизии.
+- 🟢 Интеграционная проверка replacement/missing icon и размера прошла в полной ARM-сборке 47857253319.
+- 🟢 Replay HID через установленный ARM binary (5add48f) прошёл в полной ARM-сборке 47857253319.
 - 🟡 Реальный статусбар и dirty regions быстрых кнопок на устройстве.
 - 🟢 Battery parser/failure/critical sequences, восстановление power policy, buttons, locks, session events/privilege boundary.
 - 🟢 Матрица USB mode transaction и отдельные состояния gadget/resume на fixture с обычными файлами (53f90c6, 5add48f).
@@ -238,8 +238,8 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 CI/Recovery для 67996ad, 8db22d9, c549258, ded3f21, 36fa47b прошли.
 - 🟢 CI 47849646129 и Recovery 47849646059 на 86a6bc5 прошли.
 - 🟢 Полная сборка объединённых этапов 10–11 [47850139771](https://github.com/BlackF1re/pb626-linux/actions/runs/47850139771) на b983cbf завершилась успешно; не подтверждает более поздние изменения.
-- 🟡 Полная сборка этапов 12–13 требуется для новых package metadata, installed HID replay, inventory и E Ink изменений. Предыдущая firmware run завершена; новый запрос записан в .github/firmware-build-request.
-- 🔴 Сравнить весь состав прошивки с baseline.
+- 🟢 Полная сборка этапов 12–13 [47857253319](https://github.com/BlackF1re/pb626-linux/actions/runs/47857253319) на b8963fa завершилась успешно; не включает последующие изменения этапа 14.
+- 🔴 Сравнить весь состав прошивки с baseline. Промежуточный реальный audit b983cbf: 22 878 → 22 863 объектов, 15 ожидаемых удалений, 0 новых/изменённых metadata, 40 изменений содержимого; версии трёх проектных пакетов изменились, набор пакетов тот же (47860611144, artifact 16078676827). Запрошен повторный audit b8963fa с проверкой emitted manifest. Финальная ревизия всё ещё нужна.
 - 🟡 Загрузка текущей прошивки; длительное бодрствование, overnight same-workload soak.
 - 🟡 Длительный deep sleep, многократные sleep/wake, RTC, watchdog, abort/reset, аварийное восстановление.
 - 🟡 USB все режимы и reconnect; Wi-Fi после boot/wake, интернет-индикатор.
