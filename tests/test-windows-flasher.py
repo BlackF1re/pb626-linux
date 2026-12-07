@@ -211,6 +211,19 @@ class Tests(unittest.TestCase):
                                  {0:direct.sha(b"a"*512),1:direct.sha(b"b"*16)})
                 with self.assertRaises(RuntimeError):
                     dump.verified_source(path,528,"0"*64)
+    def test_dump_regions_and_exact_source_bounds(self):
+        self.assertEqual(dump.regions(False,direct.EMMC_SECTORS),[
+            ('user','pb626-emmc-user.img',7818182656),
+            ('boot0','pb626-emmc-boot0.img',4194304),
+            ('boot1','pb626-emmc-boot1.img',4194304)])
+        self.assertEqual(dump.regions(True,8195),[('sd','pb626-sd.img',4195840)])
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"dump"
+            path.write_bytes(b'a'*513)
+            with patch.object(dump,"CHUNK",512):
+                for size in (512,514):
+                    with self.assertRaises(RuntimeError):
+                        dump.verified_source(path,size,direct.filehash(path))
     def test_restore_requires_readback_ack(self):
         class Device:
             def lines(self,*args,**kwargs): return []

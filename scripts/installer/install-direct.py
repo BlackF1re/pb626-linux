@@ -26,6 +26,7 @@ from pathlib import Path
 LAYOUT = json.loads(Path(__file__).with_name("pb626-layout.json").read_text(encoding="utf-8"))
 SECTOR = LAYOUT["sector_bytes"]
 EMMC_SECTORS = LAYOUT["emmc_sectors"]
+EMMC_BOOT_BYTES = LAYOUT["emmc_boot_sectors"] * SECTOR
 CHUNK = LAYOUT["chunk_bytes"]
 PARTITIONS = LAYOUT["partitions"]
 P1_BYTES = PARTITIONS[0][2] * SECTOR
@@ -512,21 +513,27 @@ def checked_inputs(kit, spl_mode='qualified'):
     return rev, raw, spl
 
 
-def image_blocks(stream, total):
-    for i in range((total+CHUNK-1)//CHUNK):
-        size = min(CHUNK, total-i*CHUNK)
+def image_blocks(stream, total, chunk=CHUNK):
+    require(total > 0 and chunk > 0, 'Invalid image extent')
+    count = (total+chunk-1)//chunk
+    for i in range(count):
+        size = min(chunk, total-i*chunk)
         data = stream.read(size)
         require(len(data) == size, 'Short uncompressed image')
         # Detect trailing data before the final write.
-        if i == (total+CHUNK-1)//CHUNK-1:
+        if i == count-1:
             require(not stream.read(1), 'Oversized uncompressed image')
         yield i, data
 
 
-def send_block(r, cid, kind, i, data, packed=None):
+def chunk_payload(data, packed=None):
     if packed is None:
         packed = gzip.compress(data, compresslevel=1)
-    fmt, payload = ('gzip', packed) if len(packed) < len(data) else ('raw', data)
+    return ('gzip', packed) if len(packed) < len(data) else ('raw', data)
+
+
+def send_block(r, cid, kind, i, data, packed=None):
+    fmt, payload = chunk_payload(data, packed)
     rows = r.run('{} write {} {} {} {} {} {} {}'.format(
         REMOTE, cid, kind, i, fmt, len(payload), sha(data), len(data)), payload, timeout=240)
     require('PB626_WRITTEN' in rows, 'Missing verified write acknowledgement')
@@ -657,8 +664,8 @@ def main():
             else:
                 backup = args.bootloader_backup
                 sums = manifest(backup/'SHA256SUMS')
-                sizes = {'pb626-emmc-user.img':EMMC_SECTORS*SECTOR, 'pb626-emmc-boot0.img':CHUNK,
-                         'pb626-emmc-boot1.img':CHUNK, 'pb626-emmc-ext-csd.bin':512}
+                sizes = {'pb626-emmc-user.img':EMMC_SECTORS*SECTOR, 'pb626-emmc-boot0.img':EMMC_BOOT_BYTES,
+                         'pb626-emmc-boot1.img':EMMC_BOOT_BYTES, 'pb626-emmc-ext-csd.bin':512}
                 require((backup/'pb626-emmc-cid.txt').read_text().strip()==cid
                         and filehash(backup/'pb626-emmc-cid.txt')==sums.get('pb626-emmc-cid.txt'),
                         'Backup belongs to a different card or CID is corrupt')

@@ -62,6 +62,7 @@ class DirectInstallTests(unittest.TestCase):
         self.assertEqual(direct.P1_BYTES, 7301234688)
         self.assertEqual(direct.EMMC_SECTORS, 15269888)
         self.assertEqual(direct.SECTOR, 512)
+        self.assertEqual(direct.EMMC_BOOT_BYTES, 4194304)
         self.assertEqual(direct.ROOTFS_CHUNKS, 1741)
         self.assertEqual(direct.PARTITION_LAYOUT, [
             "1 1009664 14260224", "2 73728 65536", "8 275456 500736"])
@@ -78,6 +79,17 @@ class DirectInstallTests(unittest.TestCase):
         for bad in (data[:-1], data+b'x'):
             with self.assertRaises(RuntimeError):
                 list(direct.image_blocks(io.BytesIO(bad), len(data)))
+
+    def test_block_encoding(self):
+        data=b'abc'
+        self.assertEqual(direct.chunk_payload(data), ('raw',data))
+        data=b'x'*4096
+        fmt,packed=direct.chunk_payload(data)
+        self.assertEqual(fmt,'gzip')
+        self.assertEqual(gzip.decompress(packed),data)
+        self.assertEqual(direct.chunk_payload(data,packed),(fmt,packed))
+        self.assertEqual(list(direct.image_blocks(io.BytesIO(b'abcde'),5,2)),
+                         [(0,b'ab'),(1,b'cd'),(2,b'e')])
 
     def test_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
