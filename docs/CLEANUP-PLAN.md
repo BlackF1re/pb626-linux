@@ -597,3 +597,10 @@ No main merge, upstream Kaarne extraction or physical qualification.
   ordered operations, optional settings/confirm capability, provider and
   unambiguous touch-state discovery. Local isolated shell fixture passed;
   CI pending. Privileged dispatcher and allowlist unchanged.
+
+- E Ink: synchronize the pending-frame age at capture, successful ACK,
+  no-op preparation and pause. A gauge ACK may create pending gray work
+  without X damage; reverted damage must not keep an idle DMA blocker.
+  Keep dirty tiles, confirmed history, worker protocol and hardware timings
+  unchanged. Local standalone age-transition test passed; integrated gauge
+  and preview/revert regressions added, awaiting CI and device validation.

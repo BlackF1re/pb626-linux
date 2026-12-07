@@ -962,6 +962,25 @@ static void test_gauge_refresh(void)
 		}
 	}
 	capture_rotation = PB_ROT_0;
+
+	/* A scrub ACK can create unresolved work even without X damage.
+	 * Its first ACK starts the age, subsequent phases preserve it, and
+	 * restoring the desired shade clears it. */
+	static uint8_t panel[PACKED_PIXELS];
+	memcpy(panel, desired, sizeof panel);
+	struct gauge_refresh single[2] = { [0] = { .area = {0, 0, 1, 1} } };
+	int pending = 0;
+	uint64_t since = 0;
+	for (unsigned int phase = 3; phase; phase--) {
+		single[0].phase = phase;
+		assert(prepare_gauges(single, desired, &output) == 1);
+		acknowledge_test(CLEAN, &output, desired, panel);
+		update_pending(dirty_tiles_pending(), 1000 + (3 - phase) * 100,
+			       &pending, &since);
+		assert(pending == (phase != 1));
+		assert(since == (phase != 1 ? 1000u : 0u));
+	}
+	assert(!memcmp(panel, desired, sizeof panel));
 }
 
 int main(void)
@@ -1032,12 +1051,20 @@ int main(void)
 	acknowledge_test(PREVIEW, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 0 && dirty_tiles[ty][tx]);
 	assert(dirty_tiles_pending());
+	int pending = 0;
+	uint64_t since = 0;
+	update_pending(dirty_tiles_pending(), 100, &pending, &since);
+	assert(pending && since == 100);
 	assert(prepare(PREVIEW, desired, panel, &frame) == 0);
 	assert(dirty_tiles[ty][tx]);
+	update_pending(dirty_tiles_pending(), 200, &pending, &since);
+	assert(pending && since == 100);
 	assert(prepare(SETTLE, desired, panel, &frame) == 1);
 	acknowledge_test(SETTLE, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 6 && !dirty_tiles[ty][tx]);
 	assert(!dirty_tiles_pending());
+	update_pending(dirty_tiles_pending(), 300, &pending, &since);
+	assert(!pending && !since);
 
 	for (int i = 0; i < CLEAN_AFTER + 2; i++) {
 		nibble_set(desired, pixel, nibble_get(desired, pixel) ? 0 : WHITE);
@@ -1083,7 +1110,11 @@ int main(void)
 	assert(!ghost_debt(edge) && !ghost_debt(edge + WIDTH));
 
 	dirty_tiles[ty][tx] = 1; /* Damage that reverted before the next capture. */
+	update_pending(dirty_tiles_pending(), 400, &pending, &since);
+	assert(pending && since == 400);
 	assert(prepare(SETTLE, desired, panel, &frame) == 0 && !dirty_tiles[ty][tx]);
+	update_pending(dirty_tiles_pending(), 500, &pending, &since);
+	assert(!pending && !since);
     /* Fast-mode semantics: no fake gray->A2 conversion, exact DU4 levels. */
     static struct shared_frame ff;
     static uint8_t fd[PACKED_PIXELS], fp[PACKED_PIXELS];

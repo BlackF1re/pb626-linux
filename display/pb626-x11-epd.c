@@ -1256,6 +1256,17 @@ static uint8_t bound_preview(uint8_t command, uint64_t age_us)
 	return command;
 }
 
+/* Keep the starvation timer tied to unresolved panel work, regardless of
+ * whether it was discovered during capture or introduced by a gauge ACK. */
+static void update_pending(int different, uint64_t now, int *pending, uint64_t *since)
+{
+	if (!different)
+		*since = 0;
+	else if (!*pending)
+		*since = now;
+	*pending = different;
+}
+
 static int dirty_tiles_pending(void)
 {
 	for (int y = 0; y < TILE_ROWS; y++)
@@ -1926,7 +1937,8 @@ int main(int argc, char **argv)
 		if (capture_paused || lock_pending || !has_frame || controls.clean_requested)
 			gauges[0].phase = gauges[1].phase = 0;
 		if (capture_paused && !lock_pending) {
-			dirty = pending = cleanup_count = 0;
+			dirty = cleanup_count = 0;
+			update_pending(0, now, &pending, &pending_since);
 			goto wait_input;
 		}
 		if ((dirty || !damage) && now >= next_capture) {
@@ -1995,13 +2007,7 @@ int main(int argc, char **argv)
 				different |= dirty_tiles[y][x];
 				cleanup_count += cleanup_pixels[y][x];
 			}
-		if (different) {
-			if (!pending)
-				pending_since = now;
-			pending = 1;
-		} else {
-			pending = 0;
-		}
+		update_pending(different, now, &pending, &pending_since);
 
 		uint8_t command = captured && (!has_frame || controls.clean_requested || lock_pending) ? RESET :
             automatic_command(now - last_damage, dirty,
@@ -2091,9 +2097,11 @@ int main(int argc, char **argv)
 			controls.clean_requested = 0;
 			/* ACK is progress, but only a fully resolved frame clears
 			 * the starvation deadline. Binary-only motion remains fast. */
-			pending = dirty_tiles_pending();
-			if (!pending)
-				pending_since = 0;
+			update_pending(dirty_tiles_pending(), update_ack, &pending, &pending_since);
+		} else if (command) {
+			/* Preparation may discard reverted damage without sending a
+			 * frame. A preview that leaves gray unresolved stays pending. */
+			update_pending(dirty_tiles_pending(), now, &pending, &pending_since);
 		}
 		if (lock_pending && captured && command == RESET && !capture_paused) {
 			lock_pending = 0;
