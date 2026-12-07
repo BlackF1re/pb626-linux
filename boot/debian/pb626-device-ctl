@@ -263,6 +263,14 @@ touch_control() {
     [ -n "$touch_attr" ] || { echo "Touch power control unavailable" >&2; return 1; }
     case "$(cat "$touch_attr")" in 0|1) ;; *) return 1 ;; esac
 }
+# Legacy root callers use the same sleep transaction as the desktop.
+case "${1:-}" in
+    suspend|suspend-idle)
+        [ "$#" -eq 1 ] || exit 2
+        if [ "$1" = suspend ]; then set -- sleep-now s2idle 0
+        else set -- sleep-idle s2idle 0; fi
+        ;;
+esac
 case "${1:-}" in
 charge-policy-read|usb-wake-read|solar-light-read|poweroff-schedule-read)
     [ "$#" -eq 1 ] || exit 2
@@ -679,6 +687,9 @@ system-sleep-prepare|system-sleep-finish)
     [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
     exec 8>/run/pb626-sleep.lock
     flock -x -w 5 8 || exit 1
+    # Sleep -> settings lock order: exclude battery/charge and solar writes
+    # during prepare/finish. No synchronous systemd job while holding both.
+    lock_state
     rtc=/sys/class/rtc/rtc0
     alarm=$rtc/wakealarm
     if [ "$1" = system-sleep-finish ]; then
@@ -736,32 +747,6 @@ system-sleep-prepare|system-sleep-finish)
 idle-poweroff)
     [ "$#" -eq 1 ] && idle_allowed && usb_unplugged || exit 1
     exec systemctl --no-block --check-inhibitors=yes poweroff
-    ;;
-suspend|suspend-idle)
-    [ "$#" -eq 1 ] || exit 2
-    if [ "$1" = suspend-idle ]; then
-        # The factory policy checks charging, USB and active networking
-        # before unattended sleep. Use modern kernel state, not BSP IPC.
-        # Unknown power/link state also blocks automatic sleep. Explicit
-        # suspend remains available subject to logind inhibitors.
-        if ! battery_capacity >/dev/null; then
-            echo "Idle suspend skipped: not confirmed on battery" >&2
-            exit 0
-        fi
-        for iface in /sys/class/net/*; do
-            [ -d "$iface" ] || continue
-            [ "${iface##*/}" != lo ] || continue
-            if ! read -r link <"$iface/operstate"; then
-                echo "Idle suspend skipped: unknown link state" >&2
-                exit 0
-            fi
-            case "$link" in
-                down|lowerlayerdown|notpresent) ;;
-                *) echo "Idle suspend skipped: network link ${iface##*/} is $link" >&2; exit 0 ;;
-            esac
-        done
-    fi
-    exec systemctl --no-block --check-inhibitors=yes suspend
     ;;
 wifi-update|wifi-connect)
     [ "$#" -eq 9 ] || exit 2

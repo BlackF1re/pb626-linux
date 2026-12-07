@@ -432,9 +432,13 @@ printf 'Discharging\n' >"$tmp/power_supply/battery/status"
 printf '60\n' >"$tmp/power_supply/battery/capacity"
 printf 'USB\n' >"$tmp/power_supply/usb/type"
 printf '0\n' >"$tmp/power_supply/usb/online"
+printf '100.00 0.00\n' >"$tmp/uptime"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 admin suspend-idle
 grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
+test "$(cat "$tmp/run/pb626-sleep-request")" = 's2idle 0 sleep-idle 100'
+admin system-sleep-prepare
+admin system-sleep-finish
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 printf '1\n' >"$tmp/power_supply/usb/online"
 admin suspend-idle
@@ -452,6 +456,9 @@ test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 # Explicit suspend does not inherit the conservative automatic link gate.
 admin suspend
 grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
+test "$(cat "$tmp/run/pb626-sleep-request")" = 's2idle 0 sleep-now 100'
+admin system-sleep-prepare
+admin system-sleep-finish
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/usb0/operstate"
 rm "$tmp/net/wlan0/operstate"

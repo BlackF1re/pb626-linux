@@ -237,3 +237,13 @@ status tick, not at every draw. Quick cells paint real enabled state instead
 of suppressing legitimate state changes; clipping and per-cell caching remain.
 Frontlight bounds and drawing use the same themed asset. Added link parser
 fixtures; full native rendering and real radio tests are still required.
+
+## Single sleep transaction
+
+Legacy privileged `suspend`/`suspend-idle` names now normalize to the existing
+sleep-now/sleep-idle request path. Both aliases retain explicit vs unattended
+semantics, with the same conservative live VBUS and link checks, request
+expiry and logind inhibitor handling as desktop requests. Sleep prepare/finish
+serialize charge and solar changes using sleep -> settings lock order. Battery
+and frontlight retain their common lock because solar policy changes both.
+Tests exercise the legacy aliases through actual prepare/finish fixtures.
