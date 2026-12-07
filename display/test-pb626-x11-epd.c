@@ -579,24 +579,40 @@ static void test_x11_damage_capture(void)
 		XDamageSubtract(display, damage, None, None);
 		assert(!capture(display, root, offset, full, candidate, pointer, 0, &stats, &fallback));
 		XSetForeground(display, gc, BlackPixel(display, screen));
-		XFillRectangle(display, root, gc, offset + w - 13, capture_y_offset + h - 9, 13, 9);
-		XFillRectangle(display, root, gc, offset + 31, capture_y_offset + 31, 4, 4);
-		XSync(display, False);
+		XRectangle draws[] = {
+			{offset + w - 13, capture_y_offset + h - 9, 13, 9},
+			{offset + 31, capture_y_offset + 31, 4, 4},
+		};
 		struct rect areas[MAX_REGIONS];
-		int count = damage_regions(display, damage, region, offset, areas);
-		assert(count > 0 && count <= MAX_REGIONS);
-		stats = (struct capture_stats){0};
-		for (int i = 0; i < count; i++)
-			assert(!capture(display, root, offset, areas[i], candidate, pointer, 0, &stats, &fallback));
-		assert(stats.changed && stats.pixels < PIXELS / 4);
-		assert(!capture(display, root, offset, full, reference, pointer, 0, &stats, &fallback));
-		assert(!memcmp(candidate, reference, sizeof candidate));
-		assert(!damage_regions(display, damage, region, offset, areas));
-		/* More than MAX_REGIONS disjoint tiles: bounding-box fallback. */
-		for (int i = 0; i < MAX_REGIONS + 1; i++)
-			XFillRectangle(display, root, gc, offset + 2 * TILE * i, capture_y_offset + 2 * TILE, 1, 1);
+		/* Xvfb may report the bounding rectangle of multiple drawing
+		 * requests. Check each small damage event independently. */
+		for (size_t i = 0; i < sizeof draws / sizeof draws[0]; i++) {
+			XRectangle r = draws[i];
+			XFillRectangle(display, root, gc, r.x, r.y, r.width, r.height);
+			XSync(display, False);
+			int count = damage_regions(display, damage, region, offset, areas);
+			assert(count > 0 && count <= MAX_REGIONS);
+			stats = (struct capture_stats){0};
+			for (int j = 0; j < count; j++)
+				assert(!capture(display, root, offset, areas[j], candidate, pointer, 0, &stats, &fallback));
+			assert(stats.changed && stats.pixels < PIXELS / 4);
+			assert(!capture(display, root, offset, full, reference, pointer, 0, &stats, &fallback));
+			assert(!memcmp(candidate, reference, sizeof candidate));
+			assert(!damage_regions(display, damage, region, offset, areas));
+		}
+		/* Supply an explicit multi-rectangle damage region to exercise
+		 * MAX_REGIONS overflow even on servers that coalesce drawing. */
+		XRectangle disjoint[MAX_REGIONS + 1];
+		for (int i = 0; i <= MAX_REGIONS; i++) {
+			disjoint[i] = (XRectangle){offset + 2 * TILE * i, capture_y_offset + 2 * TILE, 1, 1};
+			XFillRectangle(display, root, gc, disjoint[i].x, disjoint[i].y, 1, 1);
+		}
+		XDamageSubtract(display, damage, None, None);
+		XserverRegion separate = XFixesCreateRegion(display, disjoint, MAX_REGIONS + 1);
+		XDamageAdd(display, root, separate);
+		XFixesDestroyRegion(display, separate);
 		XSync(display, False);
-		count = damage_regions(display, damage, region, offset, areas);
+		int count = damage_regions(display, damage, region, offset, areas);
 		assert(count == 1);
 		assert(!capture(display, root, offset, areas[0], candidate, pointer, 0, &stats, &fallback));
 		assert(!capture(display, root, offset, full, reference, pointer, 0, &stats, &fallback));
