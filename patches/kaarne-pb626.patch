@@ -1011,15 +1011,86 @@ index cf0ae99f629b51a12b94baa4ead7e2f1897b1ae1..c154f8146db3e8d629c20337e0c3cc11
 diff --git a/src/catalog.c b/src/catalog.c
 --- a/src/catalog.c
 +++ b/src/catalog.c
-@@ -183,6 +183,7 @@
-     }else if(kind==KS_READ_JOB){
-         if(p->refresh_field&&s->extensions->read_value[0]){
-             args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
+@@ -166,28 +166,50 @@
+-int extension_command(Shell *s,int kind,int page,int field){
+-    if(!s->extensions||page<0||page>=s->extensions->count)return 0;
+-    KsPage *p=s->extensions->pages[page];
+-    const char *helper="/usr/libexec/kaarne/settings-backend";
+-    char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
+-    char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
+-    if(kind==KS_WRITE_JOB){
+-        if(s->light_job.fd>=0||s->lifecycle_job.fd>=0||s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9||s->job.kind==KA_WIFI_JOB)return 0;
+-        if(field>=0){
+-            if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
+-            args[n++]=p->fields[field].id;
+-        }else for(int i=0;i<p->count;i++){
+-            KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
+-            const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
+-            if(f->type==KS_SECRET)secret=f->input;
+-            args[n++]=f->id;args[n++]=(char *)v;
+-        }
+-    }else if(kind==KS_READ_JOB){
+-        if(p->refresh_field&&s->extensions->read_value[0]){
+-            args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
+-        }
+-    }else return 0;
+-    args[n]=NULL;
+-    if(!start_input(s,kind,args,secret))return 0;
+-    ks_clear_input(p);s->extensions->job_page=page;s->extensions->job_field=field;
+-    if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
+-    return 1;
+-}
++static bool settings_write_allowed(const Shell *s){
++    return s->light_job.fd<0&&s->lifecycle_job.fd<0&&s->job.kind!=4&&s->job.kind!=7&&
++        s->job.kind!=8&&s->job.kind!=9&&s->job.kind!=KA_WIFI_JOB;
++}
++static int extension_start(Shell *s,int kind,int page,int field,char **args,const char *secret){
++    if(!start_input(s,kind,args,secret))return 0;
++    ks_clear_input(s->extensions->pages[page]);
++    s->extensions->job_page=page;s->extensions->job_field=field;
++    if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
++    return 1;
++}
++int storage_command(Shell *s,int option){
++    if(!s->extensions||s->extensions->current<0||s->extensions->current>=s->extensions->count||
++       !settings_write_allowed(s))return 0;
++    int page=s->extensions->current;
++    KsPage *p=s->extensions->pages[page];
++    if(strcmp(p->id,"kaarne.storage")||p->count!=1||!p->loaded||p->refresh)return 0;
++    KsField *f=&p->fields[0];
++    if(option<=0||!ks_valid(f,option)||f->options[option].disabled||!f->options[option].storage)return 0;
++    KsOption *o=&f->options[option];
++    char *args[]={"/usr/libexec/kaarne/settings-backend","settings-write","kaarne.storage",
++        "device",o->id,"operation",o->mounted?"unmount":"mount",NULL};
++    return extension_start(s,KS_WRITE_JOB,page,-1,args,NULL);
++}
++int extension_command(Shell *s,int kind,int page,int field){
++    if(!s->extensions||page<0||page>=s->extensions->count)return 0;
++    KsPage *p=s->extensions->pages[page];
++    const char *helper="/usr/libexec/kaarne/settings-backend";
++    char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
++    char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
++    if(kind==KS_WRITE_JOB){
++        if(!settings_write_allowed(s)||!strcmp(p->id,"kaarne.storage"))return 0;
++        if(field>=0){
++            if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
++            args[n++]=p->fields[field].id;
++        }else for(int i=0;i<p->count;i++){
++            KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
++            const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
++            if(f->type==KS_SECRET)secret=f->input;
++            args[n++]=f->id;args[n++]=(char *)v;
++        }
++    }else if(kind==KS_READ_JOB){
++        if(p->refresh_field&&s->extensions->read_value[0]){
++            args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
 +            if(field==-2&&!strcmp(p->id,"kaarne.wifi")){args[n++]="scan";args[n++]="1";}
-         }
-     }else return 0;
-     args[n]=NULL;
-@@ -222,7 +223,23 @@
++        }
++    }else return 0;
++    args[n]=NULL;
++    return extension_start(s,kind,page,field,args,secret);
++}
+@@ -222,7 +244,23 @@
              if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
          }
      }
@@ -1044,7 +1115,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
      if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;
-@@ -233,16 +250,21 @@
+@@ -233,16 +271,21 @@
      if(!file||!*file||(s->settings_job.kind==KS_WRITE_JOB&&strcmp(op,"status")))return 0;
      char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
  }
@@ -1071,7 +1142,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  static int slot_wait_ms(Job *j){
      if(j->fd<0)return -1;
-@@ -259,9 +281,12 @@
+@@ -259,9 +302,12 @@
      Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};
      for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
          Job *j=jobs[i];if(slot_wait_ms(j)!=0)continue;
@@ -1087,7 +1158,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          if(kind==5||kind==6)s->form_ready=1;
          if(kind==7)s->tether_state=-1;
          if(kind==8)s->idle_restore_pending=true;
-@@ -313,7 +338,12 @@
+@@ -313,7 +359,12 @@
      }
  }
  static void cancel_slot(Shell *s,Job *j){
@@ -1101,7 +1172,7 @@ diff --git a/src/catalog.c b/src/catalog.c
      if(j->fd>=0)close(j->fd);
      if(j->pid>0)kill(-j->pid,SIGKILL);
      for(int i=0;i<j->count;i++)free(j->ids[i]);
-@@ -342,7 +372,11 @@
+@@ -342,7 +393,11 @@
      char b[8192];ssize_t n=0;
      if(j->fd<0)return;
      while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
@@ -1114,7 +1185,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          if(j->len+(size_t)n+1>j->cap){
              size_t cap=j->cap?j->cap*2:16384;
              if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
-@@ -355,6 +389,15 @@
+@@ -355,6 +410,15 @@
      if(!j->reaped)return;
      int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
      j->pid=0;
@@ -1130,7 +1201,7 @@ diff --git a/src/catalog.c b/src/catalog.c
      if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok?1:(!WIFEXITED(j->status)||WEXITSTATUS(j->status)==3)?-1:0,j->data,j->len);}
      else if(j->kind==KA_BANNER_JOB){
          bool valid=ok&&j->data&&j->len==KA_BANNER_W*KA_BANNER_H;
-@@ -375,7 +418,25 @@
+@@ -375,7 +439,25 @@
          if(n==5){snprintf(s->form_name,sizeof s->form_name,"%s",fields[0]);snprintf(s->form_exec,sizeof s->form_exec,"%s",fields[1]);snprintf(s->form_path,sizeof s->form_path,"%s",fields[2]);snprintf(s->form_icon,sizeof s->form_icon,"%s",fields[3]);s->form_terminal=atoi(fields[4])!=0;s->form_ready=1;}
      }else if(ok&&j->kind==6){s->need_catalog=1;s->form_ready=2;}
      else if(!ok&&(j->kind==5||j->kind==6)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
@@ -1157,7 +1228,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          bool valid=ok&&j->data&&j->len>0&&j->len<sizeof s->wifi_ssid;
          for(size_t i=0;valid&&i<j->len;i++)
              if((unsigned char)j->data[i]<32||j->data[i]==127)valid=false;
-@@ -387,14 +448,16 @@
+@@ -387,14 +469,16 @@
          }
          cancel_slot(s,j);return;
      }
@@ -2545,7 +2616,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +/* Only a direct operation, chosen from current mount state. Backend keeps
 + * the original validated device + operation protocol and authorization. */
 +static bool storage_page(Shell *s,KsPage *p,bool busy){
-+    if(strcmp(p->id,"kaarne.storage")||p->count!=2)return false;
++    if(strcmp(p->id,"kaarne.storage")||p->count!=1)return false;
 +    int y=heading(s,p->label,1),w=s->w-48;
 +    if(!p->loaded){text(s,(KuRect){24,y,w,64},KU_BODY,KU_INK,busy?_("Loading…"):_("Unknown"));return true;}
 +    KsField *dev=&p->fields[0];
@@ -4679,11 +4750,11 @@ diff --git a/src/shell.c b/src/shell.c
 +        break;}
 +    case STORAGE_TOGGLE:{
 +        KsPage *p=extension_page(s);
-+        if(!p||strcmp(p->id,"kaarne.storage")||p->count!=2||!p->loaded||p->refresh||extension_busy(s))break;
++        if(!p||strcmp(p->id,"kaarne.storage")||p->count!=1||!p->loaded||p->refresh||extension_busy(s))break;
 +        KsField *d=&p->fields[0];
 +        if(arg<=0||!ks_valid(d,arg)||d->options[arg].disabled||!d->options[arg].storage)break;
-+        d->draft=arg;p->fields[1].draft=d->options[arg].mounted?2:1;
-+        ks_apply_conditions(p);extension_submit(s,-1);break;}
++        if(!storage_command(s,arg))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
++        break;}
      case EXT_OPEN:open_extension(s,arg);break;
      case EXT_TEXT:{
          KsPage *p=extension_page(s);if(!p||!p->loaded||p->refresh||extension_busy(s)||arg<0||arg>=p->count||!ks_interactive(p,arg))break;
@@ -5391,12 +5462,13 @@ diff --git a/src/shell.h b/src/shell.h
      int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
      bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
      int app_count,slot_count,icon_clock,window_count;
-@@ -74,7 +84,7 @@
+@@ -74,7 +84,8 @@
  void light_job_read(Shell *);
  void lifecycle_job_read(Shell *);
  void lifecycle_job_cancel(Shell *);
 -enum { KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18, KA_BANNER_JOB=19 };
 +enum { KA_CONNECTIVITY_JOB=10, KA_LINK_JOB=11, KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18, KA_BANNER_JOB=19 };
++int storage_command(Shell *,int);
  int app_find(Shell *,const char *);
  void catalog_free(Shell *);
  int watch_apps(void);

@@ -262,15 +262,9 @@
       } },
 
     { .id="kaarne.storage", .group=3, .slot="storage", .parent="root", .icon="drive-harddisk",
-      .en="Storage", .ru="Накопители", .confirm_en="Apply the selected storage operation?", .confirm_ru="Выполнить выбранную операцию с накопителем?",
-      .count=2, .fields=(const FieldDef[]){
+      .en="Storage", .ru="Накопители",
+      .count=1, .fields=(const FieldDef[]){
         { .id="device", .type=KS_CHOICE, .en="Device / capacity / mount point", .ru="Устройство / объём / точка подключения", .dynamic=true, },
-        { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
-          .option_count=3, .options=(const OptionDef[]){
-            {"none","No change","Без изменений"},
-            {"mount","Mount","Подключить"},
-            {"unmount","Unmount safely","Безопасно извлечь"},
-          }, },
       } },
 
     { .id="kaarne.dpi", .group=1, .slot="dpi", .parent="display", .icon="preferences-desktop-font",

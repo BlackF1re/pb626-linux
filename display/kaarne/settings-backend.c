@@ -478,7 +478,7 @@ static bool storage_read(void){
             }
         }
     }
-    value("device","none");value("operation","none");return true;
+    value("device","none");return true;
 }
 static bool storage_write(const char *path,const char *op){
     if(strcmp(op,"mount")&&strcmp(op,"unmount"))return false;
