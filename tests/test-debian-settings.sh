@@ -456,6 +456,12 @@ admin system-sleep-finish
 printf '1\n' >"$tmp/power_supply/usb/online"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+# A partial or contradictory scalar must not permit unattended suspend.
+for invalid in '0' '0\n1\n' '0 \n' 'unknown\n'; do
+    printf '%b' "$invalid" >"$tmp/power_supply/usb/online"
+    admin suspend-idle
+    test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+done
 printf '0\n' >"$tmp/power_supply/usb/online"
 for link in up dormant unknown testing; do
     printf '%s\n' "$link" >"$tmp/net/wlan0/operstate"
@@ -589,6 +595,15 @@ printf '0\n' >"$tmp/power_supply/usb/online"
 admin battery-check
 test ! -e "$tmp/run/pb626-battery-critical"
 printf '1\n' >"$tmp/power_supply/battery/present"
+# Malformed critical-capacity and charger samples must not be interpreted
+# as valid discharge or cause an unconfirmed poweroff.
+printf '4\n99\n' >"$tmp/power_supply/battery/capacity"
+admin battery-check
+test ! -e "$tmp/run/pb626-battery-critical"
+printf '4\n' >"$tmp/power_supply/battery/capacity"
+printf '0\n1\n' >"$tmp/power_supply/usb/online"
+admin battery-check
+test ! -e "$tmp/run/pb626-battery-critical"
 # Missing charger telemetry also fails closed.
 rm "$tmp/power_supply/usb/online"
 admin battery-check

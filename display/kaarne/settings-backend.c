@@ -421,9 +421,9 @@ static const char *storage_mountpoint(const char *line,unsigned columns){
     }
     return line;
 }
-static void storage_meta(const char *device,const char *mount){
-    if(!mount){printf("disabled\tdevice\t%s\n",device);return;}
-    printf("storage-meta\tdevice\t%s\t%d\n",device,*mount!=0);
+static void storage_meta(const char *device,bool known,bool mounted){
+    if(!known){printf("disabled\tdevice\t%s\n",device);return;}
+    printf("storage-meta\tdevice\t%s\t%d\n",device,mounted);
 }
 static void storage_unescape(char *line){
     char *out=line;
@@ -459,7 +459,7 @@ static bool storage_read(void){
             bool known=mount!=NULL,mounted=known&&*mount;
             if(known)storage_unescape(label);
             option("device",path,known&&*label?g_strstrip(label):path);
-            storage_meta(path,known?(mounted?"1":""):NULL);
+            storage_meta(path,known,mounted);
             g_match_info_next(mi,NULL);
         }
         g_match_info_free(mi);g_regex_unref(re);
@@ -472,7 +472,10 @@ static bool storage_read(void){
             if(sscanf(lines[i],"%127s %15s %7s %7s",dev,type,rm,hot)!=4||strncmp(dev,"/dev/",5))continue;
             option("device",dev,lines[i]);
             if((strcmp(type,"part")&&strcmp(type,"disk"))||(strcmp(rm,"1")&&strcmp(hot,"1")))printf("disabled\tdevice\t%s\n",dev);
-            else storage_meta(dev,storage_mountpoint(lines[i],6));
+            else{
+                const char *mount=storage_mountpoint(lines[i],6);
+                storage_meta(dev,mount!=NULL,mount&&*mount);
+            }
         }
     }
     value("device","none");value("operation","none");return true;

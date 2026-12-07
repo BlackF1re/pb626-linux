@@ -9,6 +9,16 @@ valid_percent() {
     case "$1" in 0|[1-9]|[1-9][0-9]|100) return 0 ;; *) return 2 ;; esac
 }
 valid_level() { valid_percent "$1" && [ "$1" -gt 0 ]; }
+# Sysfs power-supply attributes are single newline-terminated values. Use
+# shell reads rather than a process per attribute; reject incomplete or
+# multi-line samples rather than interpreting a partial value as offline.
+read_scalar() {
+    {
+        IFS= read -r scalar || return 1
+        scalar_extra=
+        if IFS= read -r scalar_extra || [ -n "$scalar_extra" ]; then return 1; fi
+    } 2>/dev/null <"$1"
+}
 read_light() {
     enabled=0
     level=50
@@ -28,7 +38,7 @@ solar_tick() {
     [ -r "$state/solar-light" ] || return 0
     [ ! -e /run/pb626-sleep-indicator ] && [ ! -e /run/pb626-light-dim ] || return 0
     phase=$("$power_policy" solar-phase) || return 0
-    [ ! -r /run/pb626-solar-phase ] || [ "$(cat /run/pb626-solar-phase)" != "$phase" ] || return 0
+    if read_scalar /run/pb626-solar-phase && [ "$scalar" = "$phase" ]; then return 0; fi
     read_light
     previous_enabled=$enabled; previous_level=$level
     enabled=${phase% *}
@@ -54,13 +64,15 @@ valid_timer() {
 usb_unplugged() {
     seen=0
     for supply in /sys/class/power_supply/*; do
-        [ -r "$supply/type" ] && [ "$(cat "$supply/type")" = USB ] || continue
+        [ -r "$supply/type" ] || continue
+        read_scalar "$supply/type" || return 1
+        [ "$scalar" = USB ] || continue
         seen=1
+        [ -r "$supply/online" ] || return 1
         for attr in present online; do
             [ -r "$supply/$attr" ] || continue
-            [ "$(cat "$supply/$attr")" = 0 ] || return 1
+            read_scalar "$supply/$attr" && [ "$scalar" = 0 ] || return 1
         done
-        [ -r "$supply/online" ] || return 1
     done
     [ "$seen" = 1 ]
 }
@@ -200,10 +212,12 @@ battery_capacity() {
     charger_online=0
     for p in /sys/class/power_supply/*; do
         [ -r "$p/type" ] || continue
-        case "$(cat "$p/type")" in
+        read_scalar "$p/type" || return 1
+        case "$scalar" in
             Battery) [ -z "$battery" ] || return 1; battery=$p ;;
             *) if [ -r "$p/online" ]; then
-                   case "$(cat "$p/online")" in
+                   read_scalar "$p/online" || return 1
+                   case "$scalar" in
                        0) ;;
                        1) [ "${1:-}" = guard ] || return 1; charger_online=1 ;;
                        *) return 1 ;;
@@ -213,10 +227,11 @@ battery_capacity() {
         esac
     done
     [ "$charger_seen" = 1 ] && [ -n "$battery" ] &&
-        [ "$(cat "$battery/present" 2>/dev/null)" = 1 ] &&
-        [ "$(cat "$battery/status")" = Discharging ] || return 1
+        read_scalar "$battery/present" && [ "$scalar" = 1 ] &&
+        read_scalar "$battery/status" && [ "$scalar" = Discharging ] || return 1
     if [ "$charger_online" = 1 ]; then
-        discharge=$(cat "$battery/current_now" 2>/dev/null) || return 1
+        read_scalar "$battery/current_now" || return 1
+        discharge=$scalar
         case "$discharge" in
             -*) discharge=${discharge#-};;
             *) return 1;;
@@ -225,9 +240,8 @@ battery_capacity() {
         [ "${#discharge}" -le 7 ] && [ "$discharge" -ge 50000 ] &&
             [ "$discharge" -le 2000000 ] || return 1
     fi
-    capacity=$(cat "$battery/capacity") || return 1
-    valid_percent "$capacity" || return 1
-    printf '%s\n' "$capacity"
+    read_scalar "$battery/capacity" && valid_percent "$scalar" || return 1
+    printf '%s\n' "$scalar"
 }
 valid_battery() {
     valid_percent "$1" && valid_percent "$2" &&
