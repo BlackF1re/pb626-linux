@@ -577,6 +577,20 @@ rm "$tmp/net/wlan0/operstate"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
+# Sleep transition owns sleep -> settings; a busy settings lock must not
+# consume the request or claim an active transition.
+admin sleep-now s2idle 0
+if flock -n "$tmp/state/settings.lock" sh "$tmp/admin" system-sleep-prepare; then exit 1; fi
+test "$(cat "$tmp/run/pb626-sleep-request")" = 's2idle 0 sleep-now 100'
+test ! -e "$tmp/run/pb626-sleep-active"
+admin system-sleep-prepare
+admin system-sleep-finish
+# A preference operation does not acquire the sleep lock. A second sleep
+# request, on the other hand, must be rejected while that lock is held.
+flock -n "$tmp/run/pb626-sleep.lock" sh "$tmp/admin" light-level 42
+if flock -n "$tmp/run/pb626-sleep.lock" sh "$tmp/admin" sleep-now s2idle 0; then exit 1; fi
+test ! -e "$tmp/run/pb626-sleep-request"
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 # Timed idle sleep: verify the actual RTC transaction and the conservative
 # wake attribution, including already armed/unreadable alarms and bad samples.
 rtc="$tmp/rtc"
