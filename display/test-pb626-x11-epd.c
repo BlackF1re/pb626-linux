@@ -500,7 +500,13 @@ static void test_x11_capture(void)
 		memset(candidate, 0, sizeof(candidate));
 		assert(!capture(display, root, offset, full, candidate, pointer, 1, &stats, &shm));
 		assert(stats.pixels == PIXELS);
+		assert(!stats.read_us && !stats.quant_us);
 		assert(!memcmp(reference, candidate, sizeof(reference)));
+		stats.profile = 1;
+		assert(!capture(display, root, offset, full, candidate, pointer, 1, &stats, &shm));
+		assert(!memcmp(reference, candidate, sizeof(reference)));
+		assert(stats.read_us || stats.quant_us);
+		stats.profile = 0;
 		memset(candidate, 0, sizeof(candidate));
 		for (int top = 0; top < HEIGHT; top += 173)
 			for (int left = 0; left < WIDTH; left += 181) {

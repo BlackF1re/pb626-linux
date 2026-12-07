@@ -38,7 +38,7 @@
 #include <arm_neon.h>
 #endif
 
-enum { LAYOUT_QUIET_US = 180000, QUIET_US = 300000,
+enum { QUIET_US = 300000,
        MAX_PENDING_US = 850000, CAPTURE_COALESCE_US = 24000, WINDOW_COALESCE_US = 64000,
        CLEAN_QUIET_US = 1200000, LARGE_CLEAN_QUIET_US = 5000000,
        LARGE_CLEAN_PIXELS = PIXELS / 16, CLEAN_AFTER = 15, MAX_REGIONS = 8 };
@@ -723,6 +723,7 @@ static XImage *read_image(Display *display, Window root, int x, int y, int width
 struct capture_stats {
 	uint64_t read_us, quant_us;
 	unsigned int pixels, changed;
+	int profile;
 };
 
 /* Map the first logical pixel of a row and its unit step once.
@@ -763,15 +764,17 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 		strip.top = top;
 		strip.bottom = top + capture_rows < area.bottom ? top + capture_rows : area.bottom;
 		struct rect read_area = clipped(strip, uses_contrast);
-		uint64_t start = now_us();
+		uint64_t start = stats->profile ? now_us() : 0;
 		int mapped;
 		XImage *image = read_image(display, root, read_area.left + offset, read_area.top + capture_y_offset,
 					  read_area.right - read_area.left, read_area.bottom - read_area.top,
 					  shm, &mapped);
 		if (!image)
 			return -1;
-		stats->read_us += now_us() - start;
-		start = now_us();
+		if (stats->profile) {
+			stats->read_us += now_us() - start;
+			start = now_us();
+		}
 		int rgbx = image->bits_per_pixel == 32 && image->byte_order == LSBFirst &&
 			   image->red_mask == 0xff0000 && image->green_mask == 0xff00 &&
 			   image->blue_mask == 0xff;
@@ -828,7 +831,8 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 			}
 		}
 		finish_image(display, image, mapped);
-		stats->quant_us += now_us() - start;
+		if (stats->profile)
+			stats->quant_us += now_us() - start;
 	}
 	stats->pixels += (area.right - area.left) * (area.bottom - area.top);
 	return 0;
@@ -1755,7 +1759,7 @@ int main(int argc, char **argv)
 	unsigned int failures = 0;
 	int dirty = 1, has_frame = 0, pending = 0;
 	unsigned int cleanup_count = 0;
-	uint64_t last_damage = 0, pending_since = 0, next_capture = 0, layout_until = 0;
+	uint64_t last_damage = 0, pending_since = 0, next_capture = 0;
 	uint64_t damage_seen = 0, unlock_hold_until = 0;
 	int capture_retry = 0, window_coalescing = 0;
 
@@ -1842,7 +1846,7 @@ int main(int argc, char **argv)
 					discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 					button_message(display, root, buttons, -1, 0);
 					lock_pending = dirty = 1;
-					next_capture = layout_until = 0;
+					next_capture = 0;
 					sleep_fd = client;
 				} else if (request == 'R') {
 					if (system_sleep == SLEEP_AWAKE) {
@@ -1856,7 +1860,7 @@ int main(int argc, char **argv)
 						discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 						lock_pending = dirty = 1;
 						geometry_changed = 1;
-						next_capture = layout_until = 0;
+						next_capture = 0;
 						sleep_fd = client;
 					}
 				} else {
@@ -1884,7 +1888,7 @@ int main(int argc, char **argv)
 			full = (struct rect){0, 0, logical_width(capture_rotation), logical_height(capture_rotation)};
 			if (old != capture_rotation || old_x != offset || old_y != capture_y_offset) {
 				lock_pending = dirty = 1;
-				next_capture = layout_until = 0;
+				next_capture = 0;
 				pointer = (struct rect){0};
 			}
 			geometry_changed = 0;
@@ -1894,7 +1898,7 @@ int main(int argc, char **argv)
 		if (!has_frame || controls.clean_requested)
 			dirty = 1;
 
-		struct capture_stats stats = {0};
+		struct capture_stats stats = { .profile = profile };
 		uint64_t capture_start = now, damage_wait = 0, ack = 0;
 		int captured = 0;
 		if (unlock_hold_until) {
@@ -1911,7 +1915,7 @@ int main(int argc, char **argv)
 			dirty = pending = cleanup_count = 0;
 			goto wait_input;
 		}
-		if ((dirty || !damage) && now >= next_capture && now >= layout_until) {
+		if ((dirty || !damage) && now >= next_capture) {
 			struct rect areas[MAX_REGIONS];
 			int count = 0;
 			if (damage)
@@ -1941,7 +1945,7 @@ int main(int argc, char **argv)
 			if (capture_geometry_changed(display, &watch)) {
 				geometry_changed = lock_pending = dirty = 1;
 				capture_retry = window_coalescing = 0;
-				next_capture = layout_until = 0;
+				next_capture = 0;
 				pointer = (struct rect){0};
 				continue;
 			}
@@ -1992,7 +1996,7 @@ int main(int argc, char **argv)
 		}
 
 		uint8_t command = captured && (!has_frame || controls.clean_requested || lock_pending) ? RESET :
-            automatic_command(now - last_damage, dirty || now < layout_until,
+            automatic_command(now - last_damage, dirty,
                               captured, different, cleanup_count);
         if (approximate && command == PREVIEW &&
             (fast_mode == FAST_DU4 ||
@@ -2000,7 +2004,7 @@ int main(int argc, char **argv)
             command = PREVIEW_DU4;
 
 		command = bound_preview(command, pending ? now - pending_since : 0);
-		uint64_t prepare_start = now_us();
+		uint64_t prepare_start = profile ? now_us() : 0;
 		int gauge_update = gauges[0].phase || gauges[1].phase;
 		unsigned int changes;
 		if (gauge_update) {
@@ -2013,7 +2017,7 @@ int main(int argc, char **argv)
         if (approximate && changes && command == PREVIEW && (fast_mode == FAST_A2 || fast_mode == FAST_AUTO) &&
             a2_eligible(worker.frame, previous))
             command = PREVIEW_A2;
-        uint64_t submit_start = now_us();
+        uint64_t submit_start = profile ? now_us() : 0;
 		if (changes) {
 			uint8_t wire = (command == SETTLE_CLEAN || command == SETTLE_LOCAL_CLEAN) ? CLEAN : command;
 			if (command == RESET && history_frame(system_sleep, lock_pending, has_frame, controls.clean_requested)) {
@@ -2149,14 +2153,10 @@ wait_input:
 				deadline = release_due;
 			}
 		}
-		if ((!capture_paused || lock_pending) && (dirty || !damage)) {
-			uint64_t capture_due = next_capture > layout_until ? next_capture : layout_until;
-			if (capture_due < deadline) deadline = capture_due;
-		}
+		if ((!capture_paused || lock_pending) && (dirty || !damage) && next_capture < deadline)
+			deadline = next_capture;
 		if ((pending || cleanup_count) && has_frame && !dirty) {
 			uint64_t settle = last_damage + (pending ? QUIET_US : cleanup_delay(cleanup_count));
-			if (settle < layout_until)
-				settle = layout_until;
 			if (settle < deadline)
 				deadline = settle;
 		}
