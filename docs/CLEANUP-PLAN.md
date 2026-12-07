@@ -648,3 +648,9 @@ new artifact is available.
   FEL/public/qualification interfaces: no additional focused display or
   inspect mode without a concrete consumer; rationale in diagnostics/README.
   Keep existing formats and active tests separate.
+
+- Rootfs comparison: add opt-in SHA256/device-number archive inventory,
+  sharing the canonical path/metadata parser. Stream file contents only
+  during audit (normal build inventory is unchanged); resolve forward or
+  chained hardlinks, reject missing/cyclic targets. Test hashes, normalized
+  paths, hardlinks, devices and default metadata equivalence. CI pending.

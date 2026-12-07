@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compare the same payload as a live tree and a tar, without device access."""
+import hashlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import tarfile
@@ -30,6 +32,43 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(live, list(inv.inventory(inv.archive_entries(tar))))
             self.assertTrue(any('"dangling","l"' in x for x in live))
             self.assertTrue(any('"0640"' in x for x in live))
+            hashed = {row[0]: row for row in inv.archive_entries(tar, True)}
+            digest = hashlib.sha256(b"payload").hexdigest()
+            self.assertEqual(hashed["etc/name with space"][6], digest)
+            self.assertEqual(hashed["hardlink"][6], digest)
+            self.assertIsNone(hashed["dangling"][6])
+            self.assertEqual([row[:6] for _, row in sorted(hashed.items())],
+                             sorted(inv.tree_entries(root), key=lambda row: row[0]))
+
+    def test_streamed_hardlink_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"links.tar"
+            with tarfile.open(path, "w") as out:
+                for name, target in (("first", "./second"), ("second", "file")):
+                    member = tarfile.TarInfo(name)
+                    member.type = tarfile.LNKTYPE
+                    member.linkname = target
+                    out.addfile(member)
+                member = tarfile.TarInfo("file")
+                member.size = 3
+                out.addfile(member, io.BytesIO(b"abc"))
+                member = tarfile.TarInfo("device")
+                member.type = tarfile.CHRTYPE
+                member.devmajor, member.devminor = 10, 20
+                out.addfile(member)
+            rows = {row[0]: row for row in inv.archive_entries(path, True)}
+            self.assertEqual(rows["first"][6], hashlib.sha256(b"abc").hexdigest())
+            self.assertEqual(rows["second"][6], rows["file"][6])
+            self.assertEqual(rows["device"][7], [10, 20])
+            for target in ("missing", "link", "../outside"):
+                with self.subTest(target=target):
+                    with tarfile.open(path, "w") as out:
+                        member = tarfile.TarInfo("link")
+                        member.type = tarfile.LNKTYPE
+                        member.linkname = target
+                        out.addfile(member)
+                    with self.assertRaises(ValueError):
+                        list(inv.archive_entries(path, True))
 
     def test_reject_ambiguous_inventory(self):
         row = inv.entry("a", "-", 0o644, 0, 0)
