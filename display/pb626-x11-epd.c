@@ -837,19 +837,24 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 static int damage_regions(Display *display, Damage damage, XserverRegion region, int offset,
 			  struct rect areas[MAX_REGIONS])
 {
-	uint8_t tiles[TILE_ROWS][TILE_COLS] = {{0}};
+	/* Damage is in logical X coordinates, not native panel coordinates.
+	 * Rotation swaps the tile dimensions; the total tile count is unchanged. */
+	const int cols = (logical_width(capture_rotation) + TILE - 1) / TILE;
+	const int rows = (logical_height(capture_rotation) + TILE - 1) / TILE;
+	uint8_t tiles[TILE_ROWS * TILE_COLS] = {0};
 	int count = 0;
 	XDamageSubtract(display, damage, None, region);
 	XRectangle *rectangles = XFixesFetchRegion(display, region, &count);
 	for (int i = 0; i < count; i++) {
 		XRectangle r = rectangles[i];
 		struct rect area = clipped((struct rect){
-			r.x - offset, r.y, r.x - offset + r.width, r.y + r.height,
+			r.x - offset, r.y - capture_y_offset,
+			r.x - offset + r.width, r.y - capture_y_offset + r.height,
 		}, 0);
 		if (!nonempty(area))
 			continue;
 		for (int y = area.top / TILE; y <= (area.bottom - 1) / TILE; y++)
-			memset(tiles[y] + area.left / TILE, 1,
+			memset(tiles + y * cols + area.left / TILE, 1,
 			       (area.right - 1) / TILE - area.left / TILE + 1);
 	}
 	if (rectangles)
@@ -857,12 +862,12 @@ static int damage_regions(Display *display, Damage damage, XserverRegion region,
 
 	int used = 0;
 	struct rect bounds = {0};
-	for (int y = 0; y < TILE_ROWS; y++)
-		for (int x = 0; x < TILE_COLS;) {
+	for (int y = 0; y < rows; y++)
+		for (int x = 0; x < cols;) {
 			int start = x++;
-			if (!tiles[y][start])
+			if (!tiles[y * cols + start])
 				continue;
-			while (x < TILE_COLS && tiles[y][x])
+			while (x < cols && tiles[y * cols + x])
 				x++;
 			struct rect area = clipped((struct rect){
 				start * TILE, y * TILE, x * TILE, (y + 1) * TILE,
@@ -1899,12 +1904,9 @@ int main(int argc, char **argv)
 		if ((dirty || !damage) && now >= next_capture && now >= layout_until) {
 			struct rect areas[MAX_REGIONS];
 			int count = 0;
-			if (damage && capture_rotation == PB_ROT_0 && !capture_y_offset)
+			if (damage)
 				count = damage_regions(display, damage, region, offset, areas);
-			else if (damage)
-				XDamageSubtract(display, damage, None, None);
-			if (!has_frame || !damage || controls.clean_requested || lock_pending ||
-			    capture_rotation != PB_ROT_0 || capture_y_offset) {
+			if (!has_frame || !damage || controls.clean_requested || lock_pending) {
 				areas[0] = full;
 				count = 1;
 			}

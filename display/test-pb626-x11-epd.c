@@ -536,6 +536,75 @@ static void test_x11_capture(void)
 	puts("X11 strip capture matches full-frame reference in the server visual");
 }
 
+/* Real XDamage -> clipped logical tiles -> rotated physical frame. Compare
+ * incremental capture against a full capture, including the far edge of the
+ * landscape display and the centered two-pixel Xorg padding. */
+static void test_x11_damage_capture(void)
+{
+	Display *display = XOpenDisplay(NULL);
+	assert(display);
+	int screen = DefaultScreen(display);
+	Window root = RootWindow(display, screen);
+	int sw = DisplayWidth(display, screen), sh = DisplayHeight(display, screen);
+	int landscape = sw > sh;
+	int event, error;
+	assert(XDamageQueryExtension(display, &event, &error));
+	assert(XFixesQueryExtension(display, &event, &error));
+	GC gc = XCreateGC(display, root, 0, NULL);
+	Damage damage = XDamageCreate(display, root, XDamageReportNonEmpty);
+	XserverRegion region = XFixesCreateRegion(display, NULL, 0);
+	static uint8_t candidate[PACKED_PIXELS], reference[PACKED_PIXELS];
+	XShmSegmentInfo fallback = {0};
+	capture_rows = parse_capture_rows(getenv("PB626_EPD_CAPTURE_ROWS"));
+	assert(capture_rows);
+	setup_gray(GRAY_BALANCED, 0, 1.0);
+	setup_quantization();
+	for (int turn = 0; turn < 2; turn++) {
+		capture_rotation = landscape ? (turn ? PB_ROT_270 : PB_ROT_90) :
+					      (turn ? PB_ROT_180 : PB_ROT_0);
+		int w = logical_width(capture_rotation), h = logical_height(capture_rotation);
+		int offset = (sw - w) / 2;
+		capture_y_offset = (sh - h) / 2;
+		struct rect full = {0, 0, w, h}, pointer = {0};
+		struct capture_stats stats = {0};
+		XSetForeground(display, gc, WhitePixel(display, screen));
+		XFillRectangle(display, root, gc, 0, 0, sw, sh);
+		XSync(display, False);
+		XDamageSubtract(display, damage, None, None);
+		assert(!capture(display, root, offset, full, candidate, pointer, 0, &stats, &fallback));
+		XSetForeground(display, gc, BlackPixel(display, screen));
+		XFillRectangle(display, root, gc, offset + w - 13, capture_y_offset + h - 9, 13, 9);
+		XFillRectangle(display, root, gc, offset + 31, capture_y_offset + 31, 4, 4);
+		XSync(display, False);
+		struct rect areas[MAX_REGIONS];
+		int count = damage_regions(display, damage, region, offset, areas);
+		assert(count > 0 && count <= MAX_REGIONS);
+		stats = (struct capture_stats){0};
+		for (int i = 0; i < count; i++)
+			assert(!capture(display, root, offset, areas[i], candidate, pointer, 0, &stats, &fallback));
+		assert(stats.changed && stats.pixels < PIXELS / 4);
+		assert(!capture(display, root, offset, full, reference, pointer, 0, &stats, &fallback));
+		assert(!memcmp(candidate, reference, sizeof candidate));
+		assert(!damage_regions(display, damage, region, offset, areas));
+		/* More than MAX_REGIONS disjoint tiles: bounding-box fallback. */
+		for (int i = 0; i < MAX_REGIONS + 1; i++)
+			XFillRectangle(display, root, gc, offset + 2 * TILE * i, capture_y_offset + 2 * TILE, 1, 1);
+		XSync(display, False);
+		count = damage_regions(display, damage, region, offset, areas);
+		assert(count == 1);
+		assert(!capture(display, root, offset, areas[0], candidate, pointer, 0, &stats, &fallback));
+		assert(!capture(display, root, offset, full, reference, pointer, 0, &stats, &fallback));
+		assert(!memcmp(candidate, reference, sizeof candidate));
+	}
+	XFixesDestroyRegion(display, region);
+	XDamageDestroy(display, damage);
+	XFreeGC(display, gc);
+	XCloseDisplay(display);
+	capture_rotation = PB_ROT_0;
+	capture_y_offset = 0;
+	memset(dirty_tiles, 0, sizeof dirty_tiles);
+}
+
 static void test_rotation_mapping(void)
 {
     static uint8_t seen[PIXELS];
@@ -825,6 +894,10 @@ int main(void)
 	test_gauge_refresh();
 	if (getenv("PB626_BENCH_RGB565")) {
 		bench_rgb565_candidate();
+		return 0;
+	}
+	if (getenv("PB626_TEST_DAMAGE")) {
+		test_x11_damage_capture();
 		return 0;
 	}
 	if (getenv("PB626_TEST_X11")) {

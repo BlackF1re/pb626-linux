@@ -291,6 +291,9 @@ jobs:
           # for every visual/strip size, including the default strip size.
           for depth in 16 24; do
             sudo unshare --net -- env PB626_TEST_X11=1 PB626_TEST_DEPTH="$depth" sh tests/run-x11-test.sh /tmp/test-pb626-x11-epd
+            for screen in 760x1024 1024x760; do
+              sudo unshare --net -- env PB626_TEST_DAMAGE=1 PB626_TEST_SCREEN="$screen" PB626_TEST_DEPTH="$depth" sh tests/run-x11-test.sh /tmp/test-pb626-x11-epd
+            done
             for rows in 32 64 256; do
               sudo unshare --net -- env PB626_TEST_X11=1 PB626_TEST_DEPTH="$depth" PB626_EPD_CAPTURE_ROWS="$rows" sh tests/run-x11-test.sh /tmp/test-pb626-x11-epd
             done
