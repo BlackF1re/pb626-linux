@@ -594,13 +594,13 @@ index 77618bb448929555c11d4644f08e07773e5b3443..53b7c0cda5cb012ba984fa031254e3c2
  Section: x11
  Priority: optional
 diff --git a/src/battery.c b/src/battery.c
-index 780cb613ae0d2fdb7b86580856e428cee5e4db3f..a107b3579fea4b207e04c3ff0c2b9e386ef49ad6 100644
 --- a/src/battery.c
 +++ b/src/battery.c
-@@ -1,8 +1,11 @@
+@@ -1,8 +1,12 @@
  /* SPDX-License-Identifier: GPL-2.0-or-later */
 +#define _POSIX_C_SOURCE 200809L
  #include "battery.h"
++#include "pb626-battery-sample.h"
  #include <dirent.h>
 +#include <libintl.h>
  #include <stdio.h>
@@ -609,7 +609,7 @@ index 780cb613ae0d2fdb7b86580856e428cee5e4db3f..a107b3579fea4b207e04c3ff0c2b9e38
  
  static bool field(const char *root,const char *name,const char *key,char *out,size_t size){
      char path[4096];int n=snprintf(path,sizeof path,"%s/%s/%s",root,name,key);
-@@ -12,8 +15,35 @@ static bool field(const char *root,const char *name,const char *key,char *out,si
+@@ -12,8 +16,28 @@ static bool field(const char *root,const char *name,const char *key,char *out,si
      if(ok)out[strcspn(out,"\r\n")]=0;
      return ok;
  }
@@ -623,21 +623,14 @@ index 780cb613ae0d2fdb7b86580856e428cee5e4db3f..a107b3579fea4b207e04c3ff0c2b9e38
 +    bool read_ok = fgets(line, sizeof line, f) != NULL;
 +    fclose(f);
 +
-+    long long boot, active;
-+    unsigned int counter;
-+    int rate, full, soc;
++    PbBatterySample sample;
 +    struct timespec now, awake;
-+    if (!read_ok || sscanf(line, "%lld %lld %u %d %d %d",
-+                           &boot, &active, &counter, &rate, &full, &soc) != 6 ||
-+        clock_gettime(CLOCK_BOOTTIME, &now) || clock_gettime(CLOCK_MONOTONIC, &awake) ||
-+        active < 0 || boot < active || active > awake.tv_sec ||
-+        boot > now.tv_sec || soc < 0 || soc > 100000)
++    /* Sleep does not age the last reliable charge reading. */
++    if (!read_ok || !pb626_sample_parse(line, &sample) ||
++        clock_gettime(CLOCK_MONOTONIC, &awake) || clock_gettime(CLOCK_BOOTTIME, &now) ||
++        !pb626_sample_fresh(&sample, now.tv_sec, awake.tv_sec, true))
 +        return -1;
-+    /* Sleep does not age the last reliable reading. While awake, repeated
-+     * telemetry failures must eventually show an unknown level. */
-+    if (awake.tv_sec - active > 150)
-+        return -1;
-+    return (soc + 500) / 1000;
++    return pb626_sample_percent(sample.soc);
 +}
 +
  Battery battery_read(const char *root){
@@ -646,7 +639,7 @@ index 780cb613ae0d2fdb7b86580856e428cee5e4db3f..a107b3579fea4b207e04c3ff0c2b9e38
      DIR *dir=opendir(root);if(!dir)return result;
      struct dirent *e;char chosen[256]={0},v[64];
      while((e=readdir(dir))){
-@@ -31,14 +61,36 @@ Battery battery_read(const char *root){
+@@ -31,14 +55,36 @@ Battery battery_read(const char *root){
              else if(!strcmp(v,"Full"))status=BAT_FULL;
              else if(strcmp(v,"Unknown"))status=BAT_OTHER;
          }

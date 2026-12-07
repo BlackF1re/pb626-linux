@@ -120,7 +120,7 @@ sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
     -e 's/O_WRONLY|O_CLOEXEC/O_WRONLY|O_CLOEXEC|O_TRUNC/' \
     -e 's/if(geteuid()!=0||argc<2)/if(argc<2)/' \
     boot/debian/pb626-power-policy.c >"$tmp/power-policy.c"
-cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy"
+cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy"
 sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-solar-phase|$tmp/run/pb626-solar-phase|g" \
     -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
@@ -583,6 +583,16 @@ test "$(stat -c %a "$tmp/run/pb626-battery-sample")" = 644
 test "$(cut -d' ' -f3-6 "$tmp/run/pb626-battery-sample")" = '10000 100 1500000 99000'
 "$tmp/power-policy" charge-reset
 test "$(cut -d' ' -f3-6 "$tmp/state/battery-sample")" = '10000 100 1500000 99000'
+cp "$tmp/run/pb626-battery-sample" "$tmp/valid-sample"
+printf 'bad counter\n' >"$tmp/power_supply/battery/axp209_coulomb"
+if "$tmp/power-policy" battery-tick; then exit 1; fi
+cmp "$tmp/valid-sample" "$tmp/run/pb626-battery-sample"
+printf '10000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+"$tmp/power-policy" battery-tick
+printf '0\n' >"$tmp/power_supply/battery/present"
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-sample"
+test ! -e "$tmp/state/battery-sample"
 
 # Session appearance is no longer part of the privileged board interface.
 if admin shutdown-image-status; then exit 1; fi

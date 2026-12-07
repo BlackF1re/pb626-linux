@@ -177,3 +177,14 @@ The existing validated catalog and explicit dispatcher map the same action IDs
 to exactly the old arguments. No public action identifiers or user bindings
 change. Tests exercise every mapping, reject extra arguments and retain the
 existing unknown-ID and privileged-operation rejection checks.
+
+## Battery telemetry contract
+
+A single `pb626-battery-sample.h` defines the ten-field wire format, strict
+numeric parsing and age checks for the policy writer, shell gauge and settings
+ETA. SOC age is awake time; ETA age includes suspend. Existing sample format,
+rounding, checkpointing and independent raw-PMIC guard are preserved. The
+writer distinguishes update, deliberate deferral, read/publish failure and
+absent battery; transient failure preserves the old sample but now reports
+failure. Tests exercise malformed data, future timestamps, awake/boot age,
+rate/capacity change, counter reset, transient failure and battery removal.

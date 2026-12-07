@@ -110,6 +110,7 @@ in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb62
 in_build /tmp/pb626-wifi-profile --self-test
 sudo install -D -m 755 "$build/tmp/pb626-wifi-profile" "$pkg/usr/libexec/pb626/wifi-profile"
 sudo install -m 644 boot/debian/pb626-power-policy.c "$build/tmp/pb626-power-policy.c"
+sudo install -m 644 display/kaarne/pb626-battery-sample.h "$build/tmp/pb626-battery-sample.h"
 in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy'
 in_build /tmp/pb626-power-policy --self-test
 sudo install -D -m 755 "$build/tmp/pb626-power-policy" "$pkg/usr/libexec/pb626/power-policy"

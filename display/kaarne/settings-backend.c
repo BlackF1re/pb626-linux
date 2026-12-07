@@ -17,6 +17,7 @@
 #include "buttons.h"
 #include "settings-provider.h"
 #include "settings-network.h"
+#include "pb626-battery-sample.h"
 
 bool plain(const char *s){
     if(!s||strlen(s)>=256||!g_utf8_validate(s,-1,NULL))return false;
@@ -682,29 +683,14 @@ static bool pb_read_int64(const char *path,long long *out){
 #define PB_BAT "/sys/class/power_supply/axp20x-battery/"
 #define PB_VBUS "/sys/class/power_supply/axp20x-usb/online"
 
-typedef struct {
-    int full, soc, average, window, flow, usb;
-} PbBatterySample;
-
 static bool pb_battery_sample(PbBatterySample *sample)
 {
     g_autofree char *text = file("/run/pb626-battery-sample");
-    struct timespec now;
-    long long boot, active;
-    unsigned int counter;
-    int rate;
-    char extra;
-
-    return sscanf(text, "%lld %lld %u %d %d %d %d %d %d %d %c",
-                  &boot, &active, &counter, &rate, &sample->full, &sample->soc,
-                  &sample->average, &sample->window, &sample->flow, &sample->usb, &extra) == 10 &&
-           !clock_gettime(CLOCK_BOOTTIME, &now) && boot >= active && active >= 0 &&
-           now.tv_sec >= boot && now.tv_sec - boot <= 150 &&
-           sample->full >= 50000 && sample->full <= 10000000 &&
-           sample->soc >= 0 && sample->soc <= 100000 &&
-           sample->average >= -2000000 && sample->average <= 2000000 &&
-           sample->window >= 45 && sample->window <= 180 &&
-           sample->flow >= -1 && sample->flow <= 1 && (sample->usb == 0 || sample->usb == 1);
+    struct timespec now, awake;
+    return pb626_sample_parse(text, sample) &&
+           !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
+           pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, false) &&
+           sample->window >= 45;
 }
 
 static void pb_battery_duration(const char *field, const PbBatterySample *sample,

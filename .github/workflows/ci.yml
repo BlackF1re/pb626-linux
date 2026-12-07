@@ -110,7 +110,7 @@ jobs:
           /tmp/pb626-wifi-profile --self-test
           bash scripts/install-ubuntu-build-tools.sh nftables
           sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
-          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
           /tmp/pb626-power-policy --self-test
           # Validate the pinned desktop with the downstream patches.
           git init -q /tmp/pb626-kaarne-patch-check
