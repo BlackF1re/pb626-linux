@@ -537,3 +537,23 @@ claim physical validation from software tests. Main and upstream Kaarne
 remain unchanged.
 
 Combined firmware request: 47850139771 on b983cbf.
+
+### Rootfs inventory comparison
+
+The native build emits `DEBIAN-PACKAGES.txt` and
+`pb626-rootfs-payload.jsonl.gz`, covered by the stage SHA256SUMS. The latter
+lists every rootfs path, type, permission mode, numeric UID/GID and symlink
+target in stable sorted JSONL. It does not reread file contents or replace
+the archive hash. Generate the same inventory from a verified historical
+rootfs tar without unpacking it:
+
+```sh
+python3 scripts/rootfs-inventory.py --archive old/pb626-native-rootfs.tar.gz > old.jsonl
+gzip -dc new/pb626-rootfs-payload.jsonl.gz > new.jsonl
+diff -u old/DEBIAN-PACKAGES.txt new/DEBIAN-PACKAGES.txt
+diff -u old.jsonl new.jsonl
+```
+
+Review changed paths/modes and packages, not just counts. This does not
+prove byte equivalence or physical behavior. Keep the baseline artifact
+and compare the actual emitted current artifact before final acceptance.

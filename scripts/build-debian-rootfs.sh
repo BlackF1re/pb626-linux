@@ -531,6 +531,9 @@ in_root /usr/libexec/kaarne/settings-backend --pb626-self-test
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
 mkdir -p "$out"
 in_root dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > "$out/DEBIAN-PACKAGES.txt"
+# Inventory names, types, modes, ownership and symlink targets without
+# rereading file contents. The existing rootfs archive hash covers bytes.
+sudo python3 scripts/rootfs-inventory.py --tree "$root" | gzip -n > "$out/pb626-rootfs-payload.jsonl.gz"
 sudo tar --numeric-owner -C "$root" -czf "$out/pb626-native-rootfs.tar.gz" .
 bash "$repo/scripts/build-direct-image.sh" "$root" "$out"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
