@@ -138,6 +138,13 @@ jobs:
           make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi
           /tmp/pb626-kaarne-patch-check/build/auth_kaarne --self-test
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
+          (cd /tmp/pb626-kaarne-patch-check && cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 \
+            -DKAARNE_HELPER='"/usr/libexec/kaarne/desktop"' -DKAARNE_WIFI_HELPER='"/usr/libexec/kaarne/wifi"' \
+            $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0) \
+            tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c \
+            src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c \
+            $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0) -o build/audit-compiled)
+          timeout 15 /tmp/pb626-kaarne-patch-check/build/audit-compiled --audit-jobs
           if ! pkg-config --exists atspi-2 gio-2.0 xi xkbcommon; then
             bash scripts/install-ubuntu-build-tools.sh libatspi2.0-dev libglib2.0-dev libxi-dev libxkbcommon-dev
           fi

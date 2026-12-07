@@ -261,6 +261,7 @@ in_build /bin/bash -euc 'cd /tmp/kaarne
     $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0) -o build/audit-compiled
   /usr/libexec/kaarne/desktop banner-gray /usr/share/kaarne/banner.svg > build/banner-test
   test "$(wc -c < build/banner-test)" -eq 46080'
+in_build timeout 15 /tmp/kaarne/build/audit-compiled --audit-jobs
 in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled
 # Xvfb uses the same authenticated runner for the rotated work area.
 PB626_TEST_SCREEN=1024x760 in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled

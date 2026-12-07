@@ -6169,7 +6169,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          QuickLayout q=quick_layout(s,count);
          assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
          for(int page=0;page<q.pages;page++){
-@@ -374,6 +475,93 @@ static void audit_transients(Shell *s){
+@@ -374,6 +475,148 @@ static void audit_transients(Shell *s){
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -6260,10 +6260,65 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    modal_close(s);ks_free(c);s->extensions=old;s->view=ov;s->app_page=op;
 +    fprintf(stderr,"UX audit: actual Wi-Fi modal geometry, secret visibility and MAC/name search OK\n");
 +}
++static void audit_jobs(void){
++    Shell *s=calloc(1,sizeof *s);assert(s);
++    s->job.fd=s->settings_job.fd=s->light_job.fd=s->lifecycle_job.fd=-1;
++    assert(job_wait_ms(s)==-1);
++    assert(ka_disposable_job(KA_ICONS_JOB)&&ka_disposable_job(KA_BANNER_JOB)&&
++           ka_disposable_job(KA_CONNECTIVITY_JOB)&&ka_disposable_job(KA_LINK_JOB));
++    assert(!ka_disposable_job(KA_SYSTEM_JOB)&&!ka_disposable_job(KA_LIFECYCLE_JOB)&&
++           !ka_disposable_job(KA_WIFI_JOB)&&!ka_disposable_job(KA_LIGHT_LEVEL_JOB));
++    char dir[]="/tmp/kaarne-job-audit.XXXXXX";assert(mkdtemp(dir));
++    char helper[256];snprintf(helper,sizeof helper,"%s/helper",dir);
++    FILE *f=fopen(helper,"w");assert(f);
++    fputs("#!/bin/sh\nexec sleep 60\n",f);assert(!fclose(f)&&!chmod(helper,0700));
++    /* Real private process groups; no platform or privileged operations. */
++    assert(connectivity_command(s,helper,1));
++    assert(s->job.kind==KA_CONNECTIVITY_JOB&&job_wait_ms(s)>0&&job_wait_ms(s)<=9000);
++    pid_t general=s->job.pid;
++    assert(!run_command(s,helper,"wifi-on",NULL));
++    s->settings_job=(Job){.fd=open("/dev/null",O_RDONLY|O_CLOEXEC),.kind=KS_READ_JOB,.deadline=s->job.deadline+5000};
++    assert(s->settings_job.fd>=0);
++    s->settings_poll=true;
++    assert(run_command(s,helper,"light-level","50"));
++    assert(run_command(s,helper,"suspend","s2idle"));
++    assert(!run_command(s,helper,"light-off",NULL));
++    assert(!run_command(s,helper,"poweroff",NULL));
++    pid_t light=s->light_job.pid,lifecycle=s->lifecycle_job.pid;
++    int settings=s->settings_job.fd;
++    int failures=s->wifi_connectivity_failures;
++    job_cancel(s);
++    assert(s->job.fd<0&&s->wifi_connectivity_failures==failures);
++    assert(s->settings_job.fd==settings&&s->light_job.pid==light&&s->lifecycle_job.pid==lifecycle);
++    int status;assert(waitpid(general,&status,0)==general&&WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL);
++    /* A background settings timeout is quiet and leaves all other jobs alone. */
++    s->settings_job.deadline=0;
++    assert(job_wait_ms(s)==0);job_timeout(s);
++    assert(s->settings_job.fd<0&&!s->settings_poll&&!*s->message);
++    assert(s->light_job.pid==light&&s->lifecycle_job.pid==lifecycle);
++    s->light_job.deadline=0;job_timeout(s);
++    assert(s->light_job.fd<0&&s->lifecycle_job.pid==lifecycle&&*s->message);
++    assert(waitpid(light,&status,0)==light&&WIFSIGNALED(status));
++    lifecycle_job_cancel(s);
++    assert(waitpid(lifecycle,&status,0)==lifecycle&&WIFSIGNALED(status));
++    assert(job_wait_ms(s)==-1);
++    /* Settings writes exclude conflicting actions, but never power lifecycle. */
++    s->settings_job=(Job){.fd=open("/dev/null",O_RDONLY|O_CLOEXEC),.kind=KS_WRITE_JOB};
++    assert(s->settings_job.fd>=0);
++    assert(!run_command(s,helper,"light-level","40")&&!run_command(s,helper,"wifi-on",NULL));
++    assert(run_command(s,helper,"reboot",NULL));
++    lifecycle=s->lifecycle_job.pid;lifecycle_job_cancel(s);
++    assert(waitpid(lifecycle,&status,0)==lifecycle&&WIFSIGNALED(status));
++    settings_job_cancel(s);
++    assert(job_wait_ms(s)==-1);
++    unlink(helper);rmdir(dir);free(s);
++    fprintf(stderr,"Job audit: slot isolation, cancellation, timeout, lifecycle priority OK\n");
++}
  int main(int argc,char **argv){
++    if(argc==2&&!strcmp(argv[1],"--audit-jobs")){audit_jobs();return 0;}
      bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
      if(argc!=3&&!compiled_only)return 2;
-@@ -383,7 +571,7 @@ int main(int argc,char **argv){
+@@ -383,7 +626,7 @@ int main(int argc,char **argv){
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
