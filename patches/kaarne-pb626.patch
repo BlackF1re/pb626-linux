@@ -5793,7 +5793,6 @@ index e2dc5ea188d6b067f75fc98e7f102ce040846b27..f0e242a8d7c34b17263a3a7c7bb6f1ec
                      wait(lambda:keyboard.exists() and keyboard.read_text().split()[0]=="451","Keyboard setting persisted")
                      values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.keyboard",e=child_env)
 diff --git a/tests/export-shell.c b/tests/export-shell.c
-index 08744535dca3527c7277c42e530b1d6e0963e4e3..ccda186e19d83226cc60094dcbaf1be53e99fc2e 100644
 --- a/tests/export-shell.c
 +++ b/tests/export-shell.c
 @@ -39,7 +39,7 @@ static void fixture(Shell *s){
@@ -5805,10 +5804,59 @@ index 08744535dca3527c7277c42e530b1d6e0963e4e3..ccda186e19d83226cc60094dcbaf1be5
      strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
      custom_platform=1;
      setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
-@@ -110,6 +110,17 @@ static void audit_home_grid(Shell *s){
+@@ -110,6 +110,66 @@ static void audit_home_grid(Shell *s){
  }
  /* Run against the compiled catalog, not a second hardcoded menu model.
   * A distribution can run the same fixture with its adapted page declarations. */
++static void audit_storage_actions(Shell *s){
++    KsCatalog *old=s->extensions,*c=ks_builtin(false);assert(c);
++    s->extensions=c;c->current=ks_find(c,"kaarne.storage");assert(c->current>=0);
++    KsPage *p=c->pages[c->current];
++    const char *state="option\tdevice\tnone\tNone\n"
++        "option\tdevice\t/dev/pb626-audit-mounted\tMounted\n"
++        "storage-meta\tdevice\t/dev/pb626-audit-mounted\t1\n"
++        "option\tdevice\t/dev/pb626-audit-unmounted\tUnmounted\n"
++        "storage-meta\tdevice\t/dev/pb626-audit-unmounted\t0\n"
++        "option\tdevice\t/dev/pb626-audit-disabled\tDisabled\n"
++        "disabled\tdevice\t/dev/pb626-audit-disabled\nvalue\tdevice\tnone\n";
++    char dir[]="/tmp/kaarne-storage-audit.XXXXXX";assert(mkdtemp(dir));
++    char provider[256],log[256];
++    snprintf(provider,sizeof provider,"%s/provider",dir);
++    snprintf(log,sizeof log,"%s/log",dir);
++    FILE *f=fopen(provider,"w");assert(f);
++    fputs("#!/bin/sh\n"
++          "case \"$1\" in mount|unmount) ;; *) exit 2 ;; esac\n"
++          "test \"$#\" = 2 || exit 2\n"
++          "printf '%s %s\\n' \"$1\" \"$2\" >>\"$PB626_STORAGE_AUDIT_LOG\"\n",f);
++    assert(!fclose(f)&&!chmod(provider,0700));
++    const char *prior=getenv("KAARNE_STORAGE_COMMAND");
++    char *saved=prior?strdup(prior):NULL;
++    assert(!setenv("KAARNE_STORAGE_COMMAND",provider,1)&&!setenv("PB626_STORAGE_AUDIT_LOG",log,1));
++    assert(ks_state(p,state,strlen(state)));
++    assert(!storage_command(s,0)&&!storage_command(s,3)&&!storage_command(s,99));
++    assert(!extension_command(s,KS_WRITE_JOB,c->current,-1));
++    for(int option=1;option<=2;option++){
++        assert(ks_state(p,state,strlen(state)));
++        s->message[0]=0;
++        assert(storage_command(s,option));
++        assert(!ks_changed(p)&&p->fields[0].draft==0);
++        assert(!storage_command(s,option));
++        for(int i=0;s->settings_job.fd>=0&&i<500;i++){
++            struct pollfd wait={s->settings_job.fd,POLLIN|POLLHUP,0};
++            poll(&wait,1,20);job_reap(s);settings_job_read(s);
++            if(s->settings_job.fd>=0)usleep(2000);
++        }
++        assert(s->settings_job.fd<0&&p->refresh&&!p->loaded&&!p->failed&&!*s->message);
++    }
++    f=fopen(log,"r");assert(f);
++    char line[128];
++    assert(fgets(line,sizeof line,f)&&!strcmp(line,"unmount /dev/pb626-audit-mounted\n"));
++    assert(fgets(line,sizeof line,f)&&!strcmp(line,"mount /dev/pb626-audit-unmounted\n"));
++    assert(!fgets(line,sizeof line,f));fclose(f);
++    if(saved){setenv("KAARNE_STORAGE_COMMAND",saved,1);free(saved);}else unsetenv("KAARNE_STORAGE_COMMAND");
++    unsetenv("PB626_STORAGE_AUDIT_LOG");unlink(log);unlink(provider);rmdir(dir);
++    ks_free(c);s->extensions=old;
++}
 +static void audit_settings_poll(Shell *s,KsPage *page,int index){
 +    for(int timeout=0;timeout<2;timeout++){
 +        s->settings_job=(Job){.fd=open("/dev/null",O_RDONLY|O_CLOEXEC),.kind=KS_READ_JOB};
@@ -5823,7 +5871,7 @@ index 08744535dca3527c7277c42e530b1d6e0963e4e3..ccda186e19d83226cc60094dcbaf1be5
  static void audit_compiled_pages(Shell *s){
      int ow=s->w,oh=s->h,ob=s->body_h,of=s->font_percent,ov=s->view;
      KsCatalog *old=s->extensions,*c=ks_builtin(true);assert(c);s->extensions=c;
-@@ -139,6 +150,7 @@ static void audit_compiled_pages(Shell *s){
+@@ -139,6 +199,7 @@ static void audit_compiled_pages(Shell *s){
                      assert(len>0&&(size_t)len<sizeof state-used);used+=(size_t)len;
                  }
                  assert(ks_state(p,state,used));
@@ -5831,7 +5879,7 @@ index 08744535dca3527c7277c42e530b1d6e0963e4e3..ccda186e19d83226cc60094dcbaf1be5
                  s->view=EXT_SETTINGS_VIEW;s->app_page=0;body(s);
                  int last=body_page_max;
                  for(int page=0;page<=last;page++){
-@@ -270,7 +282,7 @@ static void audit_compact(Shell *s){
+@@ -270,7 +331,7 @@ static void audit_compact(Shell *s){
      s->panel_visible=0;s->tabs_visible=1;s->quick=1;
      for(int edge=0;edge<4;edge++){
          s->status_position=edge;geometry(s);quick_page=0;
@@ -5840,7 +5888,7 @@ index 08744535dca3527c7277c42e530b1d6e0963e4e3..ccda186e19d83226cc60094dcbaf1be5
          QuickLayout q=quick_layout(s,count);
          assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
          for(int page=0;page<q.pages;page++){
-@@ -374,6 +386,93 @@ static void audit_transients(Shell *s){
+@@ -374,6 +435,93 @@ static void audit_transients(Shell *s){
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -5934,12 +5982,12 @@ index 08744535dca3527c7277c42e530b1d6e0963e4e3..ccda186e19d83226cc60094dcbaf1be5
  int main(int argc,char **argv){
      bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
      if(argc!=3&&!compiled_only)return 2;
-@@ -383,7 +482,7 @@ int main(int argc,char **argv){
+@@ -383,7 +531,7 @@ int main(int argc,char **argv){
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
 -    if(compiled_only){audit_compiled_pages(s);XCloseDisplay(s->d);return 0;}
-+    if(compiled_only){audit_compiled_pages(s);audit_list_dividers(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
++    if(compiled_only){audit_compiled_pages(s);audit_storage_actions(s);audit_list_dividers(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
      trace_open(argv[1],argv[2]);
      render(s,"Рабочий стол",HOME,0);
      s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;
