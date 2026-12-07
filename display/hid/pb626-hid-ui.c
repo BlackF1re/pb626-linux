@@ -237,26 +237,39 @@ static int take_delta(double *delta){
     return step;
 }
 
-static void cursor_emit(Hid *h,bool wait){
-    PadCursor *c=&h->motion.cursor;
-    int x=take_delta(&c->fraction_x),y=take_delta(&c->fraction_y);
-    if((x||y)&&!mouse_write(h,h->mouse_buttons,x,y,0,0,wait)){
-        c->fraction_x+=x;
-        c->fraction_y+=y;
-    }
-}
+typedef struct { int x,y; } CursorDelta;
 
-static void cursor_tick(Hid *h,uint64_t at){
-    PadCursor *c=&h->motion.cursor;
-    if(!c->next||at<c->next)return;
+/* Motion accounting is independent of the endpoint. Failed writes put
+ * exactly the consumed integer motion back, including its sign. */
+static CursorDelta cursor_take(PadCursor *c){
+    return (CursorDelta){take_delta(&c->fraction_x),take_delta(&c->fraction_y)};
+}
+static void cursor_restore(PadCursor *c,CursorDelta d){
+    c->fraction_x+=d.x;c->fraction_y+=d.y;
+}
+static bool cursor_pending(const PadCursor *c){
+    return c->steps||fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1;
+}
+static bool cursor_advance(PadCursor *c,uint64_t at){
+    if(!c->next||at<c->next)return false;
     if(c->steps){
         double x=c->x/c->steps,y=c->y/c->steps;
         c->x-=x;c->y-=y;c->steps--;
         c->fraction_x+=x;c->fraction_y+=y;
     }
+    return true;
+}
+static void cursor_emit(Hid *h,bool wait){
+    PadCursor *c=&h->motion.cursor;
+    CursorDelta d=cursor_take(c);
+    if((d.x||d.y)&&!mouse_write(h,h->mouse_buttons,d.x,d.y,0,0,wait))
+        cursor_restore(c,d);
+}
+static void cursor_tick(Hid *h,uint64_t at){
+    PadCursor *c=&h->motion.cursor;
+    if(!cursor_advance(c,at))return;
     cursor_emit(h,false);
-    bool pending=c->steps||fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1;
-    c->next=pending?at+CURSOR_STEP_MS:0;
+    c->next=cursor_pending(c)?at+CURSOR_STEP_MS:0;
 }
 
 static void cursor_finish(Hid *h){
@@ -266,12 +279,12 @@ static void cursor_finish(Hid *h){
     *c=(PadCursor){0};
 }
 
-static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
-    PadCursor *c=&h->motion.cursor;
+static void cursor_accumulate(PadCursor *c,double dx,double dy,Time stamp,uint64_t at,
+                              int sensitivity,int acceleration){
     /* X11 preserves input timing when several events arrive in one batch. */
     uint32_t elapsed=(uint32_t)(stamp-c->sample_time);
     double speed=hypot(dx,dy)*16/fmax(elapsed,CURSOR_STEP_MS);
-    double scale=h->sensitivity/100.0*(1+h->acceleration/100.0*fmin(speed/40,1));
+    double scale=sensitivity/100.0*(1+acceleration/100.0*fmin(speed/40,1));
     /* Limit the motion carried forward after a gap between sensor samples. */
     unsigned spread=(unsigned)fmin(elapsed,CURSOR_SPREAD_MS);
     unsigned steps=(spread+CURSOR_STEP_MS/2)/CURSOR_STEP_MS;
@@ -279,6 +292,9 @@ static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
     c->x+=dx*scale;c->y+=dy*scale;
     if(!c->next)c->next=at;
     c->steps=MAX(c->steps,MAX(steps,1u));
+}
+static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
+    cursor_accumulate(&h->motion.cursor,dx,dy,stamp,at,h->sensitivity,h->acceleration);
 }
 
 /* Gesture interpretation is independent of X11 and USB I/O. The report
@@ -707,6 +723,33 @@ static bool expect_reports(int fd,const unsigned char *expected,size_t size,cons
     return false;
 }
 
+static bool cursor_model_test(void){
+    PadCursor c={.sample_time=(Time)UINT32_C(0xfffffff0)};
+    /* Server timestamps wrap at 32 bits; wall clock remains monotonic. */
+    cursor_accumulate(&c,32,-16,16,1000,100,0);
+    if(c.steps!=4||c.next!=1000||c.x!=32||c.y!=-16)return false;
+    if(cursor_advance(&c,999)||!cursor_advance(&c,1000))return false;
+    CursorDelta d=cursor_take(&c);
+    if(d.x!=8||d.y!=-4||c.steps!=3)return false;
+    cursor_restore(&c,d);
+    d=cursor_take(&c);
+    if(d.x!=8||d.y!=-4)return false;
+    for(int i=1;i<4;i++){
+        if(!cursor_advance(&c,1000+(uint64_t)i*CURSOR_STEP_MS))return false;
+        d=cursor_take(&c);
+        if(d.x!=8||d.y!=-4)return false;
+    }
+    if(cursor_pending(&c))return false;
+    c=(PadCursor){.fraction_x=-300.75,.fraction_y=200.5};
+    d=cursor_take(&c);
+    if(d.x!=-127||d.y!=127||!cursor_pending(&c))return false;
+    cursor_restore(&c,d);
+    if(c.fraction_x!=-300.75||c.fraction_y!=200.5)return false;
+    c=(PadCursor){.sample_time=100};
+    cursor_accumulate(&c,40,0,116,2000,150,100);
+    return c.x==120&&c.y==0&&c.steps==2&&c.next==2000;
+}
+
 static bool pair_delta_test(void){
     PadPosition start={.count=2,.x=100,.y=130,.span=60,
         .contact_x={100,100},.contact_y={100,160}};
@@ -728,7 +771,7 @@ static bool pair_delta_test(void){
     return !d.wheel&&!d.pan&&!d.pinch&&p.gesture==PAD_UNDECIDED&&p.pair_tap;
 }
 static int selftest(void){
-    if(!pair_delta_test())return 1;
+    if(!cursor_model_test()||!pair_delta_test())return 1;
     if(usage(KEY_A+8)!=4||usage(KEY_0+8)!=39||usage(KEY_PAGEUP+8)!=75||usage(0))return 1;
     Hid h={.mode=MODE_GAME,.w=760,.h=1024,.fd=-1};
     for(int i=0;i<10;i++)h.map[i]=i+1;
