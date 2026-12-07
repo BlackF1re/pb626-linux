@@ -863,3 +863,10 @@ full stage 15 qualification and baseline vs d2f90b8 payload audit now.
 - Stage 15 full run 47877323492 on 9a3db28: Debian rootfs 146832927804
   passed; Windows installer/Qualification not yet completed at checkpoint.
   No new request until this run concludes.
+
+Stage 15 full run 47877323492 completed successfully, including installed
+ARM rootfs 146832927804, Windows installer validation 146841207617,
+Qualification 146841615203. Final stage 16 software CI 47879423093
+and Recovery 47879422996 passed on cf070e6. Request full stage 16
+qualification and expanded baseline vs 9a3db28 audit now; no overlap
+with the prior full run. Keep all remaining broad/physical tasks open.

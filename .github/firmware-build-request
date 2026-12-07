@@ -1,2 +1,2 @@
-Qualify checkpoint 15: sleep preferences, managed session, package checks, installer and diagnostics
-Source: c4cb8e00215914ca83bfb4bb709d5c0e29417ea9
+Qualify stage 16: bounded asynchronous helper allocation and strict unattended sleep link gate
+Source: 1ac5784b29bfa9c530329c5c3eef0b0800e2ca98

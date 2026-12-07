@@ -5,8 +5,8 @@
 отмечаются независимо. Связанный документ: [план и история проверок](CLEANUP-PLAN.md).
 Рабочая ветка: feature/repository-cleanup, [PR №37](https://github.com/BlackF1re/pb626-linux/pull/37).
 Базовая ревизия: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884.
-Последняя подтверждённая полная сборка: d2f90b87d15b46b900b2e68630621343b15d9c88 (47867907266).
-В этот реестр включены этапы 1–15 и изменения этапа 16 до cf070e6. Полная ARM-сборка этапа 14 прошла; CI/Recovery на 3486df6 прошли (47878552941 / 47878553063); Recovery cf070e6 прошёл (47879422996), CI 47879423093 выполняется. Физическая квалификация не выполнена.
+Последняя подтверждённая полная сборка: 9a3db281768c6a7816c46401a5e56f5d923f02be (47877323492).
+В этот реестр включены этапы 1–15 и изменения этапа 16 до cf070e6. Полная ARM-сборка этапа 14 прошла; CI/Recovery на 3486df6 прошли (47878552941 / 47878553063); CI/Recovery cf070e6 прошли (47879423093 / 47879422996). Физическая квалификация не выполнена.
 
 - 🟢 — реализовано и подтверждено доступными программными проверками, либо обязательный механизм сохранён. Это не подтверждение физического поведения.
 - 🟡 — отложено владельцем, требует аппаратных испытаний/измерений или ожидает завершения проверки реализации.
@@ -71,7 +71,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 
 Дополнительно: desktop-platform discover читает catalog за один проход вместо двух; проверен полный ответ, включая отсутствие optional capability, settings/confirm, provider и 0/1/2 touch attributes (12de84b; CI 47856290314, Recovery 47856290523).
 - 🟢 CPUFreq, LED, touch и SD: чтение scalar без cat, LED path без subshell, проверка live touch один раз перед записью, проверка результата после записи; malformed LED max отклоняется до изменения trigger (7716a37, 32d3edc; CI 47843337611).
-- 🔴 Ревизия оставшихся повторных чтений sysfs, запусков процессов, частоты периодических операций и записи на eMMC. 50b0ea7: устранены идентичные записи scalar preferences (fixture проверяет inode); 3d4eec1: диагностика PSS без awk на каждый PID и единый scalar emitter focused power report; CI/Recovery прошли. cf070e6: строгий scalar read для idle-network и operstate, без cat и без принятия неполных/противоречивых значений за разрешение unattended sleep; CI выполняется.
+- 🔴 Ревизия оставшихся повторных чтений sysfs, запусков процессов, частоты периодических операций и записи на eMMC. 50b0ea7: устранены идентичные записи scalar preferences (fixture проверяет inode); 3d4eec1: диагностика PSS без awk на каждый PID и единый scalar emitter focused power report; CI/Recovery прошли. cf070e6: строгий scalar read для idle-network и operstate, без cat и без принятия неполных/противоречивых значений за разрешение unattended sleep; CI 47879423093 и Recovery 47879422996 прошли.
 - 🔴 Полная ревизия power/light locks и комбинаций конкурентных аппаратных операций. 50b0ea7: изменения light/LED preference во сне не включают физический выход; awake восстанавливает предпочтения отдельно, существующие lock/policy сохранены. Последовательности sleep/preference/restore/dim/undim/awake проверены на host; физические комбинации остаются.
 - 🟡 Длительная физическая проверка блокировок и сна.
 
@@ -175,7 +175,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Linux, SPL, Kaarne, sunxi-tools pins; единая подготовка; ordered kernel manifest для применения, CI, provenance и cache keys.
 - 🟢 Раздельные стадии Debian base, source prep, kernel, native tools, SPL; согласованная упаковка артефактов.
 - 🟢 Единый генератор Debian conffiles/md5sums для runtime/settings/x11-clients и repacked KOReader с сохранением двух исходных политик; тесты symlinks и spaces в именах (5add48f; CI 47851500373, Recovery 47851500319).
-- 🔴 Окончательная ревизия rootfs/user configuration и оставшихся повторений проверок. 05358cb/5421a6f: общий build-only helper installed package verification, каждый пакет проверяется однократно, ошибки dpkg/dpkg-query не принимаются за пустой успешный вывод. Exact-sequence/failure fixtures прошли в CI 47869761410; Debian rootfs 146832927804 полной сборки 47877323492 прошёл с новым helper; итоговая Qualification ещё не завершена.
+- 🔴 Окончательная ревизия rootfs/user configuration и оставшихся повторений проверок. 05358cb/5421a6f: общий build-only helper installed package verification, каждый пакет проверяется однократно, ошибки dpkg/dpkg-query не принимаются за пустой успешный вывод. Exact-sequence/failure fixtures прошли в CI 47869761410; Debian rootfs 146832927804 полной сборки 47877323492 прошёл с новым helper; Installer validation и Qualification также прошли.
 - 🟢 Раздельные kernel/DT/base/native caches; старые Alpine rules удалены; дублирующиеся автоматические сборки сокращены.
 - 🟢 Детерминированное переиспользование gzip members нулевых пропущенных chunks; sequential reads; сохранены байты, хэши и offsets, включая короткий хвост.
 - 🟢 Проверка каждого shell-файла предназначенным интерпретатором.
@@ -250,7 +250,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟡 Замеры RAM/PSS, CPU, refresh latency, энергопотребления и автономности в сравнении с baseline.
 - 🟡 Финальная функциональная/аппаратная приёмка и merge после решения владельца.
 
-Полная сборка этапа 14 [47862598464](https://github.com/BlackF1re/pb626-linux/actions/runs/47862598464) упала в Debian rootfs (146781334742): xterm fixture не смог выделить PTY (errno 19, отсутствовал devpts в chroot). d2f90b8 исправляет test-only namespace, a950e22 проверяет реальное выделение PTY для четырёх вариантов ptmx и teardown; CI 47868157618 / Recovery 47868157925 прошли. Повторная полная сборка [47867907266](https://github.com/BlackF1re/pb626-linux/actions/runs/47867907266) на d2f90b8 завершилась успешно, включая ARM xterm/GTK/Matchbox, installer validation и Qualification; runtime-изменения этапа 15 в неё не входят. Отдельная полная сборка этапа 15 [47877323492](https://github.com/BlackF1re/pb626-linux/actions/runs/47877323492) на 9a3db28 выполняется (Debian rootfs уже PASS); payload audits 47877328921 и 47878535376 прошли. Изменения stage 16 не входят в неё.
+Полная сборка этапа 14 [47862598464](https://github.com/BlackF1re/pb626-linux/actions/runs/47862598464) упала в Debian rootfs (146781334742): xterm fixture не смог выделить PTY (errno 19, отсутствовал devpts в chroot). d2f90b8 исправляет test-only namespace, a950e22 проверяет реальное выделение PTY для четырёх вариантов ptmx и teardown; CI 47868157618 / Recovery 47868157925 прошли. Повторная полная сборка [47867907266](https://github.com/BlackF1re/pb626-linux/actions/runs/47867907266) на d2f90b8 завершилась успешно, включая ARM xterm/GTK/Matchbox, installer validation и Qualification; runtime-изменения этапа 15 в неё не входят. Отдельная полная сборка этапа 15 [47877323492](https://github.com/BlackF1re/pb626-linux/actions/runs/47877323492) на 9a3db28 завершилась успешно (Debian rootfs, Windows installer, Installer validation и Qualification PASS); payload audits 47877328921 и 47878535376 прошли. Изменения stage 16 не входят в неё. Запрошена их полная сборка и расширенный audit 9a3db28.
 
 ## 16. Очередь оставшейся работы
 
