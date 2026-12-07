@@ -125,7 +125,8 @@ replace(sh,'    while(s->running){','''    int last_touch_state=touch_state();
         int touch=touch_state();
         if(touch!=last_touch_state){last_touch_state=touch;draw_panels(s,1,0);}''')
 # Reconcile network state on the existing 15-second fallback tick as well as netlink.
-replace(sh,'battery_changed(s);battery_last=monotonic_ms();','battery_changed(s);battery_last=monotonic_ms();\n            if(sample_wifi(s)){draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}')
+replace(sh,'if(power_event||(!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000)){','bool status_tick=!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000;\n        if(power_event||status_tick){')
+replace(sh,'battery_changed(s);battery_last=monotonic_ms();','battery_changed(s);\n            if(status_tick){battery_last=monotonic_ms();if(sample_wifi(s)){draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}}')
 replace(sh,'            s->wifi=linked;','            s->wifi=linked;\n            if(linked&&s->wifi_enabled<0)s->wifi_enabled=1;')
 # Unknown radio state is distinct from a confirmed disconnect.
 replace(sh,'static int status_wifi_state(Shell *s){','static int status_wifi_state(Shell *s){\n    if(s->wifi<0&&s->wifi_enabled!=0&&!s->wifi_monitor)return 0;')

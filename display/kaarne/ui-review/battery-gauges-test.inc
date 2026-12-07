@@ -29,4 +29,11 @@ static void battery_gauges(KuCanvas *c,Display *d,Drawable p){
     ku_clear(c,area);KuRect r=area;r.w=width;
     ku_battery_power_scaled(c,r,100,false,true,false,true,"");
     assert(pixel(d,p,r.x+30,r.y+24)==ink);assert(pixel(d,p,r.x+55,r.y+24)==ink);
+    /* Unknown is an empty outline with a visible dash, not 0% or hidden. */
+    ku_clear(c,area);ku_battery_power_scaled(c,r,-1,false,false,true,true,"—");
+    assert(pixel(d,p,r.x+1,r.y+24)==ink);
+    assert(pixel(d,p,r.x+30,r.y+24)==paper);
+    int label_pixels=0;
+    for(int y=38;y<62;y++)for(int x=0;x<r.w;x++)label_pixels+=pixel(d,p,r.x+x,r.y+y)!=paper;
+    assert(label_pixels>0);
 }

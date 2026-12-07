@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -21,6 +22,8 @@ static void check(const char *root,int percent,BatteryStatus status){
     assert(b.percent==percent&&b.status==status);
 }
 int main(void){
+    char unknown[16];battery_label((Battery){.percent=-1,.status=BAT_UNKNOWN},unknown);
+    assert(!strcmp(unknown,"—"));
     char root[]="/tmp/pb626-battery-ui-XXXXXX",p[512];
     assert(mkdtemp(root));
     path(p,root,"axp20x-battery");assert(!mkdir(p,0700));

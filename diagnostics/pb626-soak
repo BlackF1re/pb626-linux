@@ -19,6 +19,7 @@ while [ "$i" -lt "$1" ]; do
     printf 'uptime='; cat /proc/uptime
     # Flush the liveness marker before potentially stalled kernel access.
     sync -f "$log"
+    timeout 5 systemctl show -p RuntimeWatchdogUSec -p RuntimeWatchdogPreUSec || :
     timeout 5 systemctl show -p Id -p ActiveState -p SubState -p MainPID -p Result \
         pb626-boot-select.service pb626-battery.timer pb626-battery.service pb626-desktop.service \
         pb626-usb.service ssh.socket pb626-ssh-guard.service iwd.service || :
