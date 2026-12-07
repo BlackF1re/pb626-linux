@@ -341,6 +341,23 @@ static void test_sleep_power_edges(void)
 	close(fds[1]);
 }
 
+static void test_pointer_damage(void)
+{
+	struct rect areas[MAX_REGIONS] = {0};
+	struct rect empty = {0}, old = {-3, 8, 8, 19}, next = {20, 30, 31, 41};
+	assert(pointer_damage(areas, 0, empty, empty) == 0);
+	assert(pointer_damage(areas, 0, old, empty) == 1);
+	assert(areas[0].left == 0 && areas[0].top == 8 &&
+	       areas[0].right == 8 && areas[0].bottom == 19);
+	assert(pointer_damage(areas, 0, old, next) == 1);
+	assert(areas[0].left == 0 && areas[0].top == 8 &&
+	       areas[0].right == 31 && areas[0].bottom == 41);
+	areas[0] = (struct rect){50, 50, 60, 60};
+	assert(pointer_damage(areas, MAX_REGIONS, old, empty) == MAX_REGIONS);
+	assert(areas[0].left == 0 && areas[0].top == 8 &&
+	       areas[0].right == 60 && areas[0].bottom == 60);
+}
+
 static void test_capture_coordinates(void)
 {
 	for (int r = PB_ROT_0; r <= PB_ROT_270; r++) {
@@ -950,6 +967,7 @@ int main(void)
 	test_gray_rows();
 	test_ddx_layout();
 	test_capture_coordinates();
+	test_pointer_damage();
 	assert(damage_capture_due(0, 1000) == 1000 + CAPTURE_COALESCE_US);
 	assert(damage_capture_due(100000, 1000) == 100000);
 	int window_coalescing = 0;

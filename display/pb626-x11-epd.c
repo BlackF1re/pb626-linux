@@ -276,6 +276,21 @@ static struct rect united(struct rect a, struct rect b)
 	};
 }
 
+/* Damage covers both the erased cursor and its new position. A hidden
+ * cursor is represented by an empty rectangle, not a stale overlay. */
+static int pointer_damage(struct rect areas[MAX_REGIONS], int count,
+			  struct rect old, struct rect next)
+{
+	struct rect area = clipped(united(old, next), 0);
+	if (nonempty(area)) {
+		if (count < MAX_REGIONS)
+			areas[count++] = area;
+		else
+			areas[0] = united(areas[0], area);
+	}
+	return count;
+}
+
 static struct rect pointer_rect(Display *display, Window root, int offset)
 {
 	Window root_return, child;
@@ -1924,17 +1939,11 @@ int main(int argc, char **argv)
 				areas[0] = full;
 				count = 1;
 			}
-			if (system_sleep != SLEEP_AWAKE)
-				pointer = (struct rect){0};
-			else if (controls.pointer_visible) {
-				struct rect next = pointer_rect(display, root, offset);
-				struct rect area = clipped(united(pointer, next), 0);
-				if (nonempty(area) && count < MAX_REGIONS)
-					areas[count++] = area;
-				else if (nonempty(area))
-					areas[0] = united(areas[0], area);
-				pointer = next;
-			}
+			struct rect next = {0};
+			if (system_sleep == SLEEP_AWAKE && controls.pointer_visible)
+				next = pointer_rect(display, root, offset);
+			count = pointer_damage(areas, count, pointer, next);
+			pointer = next;
 			int capture_error = 0;
 			for (int i = 0; i < count && !capture_error; i++)
 				capture_error = capture(display, root, offset, areas[i], frame, pointer,
