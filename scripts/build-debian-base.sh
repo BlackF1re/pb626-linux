@@ -30,7 +30,7 @@ runtime=(
   libdecor-0-0 libwayland-cursor0 libwayland-egl1
   xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev
   xinit xauth x11-xserver-utils x11-utils xinput x11-apps x11-xkb-utils xkb-data xrestop
-  xfonts-base xfonts-75dpi xfonts-utils xbitmaps fonts-liberation xdotool xterm mousepad
+  xfonts-base xfonts-75dpi xfonts-utils xbitmaps fonts-liberation xdotool lxterminal mousepad
   matchbox-window-manager keyboard-configuration at-spi2-core
   matchbox-common libmatchbox1 mupdf
   hicolor-icon-theme

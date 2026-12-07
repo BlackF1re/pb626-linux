@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -79,9 +80,15 @@ def test(daemon, wm_binary, names):
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp,
                    GNOME_ACCESSIBILITY="1", GTK_A11Y="1")
         env.pop("NO_AT_BRIDGE", None)
+        terminal_env = Path(tmp)/"terminal-env"
+        # Exercise the same -e STRING and monochrome TERM contract as the
+        # stock mc/htop/ncdu desktop entries, without depending on their UI.
+        command = shlex.join(["env", "TERM=pb626-mono", "sh", "-c",
+                             'printf "%s\\n" "$TERM" > "$1"; printf "PB626 accessible terminal\\n"; read line',
+                             "sh", str(terminal_env)])
         apps = {
             "mousepad": ["mousepad", "--disable-server", str(fixture)],
-            "lxterminal": ["lxterminal", "--no-remote"],
+            "lxterminal": ["lxterminal", "--no-remote", "-e", command],
         }
         wm = subprocess.Popen([wm_binary], env=env)
         try:
@@ -101,15 +108,27 @@ def test(daemon, wm_binary, names):
                     run("xdotool", "windowfocus", "--sync", wid)
                     if name == "mousepad":
                         run("xdotool", "mousemove", "--window", wid, "100", "120", "click", "1")
-                    # No mouse click for LXTerminal: a class-based pointer
-                    # fallback must not be able to satisfy this assertion.
+                    # Require terminal focus without a pointer click.
                     focus = wait_for(lambda: accessible_focus(app.pid),
                                      f"{name}: no focused editable AT-SPI object")
                     if name == "lxterminal":
                         assert focus.get_role() == Atspi.Role.TERMINAL
+                        wait_for(lambda: terminal_env.is_file() and
+                                 terminal_env.read_text().strip() == "pb626-mono",
+                                 "terminal command or monochrome TERM failed")
+                        text = focus.get_text_iface()
+                        assert text is not None, "terminal lacks accessible text"
+                        wait_for(lambda: "PB626 accessible terminal" in
+                                 (text.get_text(0, text.get_character_count()) or ""),
+                                 "terminal output is not accessible")
                     wait_for(shown, f"{name}: semantic focus did not open OSK")
                     run(daemon, "--toggle")
                     wait_for(lambda: not shown(), f"{name}: explicit hide failed")
+                    if name == "lxterminal":
+                        run("xdotool", "mousemove", "--window", wid, "100", "120", "click", "1")
+                        wait_for(shown, "terminal semantic click did not reopen OSK")
+                        run(daemon, "--toggle")
+                        wait_for(lambda: not shown(), "terminal second dismissal failed")
                     run(daemon, "--toggle")
                     wait_for(shown, f"{name}: manual open failed")
                     time.sleep(.3)

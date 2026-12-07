@@ -11,7 +11,7 @@ static struct {
     int handle_x[2],handle_y[2],menu_count,menu_actions[4];
     gint64 handle_last;
     Time selection_time,clipboard_time;
-    bool live,accepted,down,legacy,primary,editable,canvas_open,menu_visible,selection_pending,paste_only;
+    bool live,accepted,down,primary,editable,canvas_open,menu_visible,selection_pending,paste_only;
     guint timer,finish;
     Window target,menu,primary_owner,handles[2];
     PgConfig config;
@@ -47,7 +47,7 @@ static Window tg_at(Keyboard *k,int x,int y){
     }
     return w;
 }
-/* 1 = native Kaarne, 2 = native/secure bypass, 3 = xterm, 0 = semantic probe. */
+/* 1 = native Kaarne, 2 = native/secure bypass, 0 = semantic probe. */
 static int tg_window_kind(Keyboard *k,Window w){
     for(int i=0;i<24&&w&&w!=k->root;i++,w=tg_parent(k,w)){
         if(w==tg.menu||w==k->window||w==tg.handles[0]||w==tg.handles[1])return 2;
@@ -56,7 +56,6 @@ static int tg_window_kind(Keyboard *k,Window w){
         const char *cl=hint.res_class?hint.res_class:"",*res=hint.res_name?hint.res_name:"",*title=name?name:"";
         int kind=0;
         if(!g_ascii_strncasecmp(cl,"kaarne",6)||!strncmp(title,"Kaarne",6))kind=1;
-        if(!g_ascii_strcasecmp(cl,"xterm")||!g_ascii_strcasecmp(res,"xterm")||!g_ascii_strcasecmp(cl,"uxterm"))kind=3;
         if(pg_excluded(&tg.config,cl)||pg_excluded(&tg.config,res))kind=2;
         if(!g_ascii_strcasecmp(cl,"koreader")||!g_ascii_strcasecmp(res,"koreader")||
            !g_ascii_strncasecmp(cl,"xsecurelock",11)||!g_ascii_strncasecmp(res,"xsecurelock",11)||
@@ -136,10 +135,6 @@ static bool tg_editable(AtspiAccessible *a){
     ok=e!=NULL;g_clear_object(&e);return ok;
 }
 static bool tg_semantics(Keyboard *k,bool select){
-    if(tg.legacy){
-        XWindowAttributes a;
-        return XGetWindowAttributes(k->display,tg.target,&a)&&a.width>=120&&a.height>=96;
-    }
     g_clear_object(&tg.object);tg.object=tg_hit_at(k,tg.target,tg.x,tg.y);
     if(!tg.object)return false;
     AtspiRole role=atspi_accessible_get_role(tg.object,NULL);
@@ -333,15 +328,17 @@ static void tg_show_menu(Keyboard *k){
 static gboolean tg_finish(gpointer data){
     Keyboard *k=data;tg.finish=0;
     if(!tg_same_target(k)||!tg_keyboard_free(k))return G_SOURCE_REMOVE;
-    if(tg.legacy){
+    if(tg_refresh_range()){
+        tg.editable=tg_focused_editable();tg_show_menu(k);
+    }else if(tg.config.menu&&tg.object&&atspi_accessible_get_role(tg.object,NULL)==ATSPI_ROLE_TERMINAL){
+        /* VTE and other accessible terminals may publish a native PRIMARY
+         * selection even when their accessible range is unavailable. */
         Window owner=XGetSelectionOwner(k->display,XA_PRIMARY);
-        if(tg.config.menu&&owner&&tg_within(k,owner,tg_active(k))&&tg_make_window(k)){
+        if(owner&&tg_within(k,owner,tg_active(k))&&tg_make_window(k)){
             tg.primary_owner=owner;tg.primary=true;tg.selection_pending=true;
             XConvertSelection(k->display,XA_PRIMARY,tg_atom(k,"UTF8_STRING"),tg_atom(k,"_PB626_SELECTION"),tg.menu,tg.selection_time);
             XFlush(k->display);
         }
-    }else if(tg_refresh_range()){
-        tg.editable=tg_focused_editable();tg_show_menu(k);
     }else if(tg.config.menu&&tg_focused_editable()&&XGetSelectionOwner(k->display,tg_atom(k,"CLIPBOARD"))){
         tg.editable=true;tg.paste_only=true;tg_show_menu(k);
     }
@@ -390,7 +387,7 @@ static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
         if(w==tg.menu||w==tg.handles[0]||w==tg.handles[1]){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
         tg_hide(k);
         tg.source=e->deviceid;tg.touch=e->detail;tg.target=w;tg.live=true;tg.accepted=false;
-        tg.x=tg.last_x=x;tg.y=tg.last_y=y;tg.axis=PG_PENDING;tg.scroll_x=tg.scroll_y=0;tg.legacy=mode==3;tg.primary=false;
+        tg.x=tg.last_x=x;tg.y=tg.last_y=y;tg.axis=PG_PENDING;tg.scroll_x=tg.scroll_y=0;tg.primary=false;
         if(mode==1&&tg.config.enabled&&tg.config.pages){
             unsigned long stamp=e->time;
             XChangeProperty(k->display,w,tg_atom(k,"_PB626_TOUCH_BEGIN"),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&stamp,1);
