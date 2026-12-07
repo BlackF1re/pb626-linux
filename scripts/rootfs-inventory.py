@@ -173,19 +173,29 @@ def main():
                        help="compare two verified native artifact directories")
     parser.add_argument("--hash-contents", action="store_true",
                         help="archive only: append file SHA256 and device numbers")
+    parser.add_argument("--hardlink-groups", metavar="FILE",
+                        help="archive with --hash-contents: write canonical hardlink groups")
     args = parser.parse_args()
+    if args.hardlink_groups and not (args.archive and args.hash_contents):
+        parser.error("--hardlink-groups requires --archive and --hash-contents")
     if args.hash_contents and not args.archive:
         parser.error("--hash-contents requires --archive")
     if args.compare:
         for row in compare_artifacts(*args.compare):
             print(json.dumps(row, ensure_ascii=True, separators=(",", ":")))
         return
+    groups = set() if args.hardlink_groups else None
     if args.tree_xattrs:
         entries = tree_xattrs(args.tree_xattrs)
     else:
-        entries = tree_entries(args.tree) if args.tree else archive_entries(args.archive, args.hash_contents)
+        entries = (tree_entries(args.tree) if args.tree else
+                   archive_entries(args.archive, args.hash_contents, groups))
     for row in inventory(entries):
         print(row)
+    if groups is not None:
+        with open(args.hardlink_groups, "w", encoding="utf-8") as stream:
+            for group in sorted(groups):
+                print(json.dumps(group, ensure_ascii=True, separators=(",", ":")), file=stream)
 
 
 if __name__ == "__main__":

@@ -963,3 +963,28 @@ or job fixture changes; repeat after the active build ends and latest CI passes.
   without speculative kernel/DT/SPL changes; no panic or reset authorized.
 - Request full build containing OSK/jobs changes, separately audit completed
   a0fb499. This does not constitute a release approval.
+
+## Stage 20: inspect the actual a0fb499 audit and direct image
+
+- Downloaded and inspected audit 47894356087, artifact 16094376056.
+  Baseline 91e1eb3 vs a0fb499: 22,878 -> 22,862 archive paths, 17 removals,
+  1 addition, 1 metadata change and 45 content changes. The extra two
+  removals are the old SSH socket drop-in and its directory; the addition
+  is the replacement local ssh.socket, and the metadata change is its
+  enablement symlink. The 15 prior removals, package names, hardlink
+  groups and direct ext4 xattr equality match the previous evidence.
+  All outer deliverable paths remain present; new paths are the native
+  inventory and Windows layout/serial modules. Artifact names unchanged.
+- The source inventory's zero-literal-reference runtime paths have
+  implicit consumers: copied rootfs overlays, shell brace/glob expansion,
+  DT fragments, KOReader patches, desktop files and icons. Do not remove
+  files solely because their basenames have no literal references.
+- Prior conventional file metadata, device numbers, hashes and hardlink
+  groups came from tar, not the flash filesystem. Reuse the inventory
+  parser on a streaming tar of the read-only mounted ext4, including
+  canonical hardlink groups, and retain direct-to-direct and
+  archive-to-direct diffs alongside xattrs. No new runtime code or
+  temporary uncompressed archive. Differences are review evidence,
+  not a PASS of behavioral equivalence; no paths excluded.
+- Keep the five open items and physical qualification open. Full build
+  47894356525 on 2bbac32 was still running when reviewed.

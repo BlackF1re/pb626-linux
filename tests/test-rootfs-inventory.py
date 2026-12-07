@@ -6,6 +6,8 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -59,6 +61,13 @@ class InventoryTests(unittest.TestCase):
             self.assertIsNone(hashed["dangling"][6])
             self.assertEqual([row[:6] for _, row in sorted(hashed.items())],
                              sorted(inv.tree_entries(root), key=lambda row: row[0]))
+            groups = Path(directory)/"groups.jsonl"
+            streamed = subprocess.check_output(
+                [sys.executable, inv.__file__, "--archive", "/dev/stdin",
+                 "--hash-contents", "--hardlink-groups", str(groups)],
+                input=tar.read_bytes())
+            self.assertEqual(streamed.decode().splitlines(), list(inv.inventory(hashed.values())))
+            self.assertEqual(groups.read_text(), '["etc/name with space","hardlink"]\n')
 
     def test_streamed_hardlink_targets(self):
         with tempfile.TemporaryDirectory() as directory:

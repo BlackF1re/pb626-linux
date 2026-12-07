@@ -48,6 +48,11 @@ jobs:
           print("No literal basename reference (review implicit consumers):")
           print("\n".join(unreferenced))
           PY
+          record_diff() {
+              local rc=0
+              diff -u "$1" "$2" > "$3" || rc=$?
+              test "$rc" -le 1
+          }
           for i in 0 1; do
             read -r run sha extra <<< "${requests[i]}"
             [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && -z "$extra" ]]
@@ -59,8 +64,8 @@ jobs:
                 --name pb626-native-debian13-armhf --dir "$role"
             (cd "$role" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
             printf '%s\t%s\t%s\n' "$role" "$run" "$sha" >> audit/revisions.tsv
-            # The tar transport omits ACL/xattrs; compare the real direct
-            # ext4 filesystem instead. Sparse scratch, one image at a time.
+            # Read the actual flash filesystem (not just the transport tar).
+            # Sparse scratch, one image at a time; no journal replay.
             (
               image=$(mktemp "$RUNNER_TEMP/pb626-ext4.XXXXXX")
               mountpoint=$(mktemp -d "$RUNNER_TEMP/pb626-ext4-mount.XXXXXX")
@@ -72,10 +77,21 @@ jobs:
               trap cleanup EXIT
               gzip -dc "$role/pb626-rootfs.ext4.gz" | dd of="$image" bs=4M conv=sparse status=none
               sudo mount -t ext4 -o loop,ro,noload,nodev,nosuid,noexec "$image" "$mountpoint"
+              sudo tar --numeric-owner -C "$mountpoint" -cf - . | \
+                  python3 scripts/rootfs-inventory.py --archive /dev/stdin --hash-contents \
+                      --hardlink-groups "audit/$role-ext4-links.jsonl" > "audit/$role-ext4-files.jsonl"
               sudo python3 scripts/rootfs-inventory.py --tree-xattrs "$mountpoint" > "audit/$role-xattrs.jsonl"
               printf '%s ext4 paths with ACL/xattrs: ' "$role"
               wc -l < "audit/$role-xattrs.jsonl"
             )
+            # Cross-check the actual image against its associated archive.
+            # Report every difference, including filesystem-created paths.
+            python3 scripts/rootfs-inventory.py --archive "$role/pb626-native-rootfs.tar.gz" --hash-contents \
+                --hardlink-groups "audit/$role-archive-links.jsonl" > "audit/$role-archive-files.jsonl"
+            for kind in files links; do
+                record_diff "audit/$role-archive-$kind.jsonl" "audit/$role-ext4-$kind.jsonl" \
+                    "audit/$role-archive-vs-ext4-$kind.diff"
+            done
             gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
                 --jq '.artifacts[].name' | LC_ALL=C sort > "audit/$role-artifacts.txt"
             for deliverable in pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
@@ -99,11 +115,11 @@ jobs:
           python3 scripts/rootfs-inventory.py --compare baseline candidate > audit/comparison.jsonl
           head -n 1 audit/comparison.jsonl
           compare() {
-              local rc=0
-              diff -u "audit/baseline-$1" "audit/candidate-$1" > "audit/$1.diff" || rc=$?
-              test "$rc" -le 1
+              record_diff "audit/baseline-$1" "audit/candidate-$1" "audit/$1.diff"
           }
           compare artifacts.txt
+          compare ext4-files.jsonl
+          compare ext4-links.jsonl
           compare xattrs.jsonl
           cat audit/xattrs.jsonl.diff
           for deliverable in native pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
