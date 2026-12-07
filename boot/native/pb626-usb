@@ -7,6 +7,7 @@ mtp="$g/functions/ffs.mtp"
 cfg="$g/configs/c.1"
 hid="$g/functions/hid.input"
 hid_selected=/run/pb626-hid-mode
+charge_selected=/run/pb626-usb-charge-only
 device_name() {
     read -r name </proc/sys/kernel/hostname
     case "$name" in
@@ -60,6 +61,7 @@ case "${1:-}" in
 hid-select)
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
     unbind
+    rm -f "$charge_selected"
     : >"$hid_selected"
     ;;
 hid-session)
@@ -116,7 +118,11 @@ start)
         mount -t configfs configfs /sys/kernel/config
     mkdir -p "$g/strings/0x409" "$cfg/strings/0x409" "$g/functions/acm.usb0"
     [ -z "$(cat "$g/UDC")" ] || exit 0
-    rm -f "$hid_selected"
+    rm -f "$hid_selected" "$charge_selected"
+    # No gadget is bound. Clean only stale project-owned functions.
+    hid_cleanup
+    rm -f "$cfg/ffs.mtp"
+    [ ! -d "$mtp" ] || rmdir "$mtp"
     remove_rndis
     acm_config
     bind
@@ -127,18 +133,22 @@ charge-only)
     rm -f "$hid_selected"
     # Keep console configuration but do not enumerate. A reboot restores it.
     unbind
+    : >"$charge_selected"
     ;;
 console)
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
-    rm -f "$hid_selected"
+    rm -f "$hid_selected" "$charge_selected"
     unbind
     acm_config
     bind
     ;;
 mode)
     [ -r "$g/UDC" ] || { echo Unknown; exit 1; }
-    if [ -f "$hid_selected" ]; then echo HID
-    elif [ -z "$(cat "$g/UDC")" ]; then echo Charge
+    if [ -f "$hid_selected" ]; then
+        if [ -L "$cfg/hid.input" ] && [ -z "$(cat "$g/UDC")" ]; then echo Unknown; exit 1; fi
+        echo HID
+    elif [ -z "$(cat "$g/UDC")" ]; then
+        if [ -f "$charge_selected" ]; then echo Charge; else echo Unknown; exit 1; fi
     elif [ -L "$cfg/ffs.mtp" ]; then echo MTP
     elif [ -L "$cfg/rndis.tether" ]; then echo Tethering
     elif [ -L "$cfg/acm.usb0" ]; then echo Console
@@ -217,6 +227,7 @@ mtp-release)
     [ ! -d "$mtp" ] || rmdir "$mtp"
     ;;
 stop)
+    rm -f "$charge_selected"
     [ -d "$g" ] || exit 0
     hid_cleanup
     rm -f "$hid_selected"

@@ -191,6 +191,8 @@ jobs:
           sh -n boot/debian/pb626-usb-mtp
           sh -n boot/native/pb626-usb
           sh -n boot/native/pb626-usb-sleep
+          sh -n diagnostics/pb626-soak
+          sh tests/test-usb-recovery.sh
           sh -n boot/debian/pb626-user-session
           if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
             cat /tmp/pb626-native-test.log >&2

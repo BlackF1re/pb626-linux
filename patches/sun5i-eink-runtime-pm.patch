@@ -20,7 +20,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  
  	// tcon0/debe
  	struct clk_bulk_data *clks;
-@@ -246,66 +245,82 @@
+@@ -246,66 +245,84 @@
   * (the TPS65185 sequences the individual rails internally and waits
   * for power good), VCOM last; power down in reverse order.
   */
@@ -120,8 +120,10 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
 -	dev_err(eink->dev, "can't enable power supplies (%d)", ret);
 +	dev_err(eink->dev, "can't enable panel supplies (%d) while %s\n",
 +		ret, stage);
-+	if (eink_power_off(eink))
-+		dev_err(eink->dev, "panel supply rollback failed\n");
++	if (eink_power_off(eink)) {
++		dev_err(eink->dev, "panel supply rollback failed; no timeout retry\n");
++		return -EIO;
++	}
  	return ret;
  }
  
@@ -146,7 +148,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  // }}}
  // {{{ Scanout engine
  
-@@ -700,10 +715,13 @@
+@@ -700,10 +717,13 @@
  	unsigned long flags;
  	int ret;
  
@@ -162,7 +164,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  
  	spin_lock_irqsave(&eink->lock, flags);
  	buf = list_first_entry(&eink->buf_list, struct eink_buffer, list);
-@@ -717,6 +735,8 @@
+@@ -717,6 +737,8 @@
  	eink_tcon_start(eink);
  	return 0;
  
@@ -171,7 +173,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  err_return:
  	eink_return_buffers(eink, VB2_BUF_STATE_QUEUED);
  	return ret;
-@@ -763,7 +783,8 @@
+@@ -763,7 +785,8 @@
  	flush_workqueue(eink->wq);
  	eink_return_buffers(eink, VB2_BUF_STATE_ERROR);
  
@@ -181,7 +183,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  }
  
  static const struct vb2_ops eink_qops = {
-@@ -867,10 +888,15 @@
+@@ -867,10 +890,15 @@
  		    t->vsync < 1 || t->vsync > 0x7ff)
  			return -EINVAL;
  		if (t->sclk_hz) {
@@ -199,7 +201,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  		}
  		if (t->dclk_div)
  			eink->timing.dclk_div = t->dclk_div;
-@@ -903,10 +929,28 @@
+@@ -903,10 +931,28 @@
  	.vidioc_default			= eink_vidioc_default,
  };
  
@@ -229,7 +231,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  	.unlocked_ioctl	= video_ioctl2,
  	.mmap		= vb2_fop_mmap,
  	.poll		= vb2_fop_poll,
-@@ -943,6 +987,111 @@
+@@ -943,6 +989,111 @@
  	{ .id = "be_ram" },
  };
  
@@ -341,7 +343,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  static int eink_probe(struct platform_device *pdev)
  {
  	struct eink_dev *eink;
-@@ -963,9 +1112,7 @@
+@@ -963,9 +1114,7 @@
  	INIT_LIST_HEAD(&eink->buf_list);
  	INIT_WORK(&eink->idle_work, eink_idle_work);
  	INIT_WORK(&eink->restart_work, eink_restart_work);
@@ -351,7 +353,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  
  	eink->timing = eink_default_timing;
  	/* identity palette; userspace must upload a real pin-state table */
-@@ -998,15 +1145,15 @@
+@@ -998,15 +1147,15 @@
  	}
  
  	eink->pinctrl_active = pinctrl_lookup_state(eink->pinctrl, "active");
@@ -373,7 +375,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  	}
  
  	ret = pinctrl_select_state(eink->pinctrl, eink->pinctrl_idle);
-@@ -1089,56 +1236,28 @@
+@@ -1089,56 +1238,28 @@
  		return ret;
  	}
  
@@ -439,7 +441,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  
  	q = &eink->queue;
  	q->type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
-@@ -1167,23 +1286,37 @@
+@@ -1167,23 +1288,37 @@
  	eink->vdev.queue = q;
  	video_set_drvdata(&eink->vdev, eink);
  
@@ -479,7 +481,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  	reset_control_assert(eink->rstc);
  	return ret;
  }
-@@ -1195,12 +1328,27 @@
+@@ -1195,12 +1330,27 @@
  	video_unregister_device(&eink->vdev);
  	v4l2_device_unregister(&eink->v4l2_dev);
  
@@ -511,7 +513,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
  }
  
  static const struct of_device_id eink_of_match[] = {
-@@ -1212,9 +1360,14 @@
+@@ -1212,9 +1362,14 @@
  static struct platform_driver eink_platform_driver = {
  	.probe = eink_probe,
  	.remove = eink_remove,
@@ -753,12 +755,13 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	return gpiod_get_value_cansleep(data->pgood_gpio);
  }
  
-@@ -242,10 +321,14 @@
+@@ -242,10 +321,22 @@
  static void tps65185_report_power_bad(struct tps65185_data *data)
  {
  	unsigned int pg;
 -	int i;
 +	int i, ret;
++	unsigned int enable;
  
 -	if (regmap_read(data->regmap, TPS65185_REG_PG, &pg))
 +	ret = regmap_read(data->regmap, TPS65185_REG_PG, &pg);
@@ -767,10 +770,17 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
 +				    ret);
  		return;
 +	}
++	ret = regmap_read(data->regmap, TPS65185_REG_ENABLE, &enable);
++	if (!ret)
++		dev_err_ratelimited(data->dev, "PG=%02x ENABLE=%02x PGOOD=%d PWRUP=%d\n",
++				    pg, enable, gpiod_get_value_cansleep(data->pgood_gpio),
++				    data->pwrup_gpio ? gpiod_get_value_cansleep(data->pwrup_gpio) : -1);
++	else
++		dev_err_ratelimited(data->dev, "PG=%02x ENABLE read failed: %d\n", pg, ret);
  
  	for (i = 0; i < ARRAY_SIZE(tps65185_pg_rails); i++)
  		if (!(pg & BIT(tps65185_pg_rails[i].bit)))
-@@ -255,9 +338,14 @@
+@@ -255,9 +346,14 @@
  
  static int tps65185_vposneg_get_voltage_sel(struct regulator_dev *rdev)
  {
@@ -785,7 +795,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	if (ret < 0)
  		return ret;
  
-@@ -267,7 +355,15 @@
+@@ -267,7 +363,15 @@
  
  static int tps65185_vposneg_set_voltage_sel(struct regulator_dev *rdev, unsigned int selector)
  {
@@ -802,7 +812,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  }
  
  static irqreturn_t pgood_handler(int irq, void *dev_id)
-@@ -328,6 +424,7 @@
+@@ -328,6 +432,7 @@
  	if (ret)
  		goto err_powerdown;
  	dev_dbg(data->dev, "turned on");
@@ -810,7 +820,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  
  	return 0;
  
-@@ -360,7 +457,10 @@
+@@ -360,7 +465,10 @@
  
  	/* powering down the high voltage rails takes up to 100ms */
  	msleep(100);
@@ -822,7 +832,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  
  	return 0;
  }
-@@ -370,17 +470,21 @@
+@@ -370,17 +478,21 @@
  	struct tps65185_data *data = rdev_get_drvdata(rdev);
  	int ret;
  
@@ -849,7 +859,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  }
  
  static int tps65185_vcom_get_voltage_sel(struct regulator_dev *rdev)
-@@ -389,7 +493,8 @@
+@@ -389,7 +501,8 @@
  	int ret;
  	unsigned int sel, sel2;
  
@@ -859,7 +869,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  		return data->vcom_sel;
  
  	ret = regmap_read(data->regmap, TPS65185_REG_VCOM1, &sel);
-@@ -415,7 +520,11 @@
+@@ -415,7 +528,11 @@
  	if (ret)
  		return ret;
  
@@ -872,7 +882,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	data->vcom_on = true;
  
  	return 0;
-@@ -424,11 +533,16 @@
+@@ -424,11 +541,16 @@
  static int tps65185_vcom_disable(struct regulator_dev *rdev)
  {
  	struct tps65185_data *data = rdev_get_drvdata(rdev);
@@ -892,7 +902,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  
  	return 0;
  }
-@@ -458,7 +572,7 @@
+@@ -458,7 +580,7 @@
  	.map_voltage = regulator_map_voltage_linear,
  	.enable = tps65185_vposneg_enable,
  	.disable = tps65185_vposneg_disable,
@@ -901,7 +911,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	.set_voltage_sel = tps65185_vposneg_set_voltage_sel,
  	.get_voltage_sel = tps65185_vposneg_get_voltage_sel,
  };
-@@ -515,6 +629,13 @@
+@@ -515,6 +637,13 @@
  	unsigned int int_status_1, int_status_2;
  	int ret;
  
@@ -915,7 +925,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	/* read both status to have irq cleared */
  	ret = regmap_read(data->regmap, TPS65185_REG_INT1, &int_status_1);
  	if (ret)
-@@ -592,6 +713,12 @@
+@@ -592,6 +721,12 @@
  	init_completion(&data->tmst_completion);
  	mutex_init(&data->wake_lock);
  
@@ -928,7 +938,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	if (data->pgood_irq > 0) {
  		ret = devm_request_threaded_irq(&client->dev, data->pgood_irq,
  						NULL, pgood_handler,
-@@ -612,10 +739,7 @@
+@@ -612,10 +747,7 @@
  					     "failed to request irq\n");
  	}
  
@@ -940,7 +950,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	ret = regmap_read(data->regmap, TPS65185_REG_REVID, &revid);
  	if (ret)
  		return dev_err_probe(&client->dev, ret, "chip id read failed\n");
-@@ -634,6 +758,20 @@
+@@ -634,6 +766,20 @@
  		return dev_err_probe(&client->dev, ret,
  				     "failed to enable temp irq\n");
  
@@ -961,7 +971,7 @@ diff --git a/drivers/regulator/tps65185.c b/drivers/regulator/tps65185.c
  	config.driver_data = data;
  	config.dev = &client->dev;
  	config.regmap = data->regmap;
-@@ -661,11 +799,8 @@
+@@ -661,11 +807,8 @@
  			dev_notice(&client->dev, "failed to register hwmon\n");
  	}
  

@@ -1,4 +1,9 @@
 [Unit]
+# These are normal-boot timers, not prerequisites of basic.target.
+DefaultDependencies=no
+After=sysinit.target
+Before=shutdown.target
+Conflicts=shutdown.target
 Requires=pb626-boot-select.service
 After=pb626-boot-select.service
 ConditionPathExists=/run/pb626-normal-boot

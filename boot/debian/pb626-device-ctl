@@ -872,7 +872,8 @@ usb-mode)
     exec 8>/run/lock/pb626-usb-mode.lock
     flock -n -x 8 || exit 1
     gadget=/usr/libexec/pb626-usb
-    current=$("$gadget" mode) || exit 1
+    # A missing/unbound gadget is recoverable on explicit user action.
+    current=$("$gadget" mode) || current=Unknown
     [ "$current" != "$2" ] || exit 0
     if [ "$2" = Tethering ]; then
         uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
@@ -880,6 +881,10 @@ usb-mode)
         [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ] || exit 1
     fi
     systemctl stop pb626-usb-mtp.service pb626-usb-tether.service
+    if [ "$current" = Unknown ]; then
+        systemctl start pb626-usb.service || exit 1
+        "$gadget" start || exit 1
+    fi
     case "$2" in
         HID) "$gadget" hid-select ;;
         Charge) "$gadget" charge-only ;;

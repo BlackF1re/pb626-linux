@@ -101,6 +101,7 @@ sudo install -d "$pkg/etc/systemd/system"
 sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
 sudo install -D -m 755 diagnostics/pb626-diagnostics "$pkg/usr/sbin/pb626-diagnostics"
+sudo install -D -m 755 diagnostics/pb626-soak "$pkg/usr/sbin/pb626-soak"
 sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/sbin/pb626-suspend-test"
 sudo install -m 644 BT0-uncaged/read-resume-diagnostic.c "$build/tmp/pb626-resume-status.c"
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-resume-status.c -o /tmp/pb626-resume-status
@@ -406,6 +407,8 @@ sudo install -d "$root/var/log/journal"
 # Offline systemctl changes unit links, never runs a daemon in the chroot.
 ctl() { sudo systemctl --root="$root" "$@"; }
 ctl set-default pb626-boot.target
+# Remove old early links before enabling the late normal-boot units.
+ctl disable ssh.socket pb626-battery.timer
 ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-final-frame.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
   systemd-resolved.service systemd-timesyncd.service ssh.socket
 # iwd starts on demand; user can enable it persistently from Settings.
@@ -501,6 +504,7 @@ in_root /bin/bash -euo pipefail -c '
     exit 1
   fi
   sh -n /usr/sbin/pb626-diagnostics
+  sh -n /usr/sbin/pb626-soak
   /usr/sbin/pb626-diag-clock resolution
   for exe in /usr/bin/pb626-epd /usr/libexec/pb626-epd-packed /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/power-policy /usr/libexec/pb626/rotate-screen /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
     ldd "$exe" > /tmp/pb626-ldd
@@ -546,8 +550,15 @@ in_root /bin/bash -euo pipefail -c '
   command -v fsck.exfat
 '
 test "$(ctl get-default)" = pb626-boot.target
-for unit in pb626-board.service pb626-desktop.service pb626-usb.service systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service ssh.socket; do
+for unit in pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service ssh.socket; do
   test "$(ctl is-enabled "$unit")" = enabled
+done
+for unit in ssh.socket pb626-battery.timer; do
+  test -L "$root/etc/systemd/system/multi-user.target.wants/$unit"
+  for dir in etc usr/lib; do
+    test ! -L "$root/$dir/systemd/system/sockets.target.wants/$unit"
+    test ! -L "$root/$dir/systemd/system/timers.target.wants/$unit"
+  done
 done
 for unit in iwd.service ssh.service man-db.timer e2scrub_all.timer e2scrub_reap.service; do
   test "$(ctl is-enabled "$unit" || :)" = disabled

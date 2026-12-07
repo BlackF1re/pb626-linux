@@ -97,3 +97,21 @@ power-off/wake latency.
 The verified-BT0 comparison and all candidate tests remain separate
 from this runtime tool. A diagnostic reading or synthetic PGM test does
 not qualify an untested physical driver or flash a candidate.
+
+## Overnight lockup investigation
+
+Start an opt-in systemd transient job; it survives SSH disconnect:
+
+    sudo systemd-run --unit=pb626-soak --property=RuntimeMaxSec=13h /usr/sbin/pb626-soak 720
+
+Use the normal problem workload (USB connected, unlocked screen, bypass and frontlight).
+The job writes a private timestamped log in /var/lib/pb626/diagnostics and flushes
+an uptime marker before every snapshot, then syncs the journal and completed sample.
+It records unit states, process wait channels, IRQ counters, memory pressure, USB
+binding, charger/battery readings and watchdog sysfs status. It does not open
+/dev/watchdog, arm a timer or prevent sleep. Stop early with systemctl stop pb626-soak.
+After a reset collect the log and journalctl -b -1 -k, and verify the boot ID.
+The last recorded sample bounds observable progress; silence alone does not prove
+which component failed. Deep sleep explicitly refuses an already active hardware
+watchdog, so do not enable RuntimeWatchdogSec on an unqualified image. pstore is
+not assumed available; a reserved-memory ramoops layout requires separate qualification.

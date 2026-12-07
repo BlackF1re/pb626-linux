@@ -7,6 +7,11 @@
 
 static void test_queue_size(void)
 {
+	assert(streamon_retry_delay(ETIMEDOUT, 0) == 250000);
+	assert(streamon_retry_delay(ETIMEDOUT, 1) == 500000);
+	assert(!streamon_retry_delay(ETIMEDOUT, 2));
+	assert(!streamon_retry_delay(EIO, 0));
+	assert(!streamon_retry_delay(EBUSY, 0));
 	assert(queue_size(NULL) == 8);
 	assert(queue_size("8") == 8 && queue_size("6") == 6 && queue_size("4") == 4);
 	assert(!queue_size("") && !queue_size("0") && !queue_size("2"));

@@ -58,3 +58,9 @@ The check has no systemd start-rate lockout. In the status bar, FULL requires
 100% raw and estimated SOC, online USB, enabled charging and near-zero battery
 current. Charge inhibition suppresses stale Full/Charging states without
 changing the coulomb-based SOC estimate.
+
+Normal-boot battery timers deliberately do not pull boot selection into timers.target.
+The fallback starts from multi-user.target after board restoration. A stale or
+unavailable sample keeps the battery outline visible with an unknown marker, never
+reuses stale SOC for shutdown decisions. USB wake policy is separate from USB gadget
+binding; early restoration is retried and failures identify the actual sysfs path.

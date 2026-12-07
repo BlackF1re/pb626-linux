@@ -511,10 +511,11 @@ static char *pb_usb_mode(void){
 }
 static bool pb_usb_read(void){
     g_autofree char *mode=pb_usb_mode();
-    if(!mode||!listed("Charge Console MTP Tethering HID",g_strstrip(mode)))return false;
-    value("mode",mode);
+    const char *actual=mode&&listed("Charge Console MTP Tethering HID",g_strstrip(mode))?mode:"Unknown";
+    value("mode",actual);
     value("tablet","Not implemented / Не реализован");
-    if(strcmp(mode,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
+    puts("disabled\tmode\tUnknown");
+    if(strcmp(actual,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
     return true;
 }
 static bool pb_adapter_info(const char *name,char mode[16],char frequency[64]){

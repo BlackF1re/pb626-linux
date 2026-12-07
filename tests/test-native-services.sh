@@ -106,6 +106,13 @@ done
 grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.socket' scripts/build-debian-rootfs.sh
 grep -Fq 'for unit in iwd.service ssh.service nftables.service' scripts/build-debian-rootfs.sh
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
+for unit in pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer; do
+    grep -Fxq "DefaultDependencies=no" "$unitdir/$unit"
+    grep -Fxq "Before=shutdown.target" "$unitdir/$unit"
+done
+grep -Fxq "WantedBy=multi-user.target" "$unitdir/pb626-battery.timer"
+! grep -Fxq "WantedBy=timers.target" "$unitdir/pb626-battery.timer"
+grep -Fxq "ctl disable ssh.socket pb626-battery.timer" scripts/build-debian-rootfs.sh
 echo "Native service contracts passed"
 
 # No desktop policy or sleep visuals in the renderer.

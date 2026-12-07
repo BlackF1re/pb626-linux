@@ -467,7 +467,14 @@ int main(int argc,char **argv){
     if(!strcmp(op,"wake-set")&&argc==3)return integer(argv[2],0,1,&e)&&wake_set(e)?0:1;
     if(!strcmp(op,"wake-restore")&&argc==2){
         if(!g_file_test(STATE "usb-wake",G_FILE_TEST_EXISTS))return 0;
-        return read_int(STATE "usb-wake",0,1,&e)&&wake_write(e)?0:1;
+        if(!read_int(STATE "usb-wake",0,1,&e))return 1;
+        /* The power_supply class can still be registering at early boot. */
+        for(int i=0;i<4;i++){
+            if(wake_write(e))return 0;
+            if(i<3)sleep(1);
+        }
+        fprintf(stderr,"USB wake policy: %s unavailable or rejected (state=%d, requested=%d)\n",WAKE,wake_state(),e);
+        return 1;
     }
     if(!strcmp(op,"light-transition")&&argc==4)return integer(argv[2],0,1,&e)&&integer(argv[3],1,100,&l)&&light_transition(e,l)?0:1;
     if(!strcmp(op,"solar-read")&&argc==2){if(!solar_config(&s))return 1;g_autofree char *v=solar_string(s);fputs(v,stdout);return 0;}

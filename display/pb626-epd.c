@@ -834,6 +834,14 @@ static void enqueue(struct renderer *renderer, unsigned int index, const struct 
 		fail("could not queue an E Ink phase");
 }
 
+/* Only a fully rolled-back startup timeout is retryable. */
+static unsigned int streamon_retry_delay(int error, unsigned int retries)
+{
+	if (error != ETIMEDOUT || retries >= 2)
+		return 0;
+	return retries ? 500000 : 250000;
+}
+
 static void refresh(struct renderer *renderer, enum mode mode)
 {
 	const struct update *update = &renderer->planned;
@@ -864,9 +872,11 @@ static void refresh(struct renderer *renderer, enum mode mode)
 		/* sun5i-eink returns queued buffers before TCON starts on power failure.
 		 * Retry only PMIC startup timeouts, while all phases remain queued.
 		 */
-		if (error != ETIMEDOUT || start_retries++)
+		unsigned int delay = streamon_retry_delay(error, start_retries);
+		if (!delay)
 			fail("could not start E Ink scanout");
-		usleep(100000);
+		start_retries++;
+		usleep(delay);
 	}
 	uint64_t streaming = now_us();
 	for (; queued < renderer->buffers_count && queued < update->count; queued++)

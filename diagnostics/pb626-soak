@@ -1,0 +1,49 @@
+#!/bin/sh
+# Opt-in, bounded overnight diagnostics. No watchdog opens or policy changes.
+set -eu
+export LC_ALL=C
+umask 077
+[ "$(id -u)" = 0 ] && [ "$#" -eq 1 ] || { echo "Usage: sudo pb626-soak MINUTES (1..1440)" >&2; exit 2; }
+case "$1" in ''|*[!0-9]*) exit 2;; esac
+[ "$1" -ge 1 ] && [ "$1" -le 1440 ] || exit 2
+dir=/var/lib/pb626/diagnostics
+install -d -m 0700 "$dir"
+log=$(mktemp "$dir/soak-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX.log")
+echo "PB626 soak log: $log"
+exec >>"$log" 2>&1
+printf 'boot_id='; cat /proc/sys/kernel/random/boot_id
+uname -a
+i=0
+while [ "$i" -lt "$1" ]; do
+    printf '\n=== sample %d ' "$i"; date -u +%FT%TZ
+    printf 'uptime='; cat /proc/uptime
+    # Flush the liveness marker before potentially stalled kernel access.
+    sync -f "$log"
+    timeout 5 systemctl show -p Id -p ActiveState -p SubState -p MainPID -p Result \
+        pb626-boot-select.service pb626-battery.timer pb626-battery.service pb626-desktop.service \
+        pb626-usb.service ssh.socket pb626-ssh-guard.service iwd.service || :
+    timeout 5 sh -c '
+        for p in /sys/class/watchdog/watchdog*/state /sys/class/watchdog/watchdog*/status \
+                 /sys/class/watchdog/watchdog*/bootstatus /sys/class/watchdog/watchdog*/timeout \
+                 /sys/class/watchdog/watchdog*/identity /sys/class/udc/*/state /sys/class/udc/*/current_speed \
+                 /sys/kernel/config/usb_gadget/pb626/UDC /run/pb626-battery-sample /run/pb626-bypass \
+                 /sys/class/power_supply/axp20x-usb/online /sys/class/power_supply/axp20x-usb/voltage_now \
+                 /sys/class/power_supply/axp20x-battery/current_now /sys/class/power_supply/axp20x-battery/voltage_now \
+                 /sys/class/power_supply/axp20x-battery/status; do
+            [ -r "$p" ] || continue
+            printf "%s: " "$p"; cat "$p" || :
+        done' || :
+    grep -E '^(MemAvailable|Dirty|Writeback|SwapFree|CmaFree):' /proc/meminfo || :
+    for p in /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory; do
+        [ ! -r "$p" ] || { printf '%s\n' "$p"; cat "$p"; }
+    done
+    grep -Ei 'musb|eink|tps651|axp20|mmc|watchdog|timer' /proc/interrupts || :
+    ps -eo pid,stat,wchan:24,comm | grep -E '(^ *PID|kaarne|Xorg|pb626|iwd|sshd|systemd)' || :
+    printf 'sample_complete=%d\n' "$i"
+    timeout 10 journalctl --sync || :
+    sync -f "$log"
+    i=$((i+1))
+    [ "$i" -ge "$1" ] || sleep 60
+done
+printf 'completed\n'
+sync -f "$log"

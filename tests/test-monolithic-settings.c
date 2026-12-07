@@ -14,6 +14,9 @@ int main(void){
     assert(ks_state(u,hid,strlen(hid))&&ks_visible(u,1)&&ks_visible(u,5));
     const char *charge="value\tmode\tCharge\nvalue\ttablet\tUnavailable\n";
     assert(ks_state(u,charge,strlen(charge))&&!ks_visible(u,1)&&!ks_visible(u,5));
+    const char *unknown="value\tmode\tUnknown\nvalue\ttablet\tUnavailable\ndisabled\tmode\tUnknown\n";
+    assert(ks_state(u,unknown,strlen(unknown))&&!ks_visible(u,1));
+    assert(u->fields[0].actual==5&&u->fields[0].options[5].disabled&&ks_valid(&u->fields[0],1));
     KsPage *p=c->pages[ks_find(c,"pb626.eink")];assert(p->autosave&&p->restart_field==7&&!ks_visible(p,6));
     const char *state="value\tgray\tphoto\nvalue\tdepth\t16\nvalue\tfast\tdu\nvalue\ttone\tsrgb\nvalue\tgamma\t1.2\nvalue\trender\tmixed\n";
     assert(ks_state(p,state,strlen(state)));

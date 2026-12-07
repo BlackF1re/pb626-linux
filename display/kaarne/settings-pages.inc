@@ -3,12 +3,13 @@
       .en="USB", .ru="USB", .confirm_en="Switching mode disconnects existing USB data sessions. Continue?", .confirm_ru="Смена режима прервёт текущие USB-соединения. Продолжить?", .autosave=true,
       .count=6, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Connection mode", .ru="Режим подключения",
-          .option_count=5, .options=(const OptionDef[]){
+          .option_count=6, .options=(const OptionDef[]){
             {"Charge","Charging only","Только зарядка"},
             {"Console","Console (ACM)","Консоль (ACM)"},
             {"MTP","Files (MTP)","Файлы (MTP)"},
             {"Tethering","USB tethering","USB-модем"},
             {"HID","HID input","Ввод (HID)"},
+            {"Unknown","Unavailable — choose a mode","Недоступно — выбери режим"},
           }, },
         { .id="start-keyboard", .type=KS_ACTION, .en="Keyboard", .ru="Клавиатура", .visible_source=1, .visible_value="HID" },
         { .id="start-touchpad", .type=KS_ACTION, .en="Touchpad", .ru="Тачпад", .visible_source=1, .visible_value="HID" },

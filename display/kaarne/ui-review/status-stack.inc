@@ -1,28 +1,29 @@
-    if((s->status_mask&STATUS_BATTERY)&&s->battery>=0){
+    if(s->status_mask&STATUS_BATTERY){
         char label[16];battery_label(s->battery_state,label);
         bool bolt=s->battery_state.online&&s->battery_bolt_visible;
         /* Fit the widest possible group on vertical panels, keeping the
          * battery body stable when external power appears or disappears. */
         int battery_scale=vertical?min(scale,thick*64/82):scale;
         int h=62*battery_scale/64,w=ku_battery_status_width(h,bolt);
-        bool labeled=s->battery_label_visible;
+        bool labeled=s->battery_label_visible||s->battery<0;
         int top=10*h/62,bottom=labeled?h:38*h/62;
         int extent=vertical?max(1,bottom-top):w,pos;
         if(pb_status_take(&cursor,extent,s->status_gap,16,&pos)){
             int x=vertical?(thick-w)/2:pos;
             int y=vertical?pos-top:(thick-(bottom-top))/2-top;
             ku_battery_power_scaled(&s->ui,(KuRect){x,y,w,h},s->battery,s->battery_state.online,
-                s->battery_state.status==BAT_FULL,bypass_state==1,s->battery_bolt_visible,labeled?label:"");
+                s->battery>=0&&s->battery_state.status==BAT_FULL,bypass_state==1,s->battery_bolt_visible,labeled?label:"");
             refresh_battery_style(s,false,(KuRect){x,y+top,w,38*h/62-top});
         }
     }
-    if((s->status_mask&STATUS_WIFI)&&(s->wifi_enabled>=0||s->wifi>=0||s->wifi_monitor)){
+    if(s->status_mask&STATUS_WIFI){
         int dbm=wifi_link_dbm(s);
-        bool labeled=s->wifi_label_visible&&dbm;
+        bool labeled=s->wifi_label_visible&&(dbm||(s->wifi_enabled!=0&&!s->wifi_monitor&&s->wifi!=0));
         char signal[24]="";int h=0,labelw=0;
         if(labeled){
-            snprintf(signal,sizeof signal,"%d dBm",dbm);
-            if(vertical&&ku_text_width(&s->ui,KU_META,signal)>thick)
+            if(dbm)snprintf(signal,sizeof signal,"%d dBm",dbm);
+            else snprintf(signal,sizeof signal,"—");
+            if(dbm&&vertical&&ku_text_width(&s->ui,KU_META,signal)>thick)
                 snprintf(signal,sizeof signal,"%d",dbm);
             h=max(8,24*scale/64);
             labelw=ku_text_width(&s->ui,KU_META,signal);

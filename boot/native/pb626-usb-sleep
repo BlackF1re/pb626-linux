@@ -30,10 +30,30 @@ pre)
 post)
     [ -f "$pending" ] || exit 0
     read -r udc <"$pending"
+    case "$udc" in ''|*[!a-zA-Z0-9_.:-]*) exit 1;; esac
     sleep 1
-    if [ -r "$g/UDC" ] && read -r current <"$g/UDC" && [ "$udc" = "$current" ]; then
-        printf 'connect\n' >"/sys/class/udc/$udc/soft_connect"
-    fi
-    rm -f "$pending"
+    # Preserve the pending record until restoration succeeds. ExecStopPost
+    # invokes this again if the first sleep hook failed.
+    [ -r "$g/UDC" ] || { echo "PB626: USB gadget missing after resume" >&2; exit 1; }
+    for attempt in 1 2 3; do
+        current=$(cat "$g/UDC") || exit 1
+        if [ -f /run/pb626-usb-charge-only ] || { [ -n "$current" ] && [ "$current" != "$udc" ]; }; then
+            rm -f "$pending"; exit 0
+        fi
+        if [ -z "$current" ]; then
+            # Rebind only the existing configured gadget.
+            if [ -L "$g/configs/c.1/acm.usb0" ] || [ -L "$g/configs/c.1/ffs.mtp" ] || [ -L "$g/configs/c.1/hid.input" ]; then
+                printf "%s\n" "$udc" >"$g/UDC" || { sleep 1; continue; }
+            else
+                echo "PB626: no USB functions to restore" >&2; exit 1
+            fi
+        fi
+        if printf "connect\n" >"/sys/class/udc/$udc/soft_connect"; then
+            rm -f "$pending"; exit 0
+        fi
+        sleep 1
+    done
+    echo "PB626: USB reconnect failed on $udc" >&2
+    exit 1
     ;;
 esac

@@ -56,7 +56,7 @@ replace(sh,'            ku_action(&s->input,t[i].id,t[i].rect,t[i].enabled,(KuEv
 replace(sh,'if(s->quick){quick_draw(s);return;}','if(s->quick){quick_update(s);return;}')
 # RSSI is session state. A retained sample must not renew its own expiry.
 replace(wh,'    unsigned wifi_connectivity_failures;', '    unsigned wifi_connectivity_failures;\n    unsigned long wifi_rssi_at;')
-replace(sh,'s->wifi_connectivity_due=0;ssid_due=0;s->wifi_ssid[0]=0;', 's->wifi_connectivity_due=0;ssid_due=0;s->wifi_ssid[0]=0;s->wifi_dbm=0;s->wifi_rssi_at=0;')
+replace(sh,'s->wifi_connectivity_due=0;ssid_due=0;s->wifi_ssid[0]=0;', 's->wifi_connectivity_due=0;ssid_due=0;s->wifi_ssid[0]=0;s->wifi_rssi_at=0;')
 replace(sh,'    if(s->wifi_enabled==0)s->wifi=0;\n    sample_ssid(s);','''    if(s->wifi_enabled==0)s->wifi=0;
     if(s->wifi!=1||s->wifi_monitor){s->wifi_dbm=0;s->wifi_rssi_at=0;}
     else if(s->wifi_dbm)s->wifi_rssi_at=monotonic_ms();
@@ -100,6 +100,14 @@ replace(sh,'    case EXT_OPEN:open_extension(s,arg);break;','''    case STORAGE_
         ks_apply_conditions(p);extension_submit(s,-1);break;}
     case EXT_OPEN:open_extension(s,arg);break;''')
 replace(sh,'bool live=wifi||!strcmp(p->id,"pb626.usb");','bool live=wifi||!strcmp(p->id,"pb626.usb")||!strcmp(p->id,"kaarne.storage");')
+# USB's unavailable state must still expose valid modes for recovery.
+replace(st,'p->fields[0].option_count!=5','p->fields[0].option_count!=6')
+replace(st,'for(int i=0;i<5;i++)longest=', 'for(int i=0;i<6;i++)longest=')
+replace(st,'int y=options_y+((5+cols-1)/cols)*68;', 'int y=options_y+((6+cols-1)/cols)*68;')
+usb=get(st); a=usb.index('static bool pb_usb_view('); b=usb.index('\n}',a)+2
+part=usb[a:b]
+if part.count('for(int i=0;i<5;i++)')!=1: raise RuntimeError('USB option loop changed')
+files[st]=usb[:a]+part.replace('for(int i=0;i<5;i++)','for(int i=0;i<6;i++)')+usb[b:]
 # Optional touch-off icon. Kernel resume restores touch, no power guards.
 replace(wh,'STATUS_ALL=31','STATUS_TOUCH=32, STATUS_ALL=63')
 replace(sh,'_("Power bolt")};','_("Power bolt"),_("Touchscreen disabled")};')
@@ -116,6 +124,11 @@ replace(sh,'    while(s->running){','''    int last_touch_state=touch_state();
     while(s->running){
         int touch=touch_state();
         if(touch!=last_touch_state){last_touch_state=touch;draw_panels(s,1,0);}''')
+# Reconcile network state on the existing 15-second fallback tick as well as netlink.
+replace(sh,'battery_changed(s);battery_last=monotonic_ms();','battery_changed(s);battery_last=monotonic_ms();\n            if(sample_wifi(s)){draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}')
+replace(sh,'            s->wifi=linked;','            s->wifi=linked;\n            if(linked&&s->wifi_enabled<0)s->wifi_enabled=1;')
+# Unknown radio state is distinct from a confirmed disconnect.
+replace(sh,'static int status_wifi_state(Shell *s){','static int status_wifi_state(Shell *s){\n    if(s->wifi<0&&s->wifi_enabled!=0&&!s->wifi_monitor)return 0;')
 # Update regression tests for the no-bolt slot and aligned body pixels.
 replace('tests/render.c','    assert(pixel(d,p,36,674)==c.colors[KU_PAPER].pixel); /* reserved bolt area */','    assert(pixel(d,p,36,674)==c.colors[KU_ACTION].pixel); /* filled battery, no bolt reservation */')
 between('tests/render.c','static void battery_gauges(KuCanvas *c,Display *d,Drawable p){','int main(void){',read('battery-gauges-test.inc'))
