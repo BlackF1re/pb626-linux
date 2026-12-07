@@ -120,7 +120,14 @@ sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
     -e 's/O_WRONLY|O_CLOEXEC/O_WRONLY|O_CLOEXEC|O_TRUNC/' \
     -e 's/if(geteuid()!=0||argc<2)/if(argc<2)/' \
     boot/debian/pb626-power-policy.c >"$tmp/power-policy.c"
-cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy"
+cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy-native"
+export PB626_TEST_POWER_POLICY="$tmp/power-policy-native" PB626_TEST_POWER_LOG="$tmp/power-policy.log"
+cat >"$tmp/power-policy" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >>"$PB626_TEST_POWER_LOG"
+exec "$PB626_TEST_POWER_POLICY" "$@"
+MOCK
+chmod 755 "$tmp/power-policy"
 sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-solar-phase|$tmp/run/pb626-solar-phase|g" \
     -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
@@ -315,7 +322,11 @@ test "$(cat "$tmp/backlight/panel/brightness")" = 37
 admin light-off
 test "$(admin light-status)" = '0 37'
 test "$(cat "$tmp/backlight/panel/bl_power")" = 4
+: >"$PB626_TEST_POWER_LOG"
 admin restore-board
+# CPUFreq iteration must not replace the executable used by power policy.
+printf '%s\n' 'light-transition 0 37' charge-apply battery-tick wake-restore schedule-restore >"$tmp/expected-power-log"
+cmp "$tmp/expected-power-log" "$PB626_TEST_POWER_LOG"
 test "$(cat "$tmp/cpufreq/policy0/scaling_min_freq")" = 120000
 test "$(cat "$tmp/cpufreq/policy0/scaling_max_freq")" = 1008000
 test "$(cat "$tmp/cpufreq/policy0/scaling_governor")" = ondemand
@@ -377,6 +388,8 @@ admin desktop-status | grep -qx PB626_XORG_DEPTH=24
 admin desktop-display photo 24 auto srgb 1.0 0 1
 if admin desktop-display photo 24 auto srgb 1.0 1 1; then exit 1; fi
 if admin desktop-display photo 24 auto srgb 9.0 0 0; then exit 1; fi
+if admin desktop-display invalid 24 auto srgb 1.0 0 0; then exit 1; fi
+if admin desktop-display photo 32 auto srgb 1.0 0 0; then exit 1; fi
 admin desktop-status | grep -qx PB626_EPD_MIXED=1
 for legacy in 'desktop-settings pages keyboard escape mono 16 0 auto' 'desktop-buttons arrows home menu' 'desktop-idle 0' 'desktop-taskbar 1 56' 'desktop-appearance 56 48' 'desktop-dpi 144' 'desktop-hold 750' 'button-bindings-status' 'button-bindings-reset'; do
     if admin $legacy; then echo "Removed policy accepted: $legacy" >&2; exit 1; fi

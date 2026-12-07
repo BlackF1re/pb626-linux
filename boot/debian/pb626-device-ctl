@@ -4,7 +4,7 @@ set -eu
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 umask 077
 state=/var/lib/pb626
-policy=/usr/libexec/pb626/power-policy
+readonly power_policy=/usr/libexec/pb626/power-policy
 valid_percent() {
     case "$1" in 0|[1-9]|[1-9][0-9]|100) return 0 ;; *) return 2 ;; esac
 }
@@ -21,13 +21,13 @@ read_light() {
     fi
 }
 apply_light() {
-    "$policy" light-transition "$enabled" "$level"
+    "$power_policy" light-transition "$enabled" "$level"
 }
 # Use the existing battery timer/uevents, not another resident process.
 solar_tick() {
     [ -r "$state/solar-light" ] || return 0
     [ ! -e /run/pb626-sleep-indicator ] && [ ! -e /run/pb626-light-dim ] || return 0
-    phase=$("$policy" solar-phase) || return 0
+    phase=$("$power_policy" solar-phase) || return 0
     [ ! -r /run/pb626-solar-phase ] || [ "$(cat /run/pb626-solar-phase)" != "$phase" ] || return 0
     read_light
     previous_enabled=$enabled; previous_level=$level
@@ -192,15 +192,6 @@ sd_device() {
     done
     return 1
 }
-valid_desktop() {
-    case "$1" in arrows|pages) ;; *) return 2 ;; esac
-    case "$2" in keyboard|home) ;; *) return 2 ;; esac
-    case "$3" in menu|escape) ;; *) return 2 ;; esac
-    case "$4" in balanced|ui|photo|legacy|mono) ;; *) return 2 ;; esac
-    case "$5" in 16|24) ;; *) return 2 ;; esac
-    case "$6" in 0|5|10|15|30|60) ;; *) return 2 ;; esac
-    return 0
-}
 # Idle/scheduled policy requires unplugged power. The low-battery guard
 # also handles significant, independently confirmed discharge on weak USB.
 battery_capacity() {
@@ -275,35 +266,35 @@ case "${1:-}" in
 charge-policy-read|usb-wake-read|solar-light-read|poweroff-schedule-read)
     [ "$#" -eq 1 ] || exit 2
     case "$1" in
-        charge-policy-read) exec "$policy" charge-read;;
-        usb-wake-read) exec "$policy" wake-read;;
-        solar-light-read) exec "$policy" solar-read;;
-        poweroff-schedule-read) exec "$policy" schedule-read;;
+        charge-policy-read) exec "$power_policy" charge-read;;
+        usb-wake-read) exec "$power_policy" wake-read;;
+        solar-light-read) exec "$power_policy" solar-read;;
+        poweroff-schedule-read) exec "$power_policy" schedule-read;;
     esac
     ;;
 charge-policy-set|usb-wake-set|solar-light-set|poweroff-schedule-set)
     lock_state
     case "$1" in
-        charge-policy-set) [ "$#" -eq 4 ] || exit 2; shift; exec "$policy" charge-set "$@";;
-        usb-wake-set) [ "$#" -eq 2 ] || exit 2; shift; exec "$policy" wake-set "$@";;
+        charge-policy-set) [ "$#" -eq 4 ] || exit 2; shift; exec "$power_policy" charge-set "$@";;
+        usb-wake-set) [ "$#" -eq 2 ] || exit 2; shift; exec "$power_policy" wake-set "$@";;
         solar-light-set)
             [ "$#" -eq 5 ] || exit 2; shift
-            "$policy" solar-set "$@" || exit $?
+            "$power_policy" solar-set "$@" || exit $?
             rm -f /run/pb626-solar-phase
             solar_tick || exit 3
             ;;
-        poweroff-schedule-set) [ "$#" -eq 3 ] || exit 2; shift; exec "$policy" schedule-set "$@";;
+        poweroff-schedule-set) [ "$#" -eq 3 ] || exit 2; shift; exec "$power_policy" schedule-set "$@";;
     esac
     ;;
 bypass-toggle)
     [ "$#" -eq 1 ] || exit 2
     lock_state
-    exec "$policy" bypass-toggle
+    exec "$power_policy" bypass-toggle
     ;;
 reset-charge-policy)
     [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
     lock_state
-    exec "$policy" charge-reset
+    exec "$power_policy" charge-reset
     ;;
 touch-toggle)
     [ "$#" -eq 1 ] || exit 2
@@ -385,13 +376,11 @@ restore-board|restore-light)
     if [ "$1" = restore-board ]; then
         restore_cpu_policy
         tune_ondemand
-        "$policy" charge-apply || echo "Charge policy restore failed" >&2
-        "$policy" battery-tick || echo "Battery telemetry update failed" >&2
-        "$policy" wake-restore || echo "USB wake restore failed" >&2
-        "$policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
+        "$power_policy" charge-apply || echo "Charge policy restore failed" >&2
+        "$power_policy" battery-tick || echo "Battery telemetry update failed" >&2
+        "$power_policy" wake-restore || echo "USB wake restore failed" >&2
+        "$power_policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
         solar_tick || echo "Solar frontlight restore failed" >&2
-    fi
-    if [ "$1" = restore-board ]; then
         led_mode=heartbeat
         if [ -r "$state/led" ]; then read -r led_mode <"$state/led"; fi
         apply_led "$led_mode" || echo "LED restore failed" >&2
@@ -555,7 +544,9 @@ desktop-status)
     if [ -r "$state/desktop.conf" ]; then cat "$state/desktop.conf"; fi
     ;;
 desktop-display)
-    [ "$#" -eq 8 ] && valid_desktop arrows keyboard menu "$2" "$3" 0 || exit 2
+    [ "$#" -eq 8 ] || exit 2
+    case "$2" in balanced|ui|photo|legacy|mono) ;; *) exit 2 ;; esac
+    case "$3" in 16|24) ;; *) exit 2 ;; esac
     case "$4" in du|auto|a2|du4) ;; *) exit 2 ;; esac
     case "$5" in srgb|cie-lstar) ;; *) exit 2 ;; esac
     case "$6" in 0.5|0.6|0.7|0.8|0.9|1.0|1.1|1.2|1.3|1.4|1.5|1.6|1.7|1.8|1.9|2.0) ;; *) exit 2 ;; esac
@@ -694,7 +685,7 @@ system-sleep-prepare|system-sleep-finish)
     alarm=$rtc/wakealarm
     if [ "$1" = system-sleep-finish ]; then
         rm -f /run/pb626-sleep-request /run/pb626-sleep-active
-        "$policy" charge-apply || echo "Charge policy resume failed" >&2
+        "$power_policy" charge-apply || echo "Charge policy resume failed" >&2
         systemctl --no-block start pb626-battery.service || :
         if [ -r /run/pb626-sleep-alarm ]; then
             read -r target delay before < /run/pb626-sleep-alarm
@@ -723,7 +714,7 @@ system-sleep-prepare|system-sleep-finish)
     rm -f /run/pb626-idle-resume
     if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged || exit 1; fi
     : >/run/pb626-sleep-active
-    "$policy" charge-suspend || exit 1
+    "$power_policy" charge-suspend || exit 1
     printf '%s\n' "$mode" >/sys/power/mem_sleep
     if [ "$delay" -gt 0 ]; then
         mkdir -p "$state/suspend-test"
@@ -937,9 +928,9 @@ battery-check)
     lock_state
     if [ ! -e /run/pb626-sleep-active ]; then
         if [ -r "$state/charge-policy" ]; then
-            "$policy" charge-apply || echo "Charge policy update failed" >&2
+            "$power_policy" charge-apply || echo "Charge policy update failed" >&2
         fi
-        "$policy" battery-tick || echo "Battery telemetry update failed" >&2
+        "$power_policy" battery-tick || echo "Battery telemetry update failed" >&2
         solar_tick || echo "Solar frontlight update failed" >&2
     fi
     read_battery
