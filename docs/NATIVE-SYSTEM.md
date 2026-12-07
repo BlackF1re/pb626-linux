@@ -17,7 +17,8 @@ controls board state. No stock firmware binaries are distributed.
   another network manager alongside iwd. [USB sharing](USB-TETHERING.md)
   is optional. OpenSSH listens through ssh.socket in normal boot (not charger mode),
   generating unique missing host keys on first connection. The stock
-  Debian Accept=no socket starts ssh.service once; the daemon may remain
+  Debian-compatible Accept=no socket (local late-boot unit) starts
+  ssh.service once; the daemon may remain
   resident after the first connection. The per-network ingress guard remains
   active while SSH is enabled. Password
   and public-key login are allowed for root and any login-capable user

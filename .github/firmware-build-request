@@ -1,2 +1,2 @@
-Requalify stage 17: remove actual SSH boot ordering cycle; keep graph gate
-Source: c4ef6d6ad0e960b7a29b28e1334e5e02b50b1932
+Qualify stage 19: deferred OSK focus/caret, asynchronous job isolation, corrected SSH graph and ext4 audit tooling
+Source: 98db528f952cd49217f43374cd43a7fff0d5a85d

@@ -138,7 +138,11 @@ Do not qualify smaller queues or packed transitions on QEMU timing.
 
 The normal firmware uses ssh.socket, ordered after normal boot selection and
 the per-network SSH guard. The image removes obsolete early activation links
-before enabling the socket. Verify cold boot with global SSH enabled on both
+before enabling the socket. A complete local unit in /etc/systemd/system
+replaces the vendor's explicit early Before=sockets.target edge, which
+cannot be removed with a drop-in. The installed ARM systemd graph passed
+in 47890372262, including boot, suspend and shutdown targets; this is not
+a physical boot test. Verify cold boot with global SSH enabled on both
 allowed and forbidden networks, login/SFTP and reconnect, fresh host keys,
 charger-only boot and graphics failure. Use an independent serial USB console
 for changes to SSH activation. Standard authentication is unchanged.
@@ -161,3 +165,19 @@ was 221801 ns packed versus 216230 ns unpacked (medians of five runs).
 ARMhf QEMU tests verify correctness, not latency. Actual scan timing and
 power still require the physical device; keep the packed worker opt-in.
 See the experiment/epd-footprint branch for the reproducible benchmark.
+
+## Crash-log retention gate
+
+The board description declares 256 MiB of DDR3 at 0x40000000 and a reusable
+32 MiB CMA pool. Neither defines a proven persistent crash-log reservation.
+The existing retained-DRAM resume path deliberately avoids destructive DDR
+initialization and restores the first 64 training bytes; it is not the
+cold/watchdog boot path. A Linux reserved-memory node alone cannot protect
+contents from SPL/ROM memory initialization or image loading before Linux.
+Leave ramoops disabled until a proposed range is checked against the
+actual boot chain, loaded image ranges and CMA, and a controlled physical
+retention test demonstrates survival across the relevant reset. Do not
+induce a panic/reset on the owner's device without separate authorization.
+The existing persistent journal, opt-in soak and independent rescue path
+remain available in the meantime. This is a deferred hardware feasibility
+gate, not a claim that pstore is impossible or implemented.

@@ -939,3 +939,27 @@ open; this is not a release/merge approval.
 
 No main/upstream changes. The latest full request does not include later OSK
 or job fixture changes; repeat after the active build ends and latest CI passes.
+
+## Stage 19: confirmed boot graph and actual ext4 metadata
+
+- Full retry 47890372262 on a0fb499 passed all executed jobs, including
+  Debian rootfs 146879205050 (Installed boot/suspend/shutdown unit graph: OK),
+  Installer validation 146890304093 and Qualification 146890755220.
+- Actual NEdit and Dillo test 47892263166 passed manual toggle; both report
+  AT-SPI=no-application and automatic-visible=0. No arbitrary window-class
+  heuristic added. Dillo is optional, not in build-debian-base runtime.
+- 98db528 extends audit to a read-only, no journal replay, sparse loop
+  mount of actual direct ext4 images; every nonempty xattr, including ACL
+  and capability data, is compared by name and SHA256. Audit 47893440297
+  passed on baseline vs 347b110: exactly one attributed path in each,
+  no xattr differences, same hardlink groups and package names, 15 planned
+  tar path removals and 45 content changes. Artifact 16092497388.
+- Checked inline fragment references in all 38 Markdown documents. Seven
+  explicit qualification IDs exist in both index and historical report;
+  corrected stale halo heading link. Updated live SSH and OSK documentation.
+- Pstore feasibility source review: RAM range and reusable CMA are known;
+  no demonstrated crash-surviving reservation. Retained-resume contract
+  does not certify watchdog/cold boot memory. Defer physical retention gate
+  without speculative kernel/DT/SPL changes; no panic or reset authorized.
+- Request full build containing OSK/jobs changes, separately audit completed
+  a0fb499. This does not constitute a release approval.

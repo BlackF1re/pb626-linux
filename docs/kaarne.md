@@ -59,3 +59,20 @@ or power behavior on the physical e-paper panel.
 The [USB HID peripherals](USB-HID.md) mode uses the same UI controls and keyboard layout, with individual reader-specific settings.
 
 Wi-Fi page discovery/reads and active scans have separate deadlines. The open page retries discovery even if the first read fails or periodic scans are disabled. Full refresh uses the existing E Ink X11 protocol when its bridge owns the selection. Status indicators pack visible content, retaining the separate input-power bolt, bypass fill and local E Ink gauge cleanup.
+
+## Automatic on-screen keyboard
+
+Automatic show uses accessibility focus/caret notifications, coalesced
+with explicit pointer releases and checked against the current X11 focus.
+Manual toggle and native Kaarne owner/preview messages remain independent.
+No additional keyboard daemon or polling service is required.
+
+The host X11 fixtures verify GTK fields, keyboard-only focus changes,
+explicit dismissal, restart recovery and the terminal fallback. A separate
+real-application probe (CI 47892263166) found neither the tested NEdit
+(Motif) nor Dillo (FLTK 1.3) registered an AT-SPI application; automatic
+show was unavailable, while manual toggle worked in both. Dillo is not in
+the default package set. X11 top-level focus alone cannot identify an
+editable widget in these toolkits; a reliable solution needs a toolkit or
+application signal (or a separately verified, narrowly scoped fallback).
+Do not show the keyboard for every click on a matching window class.
