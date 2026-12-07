@@ -6833,10 +6833,11 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +}
  static void audit_compiled_pages(Shell *s){
      int ow=s->w,oh=s->h,ob=s->body_h,of=s->font_percent,ov=s->view;
-     KsCatalog *old=s->extensions,*c=ks_builtin(true);assert(c);s->extensions=c;
+-    KsCatalog *old=s->extensions,*c=ks_builtin(true);assert(c);s->extensions=c;
 -    for(int compact=0;compact<2;compact++){
 -        s->w=compact?max(500,root_w-192):root_w;
 -        s->h=s->body_h=compact?root_h-256:root_h-136;
++    KsCatalog *old=s->extensions,*c=ks_builtin(snapshot_dir?!strcmp(_("Settings"),"Настройки"):true);assert(c);s->extensions=c;
 +    for(int compact=0;compact<(snapshot_dir?1:2);compact++){
 +        if(!snapshot_dir){
 +            s->w=compact?max(500,root_w-192):root_w;
@@ -6873,7 +6874,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          QuickLayout q=quick_layout(s,count);
          assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
          for(int page=0;page<q.pages;page++){
-@@ -374,8 +486,179 @@
+@@ -374,8 +486,197 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -7039,6 +7040,24 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    unlink(helper);rmdir(dir);free(s);
 +    fprintf(stderr,"Job audit: slot isolation, cancellation, timeout, lifecycle priority OK\n");
 +}
++static void audit_new_controls(Shell *s){
++    Shell *sample=calloc(1,sizeof *sample);assert(sample);
++    sample->theme=2;sample->font_percent=70;sample->slot_count=9;
++    assert(config_reset_visual(sample,APPEARANCE)&&sample->theme==0&&sample->font_percent==100&&sample->slot_count==9);
++    assert(config_reset_visual(sample,QUICK_EDITOR)&&sample->quick_mask==-1);
++    for(int i=0;i<Q_COUNT;i++)assert(sample->quick_order[i]==i);
++    assert(!config_reset_visual(sample,POWER_SETTINGS));
++    free(sample);
++    strcpy(picker_input,"us,ru,de");strcpy(picker_variants,",phonetic,nodeadkeys");
++    assert(picker_toggle(true,"ru")&&!strcmp(picker_input,"us,de")&&!strcmp(picker_variants,",nodeadkeys"));
++    assert(picker_toggle(true,"fr")&&!strcmp(picker_input,"us,de,fr")&&!strcmp(picker_variants,",nodeadkeys"));
++    assert(picker_toggle(true,"it")&&!picker_toggle(true,"es"));
++    strcpy(picker_input,"us");picker_variants[0]=0;assert(!picker_toggle(true,"us"));
++    strcpy(picker_input,"Mousepad, XTerm");assert(picker_toggle(false,"XTerm")&&!strcmp(picker_input,"Mousepad"));
++    int saved=s->quick_mask;s->quick_mask=0;
++    QuickItem items[Q_COUNT];assert(quick_items(s,items)==1&&items[0].action==GO&&items[0].arg==SETTINGS);s->quick_mask=saved;
++    fprintf(stderr,"Settings defaults, ordered layout selection and empty shutter recovery: OK\n");
++}
  int main(int argc,char **argv){
 +    if(argc==2&&!strcmp(argv[1],"--audit-jobs")){audit_jobs();return 0;}
 +    if(argc==2&&!strcmp(argv[1],"--audit-panel-damage")){
@@ -7053,15 +7072,16 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      if(argc!=3&&!compiled_only)return 2;
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Shell *s=calloc(1,sizeof *s);assert(s);
-@@ -383,7 +666,28 @@
+@@ -383,7 +684,29 @@
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
 -    if(compiled_only){audit_compiled_pages(s);XCloseDisplay(s->d);return 0;}
++    audit_new_controls(s);
 +    if(snapshot_dir){
 +        const int views[]={HOME,APPS,WINDOWS,SETTINGS,DESKTOP,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,POWER,POWER_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,QUICK_EDITOR};
 +        const char *names[]={"home","applications","windows","settings","desktop","appearance","panels","navigation","tabs","status-panel","input","power","battery","display","network","quick-editor"};
-+        KsCatalog *catalog=ks_builtin(true);assert(catalog);s->extensions=catalog;
++        KsCatalog *catalog=ks_builtin(!strcmp(_("Settings"),"Настройки"));assert(catalog);s->extensions=catalog;
 +        s->visible=1;
 +        for(int theme=0;theme<3;theme++){
 +            s->theme=theme;apply_theme(s);s->quick=0;
