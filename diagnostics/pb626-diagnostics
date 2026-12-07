@@ -86,12 +86,22 @@ power_report() (
         done
     done
 )
+# Print the selected fields and derived total from a single coherent read.
+memory_accounting() {
+    awk '
+        BEGIN {print "\nMemory (KiB):"}
+        /^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapCached|AnonPages|Mapped|Shmem|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|CmaTotal|CmaFree|SwapTotal|SwapFree|Unevictable|Mlocked|VmallocUsed):/ {print}
+        /^MemTotal:/ {t=$2; total=1}
+        /^MemAvailable:/ {a=$2; available=1}
+        END {
+            print "\nMemory accounting (KiB):"
+            if (total && available) printf "Unavailable (MemTotal - MemAvailable): %d\n", t-a
+            else print "Unavailable (MemTotal - MemAvailable): unknown"
+        }' "$1"
+}
 memory_report() {
     printf 'Kernel: '; uname -r
-    printf '\nMemory (KiB):\n'
-    grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapCached|AnonPages|Mapped|Shmem|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|CmaTotal|CmaFree|SwapTotal|SwapFree|Unevictable|Mlocked|VmallocUsed):' /proc/meminfo
-    printf '\nMemory accounting (KiB):\n'
-    awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "Unavailable (MemTotal - MemAvailable): %d\n",t-a}' /proc/meminfo
+    memory_accounting /proc/meminfo
     printf 'Uptime: '; cat /proc/uptime
     printf '\nProcess PSS (KiB, root sees all processes):\n'
     process_pss /proc | awk '{sum+=$1; print} END {printf "Total observed PSS: %d KiB\n",sum}'
@@ -159,6 +169,13 @@ self_test() (
     process_pss "$tmp/proc" >"$tmp/pss"
     cmp "$tmp/pss-expected" "$tmp/pss"
     echo 'PSS self-test passed'
+    printf '%s\n' 'MemTotal: 1000 kB' 'MemFree: 50 kB' 'MemAvailable: 300 kB' 'Active: 600 kB' >"$tmp/meminfo"
+    printf '\nMemory (KiB):\nMemTotal: 1000 kB\nMemFree: 50 kB\nMemAvailable: 300 kB\n\nMemory accounting (KiB):\nUnavailable (MemTotal - MemAvailable): 700\n' >"$tmp/memory-expected"
+    memory_accounting "$tmp/meminfo" >"$tmp/memory"
+    cmp "$tmp/memory-expected" "$tmp/memory"
+    printf 'MemTotal: 1000 kB\n' >"$tmp/meminfo"
+    memory_accounting "$tmp/meminfo" | grep -Fx 'Unavailable (MemTotal - MemAvailable): unknown'
+    echo 'Memory accounting self-test passed'
     mkdir -p "$tmp/sys/class/power_supply/battery" "$tmp/sys/power" \
         "$tmp/sys/devices/system/cpu/cpu0/cpuidle/state0" "$tmp/sys/bus/usb/devices/1-1/power"
     printf 'Battery\n' >"$tmp/sys/class/power_supply/battery/type"
