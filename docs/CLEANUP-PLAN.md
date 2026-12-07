@@ -739,3 +739,13 @@ Final software checks on c340b44 completed successfully: CI 47862041336
 and Recovery 47862041312. Stage 14 full qualification request 47862598464
 on 81cf1fa is queued; this does not establish successful ARM/physical
 qualification of stage 14 yet.
+
+## Checkpoint 15 — in progress
+
+Stage 14 full firmware 47862598464 failed in Debian rootfs job
+146781334742, not in compilation or GTK focus recovery: the new real
+xterm fixture could not allocate a PTY (errno 19, get_pty). The build
+chroot had private procfs but no mounted devpts instance. Add a test-only
+namespace launcher with private devpts, support both ptmx node and symlink,
+and retain the actual xterm assertion. Use it for both screen orientations;
+no production rootfs mount or package changes. New full build requested.

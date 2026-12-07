@@ -1,2 +1,2 @@
-Qualify cleanup checkpoint fourteen: coherent USB modes and legacy transitions, OSK click recovery and host integration, E Ink tile-work summary, diagnostic memory snapshot
-Source: c340b44230f7ab5ad200542ec0a4788244162f22
+Requalify checkpoint 14 with private devpts for actual ARM xterm integration test
+Source: 64321a25d0b5fd75bc82b7dfd04a538f5f100f80

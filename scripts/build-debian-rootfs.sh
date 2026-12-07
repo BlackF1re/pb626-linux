@@ -45,13 +45,11 @@ for d in "$root" "$build"; do
 done
 in_root() { sudo chroot "$root" "$@"; }
 in_build() { sudo chroot "$build" "$@"; }
-# X11 abstract sockets are network-namespace scoped, not chroot scoped.
-# Keep each test's display separate from the host and preceding tests.
-# The locker verifies its PID through procfs. Mount it for the test processes
-# in a private namespace so it is never exposed by the build root outside tests.
+# Test-only procfs/devpts and X11 socket isolation. No mounts in the
+# firmware root or persistent mounts in the compiler chroot.
 in_x11_test() {
-    sudo unshare --net --pid --fork --mount-proc="$build/proc" -- \
-        chroot "$build" /tmp/pb626-run-x11-test "$@"
+    sudo env PB626_TEST_SCREEN="${PB626_TEST_SCREEN:-760x1024}" \
+        sh tests/run-chroot-x11-test.sh "$build" "$@"
 }
 test "$(in_root dpkg --print-architecture)" = armhf
 in_root grep -qx 'VERSION_CODENAME=trixie' /etc/os-release
@@ -251,7 +249,7 @@ in_build timeout 10 /usr/libexec/pb626/hid-ui --self-test
 sudo install -m 644 tests/test-hid-replay.sh "$build/tmp/pb626-test-hid-replay.sh"
 in_build timeout 10 sh /tmp/pb626-test-hid-replay.sh /usr/libexec/pb626/hid-ui
 in_x11_test /usr/libexec/pb626/hid-ui --layout-test
-sudo unshare --net -- chroot "$build" env PB626_TEST_SCREEN=1024x760 /tmp/pb626-run-x11-test /usr/libexec/pb626/hid-ui --layout-test
+PB626_TEST_SCREEN=1024x760 in_x11_test /usr/libexec/pb626/hid-ui --layout-test
 # Audit all real compiled PB626 settings forms using the same source-level
 # X11 fixture as Kaarne, including both display orientations. No test binaries
 # or build dependencies are installed into the reader rootfs.
@@ -265,7 +263,7 @@ in_build /bin/bash -euc 'cd /tmp/kaarne
   test "$(wc -c < build/banner-test)" -eq 46080'
 in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled
 # Xvfb uses the same authenticated runner for the rotated work area.
-sudo unshare --net -- chroot "$build" env PB626_TEST_SCREEN=1024x760 /tmp/pb626-run-x11-test /tmp/kaarne/build/audit-compiled --audit-compiled
+PB626_TEST_SCREEN=1024x760 in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled
 in_x11_test python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 sudo install -m 644 tests/check-app-lists-toggle.py "$build/tmp/pb626-check-app-lists-toggle.py"
 sudo install -m 644 display/reader-buttons.conf "$build/tmp/pb626-reader-buttons.conf"
