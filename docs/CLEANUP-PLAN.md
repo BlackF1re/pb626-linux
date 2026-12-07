@@ -75,7 +75,9 @@ This file retains the roadmap and checkpoint evidence.
       unify battery geometry and Wi-Fi masks; preserve dynamic bolt centering,
       hidden-slot removal, outline unknown states and mono theme.
     - Direct storage operations rather than hidden selection/apply fields.
-      Labels and mount state now use one lsblk snapshot. Keep root validation,
+      Labels and mount state use one lsblk snapshot. Direct action dispatch no
+      longer edits device/operation drafts; the installed-backend fixture is
+      a firmware qualification gate. Keep root validation,
       mount identity, flush/unmount and error reporting.
 [~] 6. E Ink, graphical session and experiments (Xorg input configuration simplified; rotated damage capture, local gauge initialization and dead scheduling state addressed; physical qualification pending)
     - Keep X11 bridge/renderer separation. Inventory queue depths, packed
@@ -439,3 +441,33 @@ changes, then consolidates focused diagnostics:
 Full firmware requested for the combined batch (47840849094 on bdccfff);
 physical qualification,
 remaining software tasks and deferred upstream Kaarne remain open.
+
+## Ninth cleanup checkpoint
+
+Stage eight full build 47840849094 remained in progress at the last check;
+its CI 47840867349 and Recovery 47840866980 succeeded. This stage groups
+board scalar reads, asynchronous job naming and direct storage actions:
+
+- 7716a37: replace scalar cat/basename subprocesses for CPUFreq, board LED,
+  SD identity and touch control; retain post-write checks and governor rollback.
+  CI 47842437821 and Recovery 47842437297 passed.
+- 6dda8f3 / 32d3edc / e69e35b: use the current device row and mount state to
+  start a storage action directly, without altering hidden device or operation
+  drafts. Preserve the validated backend protocol and shared settings job
+  bookkeeping, re-read on completion, device identity and unmount safeguards.
+  Reject invalid LED data before changing the trigger and empty device paths.
+  Intermediate CI 47842594295 failed because the catalog patch lacked context;
+  47842828171 and 47843154319 failed because the page definition lacked the
+  required empty confirmation strings. Corrected both issues; CI 47843337611
+  and Recovery 47843337273 passed on e69e35b.
+- 568e723: use named job IDs throughout the catalog, shell and settings view;
+  share disposable job classification. Numeric values, slots, deadlines and
+  cancellation policy are unchanged. Verified by the same passing CI.
+- db0d34c: installed-backend storage fixture exercises both actions with a
+  fake provider, blocked requests, unchanged draft and refresh on completion.
+  It runs in the existing X11 compiled audit for both orientations. The full
+  firmware qualification is needed for this test; no physical media touched.
+
+Update CLEANUP-STATUS.md and request one full firmware build for the combined
+batch. Physical qualification, remaining software tasks and upstream Kaarne
+extraction remain open. Main is unchanged.

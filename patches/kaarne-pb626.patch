@@ -5795,7 +5795,15 @@ index e2dc5ea188d6b067f75fc98e7f102ce040846b27..f0e242a8d7c34b17263a3a7c7bb6f1ec
 diff --git a/tests/export-shell.c b/tests/export-shell.c
 --- a/tests/export-shell.c
 +++ b/tests/export-shell.c
-@@ -39,7 +39,7 @@ static void fixture(Shell *s){
+@@ -5,6 +5,7 @@
+ #include "export-trace.h"
+ #include "../src/visual.h"
+ #include <assert.h>
++#include <sys/stat.h>
+ static unsigned fixture_hash(const char *id){
+     unsigned h=2166136261u;for(;*id;id++)h=(h^(unsigned char)*id)*16777619u;return h;
+ }
+@@ -39,7 +40,7 @@ static void fixture(Shell *s){
          s->slots[i].id=strdup(ids[i]);
      }
      s->slot_count=6;s->catalog_epoch=1;
@@ -5804,7 +5812,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
      custom_platform=1;
      setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
-@@ -110,6 +110,66 @@ static void audit_home_grid(Shell *s){
+@@ -110,6 +111,66 @@ static void audit_home_grid(Shell *s){
  }
  /* Run against the compiled catalog, not a second hardcoded menu model.
   * A distribution can run the same fixture with its adapted page declarations. */
@@ -5871,7 +5879,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
  static void audit_compiled_pages(Shell *s){
      int ow=s->w,oh=s->h,ob=s->body_h,of=s->font_percent,ov=s->view;
      KsCatalog *old=s->extensions,*c=ks_builtin(true);assert(c);s->extensions=c;
-@@ -139,6 +199,7 @@ static void audit_compiled_pages(Shell *s){
+@@ -139,6 +200,7 @@ static void audit_compiled_pages(Shell *s){
                      assert(len>0&&(size_t)len<sizeof state-used);used+=(size_t)len;
                  }
                  assert(ks_state(p,state,used));
@@ -5879,7 +5887,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
                  s->view=EXT_SETTINGS_VIEW;s->app_page=0;body(s);
                  int last=body_page_max;
                  for(int page=0;page<=last;page++){
-@@ -270,7 +331,7 @@ static void audit_compact(Shell *s){
+@@ -270,7 +332,7 @@ static void audit_compact(Shell *s){
      s->panel_visible=0;s->tabs_visible=1;s->quick=1;
      for(int edge=0;edge<4;edge++){
          s->status_position=edge;geometry(s);quick_page=0;
@@ -5888,7 +5896,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          QuickLayout q=quick_layout(s,count);
          assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
          for(int page=0;page<q.pages;page++){
-@@ -374,6 +435,93 @@ static void audit_transients(Shell *s){
+@@ -374,6 +436,93 @@ static void audit_transients(Shell *s){
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -5982,7 +5990,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
  int main(int argc,char **argv){
      bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
      if(argc!=3&&!compiled_only)return 2;
-@@ -383,7 +531,7 @@ int main(int argc,char **argv){
+@@ -383,7 +532,7 @@ int main(int argc,char **argv){
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
