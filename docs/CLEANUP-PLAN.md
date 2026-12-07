@@ -762,3 +762,11 @@ no production rootfs mount or package changes. New full build requested.
   retries on error. Existing settings lock and power-policy helper unchanged;
   test actual controller sleep/preference/restore/dim/undim sequence and inode
   preservation. Host tests pending, no electrical behavior certification.
+
+- Session lifecycle: direct exec for managed DE handoff, preserving the
+  existing X11 check and generic marker semantics; no additional resident
+  dispatcher or child to relay signals. Manual diagnostic dispatcher kills
+  and reaps its own bridge, not the managed bridge. Locale selection uses
+  a shell read loop with the same first-assignment and allowlist semantics.
+  Functional fixture checks the actual managed PID, DE exit code, and
+  synchronous manual teardown. CI pending.

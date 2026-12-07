@@ -139,11 +139,14 @@ grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' .github/workflows/
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 printf '%s\n' '#!/bin/sh' 'exit 0' >"$fixture/xset"
-printf '%s\n' '#!/bin/sh' 'printf "%s\n" ok > "$TEST_SESSION_RESULT"' >"$fixture/session"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" ok > "$TEST_SESSION_RESULT"' 'printf "%s\n" "$" > "$TEST_SESSION_PID"' >"$fixture/session"
 chmod +x "$fixture/xset" "$fixture/session"
 sed "s|^session=/etc/pb626/session$|session=$fixture/session|" display/pb626-xsession >"$fixture/dispatcher"
-PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" TEST_SESSION_RESULT="$fixture/result" sh "$fixture/dispatcher"
+PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" TEST_SESSION_RESULT="$fixture/result" TEST_SESSION_PID="$fixture/session-pid" sh "$fixture/dispatcher" &
+dispatcher_pid=$!
+wait "$dispatcher_pid"
 test "$(cat "$fixture/result")" = ok
+test "$(cat "$fixture/session-pid")" = "$dispatcher_pid"
 test -f "$fixture/ready"
 # An alternative DE's exit status must survive dispatcher cleanup.
 printf '%s\n' '#!/bin/sh' 'exit 7' >"$fixture/session"
@@ -166,8 +169,7 @@ EOF
 chmod +x "$fixture/pb626-x11-epd"
 export TEST_BRIDGE_READY="$fixture/bridge-ready" TEST_BRIDGE_STOP="$fixture/bridge-stop"
 PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID= sh "$fixture/dispatcher" waveform ready
-i=0
-while [ ! -e "$TEST_BRIDGE_STOP" ] && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i+1)); done
+# Cleanup is synchronous: the bridge has exited before the dispatcher returns.
 test "$(cat "$TEST_BRIDGE_STOP")" = stopped
 rm -f "$fixture/session"
 if PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" sh "$fixture/dispatcher"; then exit 1; fi

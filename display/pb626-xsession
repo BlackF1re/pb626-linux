@@ -21,21 +21,26 @@ export NO_COLOR=1 CLICOLOR=0
 # Session policy is selected by the image or administrator, not the renderer.
 session=/etc/pb626/session
 [ -x "$session" ] || { echo 'Graphical session missing' >&2; exit 1; }
-# The managed bridge belongs to the parent launcher. Only a locally
-# started diagnostic bridge may be stopped by this dispatcher.
+# The managed bridge belongs to the parent launcher. The session marker
+# is a handoff, not readiness: the parent still waits for real frame ACK.
+# Execute the selected DE directly in this case (no extra resident shell).
+if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then
+    : > "${PB626_EPD_SESSION_STARTED:?}"
+    exec "$session"
+fi
+# Only a locally started diagnostic bridge may be stopped here.
 screen=
 desktop=
 cleanup() {
     if [ -n "$desktop" ]; then kill "$desktop" 2>/dev/null || :; fi
     if [ -n "$screen" ]; then kill "$screen" 2>/dev/null || :; fi
+    if [ -n "$desktop" ]; then wait "$desktop" || :; fi
+    if [ -n "$screen" ]; then wait "$screen" || :; fi
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then
-    pb626-x11-epd "$1" "$2" & screen=$!
-fi
+pb626-x11-epd "$1" "$2" & screen=$!
 "$session" & desktop=$!
-if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then : > "${PB626_EPD_SESSION_STARTED:?}"; fi
 rc=0
 wait "$desktop" || rc=$?
 desktop=
