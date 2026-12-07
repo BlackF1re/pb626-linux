@@ -5,11 +5,7 @@ patches/sun5i-eink-runtime-pm.patch
 patches/sun4i-lradc-system-pm.patch
 patches/axp209-boot-source.patch
 patches/axp209-battery-telemetry.patch
-patches/suspend/sun5i-pm-twi-read.patch
-patches/suspend/sun5i-pm-sram-abort.patch
-patches/suspend/sun5i-pm-prepare-rollback.patch
-patches/suspend/sun5i-pm-watchdog.patch
-patches/suspend/sun5i-pm-axp-cache.patch
+patches/suspend/sun5i-pm-deep-suspend.patch
 patches/suspend/sun5i-pm-axp-diagnostic.patch
 patches/suspend/sun5i-usb-phy-restore.patch
 patches/suspend/pb626-pcf8563-irq.patch

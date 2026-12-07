@@ -35,7 +35,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  
  #define SUN5I_SRAM_A1_BASE		0x00000000
  #define SUN5I_DRAMC_BASE		0x01c01000
-@@ -51,13 +39,9 @@
+@@ -51,18 +39,19 @@
  #define SUN5I_HSTIMER_BASE		0x01c60000
  #define SUN5I_DRAM_BASE			0x40000000
  
@@ -52,7 +52,69 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  
  #define SUN5I_DRAMC_SDR_DCR		0x004
  #define SUN5I_DRAMC_SDR_ZQSR		0x0b0
-@@ -231,6 +215,43 @@
+ 
++#define SUN5I_TIMER_WDOG_CTL		0x090
+ #define SUN5I_TIMER_WDOG_MODE		0x094
++#define SUN5I_WDOG_ENABLE		BIT(0)
++#define SUN5I_WDOG_RESET		BIT(1)
++#define SUN5I_WDOG_10S		(8 << 3)
++#define SUN5I_WDOG_RELOAD		((0x0a57 << 1) | 1)
+ 
+ /* register file sizes for the raw state save/restore */
+ #define SUN5I_CCU_WORDS			(0x164 / 4)
+@@ -115,13 +104,17 @@
+ 	u32 training_save[SUN5I_TRAINING_WORDS];
+ 
+ 	u32 axp_sleep_val;
+-	int (*standby)(void __iomem *dramc, void __iomem *twi, u32 axp_val);
++	u8 axp_voff_saved;
++	bool axp_voff_valid;
++	bool watchdog_armed;
++	int (*standby)(void __iomem *dramc, void __iomem *twi, u32 axp_val,
++		       void __iomem *timer);
+ };
+ 
+ static struct sun5i_pm pm;
+ 
+ extern int sun5i_standby_blob(void __iomem *dramc, void __iomem *twi,
+-			      u32 axp_val);
++			      u32 axp_val, void __iomem *timer);
+ extern u32 sun5i_standby_blob_sz;
+ 
+ /*
+@@ -152,7 +145,8 @@
+ 
+ 	if (start) {
+ 		val = readl(pm.twi + SUN5I_TWI_CNTR);
+-		writel(val | SUN5I_TWI_CNTR_M_STA, pm.twi + SUN5I_TWI_CNTR);
++		writel((val & ~SUN5I_TWI_CNTR_INT_FLAG) |
++		       SUN5I_TWI_CNTR_M_STA, pm.twi + SUN5I_TWI_CNTR);
+ 	} else {
+ 		writel(data, pm.twi + SUN5I_TWI_DATA);
+ 		val = readl(pm.twi + SUN5I_TWI_CNTR);
+@@ -202,9 +196,18 @@
+ 	ret = sun5i_twi_step((AXP209_I2C_ADDR << 1) | 1, false, 0x40);
+ 	if (ret)
+ 		goto out;
+-	ret = sun5i_twi_step(0, false, 0x58);
+-	if (ret == -EIO)
+-		ret = 0;
++	/* Receive exactly one byte with NAK. Do not write TWI_DATA
++	 * during a read, or turn an unexpected bus state into success.
++	 * The A13 controller clears IFLG on a zero write.
++	 */
++	writel(SUN5I_TWI_CNTR_BUS_EN, pm.twi + SUN5I_TWI_CNTR);
++	{
++		u8 stat;
++
++		ret = sun5i_twi_wait_flag(&stat);
++		if (!ret && stat != 0x58)
++			ret = -EIO;
++	}
+ 	if (!ret)
+ 		*val = readl(pm.twi + SUN5I_TWI_DATA);
+ out:
+@@ -212,11 +215,50 @@
  	return ret;
  }
  
@@ -96,7 +158,14 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  static int sun5i_axp_prepare(void)
  {
  	u8 val;
-@@ -248,6 +269,10 @@
+ 	int ret;
+ 
++	pm.axp_voff_valid = false;
++
+ 	/* APB1 to OSC24M and TWI0 clocked, to get a known 400kHz setup */
+ 	writel(0, pm.ccu + 0x58);
+ 	writel(readl(pm.ccu + 0x6c) | BIT(0), pm.ccu + 0x6c);
+@@ -227,10 +269,16 @@
  	writel(0, pm.twi + SUN5I_TWI_EFR);
  	writel(SUN5I_TWI_CNTR_BUS_EN, pm.twi + SUN5I_TWI_CNTR);
  
@@ -107,7 +176,13 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  	/* arm the PMIC wakeup: outputs come back on the next power event */
  	ret = sun5i_twi_xfer(AXP209_VOFF_CTRL, &val, false);
  	if (ret)
-@@ -264,7 +289,7 @@
+ 		return ret;
++	pm.axp_voff_saved = val;
++	pm.axp_voff_valid = true;
+ 	val |= AXP209_VOFF_SLEEP_ARM;
+ 	ret = sun5i_twi_xfer(AXP209_VOFF_CTRL, &val, true);
+ 	if (ret)
+@@ -241,9 +289,34 @@
  		return ret;
  	pm.axp_sleep_val = val & ~AXP209_SLEEP_OFF_MASK;
  
@@ -115,11 +190,13 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	return sun5i_axp_resume_prepare();
  }
  
- /* On abort, undo only the clock changes made by preparation. Do not
-@@ -274,6 +299,14 @@
- {
- 	int ret;
- 
++/* On abort, undo only the clock changes made by preparation. Do not
++ * replay the full CCU register file while the original SoC is running.
++ */
++static void sun5i_axp_abort(void)
++{
++	int ret;
++
 +	/* Invalidate before restoring the TWI clock/gate. */
 +	ret = sun5i_axp_write_checked(PB626_CACHE_BASE, 0);
 +	if (ret)
@@ -128,43 +205,32 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +		sun5i_axp_write_checked(PB626_CACHE_DIAG,
 +				PB626_RESUME_DIAG_TAG | PB626_DIAG_KERNEL_ABORT);
 +
- 	if (pm.axp_voff_valid) {
- 		ret = sun5i_twi_xfer(AXP209_VOFF_CTRL, &pm.axp_voff_saved, true);
- 		if (ret)
-@@ -282,7 +315,6 @@
- 	writel(pm.ccu_save[0x58 / 4], pm.ccu + 0x58);
- 	writel(pm.ccu_save[0x6c / 4], pm.ccu + 0x6c);
- 	pm.axp_voff_valid = false;
--	writel(0, pm.timer + SUN5I_STANDBY_GP_MAGIC);
- }
- 
++	if (pm.axp_voff_valid) {
++		ret = sun5i_twi_xfer(AXP209_VOFF_CTRL, &pm.axp_voff_saved, true);
++		if (ret)
++			pr_err("sun5i-pm: failed to restore PMIC wake flag (%d)\n", ret);
++	}
++	writel(pm.ccu_save[0x58 / 4], pm.ccu + 0x58);
++	writel(pm.ccu_save[0x6c / 4], pm.ccu + 0x6c);
++	pm.axp_voff_valid = false;
++}
++
  static void save_regs(void __iomem *base, u32 *buf, int words)
-@@ -387,39 +419,24 @@
+ {
+ 	int i;
+@@ -346,13 +419,25 @@
  
  static int sun5i_pm_finish(unsigned long arg)
  {
--	/* A13 does not document the A10-style RTC GP registers. Never
--	 * enter SRAM or cut the rails unless the handoff survives readback.
--	 * This does not prove retention across loss of SoC power.
--	 */
--	if (readl(pm.timer + SUN5I_STANDBY_GP_ZQ) !=
--	    (readl(pm.dramc + SUN5I_DRAMC_SDR_ZQSR) & 0xfffff) ||
--	    readl(pm.timer + SUN5I_STANDBY_GP_RESUME) !=
--	    virt_to_phys(cpu_resume) ||
--	    readl(pm.timer + SUN5I_STANDBY_GP_DCR) !=
--	    readl(pm.dramc + SUN5I_DRAMC_SDR_DCR)) {
--		pr_err("sun5i-pm: resume metadata readback failed; refusing rail cut\n");
+-	/* mark the resume image as armed */
+-	writel(SUN5I_STANDBY_MAGIC, pm.timer + SUN5I_STANDBY_GP_MAGIC);
+-
 +	/* Existing timer1 clocksource: enabled, OSC24M, continuous, /1. */
 +	if ((readl(pm.timer + SUN5I_TIMER1_CTL) & 0xfd) != 5 ||
 +	    readl(pm.timer + SUN5I_TIMER1_INTERVAL) != ~0U) {
 +		pr_err("sun5i-pm: timer1 unavailable for SRAM power-cut guard\n");
- 		return 1;
- 	}
--
--	/* The SoC watchdog provides a cold-reset escape if the SRAM code
--	 * cannot restore DRAM or the PMIC acknowledges but never cuts power.
--	 * The caller refused an already running watchdog.
--	 */
++		return 1;
++	}
 +	/* Payload readback succeeded before cpu_suspend; commit last. */
 +	if (sun5i_axp_write_checked(PB626_CACHE_DIAG,
 +				   PB626_RESUME_DIAG_TAG | PB626_DIAG_KERNEL_ARMED) ||
@@ -172,25 +238,29 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +		pr_err("sun5i-pm: PMIC resume commit failed\n");
 +		return 1;
 +	}
- 	pm.watchdog_armed = true;
- 	writel(SUN5I_WDOG_10S | SUN5I_WDOG_RESET | SUN5I_WDOG_ENABLE,
- 	       pm.timer + SUN5I_TIMER_WDOG_MODE);
- 	writel(SUN5I_WDOG_RELOAD, pm.timer + SUN5I_TIMER_WDOG_CTL);
--
--	/* mark the resume image as armed */
--	writel(SUN5I_STANDBY_MAGIC, pm.timer + SUN5I_STANDBY_GP_MAGIC);
--	if (readl(pm.timer + SUN5I_STANDBY_GP_MAGIC) != SUN5I_STANDBY_MAGIC) {
--		pr_err("sun5i-pm: resume magic readback failed; refusing rail cut\n");
--		return 1;
--	}
--
++	pm.watchdog_armed = true;
++	writel(SUN5I_WDOG_10S | SUN5I_WDOG_RESET | SUN5I_WDOG_ENABLE,
++	       pm.timer + SUN5I_TIMER_WDOG_MODE);
++	writel(SUN5I_WDOG_RELOAD, pm.timer + SUN5I_TIMER_WDOG_CTL);
  	flush_cache_all();
 -
 -	/* never returns unless the PMIC write failed */
- 	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
+-	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val);
++	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
  }
  
-@@ -441,12 +458,6 @@
+ static int sun5i_pm_enter(suspend_state_t state)
+@@ -361,6 +446,9 @@
+ 
+ 	if (state != PM_SUSPEND_MEM)
+ 		return -EINVAL;
++	if (readl(pm.timer + SUN5I_TIMER_WDOG_MODE) & SUN5I_WDOG_ENABLE)
++		return -EBUSY;
++	pm.watchdog_armed = false;
+ 
+ 	save_regs(pm.ccu, pm.ccu_save, SUN5I_CCU_WORDS);
+ 	save_regs(pm.sramc, pm.sramc_save, SUN5I_SRAMC_WORDS);
+@@ -370,32 +458,28 @@
  	save_regs(pm.hstimer, pm.hstimer_save, SUN5I_HSTIMER_WORDS);
  	memcpy(pm.training_save, pm.dram_start, sizeof(pm.training_save));
  
@@ -203,7 +273,19 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  	ret = sun5i_axp_prepare();
  	if (ret) {
  		pr_err("sun5i-pm: PMIC not reachable (%d)\n", ret);
-@@ -465,8 +476,7 @@
++		sun5i_axp_abort();
+ 		return ret;
+ 	}
+ 
+ 	pm.standby = fncpy(pm.sram, &sun5i_standby_blob,
+ 			   sun5i_standby_blob_sz);
+ 
+-	cpu_pm_enter();
++	ret = cpu_pm_enter();
++	if (ret) {
++		sun5i_axp_abort();
++		return ret;
++	}
  	ret = cpu_suspend(0, sun5i_pm_finish);
  	cpu_pm_exit();
  
@@ -212,8 +294,28 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	/* SPL consumed the record; abort invalidates it via TWI. */
  
  	if (!ret) {
- 		/* Keep the SPL rescue watchdog running until restoration ends. */
-@@ -505,7 +515,7 @@
+-		/* stop the rescue watchdog armed by the SPL */
+-		writel(0, pm.timer + SUN5I_TIMER_WDOG_MODE);
+-
++		/* Keep the SPL rescue watchdog running until restoration ends. */
+ 		sun5i_ccu_restore();
+ 		restore_regs(pm.sramc, pm.sramc_save, SUN5I_SRAMC_WORDS);
+ 		restore_regs(pm.intc, pm.intc_save, SUN5I_INTC_WORDS);
+@@ -406,8 +490,13 @@
+ 		       sizeof(pm.training_save));
+ 	} else {
+ 		pr_err("sun5i-pm: power-down failed, suspend aborted\n");
++		sun5i_axp_abort();
+ 		ret = -EIO;
+ 	}
++	if (pm.watchdog_armed) {
++		writel(0, pm.timer + SUN5I_TIMER_WDOG_MODE);
++		pm.watchdog_armed = false;
++	}
+ 
+ 	return ret;
+ }
+@@ -426,7 +515,7 @@
  {
  	struct device_node *np;
  
@@ -225,36 +327,55 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i.S
 --- a/arch/arm/mach-sunxi/sleep-sun5i.S
 +++ b/arch/arm/mach-sunxi/sleep-sun5i.S
-@@ -32,7 +32,8 @@
+@@ -14,6 +14,7 @@
+  *   r0 - DRAM controller registers (virtual)
+  *   r1 - TWI0 registers (virtual), controller set up by the caller
+  *   r2 - value for the AXP209 power output control register
++ *   r3 - timer/RTC mapping; watchdog already armed by the caller
+  *
+  * Puts the DRAM into self-refresh, latches the DRAM pads and tells the
+  * PMIC to cut the SoC power rails - which ends execution here. If the
+@@ -31,21 +32,31 @@
  #define TWI_DATA	0x08
  #define TWI_CNTR	0x0c
  #define TWI_STAT	0x10
--#define RTC_SUSP_MAGIC	0x128
 +#define TIMER1_COUNT	0x028
 +#define AXP_CACHE_MARKER 0x04
  
  	.arm
  	.align	3
-@@ -45,7 +46,7 @@
- 	mov	r10, r3
+ 
+ ENTRY(sun5i_standby_blob)
+-	mov	r11, lr
++	/* Save the caller's callee-saved registers before touching DRAM. */
++	push	{r4-r11, r12, lr}
+ 
+-	/* preload the TLB with the two device mappings */
++	/* Preload every device mapping before DRAM becomes inaccessible. */
++	mov	r10, r3
  	ldr	r3, [r0]
  	ldr	r3, [r1]
--	ldr	r3, [r10, #RTC_SUSP_MAGIC]
 +	ldr	r3, [r10, #TIMER1_COUNT]
  
- 	/* Keep the original port-enable mask in registers for abort. */
+-	/* disable all DRAM host ports */
++	/* Keep the original port-enable mask in registers for abort. */
  	add	r3, r0, #SDR_HPCR
-@@ -98,13 +99,15 @@
+ 	mov	r4, #31
++	mov	r8, #0
++	mov	r9, #1
+ 1:	ldr	r5, [r3]
++	tst	r5, #1
++	orrne	r8, r8, r9
++	lsl	r9, r9, #1
+ 	bic	r5, r5, #1
+ 	str	r5, [r3], #4
+ 	subs	r4, r4, #1
+@@ -88,16 +99,35 @@
  	str	r5, [r1, #TWI_CNTR]
  
  	dsb
--	/* Power should disappear. If execution continues, invalidate the
--	 * resume request before the watchdog resets the still-powered SoC.
--	 * This is an instruction-count guard, not a calibrated delay.
--	 */
--	mov	r7, #0x1000000
--2:	subs	r7, r7, #1
--	bne	2b
+-2:	wfi
+-	b	2b
 +	/* One second grace from the verified 24 MHz down-counter.
 +	 * The watchdog bounds a timer stall. */
 +	ldr	r11, [r10, #TIMER1_COUNT]
@@ -264,19 +385,73 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	sub	r7, r11, r7
 +	cmp	r7, r6
 +	blo	2b
- 	b	fatal
++	b	fatal
  
  abort:
-@@ -182,15 +185,40 @@
+-	/* release the pads, exit self-refresh, refresh, ports back on */
++	/* Terminate the failed bus transaction before restoring DRAM. */
++	ldr	r5, [r1, #TWI_CNTR]
++	and	r5, r5, #0xc0
++	orr	r5, r5, #0x10
++	str	r5, [r1, #TWI_CNTR]
++
++	/* release the pads, exit self-refresh, refresh, restore ports */
+ 	mov	r5, #0
+ 	str	r5, [r0, #SDR_DPCR]
++	mov	r7, #0x100000
+ 4:	ldr	r5, [r0, #SDR_DPCR]
+ 	tst	r5, #1
++	beq	5f
++	subs	r7, r7, #1
+ 	bne	4b
++	b	fatal
++5:
+ 	mov	r6, #0x17
+ 	bl	dcr_command
+ 	mov	r6, #0x13
+@@ -106,13 +136,17 @@
+ 	add	r3, r0, #SDR_HPCR
+ 	mov	r4, #31
+ 3:	ldr	r5, [r3]
+-	orr	r5, r5, #1
++	bic	r5, r5, #1
++	and	r9, r8, #1
++	orr	r5, r5, r9
++	lsr	r8, r8, #1
+ 	str	r5, [r3], #4
+ 	subs	r4, r4, #1
+ 	bne	3b
+ 
++	dsb
+ 	mov	r0, #1
+-	bx	r11
++	pop	{r4-r11, r12, pc}
+ 
+ 	/* execute a DRAM controller command (r6) and wait for completion */
+ dcr_command:
+@@ -120,10 +154,14 @@
+ 	bic	r5, r5, #(0x1f << 27)
+ 	orr	r5, r5, r6, lsl #27
+ 	str	r5, [r0, #SDR_DCR]
++	mov	r7, #0x100000
+ 1:	ldr	r5, [r0, #SDR_DCR]
+ 	tst	r5, #(1 << 31)
++	beq	3f
++	subs	r7, r7, #1
+ 	bne	1b
+-	mov	r7, #0x1000
++	b	fatal
++3:	mov	r7, #0x1000
+ 2:	subs	r7, r7, #1
+ 	bne	2b
+ 	bx	lr
+@@ -147,6 +185,40 @@
  	bx	lr
  2:	ldr	r5, [r1, #TWI_STAT]
  	bx	lr
--/* DRAM is not known to be accessible. Never touch the stack or
-- * return to C. Disarm resume before the already-running watchdog resets.
-- */
 +/* No DRAM/stack access. Best-effort PMIC invalidation before watchdog.
 + * If the bus is dead, the SPL still consumes and checks the record/DPCR. */
- fatal:
++fatal:
 +	mov	r5, #0x50
 +	str	r5, [r1, #TWI_CNTR]
 +	mov	r7, #0x100000
@@ -299,15 +474,12 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	bl	twi_send
 +	cmp	r5, #0x28
 +	bne	fatal_stop
- 	mov	r5, #0
--	str	r5, [r10, #RTC_SUSP_MAGIC]
++	mov	r5, #0
 +	bl	twi_send
 +fatal_stop:
 +	mov	r5, #0x50
 +	str	r5, [r1, #TWI_CNTR]
- 	dsb
--1:	wfi
--	b	1b
++	dsb
 +fatal_wait:
 +	wfi
 +	b	fatal_wait
