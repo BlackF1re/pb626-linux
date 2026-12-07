@@ -814,3 +814,12 @@ from these partial improvements.
 
 Soak CI 47870771298 subsequently completed successfully; Recovery
 47870771401 was already successful. Full ARM retry remains independent.
+
+## Checkpoint 16
+
+Full retry 47867907266 on d2f90b8 passed all executed jobs, including
+Debian rootfs 146800246368 (actual installed ARM keyboard GTK/xterm
+fixture, pixmaps shown=497040 hidden=0), Windows installer and Qualification.
+Optional compiler/kernel audit matrices were skipped, as configured.
+Stage 15 final CI 47871455877 and Recovery 47871456127 passed. Request
+full stage 15 qualification and baseline vs d2f90b8 payload audit now.

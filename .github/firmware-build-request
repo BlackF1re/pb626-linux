@@ -1,2 +1,2 @@
-Requalify checkpoint 14 with private devpts for actual ARM xterm integration test
-Source: 64321a25d0b5fd75bc82b7dfd04a538f5f100f80
+Qualify checkpoint 15: sleep preferences, managed session, package checks, installer and diagnostics
+Source: c4cb8e00215914ca83bfb4bb709d5c0e29417ea9
