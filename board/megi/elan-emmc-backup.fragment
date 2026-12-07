@@ -33,9 +33,6 @@
   /delete-property/ usb0_vbus_det-gpios;
 };
 
-&mmc0 {
-  status = "disabled";
-};
 
 &mmc2 {
   max-frequency = <25000000>;

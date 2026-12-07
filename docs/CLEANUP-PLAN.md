@@ -254,3 +254,12 @@ The three gesture consumers share the metadata-validated configuration cache.
 Atomic settings replacements and file removal invalidate it; parsing stays in
 one function. Fixtures cover replacement and deletion, including equal-size
 configuration changes. No new polling service or input behavior change.
+
+## Board description consolidation
+
+The common ELAN fragment declares the existing final eKTF2227 binding, 3.3 V
+supply and mode GPIOs directly; the intermediate override is gone. MMC0
+remains disabled by the common profile and explicitly enabled only through
+the existing native/SD recovery helpers. The firmware build compares all four
+sorted, decompiled DTBs against the previously built revision on the same
+kernel/configuration. This is a migration gate, not a new hardware policy.

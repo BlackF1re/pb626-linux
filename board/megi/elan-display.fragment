@@ -1,7 +1,4 @@
 /* ELAN / ED060XD4 display wiring shared by RAM and native Linux. */
-&mmc0 {
-  status = "disabled";
-};
 
 &pio {
   pb626_backlight_off: pb626-backlight-off-pins {

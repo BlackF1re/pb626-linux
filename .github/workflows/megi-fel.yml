@@ -177,6 +177,18 @@ jobs:
           fi
           mkdir -p dtb-stage
           bash scripts/build-megi-variants.sh linux dtb-stage "$PWD"
+          # Migration gate: compare the effective DTs with the previously built
+          # board description on the same pinned kernel and configuration.
+          old=$(mktemp -d)
+          trap 'rm -rf "$old"' EXIT
+          git fetch --no-tags --depth 1 origin 7ccf052acecf39f040d1f69be1ef59c049ff5a44
+          git archive FETCH_HEAD board/megi scripts/build-megi-variants.sh | tar -x -C "$old"
+          bash "$old/scripts/build-megi-variants.sh" linux "$old/out" "$old"
+          for dtb in dtb-stage/pb626-*.dtb; do
+            dtc -q -s -I dtb -O dts "$old/out/${dtb##*/}" > "$old/before.dts"
+            dtc -q -s -I dtb -O dts "$dtb" > "$old/after.dts"
+            diff -u "$old/before.dts" "$old/after.dts"
+          done
           (cd dtb-stage && sha256sum pb626-*.dtb > SHA256SUMS)
       - name: Verify DTB cache
         if: steps.complete.outputs.cache-hit != 'true'
