@@ -329,7 +329,7 @@ static void cache_mode(struct renderer *renderer, enum mode mode)
 	if (decoded->count)
 		return;
 
-	uint64_t start = now_us();
+	uint64_t start = renderer->profile ? now_us() : 0;
 	decoded->count = decode(&renderer->wbf, mode, decoded->lut);
 	memset(renderer->driven[mode], 0, sizeof(renderer->driven[mode]));
 	for (unsigned int i = 0; i < decoded->count; i++) {
@@ -846,10 +846,11 @@ static void refresh(struct renderer *renderer, enum mode mode)
 {
 	const struct update *update = &renderer->planned;
 	int fd = renderer->fd;
-	uint64_t start = now_us(), render_us = 0;
+	uint64_t start = renderer->profile ? now_us() : 0, render_us = 0;
 	unsigned int queued = 0, scans = 0;
-	for (unsigned int i = 0; i < update->count; i++)
-		scans += update->phases[i].scans;
+	if (renderer->profile)
+		for (unsigned int i = 0; i < update->count; i++)
+			scans += update->phases[i].scans;
 
 	unsigned int initial = renderer->buffers_count;
 	if (renderer->prefill && renderer->prefill < initial)
@@ -857,7 +858,7 @@ static void refresh(struct renderer *renderer, enum mode mode)
 	renderer->patterns_count = 0;
 	if (mode != INIT && update->count >= 6 && renderer->group_codes)
 		renderer->patterns_count = index_groups(renderer);
-	uint64_t index_done = now_us();
+	uint64_t index_done = renderer->profile ? now_us() : 0;
 	for (; queued < initial && queued < update->count; queued++)
 		enqueue(renderer, queued, &update->phases[queued], mode == INIT, &render_us);
 
@@ -878,7 +879,7 @@ static void refresh(struct renderer *renderer, enum mode mode)
 		start_retries++;
 		usleep(delay);
 	}
-	uint64_t streaming = now_us();
+	uint64_t streaming = renderer->profile ? now_us() : 0;
 	for (; queued < renderer->buffers_count && queued < update->count; queued++)
 		enqueue(renderer, queued, &update->phases[queued], mode == INIT, &render_us);
 	for (unsigned int done = 0; done < update->count; done++) {
@@ -909,7 +910,7 @@ static void refresh(struct renderer *renderer, enum mode mode)
 		if (queued < update->count)
 			enqueue(renderer, info.index, &update->phases[queued++], mode == INIT, &render_us);
 	}
-	uint64_t finished = now_us();
+	uint64_t finished = renderer->profile ? now_us() : 0;
 	if (retry_ioctl(fd, VIDIOC_STREAMOFF, &stream))
 		fail("could not stop E Ink scanout");
 	if (renderer->profile) {
@@ -975,60 +976,85 @@ static void invalidate(void)
 		fail("could not invalidate the saved screen state");
 }
 
+/* Build transitions against the last confirmed (or reset-white) image.
+ * This stage does not commit any target pixels or access the device. */
+static bool prepare_transitions(struct renderer *renderer, enum mode mode,
+				const uint8_t *image, const uint8_t (*tiles)[TILE_COLS],
+				bool reset_first, bool active[TRANSITIONS])
+{
+	const uint8_t *previous = renderer->previous;
+	bool changed = false;
+	for (unsigned int gate = 0; gate < GATES; gate++) {
+		struct span_range old = renderer->rows[gate];
+		if (old.end)
+			transition_clear(renderer, gate * SOURCES + 4 * old.first,
+					 4 * (old.end - old.first));
+		renderer->rows[gate] = (struct span_range){0};
+	}
+	for (int ty = 0; ty < TILE_ROWS; ty++)
+		for (int tx = 0; tx < TILE_COLS; tx++) {
+			if (tiles && !tiles[ty][tx]) {
+				if (reset_first)
+					fail("a recovery frame must supply every tile");
+				continue;
+			}
+			int right, bottom;
+			tile_bounds(tx, ty, &right, &bottom);
+			for (int source = ty * TILE; source < bottom; source++)
+				for (int x = tx * TILE; x < right; x++) {
+					size_t portrait = source * WIDTH + x;
+					uint8_t sample = image[portrait];
+					if (sample == KEEP) {
+						if (reset_first)
+							fail("a recovery frame must supply all pixels");
+						continue;
+					}
+					if (sample & ~(SCRUB | WHITE))
+						fail("invalid E Ink pixel");
+					unsigned int old = nibble_get(previous, portrait), level = sample & WHITE;
+					if (old == level && !(mode == GC16 && (sample & SCRUB)))
+						continue;
+					unsigned int gate = GATES - 1 - x;
+					unsigned int t = old | (level << 4);
+					active[t] = true;
+					changed = true;
+					transition_set(renderer, gate * SOURCES + source, t + 1);
+					struct span_range *row = &renderer->rows[gate];
+					if (!row->end)
+						row->first = source / 4;
+					row->end = source / 4 + 1;
+				}
+		}
+	return changed;
+}
+
+static void commit_transitions(struct renderer *renderer)
+{
+	uint8_t *previous = renderer->previous;
+	/* Only commit transitions after STREAMOFF confirmed every phase. */
+	for (unsigned int gate = 0; gate < GATES; gate++) {
+		struct span_range row = renderer->rows[gate];
+		for (unsigned int source = 4 * row.first; source < 4 * row.end; source++) {
+			uint16_t transition = transition_get(renderer, gate * SOURCES + source);
+			if (transition)
+				nibble_set(previous, portrait_index(gate, source), (transition - 1) >> 4);
+		}
+	}
+}
+
 static void apply(struct renderer *renderer, enum mode mode, const uint8_t *image,
 		  const uint8_t (*tiles)[TILE_COLS], bool reset,
 		  uint8_t *mode_by_transition)
 {
 	uint64_t started = now_us();
 	bool reset_first = reset || !renderer->known || mode == INIT;
-	uint8_t *previous = renderer->previous;
 	bool active[TRANSITIONS] = {0};
 	bool changed = false;
 
 	if (reset_first)
-		memset(previous, 0xff, PACKED_PIXELS);
-	if (mode != INIT) {
-		for (unsigned int gate = 0; gate < GATES; gate++) {
-			struct span_range old = renderer->rows[gate];
-			transition_clear(renderer, gate * SOURCES + 4 * old.first,
-					 4 * (old.end - old.first));
-			renderer->rows[gate] = (struct span_range){0};
-		}
-		for (int ty = 0; ty < TILE_ROWS; ty++)
-			for (int tx = 0; tx < TILE_COLS; tx++) {
-				if (tiles && !tiles[ty][tx]) {
-					if (reset_first)
-						fail("a recovery frame must supply every tile");
-					continue;
-				}
-				int right, bottom;
-				tile_bounds(tx, ty, &right, &bottom);
-				for (int source = ty * TILE; source < bottom; source++)
-					for (int x = tx * TILE; x < right; x++) {
-						size_t portrait = source * WIDTH + x;
-						uint8_t sample = image[portrait];
-						if (sample == KEEP) {
-							if (reset_first)
-								fail("a recovery frame must supply all pixels");
-							continue;
-						}
-						if (sample & ~(SCRUB | WHITE))
-							fail("invalid E Ink pixel");
-						unsigned int old = nibble_get(previous, portrait), level = sample & WHITE;
-						if (old == level && !(mode == GC16 && (sample & SCRUB)))
-							continue;
-						unsigned int gate = GATES - 1 - x;
-						unsigned int t = old | (level << 4);
-						active[t] = true;
-						changed = true;
-						transition_set(renderer, gate * SOURCES + source, t + 1);
-						struct span_range *row = &renderer->rows[gate];
-						if (!row->end)
-							row->first = source / 4;
-						row->end = source / 4 + 1;
-					}
-			}
-	}
+		memset(renderer->previous, 0xff, PACKED_PIXELS);
+	if (mode != INIT)
+		changed = prepare_transitions(renderer, mode, image, tiles, reset_first, active);
 	if (!reset_first && !changed)
 		return;
 
@@ -1087,27 +1113,21 @@ static void apply(struct renderer *renderer, enum mode mode, const uint8_t *imag
 	if (reset_first) {
 		cache_mode(renderer, INIT);
 		plan(renderer, INIT, NULL);
-		uint64_t start = now_us();
+		uint64_t start = renderer->profile ? now_us() : 0;
 		refresh(renderer, INIT);
-		scan_us += now_us() - start;
+		if (renderer->profile)
+			scan_us += now_us() - start;
 	}
 	if (mode != INIT && changed) {
 		if (mode != MIXED)
 			plan(renderer, mode, active);
-		uint64_t start = now_us();
+		uint64_t start = renderer->profile ? now_us() : 0;
 		refresh(renderer, mode);
-		scan_us += now_us() - start;
+		if (renderer->profile)
+			scan_us += now_us() - start;
 	}
-	/* Only commit transitions after STREAMOFF confirmed every phase. */
 	if (mode != INIT)
-		for (unsigned int gate = 0; gate < GATES; gate++) {
-			struct span_range row = renderer->rows[gate];
-			for (unsigned int source = 4 * row.first; source < 4 * row.end; source++) {
-				uint16_t transition = transition_get(renderer, gate * SOURCES + source);
-				if (transition)
-					nibble_set(previous, portrait_index(gate, source), (transition - 1) >> 4);
-			}
-		}
+		commit_transitions(renderer);
 	renderer->known = true;
 	if (mode_by_transition && mode != MIXED)
 		memset(mode_by_transition, mode, TRANSITIONS);

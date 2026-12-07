@@ -62,6 +62,47 @@ static void test_transition_storage(void)
 		assert(transition_get(&r, i) == 0);
 }
 
+static void test_prepare_commit(void)
+{
+	static struct renderer r;
+	static uint8_t image[PIXELS], tiles[TILE_ROWS][TILE_COLS];
+	bool active[TRANSITIONS] = {0};
+	memset(r.previous, 0xff, sizeof(r.previous));
+	memset(image, KEEP, sizeof(image));
+	tiles[0][0] = 1;
+	tiles[TILE_ROWS - 1][TILE_COLS - 1] = 1;
+	image[0] = 0;
+	image[1] = WHITE | SCRUB;
+	image[PIXELS - 1] = 7;
+	assert(prepare_transitions(&r, GC16, image, tiles, false, active));
+	assert(active[15] && active[255] && active[127]);
+	assert(nibble_get(r.previous, 0) == WHITE);
+	assert(nibble_get(r.previous, PIXELS - 1) == WHITE);
+	assert(transition_get(&r, (GATES - 1) * SOURCES) == 16);
+	assert(transition_get(&r, (GATES - 2) * SOURCES) == 256);
+	assert(transition_get(&r, SOURCES - 1) == 128);
+	commit_transitions(&r);
+	assert(nibble_get(r.previous, 0) == 0);
+	assert(nibble_get(r.previous, 1) == WHITE);
+	assert(nibble_get(r.previous, PIXELS - 1) == 7);
+	memset(active, 0, sizeof(active));
+	image[1] = WHITE;
+	assert(!prepare_transitions(&r, GC16, image, tiles, false, active));
+	for (size_t i = 0; i < PIXELS; i++)
+		assert(transition_get(&r, i) == 0);
+	for (unsigned int gate = 0; gate < GATES; gate++)
+		assert(!r.rows[gate].end);
+	/* An unmarked tile is never read, even if it contains invalid data. */
+	image[TILE] = 0xfe;
+	assert(!prepare_transitions(&r, GC16, image, tiles, false, active));
+	image[0] = WHITE;
+	assert(prepare_transitions(&r, GL16, image, tiles, false, active));
+	assert(nibble_get(r.previous, 0) == 0);
+	commit_transitions(&r);
+	assert(nibble_get(r.previous, 0) == WHITE);
+	assert(nibble_get(r.previous, PIXELS - 1) == 7);
+}
+
 static void test_sparse_scan(void)
 {
 	static struct renderer renderer;
@@ -433,6 +474,7 @@ int main(void)
 	}
 	test_state_format();
 	test_transition_storage();
+	test_prepare_commit();
 	test_queue_size();
 	test_quantization();
 	test_sparse_scan();
