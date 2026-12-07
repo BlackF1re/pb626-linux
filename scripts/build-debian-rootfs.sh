@@ -190,14 +190,10 @@ if [ "$1" = configure ] && id reader >/dev/null 2>&1; then
 fi
 POSTINST
 sudo chmod 755 "$pkg/DEBIAN/postinst"
-(cd "$pkg" && sudo find etc -type f -printf '/%p\n' | LC_ALL=C sort) | sudo tee "$pkg/DEBIAN/conffiles" >/dev/null
 sudo install -d "$pkg/usr/share/doc/pb626-runtime"
 sudo install -m 644 LICENSE "$pkg/usr/share/doc/pb626-runtime/copyright"
-# Match Debian package conventions: non-conffile payload hashes are
-# recorded by the package, and conffiles have their own dpkg metadata.
-(cd "$pkg" && sudo find usr -type f -print0 | LC_ALL=C sort -z | sudo xargs -0 -r md5sum) |
-    sudo tee "$pkg/DEBIAN/md5sums" >/dev/null
-test -s "$pkg/DEBIAN/md5sums"
+# Use the same metadata generator for every project package.
+sudo bash scripts/debian-package-metadata.sh "$pkg" usr
 sudo dpkg-deb --root-owner-group --build "$pkg" "$work/pb626-runtime.deb"
 build_addon() {
     local dir=$1 name=$2 depends=$3 description=$4
@@ -211,10 +207,7 @@ Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
 Depends: pb626-runtime (= $version), $depends
 Description: $description
 ADDON
-    if [ -d "$dir/etc" ]; then
-        (cd "$dir" && sudo find etc -type f -printf '/%p\n' | LC_ALL=C sort) | sudo tee "$dir/DEBIAN/conffiles" >/dev/null
-    fi
-    (cd "$dir" && sudo find usr -type f -print0 | LC_ALL=C sort -z | sudo xargs -0 -r md5sum) | sudo tee "$dir/DEBIAN/md5sums" >/dev/null
+    sudo bash scripts/debian-package-metadata.sh "$dir" usr
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
 sudo install -m 644 display/pb626-package-control.c "$build/tmp/pb626-package-control.c"
@@ -255,6 +248,8 @@ in_x11_test /tmp/kaarne/build/test-render
 sudo install -m 644 tests/check-lock-lifecycle.py "$build/tmp/pb626-check-lock-lifecycle.py"
 in_x11_test python3 /tmp/pb626-check-lock-lifecycle.py /tmp/kaarne/build/test-idle-shell
 in_build timeout 10 /usr/libexec/pb626/hid-ui --self-test
+sudo install -m 644 tests/test-hid-replay.sh "$build/tmp/pb626-test-hid-replay.sh"
+in_build timeout 10 sh /tmp/pb626-test-hid-replay.sh /usr/libexec/pb626/hid-ui
 in_x11_test /usr/libexec/pb626/hid-ui --layout-test
 sudo unshare --net -- chroot "$build" env PB626_TEST_SCREEN=1024x760 /tmp/pb626-run-x11-test /usr/libexec/pb626/hid-ui --layout-test
 # Audit all real compiled PB626 settings forms using the same source-level
@@ -302,11 +297,7 @@ done
 sudo sed -i "s/^Version: .*/Version: ${koreader_base_version}+pb6261/" "$koreader_tree/DEBIAN/control"
 # Generate a checksum manifest from the actual package payload. The upstream
 # package may not ship md5sums, so do not assume the manifest is present.
-sudo bash -euo pipefail -c '
-    cd "$1"
-    find . -path ./DEBIAN -prune -o -type f -printf "%P\0" |
-        LC_ALL=C sort -z | xargs -0 -r md5sum > DEBIAN/md5sums
-' _ "$koreader_tree"
+sudo bash scripts/debian-package-metadata.sh "$koreader_tree" all
 sudo dpkg-deb --build "$koreader_tree" "$work/koreader-pb626.deb"
 sudo install -m 644 "$work/koreader-pb626.deb" "$root/tmp/koreader-pb626.deb"
 in_root dpkg -i /tmp/koreader-pb626.deb

@@ -145,7 +145,7 @@ console)
 mode)
     # Read UDC once, and distinguish an unreadable attribute from an
     # intentionally unbound gadget. Conflicting selection flags are unknown.
-    if ! IFS= read -r udc <"$g/UDC" 2>/dev/null; then echo Unknown; exit 1; fi
+    if ! IFS= read -r udc 2>/dev/null <"$g/UDC"; then echo Unknown; exit 1; fi
     if [ -f "$hid_selected" ]; then
         if [ -f "$charge_selected" ] || { [ -L "$cfg/hid.input" ] && [ -z "$udc" ]; }; then
             echo Unknown; exit 1

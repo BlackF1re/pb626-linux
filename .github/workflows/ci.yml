@@ -155,6 +155,7 @@ jobs:
           test "$rc" = 7
           sh tests/test-usb-recovery.sh
           sh tests/test-usb-mode.sh
+          bash tests/test-debian-package-metadata.sh
           if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
             cat /tmp/pb626-native-test.log >&2
             exit 1
