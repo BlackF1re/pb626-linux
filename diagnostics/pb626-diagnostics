@@ -32,7 +32,7 @@ pgm() {
 process_pss() {
     for proc in "$1"/[0-9]*; do
         [ -r "$proc/smaps_rollup" ] || continue
-        IFS= read -r pname <"$proc/comm" 2>/dev/null || continue
+        IFS= read -r pname 2>/dev/null <"$proc/comm" || continue
         awk -v name="$pname" -v pid="${proc##*/}" '/^Pss:/ {print $2, pid, name}' "$proc/smaps_rollup" 2>/dev/null || :
     done | sort -nr
 }
@@ -41,10 +41,10 @@ memory_report() {
     printf '\nMemory (KiB):\n'
     grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapCached|AnonPages|Mapped|Shmem|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|CmaTotal|CmaFree|SwapTotal|SwapFree|Unevictable|Mlocked|VmallocUsed):' /proc/meminfo
     printf '\nMemory accounting (KiB):\n'
-    awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "Unavailable (MemTotal - MemAvailable): %d\\n",t-a}' /proc/meminfo
+    awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "Unavailable (MemTotal - MemAvailable): %d\n",t-a}' /proc/meminfo
     printf 'Uptime: '; cat /proc/uptime
     printf '\nProcess PSS (KiB, root sees all processes):\n'
-    process_pss /proc | awk '{sum+=$1; print} END {printf "Total observed PSS: %d KiB\\n",sum}'
+    process_pss /proc | awk '{sum+=$1; print} END {printf "Total observed PSS: %d KiB\n",sum}'
     printf '\nActive services (read-only):\n'
     systemctl --no-pager --plain list-units --type=service --state=running || :
     printf '\nMemory reclaim counters (cumulative):\n'
@@ -153,12 +153,16 @@ self_test() (
     cmp "$tmp/pss-expected" "$tmp/pss"
     echo 'PSS self-test passed'
 )
+if [ "${1:-}" = --memory ]; then
+    [ "$#" -eq 1 ] || die "memory report is a standalone mode"
+    memory_report
+    exit $?
+fi
 out= interval=10 bench=0 rounds=0 input= input_seconds=0 host= suspend=0 trace_suspend=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --help|-h) usage; exit 0;;
         --self-test) [ "$#" -eq 1 ] || die "self-test takes no arguments"; self_test; exit $?;;
-        --memory) [ "$#" -eq 1 ] && [ -z "$out" ] || die "memory report is a standalone mode"; memory_report; exit $?;;
         --output) [ "$#" -ge 2 ] || die "$1 needs a path"; out=$2; shift;;
         --interval) [ "$#" -ge 2 ] && number "$2" 1 120 || die 'interval 1..120'; interval=$2; shift;;
         --bench) bench=1;;
