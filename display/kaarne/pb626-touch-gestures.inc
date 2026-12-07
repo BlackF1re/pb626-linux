@@ -124,14 +124,7 @@ static AtspiAccessible *tg_keyboard_field(Keyboard *k,Window focus,int x,int y){
     if(!tg_within(k,target,active)||!tg_within(k,focus,active)||tg_window_kind(k,target)!=0)return NULL;
     AtspiAccessible *field=tg_hit_at(k,target,x,y);
     if(!field)return NULL;
-    AtspiStateSet *states=atspi_accessible_get_state_set(field);
-    AtspiRole role=atspi_accessible_get_role(field,NULL);
-    bool valid=states&&atspi_state_set_contains(states,ATSPI_STATE_FOCUSED)&&
-        !atspi_state_set_contains(states,ATSPI_STATE_DEFUNCT)&&
-        (role==ATSPI_ROLE_TERMINAL||role==ATSPI_ROLE_PASSWORD_TEXT||
-         atspi_state_set_contains(states,ATSPI_STATE_EDITABLE));
-    g_clear_object(&states);
-    if(!valid)g_clear_object(&field);
+    if(!osk_field(field,false))g_clear_object(&field);
     return field;
 }
 static bool tg_editable(AtspiAccessible *a){
