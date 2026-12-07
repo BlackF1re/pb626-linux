@@ -200,6 +200,11 @@ admin touch-toggle
 test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
 admin touch-toggle
 test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 1
+# Refuse malformed live state instead of toggling from a partial read.
+printf '1\n0\n' >"$tmp/touch/1-0010/touch_enabled"
+if admin touch-toggle; then exit 1; fi
+test "$(wc -l <"$tmp/touch/1-0010/touch_enabled")" -eq 2
+printf '1\n' >"$tmp/touch/1-0010/touch_enabled"
 if admin touch-set 0; then exit 1; fi
 if admin touch-set 2; then exit 1; fi
 admin frontlight 95
