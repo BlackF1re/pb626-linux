@@ -216,3 +216,11 @@ refactors, sleep/power lock ordering, hardware diagnostics and root-cause
 investigation still require their own review. The developer-only Matchbox theme
 generator is retained pending a decision on alternate window decoration sizes.
 No hardware test is inferred from a successful CI build.
+
+## Shared keyboard implementation
+
+Normal and USB HID keyboards now compile the same keyboard.c, with separate
+output sinks and no system gesture handler or normal keyboard selection in HID.
+Manual visibility is independent of delayed pointer and accessibility focus
+dismissal. Explicit owner requests replace manual mode. Non-AT-SPI third-party
+applications still require native testing; automatic detection is not assumed.

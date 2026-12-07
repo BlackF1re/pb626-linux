@@ -1,6 +1,6 @@
 
 all: build/pb626-hid-ui
-build/pb626-hid-ui: src/pb626-hid-ui.c src/hid-keyboard.c build/libkaarne-ui.a
+build/pb626-hid-ui: src/pb626-hid-ui.c src/keyboard.c build/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags atspi-2 gio-2.0 xi xkbcommon) $(LDFLAGS) src/pb626-hid-ui.c build/libkaarne-ui.a $(UI_LIBS) $(shell $(PKG_CONFIG) --libs atspi-2 gio-2.0 xi xkbcommon) -lm -o $@
 install: install-pb626-hid
 .PHONY: install-pb626-hid

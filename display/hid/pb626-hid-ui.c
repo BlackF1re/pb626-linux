@@ -19,9 +19,11 @@
 #include <stdlib.h>
 #include <string.h>
 static bool pb_keyboard_key(int fd,unsigned code,bool shift,bool altgr);
+#define PB626_HID_KEYBOARD
 #define main pb_local_keyboard_main
-#include "hid-keyboard.c"
+#include "keyboard.c"
 #undef main
+#undef PB626_HID_KEYBOARD
 
 enum { MODE_KEYBOARD, MODE_PAD, MODE_GAME };
 enum { AREA_EXIT=-2, AREA_NONE=-1, AREA_PAD=0, AREA_LEFT=1, AREA_RIGHT=2,
