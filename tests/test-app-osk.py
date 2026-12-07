@@ -119,7 +119,7 @@ def test(daemon, wm_binary, names):
                         text = focus.get_text_iface()
                         assert text is not None, "terminal lacks accessible text"
                         wait_for(lambda: "PB626 accessible terminal" in
-                                 (text.get_text(0, text.get_character_count()) or ""),
+                                 (Atspi.Text.get_text(text, 0, Atspi.Text.get_character_count(text)) or ""),
                                  "terminal output is not accessible")
                     wait_for(shown, f"{name}: semantic focus did not open OSK")
                     run(daemon, "--toggle")
