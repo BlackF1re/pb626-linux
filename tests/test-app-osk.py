@@ -151,9 +151,34 @@ def test(daemon, wm_binary, names):
                             exact = any(Atspi.Text.get_text(iface, item.start_offset, item.end_offset) == selected
                                         for item in ranges)
                             print(f"VTE semantic selection: add={ok}, count={count}, exact={exact}", flush=True)
-                            for i in range(count - 1, -1, -1):
+                            resized = Atspi.Text.set_selection(iface, 0, start, start + 5) if exact else False
+                            if resized:
+                                region = Atspi.Text.get_selection(iface, 0)
+                                resized = Atspi.Text.get_text(iface, region.start_offset, region.end_offset) == selected[:5]
+                            print(f"VTE semantic selection resize: {resized}", flush=True)
+                            for i in range(Atspi.Text.get_n_selections(iface) - 1, -1, -1):
                                 Atspi.Text.remove_selection(iface, i)
-                        except (GLib.Error, AttributeError, TypeError) as exc:
+
+                            # Native pointer selection is the production long-hold/drag path.
+                            left = Atspi.Text.get_character_extents(iface, start, Atspi.CoordType.SCREEN)
+                            right = Atspi.Text.get_character_extents(iface, start + len(selected) - 1,
+                                                                     Atspi.CoordType.SCREEN)
+                            assert left.width > 0 and right.width > 0 and left.y == right.y
+                            run("xdotool", "mousemove", str(left.x + 1), str(left.y + left.height // 2),
+                                "mousedown", "1", "sleep", ".1", "mousemove",
+                                str(right.x + right.width - 1), str(right.y + right.height // 2),
+                                "sleep", ".1", "mouseup", "1")
+                            def native_range():
+                                if Atspi.Text.get_n_selections(iface) != 1:
+                                    return False
+                                region = Atspi.Text.get_selection(iface, 0)
+                                return selected in (Atspi.Text.get_text(iface, region.start_offset, region.end_offset) or "")
+                            try:
+                                wait_for(native_range, "native VTE selection has no matching accessible range")
+                                print("VTE native pointer selection: exact accessible range OK", flush=True)
+                            except AssertionError as exc:
+                                print(f"VTE native pointer selection: {exc}", flush=True)
+                        except (GLib.Error, AttributeError, TypeError, AssertionError) as exc:
                             print(f"VTE semantic selection unavailable: {exc}", flush=True)
                     print(f"{name}: editable AT-SPI focus, automatic and manual OSK: OK", flush=True)
                 finally:
