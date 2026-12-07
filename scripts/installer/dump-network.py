@@ -22,7 +22,7 @@ def info(r,sd):
         return cid[0],sectors[0],None
     ext = [bytes.fromhex(x[8:]) for x in rows if re.fullmatch("EXT_CSD=[0-9a-fA-F]{1024}",x)]
     d.require(len(ext)==1,"Invalid EXT_CSD")
-    return cid[0],15269888,ext[0]
+    return cid[0],d.EMMC_SECTORS,ext[0]
 
 def regions(sd,sectors):
     if sd:

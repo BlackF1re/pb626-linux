@@ -57,6 +57,13 @@ class DirectInstallTests(unittest.TestCase):
 
     def test_extent(self):
         self.assertEqual(direct.P1_BYTES, 7301234688)
+        self.assertEqual(direct.EMMC_SECTORS, 15269888)
+        self.assertEqual(direct.SECTOR, 512)
+        self.assertEqual(direct.ROOTFS_CHUNKS, 1741)
+        self.assertEqual(direct.PARTITION_LAYOUT, [
+            "1 1009664 14260224", "2 73728 65536", "8 275456 500736"])
+        self.assertEqual(direct.PARTITIONS[0][1] + direct.PARTITIONS[0][2],
+                         direct.EMMC_SECTORS)
         self.assertEqual(divmod(direct.P1_BYTES, direct.CHUNK), (1740,3145728))
 
     def test_stream_exact(self):

@@ -5,6 +5,12 @@ set -eu
 D=/dev/mmcblk2
 P=/dev/mmcblk2p1
 S=/sys/class/block/mmcblk2
+# Independent recovery-side expected geometry; never trust a host-supplied
+# layout for authorization. Derive transfer bounds from the checked size.
+readonly rootfs_sectors=14260224 sector_bytes=512 chunk_bytes=4194304
+readonly rootfs_bytes=$((rootfs_sectors * sector_bytes))
+readonly rootfs_chunks=$(((rootfs_bytes + chunk_bytes - 1) / chunk_bytes))
+readonly rootfs_tail=$((rootfs_bytes - (rootfs_chunks - 1) * chunk_bytes))
 data_dir=/run/pb626-install-data
 mnt=/run/pb626-install-root
 fail() { echo "$*" >&2; exit 1; }
@@ -14,7 +20,7 @@ identity() {
     test "$(cat "$S/device/name")" = 8WPD3R
     test "$(cat "$S/device/cid")" = "$cid"
     test "$(cat /sys/class/block/mmcblk2p1/start)" = 1009664
-    test "$(cat /sys/class/block/mmcblk2p1/size)" = 14260224
+    test "$(cat /sys/class/block/mmcblk2p1/size)" = "$rootfs_sectors"
     test "$(blockdev --getss "$D")" = 512
     test "$(blockdev --getsz "$D")" = 15269888
     test "$(blockdev --getro "$D")" = 1
@@ -67,9 +73,9 @@ extent() {
     number "$idx"; number "$length"
     test "$length" -gt 0 && test "$length" -le 4194304 && test $((length%512)) = 0 || fail "Invalid extent length"
         case "$kind" in
-            rootfs) dev=$P; bs=4194304; seek=$idx; count=1
-                test "$idx" -lt 1741
-                if test "$idx" = 1740; then test "$length" = 3145728; else test "$length" = 4194304; fi ;;
+            rootfs) dev=$P; bs=$chunk_bytes; seek=$idx; count=1
+                test "$idx" -lt "$rootfs_chunks"
+                if test "$idx" = "$((rootfs_chunks-1))"; then test "$length" = "$rootfs_tail"; else test "$length" = "$chunk_bytes"; fi ;;
             kernel) dev=$D; bs=512; seek=$((80+idx*8192)); count=$((length/512))
                 test "$idx" -le 2; test $((seek+count)) -le 16465
                 if test "$idx" = 2; then test "$length" = 512; fi ;;
@@ -95,12 +101,12 @@ case "$operation" in
         # Bounded read-only batch, same identity and exact extents as writes.
         start=$1; blocks=$2
         number "$start"; number "$blocks"
-        test "$start" -ge 0 && test "$start" -lt 1741
+        test "$start" -ge 0 && test "$start" -lt "$rootfs_chunks"
         test "$blocks" -ge 1 && test "$blocks" -le 32
         end=$((start+blocks))
-        test "$end" -le 1741
-        tail=4194304
-        if test "$end" = 1741; then tail=3145728; fi
+        test "$end" -le "$rootfs_chunks"
+        tail=$chunk_bytes
+        if test "$end" = "$rootfs_chunks"; then tail=$rootfs_tail; fi
         blockdev --flushbufs "$P"
         /usr/libexec/pb626-restore-scan scan-range "$P" "$start" "$blocks" "$tail"
         identity

@@ -23,8 +23,16 @@ import sys
 import time
 from pathlib import Path
 
-P1_BYTES = 14260224 * 512
-CHUNK = 4194304
+# The same immutable board layout ships with the host installer and is
+# used by the image builder. Recovery independently checks the actual disk.
+LAYOUT = json.loads(Path(__file__).with_name("pb626-layout.json").read_text(encoding="utf-8"))
+SECTOR = LAYOUT["sector_bytes"]
+EMMC_SECTORS = LAYOUT["emmc_sectors"]
+CHUNK = LAYOUT["chunk_bytes"]
+PARTITIONS = LAYOUT["partitions"]
+P1_BYTES = PARTITIONS[0][2] * SECTOR
+ROOTFS_CHUNKS = (P1_BYTES + CHUNK - 1) // CHUNK
+PARTITION_LAYOUT = [" ".join(map(str, row)) for row in PARTITIONS]
 WBF_HASH = 'bc3e0338e3b537dfb69470727cae0bbba3e10aa62f82cc1a47fd7737447cc05f'
 WBF_SLOT = b'PB626_FACTORY_WBF_SLOT_V1\0'.ljust(103662, b'\0')
 REMOTE = '/bin/sh /usr/libexec/pb626-install-direct.sh'
@@ -701,7 +709,7 @@ def main():
                     "spl_only":args.spl_only,"rootfs_only":args.rootfs_only,
                     "kernel_only":args.kernel_only})
         print('Verified reader CID:',cid,flush=True)
-        require(r.lines('layout')==['1 1009664 14260224','2 73728 65536','8 275456 500736'],
+        require(r.lines('layout')==PARTITION_LAYOUT,
                 'Unexpected partition layout')
         if args.spl == 'keep':
             current = r.run('{} bootloader-hash {}'.format(REMOTE,cid))
@@ -719,7 +727,7 @@ def main():
             else:
                 backup = args.bootloader_backup
                 sums = manifest(backup/'SHA256SUMS')
-                sizes = {'pb626-emmc-user.img':15269888*512, 'pb626-emmc-boot0.img':CHUNK,
+                sizes = {'pb626-emmc-user.img':EMMC_SECTORS*SECTOR, 'pb626-emmc-boot0.img':CHUNK,
                          'pb626-emmc-boot1.img':CHUNK, 'pb626-emmc-ext-csd.bin':512}
                 require((backup/'pb626-emmc-cid.txt').read_text().strip()==cid
                         and filehash(backup/'pb626-emmc-cid.txt')==sums.get('pb626-emmc-cid.txt'),
@@ -793,7 +801,7 @@ def main():
                 r.run('{} file {} {} {} {} {}'.format(REMOTE,cid,name,offset,len(piece),sha(piece)), piece)
         require('PB626_DATA_VERIFIED' in r.run('{} check-data {}'.format(REMOTE,cid)),
                 'Personalization input verification failed')
-        print('Streaming sparse ext4: {} mapped chunks of 1741'.format(len(mapped)),flush=True)
+        print(f'Streaming sparse ext4: {len(mapped)} mapped chunks of {ROOTFS_CHUNKS}',flush=True)
         done = written = sent_bytes = written_bytes = 0
         if args.windows and members is not None:
             # Scan before writes. Offline recovery checks identity and locks
