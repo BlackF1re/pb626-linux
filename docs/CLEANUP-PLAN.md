@@ -11,7 +11,7 @@ Do not trade verified electrical behavior for fewer lines.
 
 [x] Merge all existing branch histories without a force push. Preserve qualified
     firmware and record its exact commit.
-[ ] 1. Retired code and configuration
+[~] 1. Retired code and configuration (initial cleanup implemented; CI and remaining decisions pending)
     - Remove obsolete Taku GTK3 style and live patch installer; preserve GTK
       toolkit defaults and user files. Remove unused pre-iwd networking script
       and uninstalled duplicate xterm launcher.
@@ -24,7 +24,7 @@ Do not trade verified electrical behavior for fewer lines.
     - Correct SSH, bypass, session visual, journal and qualification docs.
       Investigate whether shutdown image support was actually lost before
       changing behavior. Preserve recorded evidence and private-data ignores.
-[ ] 2. One source of truth for Kaarne
+[~] 2. One source of truth for Kaarne (shared preparation implemented; consolidation pending)
     - Single preparation script used by CI and the firmware build, including
       docks test patch, exact pinned upstream and all overlays in original order.
     - Compare assembled source trees byte-for-byte with the qualified build
@@ -129,3 +129,15 @@ Each stage must preserve public settings/config formats and existing feature
 coverage. Before accepting cleanup, compare full firmware package manifests,
 effective DTs and behavior against the baseline. Record actual checks and
 limitations in the PR; do not claim hardware fixes based on host CI alone.
+
+## Initial cleanup implementation
+
+- Removed four unreferenced/retired files and their install/test references.
+  Removed a network-dependent debug command from SPL building.
+- Source interpreter declarations now match the installed commands.
+- Shared Kaarne preparation is generated from the previous production sequence
+  with no change of patch order or content. Host CI now includes docks-test
+  and tests the battery after all source transformations. Full tree equivalence
+  and full firmware validation remain gates, not assumed successes.
+- Explicit request marker remains the build trigger on branches; manual
+  dispatch is unchanged. Old branch names are no longer hard-coded.
