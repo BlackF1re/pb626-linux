@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("direct", ROOT/"scripts/installer/install-direct.py")
 direct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(direct)
+serial_spec = importlib.util.spec_from_file_location('serial_recovery', ROOT/'scripts/installer/serial-recovery.py')
+serial_recovery = importlib.util.module_from_spec(serial_spec)
+serial_spec.loader.exec_module(serial_recovery)
 
 class DirectInstallTests(unittest.TestCase):
     def test_shutdown_follows_final_identity_check(self):
@@ -105,7 +108,7 @@ class DirectInstallTests(unittest.TestCase):
                 self.last = data
                 return len(data)
             def flush(self): pass
-        class Mock(direct.Recovery):
+        class Mock(serial_recovery.Recovery):
             def __init__(self):
                 self.s = Serial()
                 self.rows = None
