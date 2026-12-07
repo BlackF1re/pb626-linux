@@ -224,3 +224,16 @@ output sinks and no system gesture handler or normal keyboard selection in HID.
 Manual visibility is independent of delayed pointer and accessibility focus
 dismissal. Explicit owner requests replace manual mode. Non-AT-SPI third-party
 applications still require native testing; automatic detection is not assumed.
+
+## Live connection and status presentation
+
+The link helper independently samples actual associated iw RSSI and BSSID,
+with live WEXT fallback for older drivers. It no longer consumes iwd cached
+scan strength or HTTP-probe RSSI. The shell keeps one timestamped reading,
+invalidated on association/interface changes and consumed by status and network
+settings. HTTP checks retain the existing independent hysteresis and deadlines.
+Touch state is sampled on events, resume, explicit action and the existing
+status tick, not at every draw. Quick cells paint real enabled state instead
+of suppressing legitimate state changes; clipping and per-cell caching remain.
+Frontlight bounds and drawing use the same themed asset. Added link parser
+fixtures; full native rendering and real radio tests are still required.

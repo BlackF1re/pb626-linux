@@ -3,6 +3,12 @@
 #include <assert.h>
 #include <stdio.h>
 int main(void){
+    int dbm;char bssid[18];
+    assert(pb_link_parse("-67 00:11:22:33:44:55",&dbm,bssid)&&dbm==-67&&!strcmp(bssid,"00:11:22:33:44:55"));
+    assert(pb_link_parse("0 -",&dbm,bssid)&&dbm==0&&!strcmp(bssid,"-"));
+    assert(!pb_link_parse("-121 -",&dbm,bssid));
+    assert(!pb_link_parse("-55 xx:11:22:33:44:55",&dbm,bssid));
+    assert(!pb_link_parse("-55 00:11:22:33:44:55 extra",&dbm,bssid));
     int state=PB_CONN_UNKNOWN;unsigned failures=0;
     assert(pb_conn_result(&state,&failures,PB_PROBE_FULL)==300000);
     assert(state==PB_CONN_FULL&&!failures);
