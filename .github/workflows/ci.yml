@@ -148,11 +148,18 @@ jobs:
           # Check the same authenticated, isolated X11 runner used by the ARM
           # package integration tests. Keep a failed command's exit status.
           python3 -m py_compile tests/check-app-lists-toggle.py tests/check-lock-lifecycle.py
-          bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils
+          bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils \
+            x11-utils xdotool openbox xterm xfonts-base libxres1 dbus-daemon \
+            at-spi2-core python3-gi gir1.2-gtk-3.0
           sudo unshare --net -- sh tests/run-x11-test.sh xset q
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/test-render
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           sudo unshare --net -- env PB626_TEST_SCREEN=1024x760 sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
+          # Exercise the actual normal keyboard with GTK/AT-SPI and a legacy
+          # terminal on the host as well as the packaged ARM/Matchbox build.
+          sudo unshare --net -- sh tests/run-x11-test.sh dbus-run-session -- \
+            /usr/bin/python3 /tmp/pb626-kaarne-patch-check/tests/keyboard.py \
+            /tmp/pb626-kaarne-patch-check/build/kaarne-keyboard openbox
           rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
           test "$rc" = 7
           sh tests/test-usb-recovery.sh

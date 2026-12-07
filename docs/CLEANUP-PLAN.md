@@ -654,3 +654,8 @@ new artifact is available.
   during audit (normal build inventory is unchanged); resolve forward or
   chained hardlinks, reject missing/cyclic targets. Test hashes, normalized
   paths, hardlinks, devices and default metadata equivalence. CI pending.
+
+- Run the existing full keyboard interaction fixture (including the new
+  restart/terminal cases) on host CI under an isolated Xvfb, D-Bus and
+  Openbox, without replacing installed ARM/Matchbox testing. Test-only
+  dependencies do not enter the device image. CI pending.
