@@ -1,2 +1,2 @@
-Qualify stage 16: bounded asynchronous helper allocation and strict unattended sleep link gate
-Source: 1ac5784b29bfa9c530329c5c3eef0b0800e2ca98
+Qualify stage 17: source review, RTC/SD transactions, renderer equivalence, installed unit graph and contention fixtures
+Source: 931acfc66872949c8728736db1f7cc65293cfa55

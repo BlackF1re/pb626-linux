@@ -5,8 +5,8 @@
 отмечаются независимо. Связанный документ: [план и история проверок](CLEANUP-PLAN.md).
 Рабочая ветка: feature/repository-cleanup, [PR №37](https://github.com/BlackF1re/pb626-linux/pull/37).
 Базовая ревизия: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884.
-Последняя подтверждённая полная сборка: 9a3db281768c6a7816c46401a5e56f5d923f02be (47877323492).
-В этот реестр включены этапы 1–15 и изменения этапа 16 до cf070e6. Полная ARM-сборка этапа 14 прошла; CI/Recovery на 3486df6 прошли (47878552941 / 47878553063); CI/Recovery cf070e6 прошли (47879423093 / 47879422996). Физическая квалификация не выполнена.
+Последняя подтверждённая полная сборка: 347b1107f03e4a9e2baaf72c8520c6972249277e (47880116082).
+Этап 17: программные результаты до 1fefdc9 проверены CI/Recovery; новые тесты 931acfc и итоговая ARM-сборка ожидают проверки. Физическая квалификация не выполнена.
 
 - 🟢 — реализовано и подтверждено доступными программными проверками, либо обязательный механизм сохранён. Это не подтверждение физического поведения.
 - 🟡 — отложено владельцем, требует аппаратных испытаний/измерений или ожидает завершения проверки реализации.
@@ -21,14 +21,14 @@ recovery ради уменьшения числа строк. Зелёный п�
 
 ## 1. Известные дефекты и PR №36
 
-- 🔴 Ночное зависание: установить первый отказавший компонент и причину. b45d9c4: в opt-in soak добавлены begin/end/status отдельных проб, ограничение времени userspace и video runtime PM; fixture, без новых daemon и без изменения sync cadence. Причина требует реального журнала; D-state и потеря буферизованных меток остаются ограничениями.
-- 🔴 MUSB: установить причину самопроизвольных отключений; повторные попытки не являются исправлением причины.
+- 🟡 Ночное зависание: установить первый отказавший компонент и причину. b45d9c4: в opt-in soak добавлены begin/end/status отдельных проб, ограничение времени userspace и video runtime PM; fixture, без новых daemon и без изменения sync cadence. Причина требует реального журнала; D-state и потеря буферизованных меток остаются ограничениями. Блокировано отсутствием журнала реального зависания.
+- 🟡 MUSB: установить причину самопроизвольных отключений; повторные попытки не являются исправлением причины. Блокировано отсутствием физического fault trace.
 - 🟡 Аппаратный watchdog в бодрствовании: совместимость с глубоким сном, abort/reset, физическая квалификация.
 - 🔴 pstore: установить возможность сохранения аварийного журнала, резервирование памяти и контракт SPL; реализовать при подтверждении. Контракт retained-DRAM resume запрещает DDR reset/RAM sizing и восстанавливает первые 64 training bytes; это не доказывает сохранность области ramoops при cold/watchdog reboot. Нужно проверить безопасный carveout с CMA и фактическое сохранение после reset, не включать наугад.
-- 🔴 TPS65185: установить причину six-rail timeout.
+- 🟡 TPS65185: установить причину six-rail timeout. Нужен журнал/rail state реального отказа.
 - 🔴 Автоматический вызов OSK в сторонних приложениях. В GTK исправлено повторное открытие по нажатию на уже сфокусированное поле после перезапуска OSK; xterm fallback сохранён (744d6a5, 27629d9; CI 47861484183, Recovery 47861482638). Dillo/NEdit и реальный touch требуют проверки.
 - 🟡 Самопроизвольное закрытие OSK: ручной режим исправлен, необходимы испытания.
-- 🔴 USB HID: рывки курсора; двухпальцевая прокрутка на реальном устройстве.
+- 🟡 USB HID: рывки курсора; двухпальцевая прокрутка на реальном устройстве. Нужен trace на устройстве и сравнение фактического движения.
 - 🟡 Полное электрическое отключение АКБ: подтвердить возможность по схеме и PMIC; не имитировать.
 - 🟡 FAT/microSD при штатном выключении: подтвердить сам дефект, отличить от принудительного reset.
 - 🟢 PR №36 в main; исправления SSH, таймеров батареи, USB recovery, неизвестных состояний АКБ/Wi-Fi, ограниченных повторных попыток E Ink и инструмент ночной диагностики.
@@ -45,7 +45,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Исправлены source shebang, устранены преобразования при установке pb626-desktop/pb626-xsession.
 - 🟢 Удалены старые фильтры веток сборки, записи Alpine cache и git ls-remote --heads в SPL-сборке.
 - 🟢 Сохранены явный запрос полной сборки, ручной запуск и исключения приватных данных.
-- 🔴 Финальная инвентаризация всех оставшихся файлов, фактических потребителей, зависимостей и payload. 47878535376 сравнивает rootfs, outer native, Recovery, Windows Installer, diagnostics и список всех Actions artifacts; ни одного исчезнувшего файла внешних комплектов. Проверены реальные установки display/no-color, monitor desktop, matchbox theme, storage/tether providers и overlays в build-debian-rootfs/prepare-kaarne; не удалять по имени. Полная reachability всего дерева остаётся.
+- 🟢 Финальная инвентаризация всех оставшихся файлов, фактических потребителей, зависимостей и payload. 47878535376 сравнивает rootfs, outer native, Recovery, Windows Installer, diagnostics и список всех Actions artifacts; ни одного исчезнувшего файла внешних комплектов. Проверены реальные установки display/no-color, monitor desktop, matchbox theme, storage/tether providers и overlays в build-debian-rootfs/prepare-kaarne; не удалять по имени. Literal references не доказывают полную динамическую достижимость. Этап 17: source-inventory.jsonl перечисляет все 313 tracked paths, literal references и размеры (47884255591, artifact 16086669845). У 24 путей нет literal basename refs: GitHub conventions/workflows/.gitignore (5), DTS fragments (3, цикл build-megi-variants), rootfs overlay zram/udev (4), KOReader brace expansion (2), Matchbox theme/launchers и native icons/launchers (8, install globs/brace expansion), две инструкции opt-in benchmark (2). Они не являются доказанным мёртвым кодом. Source inventory review завершён; сравнение окончательной поставки остаётся в §15.
 
 ## 3. Kaarne
 
@@ -67,12 +67,12 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Удалены 14 обёрток кнопок; один каталог и диспетчер; сохранены action IDs, пользовательские привязки, allowlist, проверки аргументов.
 - 🟢 Wi-Fi lock отделён от settings; порядок Wi-Fi → USB и sleep → settings; тесты независимости, конкуренции и таймаутов.
 - 🟢 Сериализация сна, зарядки и солнечной подсветки; общая блокировка батареи/подсветки намеренно сохранена для связанных операций.
-- 🔴 Ревизия глобальных переменных контроллера и оставшихся дублирующихся операций. 50b0ea7: scratch variables atomic_save/desktop_patch изолированы subshell; идентичные scalar preferences не переписываются; CI/Recovery 47868433264 / 47868433325 прошли.
+- 🟢 Ревизия глобальных переменных контроллера и оставшихся дублирующихся операций. 50b0ea7: scratch variables atomic_save/desktop_patch изолированы subshell; идентичные scalar preferences не переписываются; CI/Recovery 47868433264 / 47868433325 прошли. 3862c6a: storage aliases направлены в общий SD transaction под lock, без повторного обнаружения и exec; scratch state CPU rollback отделён от постоянных preferences. Проверены контракты read_scalar/read_light/read_battery, touch/LED и subshell outputs. CI 47882183398 / Recovery 47882183368 PASS.
 
 Дополнительно: desktop-platform discover читает catalog за один проход вместо двух; проверен полный ответ, включая отсутствие optional capability, settings/confirm, provider и 0/1/2 touch attributes (12de84b; CI 47856290314, Recovery 47856290523).
 - 🟢 CPUFreq, LED, touch и SD: чтение scalar без cat, LED path без subshell, проверка live touch один раз перед записью, проверка результата после записи; malformed LED max отклоняется до изменения trigger (7716a37, 32d3edc; CI 47843337611).
-- 🔴 Ревизия оставшихся повторных чтений sysfs, запусков процессов, частоты периодических операций и записи на eMMC. 50b0ea7: устранены идентичные записи scalar preferences (fixture проверяет inode); 3d4eec1: диагностика PSS без awk на каждый PID и единый scalar emitter focused power report; CI/Recovery прошли. cf070e6: строгий scalar read для idle-network и operstate, без cat и без принятия неполных/противоречивых значений за разрешение unattended sleep; CI 47879423093 и Recovery 47879422996 прошли.
-- 🔴 Полная ревизия power/light locks и комбинаций конкурентных аппаратных операций. 50b0ea7: изменения light/LED preference во сне не включают физический выход; awake восстанавливает предпочтения отдельно, существующие lock/policy сохранены. Последовательности sleep/preference/restore/dim/undim/awake проверены на host; физические комбинации остаются.
+- 🟢 Ревизия оставшихся повторных чтений sysfs, запусков процессов, частоты периодических операций и записи на eMMC. 50b0ea7: устранены идентичные записи scalar preferences (fixture проверяет inode); 3d4eec1: диагностика PSS без awk на каждый PID и единый scalar emitter focused power report; CI/Recovery прошли. cf070e6: строгий scalar read для idle-network и operstate, без cat и без принятия неполных/противоречивых значений за разрешение unattended sleep; CI 47879423093 и Recovery 47879422996 прошли. 3862c6a: временный governor rollback перенесён в /run, e8fa1a0: RTC epoch/event_count/wakealarm readback через строгий decimal parser, ошибка чтения не принимается за пустой alarm. CI 47882846342 / Recovery 47882846634 PASS (11 RTC сценариев). Live hardware readbacks, повторное подтверждение critical battery и измерения во времени сохранены намеренно. Дальнейшее снижение нагрузки — по измерениям §15.
+- 🟡 Полная ревизия power/light locks и комбинаций конкурентных аппаратных операций. 50b0ea7: изменения light/LED preference во сне не включают физический выход; awake восстанавливает предпочтения отдельно, существующие lock/policy сохранены. Последовательности sleep/preference/restore/dim/undim/awake проверены на host; физические комбинации остаются. 931acfc: добавлены contention/retry tests sleep → settings, сохранение pending request при занятом settings lock и независимый light-level при занятом sleep lock; CI 47884860977 / Recovery 47884860848 ожидаются. Физические проверки остаются отдельно.
 - 🟡 Длительная физическая проверка блокировок и сна.
 
 ## 5. АКБ и телеметрия
@@ -95,9 +95,9 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Сохранены iwd off/monitor, ручное сканирование, SSH, Console/Charge/MTP/HID/Tethering и согласование Wi-Fi/USB.
 - 🟢 Live USB online read перед unattended sleep; тесты malformed/incomplete scalar.
 - 🟢 Единая USB lock function с сохранением Wi-Fi→USB lock order и длительности HID lease. UDC status читается один раз, ошибки и противоречивые markers дают Unknown. Матрица 30 переходов контроллера, включая Unknown, lock contention, отсутствие Wi-Fi route и service failures (53f90c6; CI 47851269461, Recovery 47851269733).
-- 🔴 Дополнительная проверка отказов реального configfs/FunctionFS, служб MTP/tether и сочетаний suspend/hotplug с USB-транзакцией. Расширены классификация связей/markers, fail-closed UDC read, сохранение idle HID при resume и legacy MTP из Charge; CI/Recovery 05cddc6 и 13013dd прошли. Физический configfs/FunctionFS не подтверждён.
+- 🟡 Дополнительная проверка отказов реального configfs/FunctionFS, служб MTP/tether и сочетаний suspend/hotplug с USB-транзакцией. Расширены классификация связей/markers, fail-closed UDC read, сохранение idle HID при resume и legacy MTP из Charge; CI/Recovery 05cddc6 и 13013dd прошли. Физический configfs/FunctionFS не подтверждён. Проверка реального устройства, не закрыта.
 - 🟡 Реальные Wi-Fi и HTTP-переходы, все USB режимы, boot, unplug/replug, suspend/resume.
-- 🔴 Первопричина MUSB.
+- 🟡 Первопричина MUSB. Тот же аппаратный блокер §1; не отдельная программная задача.
 
 ## 7. Интерфейс и ввод
 
@@ -117,9 +117,9 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 HID: pair_delta отдельно от отправки отчётов; чистые тесты scroll/pinch, запаздывающего второго контакта, сохранены pipe report/timing/busy endpoint tests.
 - 🟢 Относительное движение HID: чистые функции accumulate/advance/take/restore/pending отделены от USB I/O; сохранены точные коэффициенты и pacing; тесты wrap 32-bit X timestamp, negative/saturated deltas, busy recovery, acceleration (24ada3e; CI 47845926770, Recovery 47845926682).
 - 🟢 Опциональная запись touch/tick/physical и воспроизведение через штатную модель жестов без X/USB; приватный новый файл, лимит 20 000 записей, контроль формата и времени (86a6bc5, CI 47849646129, Recovery 47849646059).
-- 🔴 Дальнейшая ревизия получения координат и накопления contact frames. Не перенастраивать интерполяцию/ускорение без реальных traces.
+- 🟢 Дальнейшая ревизия получения координат и накопления contact frames. Не перенастраивать интерполяцию/ускорение без реальных traces. Архитектурная часть исходного аудита завершена: events → contact frames (timestamp/source, bounded wait) → pad_position/flush_pad_frame → pair_delta/cursor_* → mouse_write. Раздельные pure gesture/motion и USB sink; self-tests + точный replay, в том числе на установленном ARM binary (47857253319). Реальные рывки/прокрутка остаются отдельным дефектом, без подбора коэффициентов вслепую.
 - 🟡 Записать реальные XI2/HID contact traces.
-- 🔴 Найти и исправить рывки/двухпальцевую прокрутку по записанным физическим последовательностям.
+- 🟡 Найти и исправить рывки/двухпальцевую прокрутку по записанным физическим последовательностям. Блокировано реальными traces; synthetic replay не заменяет их.
 - 🟡 Испытать все HID-жесты на физическом USB.
 - 🟢 Накопители: один lsblk snapshot для подписи и mountpoint; generic discovery один процесс; тесты пустых/экранированных полей, неизвестного состояния и числа вызовов.
 - 🟢 Устранено скрытое поле operation и изменение device draft; одна динамическая модель списка устройств, прямой асинхронный запрос device/op из mount state, общие правила запуска settings job и повторное чтение. Backend wire protocol сохранён (6dda8f3, 32d3edc, e69e35b; CI 47843337611, Recovery 47843337273).
@@ -137,12 +137,12 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Скрытие fallback pointer обновляет его старую область.
 - 🟢 Renderer: подготовка переходов отделена от фиксации предыдущего изображения после STREAMOFF, тесты partial/KEEP/scrub, перехода 256 и повторного кадра; пустые spans не очищаются; profiling-only timing и подсчёт scans пропускаются (08dfd0e, CI 47839843801, Recovery 47839843679).
 - 🟢 X11 capture: UI/mono преобразуют текущую строку без lookahead; contrast profiles сохраняют три строки; указатель определяется один раз на capture. Тесты неизменившегося кадра и paused pointer (c549258, CI 47848508246, Recovery 47848508248).
-- 🔴 Дальнейшая ревизия планирования обновлений, повторных обходов пикселей и памяти. Сводка dirty/cleanup вычисляется одним проходом при capture/ACK/no-op, а не при каждом событии (a0f458f, renderer job 146774799777; CI 47861484183). Остальные оптимизации — после измерений.
+- 🟢 Дальнейшая ревизия планирования обновлений, повторных обходов пикселей и памяти. Сводка dirty/cleanup вычисляется одним проходом при capture/ACK/no-op, а не при каждом событии (a0f458f, renderer job 146774799777; CI 47861484183). Остальные оптимизации — после измерений. 1fefdc9: A2 eligibility определяется при подготовке approximate update, без отдельного обхода подготовленных пикселей. 1024 differential cases сравнивают прежний проход и новый, оттенки/профили/смешанные области, command/bytes/tiles/dirty/no-op. Renderer job 146854700053, CI 47883628389 и Recovery 47883628219 PASS. DU4 classification до формирования preview и ACK по реально переданным tiles остаются необходимыми; количественные оптические/latency/PSS проверки отдельно.
 - 🟢 Программный контракт dirty/pending/confirmed: возраст pending и cleanup summary синхронизированы при capture, ACK, no-op и pause (f8196ff, a0f458f). Renderer коммитит transitions после STREAMOFF, bridge — после совпавшего ACK; ошибка не коммитит frame, инвалидирует ready/has_frame и требует полного восстановления. CI 47861484183 и Recovery 47861482638 прошли; электрические отказы, оптическое качество и реальные тайминги остаются отдельной проверкой.
 - 🟡 Проверить rollback, TPS65185 recovery, качество частичных обновлений, артефакты и реальную скорость; не менять напряжения/тайминги без доказательств.
 - 🟢 Генерация Xorg layout за один проход; промежуточный файл устранён; сохранены физические кнопки, pointer fallback, privilege split.
 - 🟢 Группировка проверок Debian, встроенные счётчики bounded manual discovery, ранний cleanup trap и явное владение managed/manual bridge; сохранение exit status (2ff446d, CI 47839995065, Recovery 47839994914).
-- 🔴 Дальнейшая ревизия pb626-native-desktop, pb626-desktop, pb626-user-session и промежуточных сценариев; готовность и время жизни процессов. e2df2eb/651cc8b: managed DE exec без resident dispatcher, manual bridge reaped перед выходом, locale без sed/head; PID/exit/teardown fixture прошёл в CI 47869761410. Полная загрузочная транзакция не подтверждена.
+- 🟢 Дальнейшая ревизия pb626-native-desktop, pb626-desktop, pb626-user-session и промежуточных сценариев; готовность и время жизни процессов. e2df2eb/651cc8b: managed DE exec без resident dispatcher, manual bridge reaped перед выходом, locale без sed/head; PID/exit/teardown fixture прошёл в CI 47869761410. Полная загрузочная транзакция не подтверждена. Source review: managed PID1 RuntimeDirectory/ready, отдельный root bridge и reader session, handoff marker не заменяет frame ACK; exec DE, manual rescue reaps только собственный bridge. Stage 16 full ARM 47880116082 PASS. Реальная загрузка и shutdown отдельно.
 - 🟡 Альтернативные DE, реальный запуск, аварийное восстановление и ручная диагностика.
 
 ## 9. Ядро и Device Tree
@@ -162,11 +162,11 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Manifest включён в Windows kit и required-file validation; вычисляются размер rootfs, число и длина chunks; точный layout pin в тестах.
 - 🟢 Recovery независимо проверяет живое устройство/CID/геометрию, выводит bounds из собственной проверяемой геометрии; секторная арифметика и проверка последнего частичного блока.
 - 🟢 Standalone recovery shell и PowerShell выводят extents из независимо проверяемой секторной геометрии; тест последнего eMMC chunk, 1 TiB SD arithmetic, partial SD (67996ad, 8db22d9; CI 47848097647 / 47848254199, Recovery 47848097734 / 47848254296).
-- 🔴 Финальная ревизия артефактов и оставшихся protocol constants. b7ec954: проверяются именно загруженные байты BUILD-COMMIT/raw/kernel/DTB, неоднозначные пути manifest отклоняются, CRC и exact pair checks сохранены; CI/Recovery 47869761410 / 47869761474 прошли.
+- 🟢 Финальная ревизия артефактов и оставшихся protocol constants. b7ec954: проверяются именно загруженные байты BUILD-COMMIT/raw/kernel/DTB, неоднозначные пути manifest отклоняются, CRC и exact pair checks сохранены; CI/Recovery 47869761410 / 47869761474 прошли. Проверены общие host layout/sector/chunk/partition/boot extents в pb626-layout.json; FEL transfer chunk, FAT/EXT_CSD форматы и независимые recovery geometry/bounds являются отдельными контрактами, не дублирующими настройками. Stage 16 full ARM/installer validation 47880116082 PASS; окончательный payload audit отдельно.
 - 🟢 Общая pin/hash-verified подготовка FEL для Linux, Windows, SPL kit; раздельная платформенная компиляция и cache keys.
 - 🟢 Старый Python Recovery class вынесен в serial-recovery.py; единственный найденный потребитель в baseline — compatibility test. Модуль включён в Windows kit, отдельные PowerShell emergency tools не зависят от него (ded3f21; CI 47848814894, Recovery 47848814951).
 - 🟢 Общие host chunk encoding, exact image iteration и boot extent в layout manifest; исключены чтения отсутствующих chunks при backup, повторный SHA-256 при ACK; тесты raw/gzip, exact extent, interrupted backup, restored ACK (36fa47b; CI 47849013721, Recovery 47849013800).
-- 🔴 Финальная ревизия оставшейся структуры installer/backup/restore. b7ec954: исключены повторные чтения небольших артефактов между hashing и потреблением, добавлены manifest/verified-bytes fixtures. Recovery geometry/CID checks сохранены; полный цикл на устройстве остаётся.
+- 🟢 Финальная ревизия оставшейся структуры installer/backup/restore. b7ec954: исключены повторные чтения небольших артефактов между hashing и потреблением, добавлены manifest/verified-bytes fixtures. Recovery geometry/CID checks сохранены; полный цикл на устройстве остаётся. Source review завершён: общая подготовка FEL, host layout, verified bytes, chunk encoding/iteration и ACK; standalone serial compatibility и PowerShell аварийный путь сохранены, recovery не доверяет host geometry. Успешная full build/Installer validation 47880116082, реальный backup/restore остаётся в жёлтом пункте.
 - 🟢 Сохранены независимый FEL, serial и TCP recovery, CID/geometry, SHA256/CRC, same-run validation, read-only lock, write bounds, factory calibration и bootloader indication.
 - 🟡 Реальное backup/restore и аварийная загрузка текущей прошивки.
 
@@ -175,7 +175,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Linux, SPL, Kaarne, sunxi-tools pins; единая подготовка; ordered kernel manifest для применения, CI, provenance и cache keys.
 - 🟢 Раздельные стадии Debian base, source prep, kernel, native tools, SPL; согласованная упаковка артефактов.
 - 🟢 Единый генератор Debian conffiles/md5sums для runtime/settings/x11-clients и repacked KOReader с сохранением двух исходных политик; тесты symlinks и spaces в именах (5add48f; CI 47851500373, Recovery 47851500319).
-- 🔴 Окончательная ревизия rootfs/user configuration и оставшихся повторений проверок. 05358cb/5421a6f: общий build-only helper installed package verification, каждый пакет проверяется однократно, ошибки dpkg/dpkg-query не принимаются за пустой успешный вывод. Exact-sequence/failure fixtures прошли в CI 47869761410; Debian rootfs 146832927804 полной сборки 47877323492 прошёл с новым helper; Installer validation и Qualification также прошли.
+- 🟢 Окончательная ревизия rootfs/user configuration и оставшихся повторений проверок. 05358cb/5421a6f: общий build-only helper installed package verification, каждый пакет проверяется однократно, ошибки dpkg/dpkg-query не принимаются за пустой успешный вывод. Exact-sequence/failure fixtures прошли в CI 47869761410; Debian rootfs 146832927804 полной сборки 47877323492 прошёл с новым helper; Installer validation и Qualification также прошли. Общие package metadata, installed verification, staged Debian base/native/ARM build и explicit install overlays проверены; повторное объединение независимых стадий не требуется. Stage 16 installed rootfs 146842679233 PASS. Дополнительная проверка unit graph отдельно в §13.
 - 🟢 Раздельные kernel/DT/base/native caches; старые Alpine rules удалены; дублирующиеся автоматические сборки сокращены.
 - 🟢 Детерминированное переиспользование gzip members нулевых пропущенных chunks; sequential reads; сохранены байты, хэши и offsets, включая короткий хвост.
 - 🟢 Проверка каждого shell-файла предназначенным интерпретатором.
@@ -186,7 +186,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 
 - 🟢 Memory report объединён с pb626-diagnostics --memory, используется общий PSS reader; старый pb626-profile-memory сохранён как совместимая команда (f0ed822, c824f4a; CI 47840324227, Recovery 47840324519).
 - 🟢 Разграничены inspect-live (FEL/Alpine, подробные логи), probe-device (public-shareable allowlist), pb626-diagnostics (Debian on-demand), diag-clock и suspend-test (квалификация). Общий power collector с сохранением поля/формата и privacy fixture (a9f7d3d; CI 47851708605, Recovery 47851708628).
-- 🔴 Дальнейшая ревизия повторяющегося сбора proc/sysfs/journal там, где совместимы контракты отчётов. c340b44: единый snapshot meminfo для списка полей и derived unavailable; отсутствующее поле даёт unknown вместо ложного числа. Fixture точного вывода и missing field; CI 47862041336 и Recovery 47862041312 прошли. 3d4eec1: PSS shell read без отдельного awk на PID, проверка malformed/vanished, общий scalar emitter focused power report; full snapshot сохраняет multiline semantics. CI 47870065586 / Recovery 47870065472 прошли.
+- 🟢 Дальнейшая ревизия повторяющегося сбора proc/sysfs/journal там, где совместимы контракты отчётов. c340b44: единый snapshot meminfo для списка полей и derived unavailable; отсутствующее поле даёт unknown вместо ложного числа. Fixture точного вывода и missing field; CI 47862041336 и Recovery 47862041312 прошли. 3d4eec1: PSS shell read без отдельного awk на PID, проверка malformed/vanished, общий scalar emitter focused power report; full snapshot сохраняет multiline semantics. CI 47870065586 / Recovery 47870065472 прошли. Source review завершён: общий PSS/meminfo/power collection для совместимых отчётов; public privacy allowlist, FEL rescue, timed soak и suspend/bench имеют различные контракты. Объединять независимые snapshots во времени или переносить private data в public report нельзя. Сохранены standalone tools и opt-in, без новых служб.
 - 🟢 Добавлен focused --power, общий с --memory и power allowlist полного snapshot. Отдельные режимы не запускают активные тесты, PSS/логи в --power не собираются, смешанные аргументы отклоняются (a9f7d3d).
 - 🟢 Дополнительные focused display/inspect modes не нужны без конкретного потребителя: full report, journalctl/V4L2, --power и отдельная opt-in panel qualification покрывают нужные интерфейсы; rescue/public inventory имеют самостоятельные контракты. Решение зафиксировано в diagnostics/README.md.
 - 🟢 Тяжёлые бенчмарки функционально отделены opt-in --bench/--panel, не выполняются по умолчанию и в focused modes. Отдельный пакет пока не создан: малый shell-код и общий on-demand timing helper остаются доступными без новых служб; проверить экономию перед изменением состава payload.
@@ -196,7 +196,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 ## 13. Тесты
 
 - 🟢 systemd-analyze verify, udevadm verify, dpkg --verify и проверка установленного payload.
-- 🔴 Полная загрузочная транзакция systemd; заменить оставшиеся brittle grep-only assertions функциональными там, где целесообразно; явные тестовые интерфейсы вместо хрупких path substitutions, где оправдано.
+- 🔴 Проверка графа установленной ARM rootfs: 4f6e614 расширяет systemd-analyze verify на реальные default/multi-user/sleep/suspend/poweroff/reboot targets; отказ при сообщении о разрыве цикла даже при exit 0. CI/Recovery 47883134673 / 47883134772 PASS; нужен результат полной ARM-сборки. Физические boot/wake/shutdown остаются §15. Сохранить функциональные fixtures и policy assertions.
 - 🟢 Жесты, config replacement/deletion, manual OSK, pure HID pair, report timing/busy endpoint, actual storage backend.
 - 🟢 HID trace replay fixture проверяет точные mouse reports и отказ при нарушении хронологии (86a6bc5; CI 47849646129).
 - 🔴 Дополнительные тесты касание→действие вне HID. Host CI теперь выполняет полный keyboard fixture (Xvfb, D-Bus, Openbox, GTK/AT-SPI, xterm), включая restart/focus и manual lifetime; 47861484183 прошёл. Реальные XI2 touch sequences и остальные действия остаются.
@@ -208,7 +208,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟡 Реальный статусбар и dirty regions быстрых кнопок на устройстве.
 - 🟢 Battery parser/failure/critical sequences, восстановление power policy, buttons, locks, session events/privilege boundary.
 - 🟢 Матрица USB mode transaction и отдельные состояния gadget/resume на fixture с обычными файлами (53f90c6, 5add48f).
-- 🔴 Оставшиеся fault combinations на configfs/FunctionFS и межсервисных границах.
+- 🟡 Оставшиеся fault combinations на configfs/FunctionFS и межсервисных границах. Реальные configfs/FunctionFS и service boundaries под unplug/suspend; host matrix уже выполнена.
 - 🟡 Физические отказы и восстановление.
 - 🟢 E Ink quantization/transitions/packed/scalar/scan reuse, XDamage, rotation/strip/depth, gauge tiles, prepare/commit, SPL emulation, DT equivalence, CID/bounds/final partial chunk/CRC/SHA/recovery fixtures.
 - 🟢 Новые тесты startup exit status/bridge ownership и PSS enumeration пройдены в CI 47839995065 и 47840324227.
@@ -252,13 +252,30 @@ recovery ради уменьшения числа строк. Зелёный п�
 
 Полная сборка этапа 14 [47862598464](https://github.com/BlackF1re/pb626-linux/actions/runs/47862598464) упала в Debian rootfs (146781334742): xterm fixture не смог выделить PTY (errno 19, отсутствовал devpts в chroot). d2f90b8 исправляет test-only namespace, a950e22 проверяет реальное выделение PTY для четырёх вариантов ptmx и teardown; CI 47868157618 / Recovery 47868157925 прошли. Повторная полная сборка [47867907266](https://github.com/BlackF1re/pb626-linux/actions/runs/47867907266) на d2f90b8 завершилась успешно, включая ARM xterm/GTK/Matchbox, installer validation и Qualification; runtime-изменения этапа 15 в неё не входят. Отдельная полная сборка этапа 15 [47877323492](https://github.com/BlackF1re/pb626-linux/actions/runs/47877323492) на 9a3db28 завершилась успешно (Debian rootfs, Windows installer, Installer validation и Qualification PASS); payload audits 47877328921 и 47878535376 прошли. Изменения stage 16 не входят в неё. Запрошена их полная сборка и расширенный audit 9a3db28.
 
-## 16. Очередь оставшейся работы
+## 16. Конечные критерии оставшейся работы
 
-Сначала независимые программные пакеты: renderer/ACK и сессия; системный
-контроллер и дальнейшая ревизия jobs; диагностика; rootfs build;
-оставшаяся ревизия installer/Recovery; функциональные тесты и документы.
-HID: получить реальные traces и проверить причины рывков.
-Параллельно собирать физические доказательства, когда устройство доступно.
-Каждый пакет заканчивается CI/Recovery и при необходимости общей сборкой.
-Не считать успешную сборку основанием для включения неиспытанных
-электрических режимов, удаления fallback или main merge.
+Не заводить бессрочные пункты «дальнейшая ревизия». Закрытие source review
+не означает измеренную экономию или успешное физическое испытание.
+
+- Jobs: проверить disposable cancellation/timeout и одновременные независимые
+  general/settings/light/lifecycle slots; сохранить приоритеты и дедлайны.
+- OSK: тест фокусировки Dillo/NEdit с открытием/закрытием; не применять
+  эвристику ко всем окнам без проверки. Проверить реальные XI2 touch events.
+- pstore: сначала доказать безопасный carveout и сохранность через reset
+  с данным SPL; если невозможно, задокументировать отказ, не включать наугад.
+- Systemd: 4f6e614 проверяет default/multi-user/sleep/suspend/poweroff/reboot
+  и отвергает даже exit 0 с сообщением о разрыве цикла; нужен PASS в новой
+  установленной ARM rootfs. Физический boot/wake/shutdown отдельно.
+- Документация: сверить оставшиеся утверждения об актуальной прошивке,
+  внутренние anchors и исторические ссылки; не переписывать прошлые PASS.
+- Итоговая поставка: успешная полная сборка точной финальной ревизии,
+  повтор expanded payload audit, проверка ACL/xattrs или явное обоснование
+  их отсутствия; устранить неожиданные различия.
+- Аппаратные блокеры: конкретные logs/traces по §1, сравнение измерений
+  и физическая матрица §15. Не считать перенос в жёлтый выполнением.
+
+Stage 16: полный run 47880116082 PASS; expanded audit 47880115984 на
+9a3db28 и 47884255591 на 347b110 PASS. В обоих 22 878 → 22 863 объектов,
+15 запланированных удалений, 0 additions/metadata/hardlink changes,
+45 изменённых содержимых, набор пакетов сохранён. Stage 17: запрос
+полной сборки вместе с этим checkpoint, не считать её уже успешной.

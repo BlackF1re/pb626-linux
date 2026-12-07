@@ -14,7 +14,7 @@ This file retains the roadmap and checkpoint evidence.
 
 [x] Merge all existing branch histories without a force push. Preserve qualified
     firmware and record its exact commit.
-[~] 1. Retired code and configuration (initial cleanup and alternate theme removal implemented; remaining doc/inventory tasks pending)
+[~] 1. Retired code and configuration (removals and source inventory complete; final documentation/payload gate pending)
     - Remove obsolete Taku GTK3 style and live patch installer; preserve GTK
       toolkit defaults and user files. Remove unused pre-iwd networking script
       and uninstalled duplicate xterm launcher.
@@ -39,7 +39,7 @@ This file retains the roadmap and checkpoint evidence.
       No upstream/main push or migration without separate approval.
     - Replace copied HID keyboard with shared UI/layout and distinct output
       backends; retain standalone HID functionality and ordinary OSK.
-[~] 3. Device operations and telemetry (button wrappers, shared battery schema, sample errors and Wi-Fi lock implemented; legacy suspend aliases and sleep/settings lock order implemented; physical suspend qualification pending)
+[~] 3. Device operations and telemetry (source cleanup complete; new lock fixture and physical qualification pending)
     - Inventory all control callers and privilege allowlists; consolidate legacy
       suspend/suspend-idle and current sleep paths without changing gates.
     - Replace duplicate button-action wrappers with one validated dispatcher and
@@ -88,7 +88,7 @@ This file retains the roadmap and checkpoint evidence.
       validate rollback and TPS65185 diagnostics, no voltage/timing guesses.
     - One managed startup path and explicit manual diagnostic path, preserve
       privilege split, fallback buttons and other DE compatibility.
-[~] 7. Kernel, DT, SPL and recovery (shared FEL preparation implemented; DT consolidation implemented with equivalence gate; deep-suspend PM/SRAM patch consolidation implemented; image constants and other review pending)
+[~] 7. Kernel, DT, SPL and recovery (software consolidation and installer protocol review complete; pstore feasibility and physical acceptance pending)
     - Consolidate ELAN binding and profile-specific MMC declarations into final
       board description; compare all effective DTBs (properties/phandles,
       addresses, GPIO, regulators) and verify variants.
@@ -870,3 +870,41 @@ Qualification 146841615203. Final stage 16 software CI 47879423093
 and Recovery 47879422996 passed on cf070e6. Request full stage 16
 qualification and expanded baseline vs 9a3db28 audit now; no overlap
 with the prior full run. Keep all remaining broad/physical tasks open.
+
+## Stage 17: finite closure of original audit requirements
+
+Return to the original audit rather than indefinite follow-up reviews. Source
+review completion is recorded separately from physical behavior and from a
+pending full-build gate in CLEANUP-STATUS.md. No hardware defect is closed by
+reclassification. In particular, original root-cause tasks remain visible.
+
+- 3862c6a removes recursive SD alias dispatch and redundant discovery; CPU
+  governor rollback journal is transient /run state. CI/Recovery 47882183398 /
+  47882183368 passed.
+- e8fa1a0 validates timed-idle RTC reads, conservative wake attribution and
+  failure handling: 11 cases. CI/Recovery 47882846342 / 47882846634 passed.
+- 4f6e614 checks installed systemd default/multi-user/sleep/suspend/poweroff/
+  reboot targets and rejects cycle-breaking messages even on successful exit.
+  CI/Recovery 47883134673 / 47883134772 passed; full rootfs graph test pending.
+- 1fefdc9 fuses approximate A2 eligibility into preparation. 1024 differential
+  cases compare old and new behavior. Renderer 146854700053, CI 47883628389,
+  Recovery 47883628219 passed. No panel timings or waveform changes.
+- Full stage 16 ARM run 47880116082 passed on 347b110. Expanded audits
+  47880115984 (stage 15) and 47884255591 (stage 16) passed: 15 intentional
+  removals, 0 additions/metadata/hardlink changes, 45 changed contents.
+- df10a9d source inventory in artifact 16086669845 covers all 313 tracked
+  paths. All 24 no-literal-reference paths classified in status register:
+  implicit discovery/install, DT variant assembly, or opt-in experiment docs.
+  Text references are hints rather than a proof of runtime reachability.
+- 931acfc adds direct sleep/settings contention and independent light-level
+  checks. CI/Recovery pending at checkpoint.
+- Original controller duplication, contact/gesture/report separation,
+  renderer source review, startup ownership, installer protocol/structure,
+  build configuration and compatible diagnostic collectors have explicit
+  software closure criteria and evidence in the register. The remaining
+  concrete acceptance gates are listed in section 16 there. Do not change
+  timings/parameters or remove fallbacks without physical evidence.
+
+Request full stage 17 qualification on the resulting checkpoint. Preserve main
+and pinned upstream unchanged. Final comparison and hardware acceptance remain
+open; this is not a release/merge approval.
