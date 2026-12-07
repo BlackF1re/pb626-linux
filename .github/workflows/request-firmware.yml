@@ -3,7 +3,7 @@ name: Firmware request
 # No ordinary code commit triggers this expensive build.
 on:
   push:
-    branches: [enhance/native-reliability, optimization/debian-runtime, debug/uncaged-resume-diagnostics, 'feature/**']
+    branches: ['**']
     paths:
       - '.github/firmware-build-request'
   workflow_dispatch:

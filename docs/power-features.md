@@ -46,8 +46,9 @@ panel and touch alignment require device testing.
 
 The quick settings Bypass control toggles the saved charge policy between
 bypass and automatic charging (the configured limit and nominal capacity are
-retained). Limit-mode inhibition is not bypass. The status bar shows the plug
-only in bypass mode, independently of external power presence. A root-owned
+retained). Limit-mode inhibition is not bypass. The status bar uses a hatched
+battery fill in bypass mode and a separate optional bolt for external power.
+An unavailable charge sample is shown as an outline with a dash. A root-owned
 read-only runtime state is published by the existing charge-policy helper; the
 shell does not write PMIC attributes or infer bypass from battery status.
 

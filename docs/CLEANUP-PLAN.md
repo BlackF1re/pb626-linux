@@ -1,0 +1,131 @@
+# PB626 Linux cleanup and reliability plan
+
+Baseline: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884, the successful qualification build containing PR #36.
+This is a staged, behavior-preserving cleanup. Main stays at the qualified
+baseline until owner review. Separate logical commits and CI results make
+regressions bisectable. No new resident daemon, no weakening of authentication,
+storage checks, critical battery protection or independent FEL recovery.
+Do not trade verified electrical behavior for fewer lines.
+
+## Completion register
+
+[x] Merge all existing branch histories without a force push. Preserve qualified
+    firmware and record its exact commit.
+[ ] 1. Retired code and configuration
+    - Remove obsolete Taku GTK3 style and live patch installer; preserve GTK
+      toolkit defaults and user files. Remove unused pre-iwd networking script
+      and uninstalled duplicate xterm launcher.
+    - Install scripts with correct source shebang; no build-time substitutions.
+    - Remove stale build branch filters, legacy Alpine cache entries and unrelated
+      remote branch enumeration. Keep explicit/manual build requests.
+    - Determine whether the theme generator is still a useful developer tool;
+      if retained, document its non-production use. Check every deletion by
+      reference search, package payload and CI, not file age.
+    - Correct SSH, bypass, session visual, journal and qualification docs.
+      Investigate whether shutdown image support was actually lost before
+      changing behavior. Preserve recorded evidence and private-data ignores.
+[ ] 2. One source of truth for Kaarne
+    - Single preparation script used by CI and the firmware build, including
+      docks test patch, exact pinned upstream and all overlays in original order.
+    - Compare assembled source trees byte-for-byte with the qualified build
+      procedure (excluding test-only metadata and .git). Consolidate intermediate
+      patches and the three text-rewrite scripts into final source changes.
+    - Prefer upstream Kaarne for generic UI/input/network behavior; keep PB626
+      hardware adapter and independent DE contract here. No upstream/main push
+      without separate approval. Remove *-before.inc only after replacements
+      are obsolete. Keep equivalent test fixtures; pin the integrated revision.
+    - Replace copied HID keyboard with shared UI/layout and distinct output
+      backends; retain standalone HID functionality and ordinary OSK.
+[ ] 3. Device operations and telemetry
+    - Inventory all control callers and privilege allowlists; consolidate legacy
+      suspend/suspend-idle and current sleep paths without changing gates.
+    - Replace duplicate button-action wrappers with one validated dispatcher and
+      stable action IDs, preserving user bindings and root command allowlists.
+    - Separate resource locks, define lock order for power/sleep/light and
+      network/USB; test concurrency and timeout behavior. No arbitrary commands.
+    - Share battery sample schema/parser, explicitly distinguish SOC vs current
+      freshness across sleep. Distinguish new sample/no-op/transient failure/
+      absent battery. Keep raw PMIC critical shutdown independent.
+    - Test counter reset, capacity change, power transition, reboot, absent
+      battery and stale/failed samples; do not fake battery isolation.
+[ ] 4. Network and USB
+    - One session connection snapshot with radio, interface, BSSID, actual RSSI
+      freshness and connectivity state; no dependence on open settings page.
+    - Separate internet probes from signal acquisition; remove duplicate stale
+      scan values and magic job numbers, use named operation kinds and deadlines.
+    - Preserve iwd off/monitor semantics, user-initiated scan, SSH access policy,
+      captive portal and connectivity hysteresis. Avoid extra polling/daemon.
+    - Validate USB state machine across Console/Charge/MTP/HID/Tethering, boot,
+      unplug/replug and sleep. Investigate MUSB disconnects with logs; do not
+      claim the previous recovery fix solved the electrical/controller cause.
+[ ] 5. Input and interface
+    - Explicit keyboard ownership/modes; manual lifetime independent of
+      accessibility; verify Dillo, NEdit, xterm, GTK and modal settings.
+    - Record real XI2/HID contact sequences; separate gesture interpretation,
+      relative motion and reports; fix jerks and two-finger scroll.
+    - Cache gesture config and touch state with correct invalidation on changes
+      and resume. Driver must still restore touch after system sleep.
+    - Derive quick-button visual state and invalidation from per-cell model;
+      no fake enabled state. Test actual updated pixel regions.
+    - Measure and draw identical glyphs (including frontlight); cache bounds,
+      unify battery geometry and Wi-Fi masks; preserve dynamic bolt centering,
+      hidden-slot removal, outline unknown states and mono theme.
+    - Direct storage operations rather than hidden selection/apply fields.
+      Keep root validation, mount identity, flush/unmount and error reporting.
+[ ] 6. E Ink, graphical session and experiments
+    - Keep X11 bridge/renderer separation. Inventory queue depths, packed
+      transitions, capture strips, depths, shared DDX, waveform/halo profiles
+      and DMA release. Select production defaults only after hardware evidence;
+      do not remove user-selectable functions. Isolate developer experiments.
+    - Clarify frame ACK, dirty/pending/confirmed scanout and failure recovery;
+      validate rollback and TPS65185 diagnostics, no voltage/timing guesses.
+    - One managed startup path and explicit manual diagnostic path, preserve
+      privilege split, fallback buttons and other DE compatibility.
+[ ] 7. Kernel, DT, SPL and recovery
+    - Consolidate ELAN binding and profile-specific MMC declarations into final
+      board description; compare all effective DTBs (properties/phandles,
+      addresses, GPIO, regulators) and verify variants.
+    - Consolidate nine suspend patches into thematic final diffs; compare final
+      kernel sources, compiled configuration, ABI and bootloader resume contract.
+    - Separate unqualified Lima/SPI modules only if equivalent opt-in access
+      and no lost support. Preserve diagnostic kernel features pending failure
+      analysis. No unsafe watchdog enabling; qualify suspend/abort/reset.
+    - Single machine-readable board/image constants for installer, recovery and
+      host tooling; independent device geometry/CID checks stay.
+    - Share FEL source preparation for Linux/Windows; keep independent serial
+      and TCP recovery, verified backup/restore, CRC/SHA and calibration.
+      Isolate old Recovery class after checking actual callers and fixtures.
+[ ] 8. Build, diagnostics, tests and docs
+    - One ordered manifest per upstream source, same inputs for application,
+      provenance and cache keys. Preserve native/kernel/DT/base cache isolation.
+      Split rootfs script into logical preparation/build/package/configuration/
+      validation stages only where duplication or testability warrants it.
+    - Inventory diagnostics and consolidate common proc/sysfs collection;
+      preserve suspend and SPL recovery evidence. Move heavy benchmarks to
+      development tools. Keep opt-in persistent soak until root cause is known.
+    - Replace brittle grep-only tests with graph/behavior tests where possible;
+      retain safety assertions. Verify actual installed unit graph, image
+      payload, real X11 renderer/dirty regions, XI2 trace replay, battery
+      failure sequences, USB mode transitions and recovery fixtures.
+    - Reconcile documentation (BOOT, SPL README, RELIABILITY, power, session
+      visuals, issue template); separate current qualification matrix from
+      historical evidence by exact revision. No unqualified feature claims.
+[ ] 9. Hardware qualification and outstanding defects
+    - Overnight same-workload soak; establish first failing component. Verify
+      watchdog state/reset and pstore feasibility with explicit reserved memory
+      and bootloader contract. Keep deep sleep safe.
+    - MUSB errors and TPS65185 six-rail timeout need physical evidence; qualify
+      recovery rather than treating bounded retries as a root-cause fix.
+    - Confirm ordinary poweroff/reboot and microSD/ext4 state; distinguish
+      forced reset from actual shutdown regression.
+    - Investigate true battery disconnection only if PMIC/board supports it.
+    - Retest previous regressions (refresh, gesture navigation/selection,
+      keyboard, HID, status spacing, Wi-Fi boot and internet warning).
+    - Full ARM build, exact artifact checks, boot and functional acceptance on
+      target reader before main merge. Mark individual items done only with
+      evidence. Retain unresolved hardware issues explicitly.
+
+Each stage must preserve public settings/config formats and existing feature
+coverage. Before accepting cleanup, compare full firmware package manifests,
+effective DTs and behavior against the baseline. Record actual checks and
+limitations in the PR; do not claim hardware fixes based on host CI alone.

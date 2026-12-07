@@ -129,17 +129,14 @@ sudo install -D -m 755 scripts/inspect-live.sh "$pkg/usr/sbin/inspect-pb626"
 sudo install -D -m 755 scripts/probe-device.sh "$pkg/usr/sbin/probe-pb626"
 sudo install -m 755 display/pb626-open-document "$pkg/usr/bin/"
 sudo install -D -m 755 display/pb626-session-event "$pkg/usr/libexec/pb626/session-event"
-sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-desktop | sudo tee "$pkg/usr/bin/pb626-desktop" >/dev/null
-sudo chmod 755 "$pkg/usr/bin/pb626-desktop"
+sudo install -D -m 755 display/pb626-desktop "$pkg/usr/bin/pb626-desktop"
 sudo install -D -m 755 display/pb626-tether-provider "$pkg/usr/libexec/pb626/tether-provider"
 sudo install -D -m 755 display/pb626-storage-provider "$pkg/usr/libexec/pb626/storage-provider"
 sudo install -D -m 755 display/pb626-desktop-platform "$pkg/usr/libexec/pb626/desktop-platform"
 sudo install -D -m 755 display/pb626-kaarne-wm "$pkg/usr/libexec/pb626/kaarne-wm"
 sudo install -d "$pkg/usr/share/icons/hicolor/scalable/apps"
 sudo install -m 644 display/native/icons/*.svg "$pkg/usr/share/icons/hicolor/scalable/apps/"
-# Debian /bin/sh is dash; the existing X11 session uses wait -n.
-sed '1s|^#!/bin/sh$|#!/bin/bash|' display/pb626-xsession | sudo tee "$pkg/usr/bin/pb626-xsession" >/dev/null
-sudo chmod 755 "$pkg/usr/bin/pb626-xsession"
+sudo install -D -m 755 display/pb626-xsession "$pkg/usr/bin/pb626-xsession"
 sudo install -D -m 644 display/xorg-debian.conf "$pkg/etc/pb626/xorg.conf"
 sudo install -D -m 644 display/eink-fonts.conf "$pkg/etc/fonts/conf.d/99-pb626-eink.conf"
 sudo install -D -m 644 display/no-color.sh "$pkg/etc/profile.d/pb626-no-color.sh"
@@ -399,7 +396,6 @@ sudo install -d -m 700 -o 1000 -g 1000 "$root/home/reader/.config/kaarne"
 sudo install -m 600 -o 1000 -g 1000 display/reader-desktop.conf "$root/home/reader/.config/kaarne/desktop.conf"
 sudo install -m 600 -o 1000 -g 1000 display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"
 sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config/"gtk-{3,4}.0
-sudo install -m 644 -o 1000 -g 1000 display/gtk.css "$root/home/reader/.config/gtk-3.0/gtk.css"
 sudo install -m 644 -o 1000 -g 1000 display/gtk4.css "$root/home/reader/.config/gtk-4.0/gtk.css"
 sudo install -d -m 700 "$root/var/lib/pb626"
 sudo install -d "$root/var/log/journal"
@@ -451,11 +447,10 @@ in_root /bin/bash -euo pipefail -c '
   test "$(readlink -f /sbin/init)" = /usr/lib/systemd/systemd
   test "$(id -u reader)" = 1000
   id -nG reader | grep -qw netdev
-  for version in 3 4; do
-    css="/home/reader/.config/gtk-$version.0/gtk.css"
-    test -s "$css"
-    test "$(stat -c "%u:%g" "$css")" = 1000:1000
-  done
+  css="/home/reader/.config/gtk-4.0/gtk.css"
+  test -s "$css"
+  test "$(stat -c "%u:%g" "$css")" = 1000:1000
+  test ! -e /home/reader/.config/gtk-3.0/gtk.css
   test "$(runuser -u reader -- id -u)" = 1000
   test "$(stat -c %u:%g /home/reader/.config)" = 1000:1000
   runuser -u reader -- test -w /home/reader/.config

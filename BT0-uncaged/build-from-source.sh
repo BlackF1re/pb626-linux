@@ -54,7 +54,6 @@ cp arch/arm/mach-sunxi/board.c "$out/sunxi-board.c"
 cp configs/pocketbook_touch_lux_3_defconfig "$out/"
 cat "$out/pocketbook_touch_lux_3_defconfig"
 cat "$out/resume-audit.txt" | grep -Ei 'sunxi|sun5i|sun4i' | head -n 80 || :
-git ls-remote --heads https://codeberg.org/megi/u-boot.git | grep -Ei 'sunxi|pocketbook|master|main|standby|suspend' | head -n 40 || :
 # Native candidate: use the existing raw uImage position and the
 # existing LRADC hook linked by symbols. Full flash remains gated.
 python3 "$here/prepare-source-hook.py" "$PWD"

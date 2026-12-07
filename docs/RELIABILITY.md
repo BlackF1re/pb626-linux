@@ -136,16 +136,12 @@ Do not qualify smaller queues or packed transitions on QEMU timing.
 
 ### SSH socket and capture strips
 
-The normal firmware still uses ssh.service. The packaged ssh.socket drop-in
-makes optional socket activation follow the same normal-boot gate, avoiding
-an early listener or daemon in charger-only mode. From an independent serial
-USB console, not the only SSH session, run systemctl disable --now ssh.service
-then systemctl enable --now ssh.socket. Reboot, measure before the first
-connection, verify login/SFTP and reconnect on USB and Wi-Fi, first boot with
-fresh host keys, charger-only boot and graphics failure. Revert from serial
-with systemctl disable --now ssh.socket followed by systemctl enable --now
-ssh.service. Do not stop an active daemon automatically; the listener saves
-memory only until the first connection. Standard authentication is unchanged.
+The normal firmware uses ssh.socket, ordered after normal boot selection and
+the per-network SSH guard. The image removes obsolete early activation links
+before enabling the socket. Verify cold boot with global SSH enabled on both
+allowed and forbidden networks, login/SFTP and reconnect, fresh host keys,
+charger-only boot and graphics failure. Use an independent serial USB console
+for changes to SSH activation. Standard authentication is unchanged.
 
 PB626_EPD_CAPTURE_ROWS=32/64/128/256 selects the capture strip size at desktop
 start (default 128). The host tests compare full/partial pixel results with

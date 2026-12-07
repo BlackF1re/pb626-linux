@@ -74,17 +74,13 @@ if grep -Eq 'KAARNE_|kaarne|matchbox' display/pb626-xsession display/pb626-sessi
 grep -Fq 'display/pb626-kaarne-session "$root/etc/pb626/session"' scripts/build-debian-rootfs.sh
 grep -Fq 'display/pb626-kaarne-session-event "$root/etc/pb626/session-event"' scripts/build-debian-rootfs.sh
 if grep -Eq 'matchbox-desktop|matchbox-panel|pb626-taskbar|supervise_client' display/pb626-xsession; then exit 1; fi
-# The launcher uses a non-layout-affecting monochrome focus outline.
-grep -Fq 'display/gtk.css' scripts/build-debian-rootfs.sh
-grep -Fq '/home/reader/.config/gtk-3.0/gtk.css' scripts/build-debian-rootfs.sh
-grep -Fq 'display/gtk.css' scripts/apply-live-desktop-fixes.sh
-grep -Fxq '    box-shadow: inset 0 0 0 2px #000000;' display/gtk.css
-grep -Fxq '    -gtk-icon-effect: none;' display/gtk.css
-grep -Fxq '    opacity: 1;' display/gtk.css
-if grep -Fq '    border: 2px solid' display/gtk.css; then
-    echo "Unexpected forbidden match in $0" >&2
-    exit 1
-fi
+# Keep GTK4 E Ink styling; the retired Taku launcher stylesheet must not be shipped.
+grep -Fq 'display/gtk4.css' scripts/build-debian-rootfs.sh
+test ! -e display/gtk.css
+test ! -e scripts/apply-live-desktop-fixes.sh
+test ! -e scripts/pb626-network.sh
+test "$(head -n 1 display/pb626-desktop)" = '#!/bin/bash'
+test "$(head -n 1 display/pb626-xsession)" = '#!/bin/sh'
 # The physical PE8 power LED is the DTS node named "led"; ignore USB LEDs.
 grep -Fq 'led=/sys/class/leds/led' boot/debian/pb626-device-ctl
 if grep -Fq 'for led in /sys/class/leds/*' boot/debian/pb626-device-ctl; then

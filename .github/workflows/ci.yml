@@ -53,8 +53,8 @@ jobs:
           sh -n scripts/probe-device.sh
           sh -n tests/probe-smoke.sh
           sh -n scripts/inspect-live.sh
-          sh -n scripts/pb626-network.sh
-          for f in boot/pb626-native-desktop boot/native/pb626-usb display/pb626-{desktop,xsession,session-event,kaarne-session,kaarne-session-event}; do sh -n "$f"; done
+          bash -n display/pb626-desktop
+          for f in boot/pb626-native-desktop boot/native/pb626-usb display/pb626-{xsession,session-event,kaarne-session,kaarne-session-event}; do sh -n "$f"; done
           bash -n scripts/build-debian-rootfs.sh
           bash -n scripts/build-debian-base.sh
           # Retired build/install entry points must not reappear or be referenced.
@@ -88,7 +88,6 @@ jobs:
           bash -n scripts/build-debian-recovery.sh
           bash -n scripts/build-direct-image.sh
           sh -n scripts/restore/pb626-install-direct.sh
-          sh -n scripts/apply-live-desktop-fixes.sh
           python3 -m py_compile scripts/installer/install-direct.py
           python3 tests/test-direct-install.py
           sh -n scripts/restore/pb626-net-dispatch.sh
@@ -211,7 +210,7 @@ jobs:
           bash -n scripts/configure-megi-kernel.sh
           bash -n display/pb626-xsession
           bash -n scripts/build-megi-variants.sh
-          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh scripts/pb626-network.sh
+          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh
           shellcheck -s bash scripts/fel-boot.sh
       - name: Parse PowerShell
         run: |

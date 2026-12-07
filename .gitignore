@@ -25,8 +25,6 @@ initramfs/
 linux/
 kernel-cache/
 kernel-stage/
-alpine-cache/
-alpine-base/
 desktop-cache/
 __pycache__/
 bridge-cache/
