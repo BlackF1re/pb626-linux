@@ -159,9 +159,7 @@ move_payload() {
 for rel in usr/libexec/pb626/bin usr/libexec/pb626/kaarne-wm; do
     move_payload "$matchbox_pkg" "$rel"
 done
-for theme in "$pkg"/usr/share/themes/PB626*; do
-    move_payload "$matchbox_pkg" "usr/share/themes/${theme##*/}"
-done
+move_payload "$matchbox_pkg" usr/share/themes/PB626
 
 # dpkg owns all project executables and units; hardware-specific config
 # is applied as local administrator policy below, not by overwriting

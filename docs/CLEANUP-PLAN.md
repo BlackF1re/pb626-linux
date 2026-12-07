@@ -18,21 +18,22 @@ Do not trade verified electrical behavior for fewer lines.
     - Install scripts with correct source shebang; no build-time substitutions.
     - Remove stale build branch filters, legacy Alpine cache entries and unrelated
       remote branch enumeration. Keep explicit/manual build requests.
-    - Retain the theme generator as a documented, non-production developer tool. Check every deletion by
-      reference search, package payload and CI, not file age.
+    - Remove the unused alternate Matchbox theme generator and its CI checks.
+      Keep the actual shipped PB626 window-manager theme. Check every deletion
+      by reference search, package payload and CI, not file age.
     - Correct SSH, bypass, session visual, journal and qualification docs.
       Investigate whether shutdown image support was actually lost before
       changing behavior. Preserve recorded evidence and private-data ignores.
-[~] 2. One source of truth for Kaarne (shared preparation, final patch and shared HID keyboard implemented; upstream extraction pending)
+[~] 2. One source of truth for Kaarne (shared preparation, final patch and shared HID keyboard implemented; upstream extraction explicitly deferred by owner)
     - Single preparation script used by CI and the firmware build, including
       docks test patch, exact pinned upstream and all overlays in original order.
     - Compare assembled source trees byte-for-byte with the qualified build
       procedure (excluding test-only metadata and .git). Consolidate intermediate
       patches and the three text-rewrite scripts into final source changes.
-    - Prefer upstream Kaarne for generic UI/input/network behavior; keep PB626
-      hardware adapter and independent DE contract here. No upstream/main push
-      without separate approval. Remove *-before.inc only after replacements
-      are obsolete. Keep equivalent test fixtures; pin the integrated revision.
+    - Upstream extraction of generic UI/input/network behavior is deferred.
+      Maintain the current pinned source, consolidated patch and direct
+      overlays; continue PB626-specific fixes and tests in this repository.
+      No upstream/main push or migration without separate approval.
     - Replace copied HID keyboard with shared UI/layout and distinct output
       backends; retain standalone HID functionality and ordinary OSK.
 [~] 3. Device operations and telemetry (button wrappers, shared battery schema, sample errors and Wi-Fi lock implemented; legacy suspend aliases and sleep/settings lock order implemented; physical suspend qualification pending)
@@ -214,8 +215,9 @@ Remaining power/sleep/light lock review is not complete.
 Remaining work stays open in the completion register. In particular, a consolidated
 patch is not an upstream Kaarne integration; HID sharing, UI and networking
 refactors, sleep/power lock ordering, hardware diagnostics and root-cause
-investigation still require their own review. The developer-only Matchbox theme
-generator is retained pending a decision on alternate window decoration sizes.
+investigation still require their own review. At this historical checkpoint
+the developer-only Matchbox theme generator was retained; the owner subsequently
+requested its removal.
 No hardware test is inferred from a successful CI build.
 
 ## Shared keyboard implementation
@@ -301,7 +303,8 @@ Four subsequent commits also passed CI and Recovery: ea1468e (47815032724/
   match the old sequence on the pinned Linux source, with exact context matching.
   Full firmware qualification is requested for this batch, not yet assumed.
 
-The theme generator remains a host development tool, not a firmware payload.
+At this checkpoint the alternate theme generator was host-only; it has since
+been retired at the owner's request.
 The complete cleanup register and physical qualification remain open. No
 hardware measurements or local full image build were performed for this batch.
 
@@ -331,3 +334,10 @@ passed on d20d94c. The next batch focuses on the existing X11 bridge:
 Request full firmware qualification for this batch. No measured physical
 speedup or new hardware qualification is claimed; the main branch remains
 unchanged. The other completion-register items remain open.
+
+## Scope decision after the fifth checkpoint
+
+The owner explicitly deferred upstream Kaarne consolidation and requested
+removal of the unused alternate Matchbox theme generator. Keep the shipped
+PB626 theme required by the existing WM adapter. Continue cleanup and runtime
+optimization in this repository, preserving features, safety checks and recovery.
