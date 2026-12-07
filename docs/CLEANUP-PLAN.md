@@ -734,3 +734,8 @@ new artifact is available.
 Request full stage 14 qualification after completed 47857253319; CI of the
 latest diagnostic change is also part of the full build. No merge to main
 or changes to upstream Kaarne. Repeat payload audit on resulting artifact.
+
+Final software checks on c340b44 completed successfully: CI 47862041336
+and Recovery 47862041312. Stage 14 full qualification request 47862598464
+on 81cf1fa is queued; this does not establish successful ARM/physical
+qualification of stage 14 yet.
