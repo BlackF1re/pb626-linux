@@ -754,3 +754,11 @@ no production rootfs mount or package changes. New full build requested.
   to allocate a real PTY for legacy node, relative symlink, absolute symlink
   and missing ptmx entry points. Verify proc/devpts mounts disappear after
   each invocation and host D-Bus/runtime paths are not inherited.
+
+- Device controller: isolate atomic_save/desktop_patch scratch variables in
+  subshells, skip byte-identical newline-terminated scalar preference writes,
+  and keep manual light/LED preference changes during sleep from re-enabling
+  the physical outputs. Explicit awake still restores both independently and
+  retries on error. Existing settings lock and power-policy helper unchanged;
+  test actual controller sleep/preference/restore/dim/undim sequence and inode
+  preservation. Host tests pending, no electrical behavior certification.

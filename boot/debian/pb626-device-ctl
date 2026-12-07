@@ -33,6 +33,15 @@ read_light() {
 apply_light() {
     "$power_policy" light-transition "$enabled" "$level"
 }
+# The preference may change while the session is entering sleep; only
+# the explicit awake transaction may restore hardware while this marker exists.
+apply_preferred_light() {
+    if [ -e /run/pb626-sleep-indicator ]; then
+        "$power_policy" light-transition 0 "$level"
+    else
+        apply_light
+    fi
+}
 # Use the existing battery timer/uevents, not another resident process.
 solar_tick() {
     [ -r "$state/solar-light" ] || return 0
@@ -50,14 +59,20 @@ solar_tick() {
     fi
     printf '%s\n' "$phase" >/run/pb626-solar-phase
 }
-atomic_save() {
+atomic_save() (
+    # Local temporary paths and scalar scratch variables must not overwrite
+    # the caller's transaction state. Avoid eMMC writes for identical scalars.
     file=$1; shift
+    if [ "$#" -eq 1 ] && [ -r "$state/$file" ] &&
+       read_scalar "$state/$file" && [ "$scalar" = "$1" ]; then
+        return 0
+    fi
     tmp=$(mktemp "$state/.settings.XXXXXX")
     if ! printf '%s\n' "$@" >"$tmp" || ! mv -f "$tmp" "$state/$file"; then
         rm -f "$tmp"
         return 1
     fi
-}
+)
 valid_timer() {
     case "$1" in 0|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]) return 0 ;; *) return 2 ;; esac
 }
@@ -98,7 +113,7 @@ lock_usb() {
 }
 # Called under settings.lock. Merge only the validated section's keys;
 # never source EnvironmentFile data or overwrite unrelated preferences.
-desktop_patch() {
+desktop_patch() (
     keys=$1; shift
     old=
     if [ -r "$state/desktop.conf" ]; then
@@ -109,7 +124,7 @@ desktop_patch() {
     else
         atomic_save desktop.conf "$@"
     fi
-}
+)
 valid_governor() {
     case "$1" in ondemand|conservative|powersave|performance|schedutil) return 0 ;; *) return 2 ;; esac
 }
@@ -193,6 +208,10 @@ apply_led() {
     fi
     if [ -w "$led/trigger" ]; then printf 'none\n' >"$led/trigger" || return 1; fi
     printf '%s\n' "$raw" >"$led/brightness"
+}
+apply_preferred_led() {
+    if [ -e /run/pb626-sleep-indicator ]; then apply_led off
+    else apply_led "$1"; fi
 }
 # Only an SD card physically attached to external MMC0 is eligible.
 # The soldered MMC2 root cannot match this check.
@@ -358,9 +377,9 @@ frontlight|light-level|light-on|light-off|light-toggle|light-up|light-down)
         light-up) level=$((level+10)); [ "$level" -le 100 ] || level=100 ;;
         light-down) level=$((level-10)); [ "$level" -ge 1 ] || level=1 ;;
     esac
-    if ! apply_light || ! atomic_save frontlight "$enabled $level"; then
+    if ! apply_preferred_light || ! atomic_save frontlight "$enabled $level"; then
         enabled=$previous_enabled;level=$previous_level
-        apply_light || exit 3
+        apply_preferred_light || exit 3
         exit 1
     fi
     rm -f /run/pb626-light-dim
@@ -383,16 +402,14 @@ light-dim)
         level=$(( (level * (100 - $2) + 50) / 100 ))
         [ "$level" -gt 0 ] || level=1
     fi
-    [ ! -e /run/pb626-sleep-indicator ] || enabled=0
-    apply_light
+    apply_preferred_light
     ;;
 light-undim)
     [ "$#" -eq 1 ] || exit 2
     lock_state
     [ -e /run/pb626-light-dim ] || exit 0
     read_light
-    [ ! -e /run/pb626-sleep-indicator ] || enabled=0
-    apply_light
+    apply_preferred_light
     rm -f /run/pb626-light-dim
     ;;
 restore-board|restore-light)
@@ -401,7 +418,7 @@ restore-board|restore-light)
     # First boot has no saved preference: leave the kernel's safe default.
     if [ -r "$state/frontlight" ]; then
         read_light
-        if apply_light; then rm -f /run/pb626-light-dim; else echo "Frontlight restore failed" >&2; fi
+        if apply_preferred_light; then rm -f /run/pb626-light-dim; else echo "Frontlight restore failed" >&2; fi
     fi
     if [ "$1" = restore-board ]; then
         restore_cpu_policy
@@ -413,14 +430,14 @@ restore-board|restore-light)
         solar_tick || echo "Solar frontlight restore failed" >&2
         led_mode=heartbeat
         if [ -r "$state/led" ]; then read -r led_mode <"$state/led"; fi
-        apply_led "$led_mode" || echo "LED restore failed" >&2
+        apply_preferred_led "$led_mode" || echo "LED restore failed" >&2
     fi
     ;;
 led)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in on|off|heartbeat) ;; *) exit 2 ;; esac
     lock_state
-    apply_led "$2"
+    apply_preferred_led "$2"
     atomic_save led "$2"
     ;;
 led-status)

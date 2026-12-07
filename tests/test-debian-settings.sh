@@ -450,6 +450,28 @@ admin sleep-indicator awake
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 test "$(cat "$tmp/backlight/panel/bl_power")" = 0
 test ! -e "$tmp/indicator"
+# Settings changed during the serialized sleep transaction update preferences,
+# not the physical light/indicator. Repeated identical saves retain the inode.
+admin sleep-indicator sleep
+admin frontlight 42
+test "$(admin light-status)" = '1 42'
+inode=$(stat -c %i "$tmp/state/frontlight")
+admin light-level 42
+test "$(stat -c %i "$tmp/state/frontlight")" = "$inode"
+admin led on
+test "$(cat "$tmp/state/led")" = on
+admin restore-light
+platform light-dim 50
+platform light-undim
+test "$(cat "$tmp/backlight/panel/bl_power")" = 4
+test "$(cat "$tmp/leds/led/brightness")" = 0
+test "$(cat "$tmp/leds/led/trigger")" = none
+admin sleep-indicator awake
+test "$(cat "$tmp/backlight/panel/brightness")" = 42
+test "$(cat "$tmp/backlight/panel/bl_power")" = 0
+test "$(cat "$tmp/leds/led/brightness")" = 1
+admin frontlight 72
+admin led heartbeat
 # A failed frontlight restoration must not skip restoring the LED.
 admin sleep-indicator sleep
 rm "$tmp/backlight/panel/brightness"
