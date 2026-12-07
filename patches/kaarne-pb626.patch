@@ -6358,7 +6358,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    }
 +}
 +static const char *snapshot_dir;
-+static void snapshot(Shell *s,const char *name,int page){
++static void review_snapshot(Shell *s,const char *name,int page){
 +    if(!snapshot_dir)return;
 +    char path[4096];
 +    int n=snprintf(path,sizeof path,"%s/%s-%02d.pgm",snapshot_dir,name,page+1);
@@ -6394,7 +6394,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
                  for(int page=0;page<=last;page++){
                      s->app_page=page;body(s);
                      audit_targets(s,p->id,s->targets,s->target_count,s->w,s->body_h);
-+                    snapshot(s,p->id,page);
++                    review_snapshot(s,p->id,page);
                  }
                  ks_unload(p);
              }
@@ -6603,11 +6603,11 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +                s->view=views[i];s->app_page=0;body(s);panels(s);
 +                char name[96];snprintf(name,sizeof name,"theme-%d-%s",theme,names[i]);
 +                int last=body_page_max;
-+                for(int page=0;page<=last;page++){s->app_page=page;body(s);snapshot(s,name,page);}
++                for(int page=0;page<=last;page++){s->app_page=page;body(s);review_snapshot(s,name,page);}
 +            }
 +            s->view=HOME;s->app_page=0;body(s);panels(s);
 +            s->quick=1;assert(quick_background(s));quick_geometry(s);XMapRaised(s->d,overlay);
-+            for(int page=0;page<=quick_page_max;page++){quick_page=page;quick_draw(s);char name[32];snprintf(name,sizeof name,"theme-%d-shutter",theme);snapshot(s,name,page);}
++            for(int page=0;page<=quick_page_max;page++){quick_page=page;quick_draw(s);char name[32];snprintf(name,sizeof name,"theme-%d-shutter",theme);review_snapshot(s,name,page);}
 +            XUnmapWindow(s->d,overlay);XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;s->quick=0;
 +        }
 +        s->theme=0;apply_theme(s);panels(s);audit_compiled_pages(s);
