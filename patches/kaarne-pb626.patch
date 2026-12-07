@@ -1535,7 +1535,26 @@ diff --git a/src/keyboard.c b/src/keyboard.c
              g_clear_object(&k->field);
              k->owner = owner;
              k->preview = request == 4;
-@@ -1037,6 +1076,11 @@
+@@ -1001,7 +1040,8 @@
+     k.active = atom(&k, "_NET_ACTIVE_WINDOW");
+     if (argc != 1) {
+         long operation = 0, height = 0, numbers = 0, gap = 0;
+-        if (argc == 3 && !strcmp(argv[1], "--show-for")) operation = 2;
++        if (argc == 2 && !strcmp(argv[1], "--toggle")) operation = 1;
++        else if (argc == 3 && !strcmp(argv[1], "--show-for")) operation = 2;
+         else if (argc == 3 && !strcmp(argv[1], "--hide-for")) operation = 3;
+         else if ((argc == 5 || argc == 6) && !strcmp(argv[1], "--preview-for")) {
+             operation = 4;
+@@ -1017,7 +1057,7 @@
+         } else if (argc == 2 && !strcmp(argv[1], "--reload")) operation = 5;
+         else return EXIT_FAILURE;
+         unsigned long owner = 0;
+-        if (operation != 5) {
++        if (operation != 5 && operation != 1) {
+             char *end;
+             owner = strtoul(argv[2], &end, 0);
+             if (!owner || *end || owner > UINT32_MAX) return EXIT_FAILURE;
+@@ -1037,6 +1077,11 @@
          return sent ? EXIT_SUCCESS : EXIT_FAILURE;
      }
      k.window = XCreateSimpleWindow(k.display, k.root, 0, 0, 1, 1, 0, 0, WhitePixel(k.display, screen));
@@ -1547,7 +1566,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      k.strut = atom(&k, "_NET_WM_STRUT");
      k.partial = atom(&k, "_NET_WM_STRUT_PARTIAL");
      Atom dock = atom(&k, "_NET_WM_WINDOW_TYPE_DOCK");
-@@ -1073,12 +1117,20 @@
+@@ -1073,12 +1118,20 @@
      } else {
          fprintf(stderr,"Kaarne keyboard: accessibility bus unavailable (%d)\n",a11y);
      }
@@ -5781,3 +5800,21 @@ index 22422dae1ae7b0bb9365c8db977f300c6cfa63f9..5b9987d174bb1851c2c4f87cffbec9ba
                      i += 1
                  dy += 72
                  if not (i < len(group) and dy + 72 <= available):
+diff --git a/tests/keyboard.py b/tests/keyboard.py
+--- a/tests/keyboard.py
++++ b/tests/keyboard.py
+@@ -214,6 +214,14 @@
+                 wait_for(lambda: not mapped(), "keyboard did not hide again")
+                 wait_for(lambda: pixmap_bytes(kid) <= hidden_bytes + 4096,
+                          "keyboard pixmaps accumulated after hide/show")
++            run(daemon, "--toggle")
++            wait_for(mapped, "manual keyboard did not open")
++            for field in (2, 0, 2):
++                field_click(field)
++                time.sleep(.4)
++                assert mapped(), "manual keyboard dismissed by focus or pointer"
++            run(daemon, "--toggle")
++            wait_for(lambda: not mapped(), "manual keyboard did not close")
+             print(f"Keyboard server pixmaps: shown={visible_bytes} hidden={hidden_bytes} bytes")
+         finally:
+             for proc in (app, keyboard, wm):
