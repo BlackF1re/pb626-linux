@@ -519,6 +519,29 @@ static void test_x11_capture(void)
 		assert(stats.pixels == PIXELS);
 		assert(!stats.read_us && !stats.quant_us);
 		assert(!memcmp(reference, candidate, sizeof(reference)));
+		/* Re-reading the same screen must not mark any new tiles or pixels.
+		 * The no-contrast row path also has to suppress the fallback pointer
+		 * while capture is paused, exactly as the contrast path does. */
+		memset(dirty_tiles, 0, sizeof(dirty_tiles));
+		struct capture_stats repeat = {0};
+		assert(!capture(display, root, offset, full, candidate, pointer, 1, &repeat, &shm));
+		assert(!repeat.changed && !dirty_tiles_pending());
+		capture_paused = 1;
+		assert(!capture(display, root, offset, full, candidate, pointer, 1, &repeat, &shm));
+		for (int y = pointer.top; y < pointer.bottom; y++)
+			for (int x = pointer.left; x < pointer.right; x++) {
+				size_t i = (size_t)y * WIDTH + x;
+				unsigned int v = full_luma[i], contrast = 0;
+				if (profile != GRAY_UI && profile != GRAY_MONO)
+					contrast = abs((int)v - (int)full_luma[i - 1]) +
+						abs((int)v - (int)full_luma[i + 1]) +
+						abs((int)v - (int)full_luma[i - WIDTH]) +
+						abs((int)v - (int)full_luma[i + WIDTH]);
+				uint8_t level = (profile == GRAY_MONO || v % 17) ?
+					quantize_reference(v, contrast, x, y) : v / 17;
+				assert(nibble_get(candidate, i) == level);
+			}
+		capture_paused = 0;
 		stats.profile = 1;
 		assert(!capture(display, root, offset, full, candidate, pointer, 1, &stats, &shm));
 		assert(!memcmp(reference, candidate, sizeof(reference)));

@@ -770,7 +770,8 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 	uint16_t contrast[HEIGHT];
 	const int w = logical_width(capture_rotation), h = logical_height(capture_rotation);
 	int uses_contrast = gray_profile != GRAY_UI && gray_profile != GRAY_MONO;
-	int draw_pointer = nonempty(pointer);
+	const int lookahead = uses_contrast ? 1 : 0;
+	const int draw_pointer = nonempty(pointer) && !capture_paused;
 	struct rect area = clipped(dirty, uses_contrast);
 	if (!nonempty(area))
 		return 0;
@@ -796,47 +797,45 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 		int rgb565 = image->bits_per_pixel == 16 && image->byte_order == LSBFirst &&
 			     image->red_mask == 0xf800 && image->green_mask == 0x07e0 &&
 			     image->blue_mask == 0x001f;
-		/* Decode each input row once into a three-row rolling luminance
-		 * window. Quantize only when the next contrast row is available. */
-		for (int y = read_area.top; y <= read_area.bottom; y++) {
+		/* Only contrast profiles need a rolling three-row window.
+		 * UI and monochrome quantize the decoded row immediately. */
+		for (int y = read_area.top; y < read_area.bottom + lookahead; y++) {
 			if (y < read_area.bottom) {
-			const uint8_t *row = (const uint8_t *)image->data +
-					     (y - read_area.top) * image->bytes_per_line;
-			uint8_t *dest = lightness[y % 3];
-			int count = read_area.right - read_area.left;
-			if (rgb565)
-				rgb565_gray_row(row, dest + read_area.left, count);
-			else if (rgbx)
-				rgbx_gray_row(row, dest + read_area.left, count);
-			else for (int x = read_area.left; x < read_area.right; x++) {
-				int column = x - read_area.left;
-				unsigned long pixel = XGetPixel(image, column, y - read_area.top);
-				dest[x] = gray_value(channel(pixel, image->red_mask),
-						     channel(pixel, image->green_mask),
-						     channel(pixel, image->blue_mask));
+				const uint8_t *row = (const uint8_t *)image->data +
+						     (y - read_area.top) * image->bytes_per_line;
+				uint8_t *dest = lightness[uses_contrast ? y % 3 : 0];
+				int count = read_area.right - read_area.left;
+				if (rgb565)
+					rgb565_gray_row(row, dest + read_area.left, count);
+				else if (rgbx)
+					rgbx_gray_row(row, dest + read_area.left, count);
+				else for (int x = read_area.left; x < read_area.right; x++) {
+					int column = x - read_area.left;
+					unsigned long pixel = XGetPixel(image, column, y - read_area.top);
+					dest[x] = gray_value(channel(pixel, image->red_mask),
+							     channel(pixel, image->green_mask),
+							     channel(pixel, image->blue_mask));
+				}
 			}
-			}
-			int output_y = y - 1;
+			int output_y = y - lookahead;
 			if (output_y < strip.top || output_y >= strip.bottom)
 				continue;
-			if (uses_contrast) {
-				const uint8_t *row = lightness[output_y % 3];
+			const uint8_t *row = lightness[uses_contrast ? output_y % 3 : 0];
+			if (uses_contrast)
 				contrast_row(row, output_y ? lightness[(output_y - 1) % 3] : row,
 					     output_y + 1 < h ? lightness[(output_y + 1) % 3] : row,
 					     contrast, strip.left, strip.right, w);
-			}
 			int px, py, dx, dy;
 			capture_row_coordinates(capture_rotation, strip.left, output_y, &px, &py, &dx, &dy);
 			for (int x = strip.left; x < strip.right; x++, px += dx, py += dy) {
 				size_t i = (size_t)py * WIDTH + px;
-				const uint8_t *pixel = lightness[output_y % 3] + x;
-				unsigned int value = *pixel;
+				unsigned int value = row[x];
 				uint8_t next = value / 17;
 				if (gray_profile == GRAY_MONO)
 					next = value >= 128 ? WHITE : 0;
 				else if (value != 17u * next)
 					next = quantize(value, uses_contrast ? contrast[x] : 0, px, py);
-				if (draw_pointer && !capture_paused)
+				if (draw_pointer)
 					next = pointer_level(pointer, vertical, x, output_y, next);
 				if (nibble_get(frame, i) != next) {
 					stats->changed++;
