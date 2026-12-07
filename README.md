@@ -28,6 +28,7 @@ qualification markers absent until their tests pass.
 | Boot and build | [Boot](docs/BOOT.md), [artifacts](docs/FLASH-KIT.md), [SPL](BT0-uncaged/README.md), [LED errors](docs/BOOTLOADER-ERRORS.md), [kernel policy](docs/KERNEL-POLICY.md) |
 | Power and display | [Suspend](docs/SUSPEND.md), [charging](docs/CHARGING.md), [renderer](docs/EINK.md), [reliability](docs/RELIABILITY.md) |
 | Hardware and testing | [Board](docs/HARDWARE-PROFILE.md), [qualification](docs/HARDWARE-QUALIFICATION.md), [diagnostics](diagnostics/README.md) |
+| Cleanup and optimization | [Current status](docs/CLEANUP-STATUS.md), [roadmap and checkpoints](docs/CLEANUP-PLAN.md) |
 | Factory evidence | [Boot](docs/STOCK-BOOT-CHAIN.md), [suspend](docs/FACTORY-SUSPEND.md), [E Ink](docs/STOCK-EINK-UPDATE.md) |
 
 Full firmware builds use `.github/firmware-build-request` or the manual

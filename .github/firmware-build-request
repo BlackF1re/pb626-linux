@@ -1,2 +1,2 @@
-Qualify cleanup stage seven: shared host layout, sector-based recovery bounds and independent HID gesture interpretation
-Source: 65c4bd7b0b1e3d260cc592f2a12e326914bcfc42
+Qualify cleanup stage eight: renderer transitions and profiling, session startup, focused diagnostics
+Source: c824f4ae3d7cd84b5669e7388a7f040710ab11eb

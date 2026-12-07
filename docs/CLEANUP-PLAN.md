@@ -7,6 +7,9 @@ regressions bisectable. No new resident daemon, no weakening of authentication,
 storage checks, critical battery protection or independent FEL recovery.
 Do not trade verified electrical behavior for fewer lines.
 
+The detailed, color-coded current checklist is maintained in [CLEANUP-STATUS.md](CLEANUP-STATUS.md).
+This file retains the roadmap and checkpoint evidence.
+
 ## Completion register
 
 [x] Merge all existing branch histories without a force push. Preserve qualified
@@ -408,3 +411,29 @@ storage action protocol, input replay, renderer and session review, diagnostics,
 standalone recovery tools, documentation and installed-system behavior tests.
 Physical fault analysis and performance qualification remain open. Do not
 infer that a successful build resolves HID jerks or electrical failures.
+
+## Eighth cleanup checkpoint
+
+The seventh firmware run 47830849941, CI 47830860524 and Recovery
+47830860506 passed on cf633e2. This batch groups renderer and session
+changes, then consolidates focused diagnostics:
+
+- 08dfd0e: separate transition preparation from committing confirmed pixels,
+  skip clearing empty spans and avoid profiling-only timing/scans when disabled.
+  Both normal and packed transition fixtures exercise sparse preparation,
+  same-level scrub, code 256, unmarked tiles and repeat/no-op frames. CI
+  47839843801 and Recovery 47839843679 passed. No waveform or electrical
+  timing changes; STREAMOFF remains the commit barrier.
+- 2ff446d: cache Debian detection, use built-in bounded discovery counters,
+  clarify manual/managed bridge ownership and preserve DE exit status.
+  Add alternative DE and manual bridge teardown fixtures. Recovery
+  47839994914 passed; CI 47839995065 requested.
+- f0ed822 / c824f4a: move focused memory report under pb626-diagnostics
+  --memory, preserve the installed and source compatibility entry points,
+  share PSS collection with snapshot and test sorted results and vanished
+  processes. Reject mixed memory modes. No new daemon or sampling.
+- Maintain the separate detailed CLEANUP-STATUS.md with explicit red,
+  yellow and green markers rather than subjective completion percentages.
+
+Full firmware requested for the combined batch; physical qualification,
+remaining software tasks and deferred upstream Kaarne remain open.
