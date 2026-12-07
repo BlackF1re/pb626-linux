@@ -265,6 +265,10 @@ in_build timeout 15 /tmp/kaarne/build/audit-compiled --audit-jobs
 in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled
 # Xvfb uses the same authenticated runner for the rotated work area.
 PB626_TEST_SCREEN=1024x760 in_x11_test /tmp/kaarne/build/audit-compiled --audit-compiled
+# Actual rendered fixture screens; never part of the device payload.
+sudo mkdir -p "$build/tmp/pb626-review/"{portrait,landscape}
+in_x11_test /tmp/kaarne/build/audit-compiled --snapshots /tmp/pb626-review/portrait
+PB626_TEST_SCREEN=1024x760 in_x11_test /tmp/kaarne/build/audit-compiled --snapshots /tmp/pb626-review/landscape
 in_x11_test python3 /tmp/kaarne/tests/docks.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
 sudo install -m 644 tests/check-app-lists-toggle.py "$build/tmp/pb626-check-app-lists-toggle.py"
 sudo install -m 644 display/reader-buttons.conf "$build/tmp/pb626-reader-buttons.conf"
@@ -544,6 +548,26 @@ in_root /usr/libexec/kaarne/settings-backend --pb626-self-test
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
 mkdir -p "$out"
 in_root dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > "$out/DEBIAN-PACKAGES.txt"
+mkdir -p "$out/review"
+sudo cp -r "$build/tmp/pb626-review/." "$out/review/"
+sudo chown -R "$(id -u):$(id -g)" "$out/review"
+python3 - "$out/review" <<'PY'
+from pathlib import Path
+from PIL import Image
+import sys
+
+for p in Path(sys.argv[1]).rglob("*.pgm"):
+    with Image.open(p) as im:
+        im.save(p.with_suffix(".png"), optimize=True)
+    p.unlink()
+PY
+# Review exact installed sizes and hard dependency relations. No APT mutation.
+printf 'package\tversion\tinstalled_kib\tpriority\tessential\tpre-depends\tdepends\n' > "$out/review/packages.tsv"
+in_root dpkg-query -W -f='${binary:Package}\t${Version}\t${Installed-Size}\t${Priority}\t${Essential}\t${Pre-Depends}\t${Depends}\n' | LC_ALL=C sort >> "$out/review/packages.tsv"
+in_root apt-mark showmanual | LC_ALL=C sort > "$out/review/manual-packages.txt"
+in_root env LC_ALL=C apt-get -s autoremove > "$out/review/autoremove.txt"
+git rev-parse HEAD > "$out/review/BUILD-COMMIT"
+
 # Inventory names, types, modes, ownership and symlink targets without
 # rereading file contents. The existing rootfs archive hash covers bytes.
 sudo python3 scripts/rootfs-inventory.py --tree "$root" | gzip -n > "$out/pb626-rootfs-payload.jsonl.gz"

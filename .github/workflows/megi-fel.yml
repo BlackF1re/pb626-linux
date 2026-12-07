@@ -404,8 +404,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-native-debian13-armhf
-          path: debian-dist/
+          path: |
+            debian-dist/
+            !debian-dist/review/**
           compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-ui-package-review
+          path: debian-dist/review/
           if-no-files-found: error
           retention-days: 14
 

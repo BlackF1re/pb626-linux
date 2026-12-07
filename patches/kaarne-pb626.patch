@@ -6254,7 +6254,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
      custom_platform=1;
      setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
-@@ -110,6 +111,105 @@
+@@ -110,16 +111,125 @@
  }
  /* Run against the compiled catalog, not a second hardcoded menu model.
   * A distribution can run the same fixture with its adapted page declarations. */
@@ -6357,18 +6357,48 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +        assert(page->loaded&&!page->failed&&!*s->message);
 +    }
 +}
++static const char *snapshot_dir;
++static void snapshot(Shell *s,const char *name,int page){
++    if(!snapshot_dir)return;
++    char path[4096];
++    int n=snprintf(path,sizeof path,"%s/%s-%02d.pgm",snapshot_dir,name,page+1);
++    assert(n>0&&(size_t)n<sizeof path);
++    XSync(s->d,False);assert(kv_capture(path)==0);
++}
  static void audit_compiled_pages(Shell *s){
      int ow=s->w,oh=s->h,ob=s->body_h,of=s->font_percent,ov=s->view;
      KsCatalog *old=s->extensions,*c=ks_builtin(true);assert(c);s->extensions=c;
-@@ -139,6 +239,7 @@
+-    for(int compact=0;compact<2;compact++){
+-        s->w=compact?max(500,root_w-192):root_w;
+-        s->h=s->body_h=compact?root_h-256:root_h-136;
++    for(int compact=0;compact<(snapshot_dir?1:2);compact++){
++        if(!snapshot_dir){
++            s->w=compact?max(500,root_w-192):root_w;
++            s->h=s->body_h=compact?root_h-256:root_h-136;
++        }
+         s->font_percent=compact?120:100;ku_font_scale(&s->ui,s->font_percent);
+         for(int n=0;n<c->count;n++){
+             KsPage *p=c->pages[n];c->current=n;
+-            for(int variant=0;variant<2;variant++){
++            for(int variant=0;variant<(snapshot_dir?1:2);variant++){
+                 char state[32768];size_t used=0;
+                 for(int i=0;i<p->count;i++){
+                     KsField *f=&p->fields[i];char number[32];const char *value="Example";
+@@ -139,11 +249,13 @@
                      assert(len>0&&(size_t)len<sizeof state-used);used+=(size_t)len;
                  }
                  assert(ks_state(p,state,used));
-+                if(!p->section&&!compact&&!variant)audit_settings_poll(s,p,n);
++                if(!snapshot_dir&&!p->section&&!compact&&!variant)audit_settings_poll(s,p,n);
                  s->view=EXT_SETTINGS_VIEW;s->app_page=0;body(s);
                  int last=body_page_max;
                  for(int page=0;page<=last;page++){
-@@ -270,7 +371,7 @@
+                     s->app_page=page;body(s);
+                     audit_targets(s,p->id,s->targets,s->target_count,s->w,s->body_h);
++                    snapshot(s,p->id,page);
+                 }
+                 ks_unload(p);
+             }
+@@ -270,7 +382,7 @@
      s->panel_visible=0;s->tabs_visible=1;s->quick=1;
      for(int edge=0;edge<4;edge++){
          s->status_position=edge;geometry(s);quick_page=0;
@@ -6377,7 +6407,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          QuickLayout q=quick_layout(s,count);
          assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
          for(int page=0;page<q.pages;page++){
-@@ -374,7 +475,177 @@
+@@ -374,8 +486,179 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -6553,13 +6583,36 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +        audit_status_damage(s);ku_close(&s->ui);XCloseDisplay(s->d);free(s);return 0;
 +    }
      bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
++    if(argc==3&&!strcmp(argv[1],"--snapshots"))snapshot_dir=argv[2];
      if(argc!=3&&!compiled_only)return 2;
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
-@@ -383,7 +654,7 @@
+     Shell *s=calloc(1,sizeof *s);assert(s);
+@@ -383,7 +666,28 @@
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
 -    if(compiled_only){audit_compiled_pages(s);XCloseDisplay(s->d);return 0;}
++    if(snapshot_dir){
++        const int views[]={HOME,APPS,WINDOWS,SETTINGS,DESKTOP,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,POWER,POWER_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,QUICK_EDITOR};
++        const char *names[]={"home","applications","windows","settings","desktop","appearance","panels","navigation","tabs","status-panel","input","power","battery","display","network","quick-editor"};
++        KsCatalog *catalog=ks_builtin(true);assert(catalog);s->extensions=catalog;
++        s->visible=1;
++        for(int theme=0;theme<3;theme++){
++            s->theme=theme;apply_theme(s);s->quick=0;
++            for(unsigned i=0;i<sizeof views/sizeof views[0];i++){
++                s->view=views[i];s->app_page=0;body(s);panels(s);
++                char name[96];snprintf(name,sizeof name,"theme-%d-%s",theme,names[i]);
++                int last=body_page_max;
++                for(int page=0;page<=last;page++){s->app_page=page;body(s);snapshot(s,name,page);}
++            }
++            s->view=HOME;s->app_page=0;body(s);panels(s);
++            s->quick=1;assert(quick_background(s));quick_geometry(s);XMapRaised(s->d,overlay);
++            for(int page=0;page<=quick_page_max;page++){quick_page=page;quick_draw(s);char name[32];snprintf(name,sizeof name,"theme-%d-shutter",theme);snapshot(s,name,page);}
++            XUnmapWindow(s->d,overlay);XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;s->quick=0;
++        }
++        s->theme=0;apply_theme(s);panels(s);audit_compiled_pages(s);
++        XCloseDisplay(s->d);return 0;
++    }
 +    if(compiled_only){audit_status_bounds(s);audit_status_damage(s);audit_compiled_pages(s);audit_storage_actions(s);audit_list_dividers(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
      trace_open(argv[1],argv[2]);
      render(s,"Рабочий стол",HOME,0);

@@ -135,6 +135,26 @@ def test(daemon, wm_binary, names):
                     assert shown(), f"{name}: manual OSK dismissed"
                     run(daemon, "--toggle")
                     wait_for(lambda: not shown(), f"{name}: manual close failed")
+                    if name == "lxterminal":
+                        # Inspect the real VTE selection interface independently of X11 PRIMARY.
+                        # A missing AT-SPI range is evidence to retain the fallback, not a failed OSK.
+                        selected = "PB626 accessible terminal"
+                        focus = accessible_focus(app.pid)
+                        assert focus is not None
+                        iface = focus.get_text_iface()
+                        content = Atspi.Text.get_text(iface, 0, Atspi.Text.get_character_count(iface)) or ""
+                        start = content.index(selected)
+                        try:
+                            ok = Atspi.Text.add_selection(iface, start, start + len(selected))
+                            count = Atspi.Text.get_n_selections(iface)
+                            ranges = [Atspi.Text.get_selection(iface, i) for i in range(count)]
+                            exact = any(Atspi.Text.get_text(iface, item.start_offset, item.end_offset) == selected
+                                        for item in ranges)
+                            print(f"VTE semantic selection: add={ok}, count={count}, exact={exact}", flush=True)
+                            for i in range(count - 1, -1, -1):
+                                Atspi.Text.remove_selection(iface, i)
+                        except (GLib.Error, AttributeError, TypeError) as exc:
+                            print(f"VTE semantic selection unavailable: {exc}", flush=True)
                     print(f"{name}: editable AT-SPI focus, automatic and manual OSK: OK", flush=True)
                 finally:
                     if app is not None:
