@@ -17,13 +17,21 @@ device_name() {
 }
 bind() {
     IFS= read -r bound_udc <"$g/UDC" || return 1
-    [ -z "$bound_udc" ] || return 0
+    if [ -n "$bound_udc" ]; then
+        rm -f "$charge_selected"
+        return
+    fi
     n=0
     while [ "$n" -lt 15 ]; do
         n=$((n+1))
         for udc in /sys/class/udc/*; do
             [ -d "$udc" ] || continue
-            if echo "${udc##*/}" >"$g/UDC"; then return 0; fi
+            if echo "${udc##*/}" >"$g/UDC"; then
+                # A successful explicit data-mode bind supersedes Charge,
+                # including the legacy standalone MTP/tether entry points.
+                rm -f "$charge_selected"
+                return
+            fi
         done
         sleep 1
     done

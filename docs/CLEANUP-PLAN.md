@@ -622,3 +622,8 @@ new artifact is available.
   Extend actual-script fixtures for conflicting links and markers, active HID,
   and pending resume in idle HID. CI and real configfs/FunctionFS validation
   pending. No changes to MUSB timing, hardware or service lock order.
+
+- Preserve legacy MTP/tether selection from Charge: successful binding
+  clears the old charge-only marker; test real gadget MTP-on/off from
+  Charge, including FunctionFS not ready. This is still a regular-file
+  fixture, not a real FunctionFS or physical USB test.

@@ -11,6 +11,7 @@ export PATH="$t/bin:$PATH"
 for s in pb626-usb pb626-usb-sleep; do
     sed -e "s|/sys/kernel/config/usb_gadget/pb626|$t/g|g" \
         -e "s|/sys/class/udc|$t/udc|g" -e "s|/run/pb626-|$t/run/pb626-|g" \
+        -e "s|/proc/sys/kernel/hostname|$t/hostname|g" \
         "boot/native/$s" >"$t/$s"
 done
 printf 'test-udc\n' >"$t/g/UDC"
@@ -64,4 +65,19 @@ rm "$t/g/UDC"
 if sh "$t/pb626-usb-sleep" post suspend; then exit 1; fi
 test -f "$t/run/pb626-usb-sleep-udc"
 if sh "$t/pb626-usb" mode; then exit 1; fi
+# Exercise the actual standalone MTP transition from Charge, not just
+# the higher-level controller (which switches to Console first).
+printf 'pb626-test\n' >"$t/hostname"
+mkdir -p "$t/g/strings/0x409" "$t/g/configs/c.1/strings/0x409" "$t/g/functions/ffs.mtp"
+printf '\n' >"$t/g/UDC"
+touch "$t/run/pb626-usb-charge-only"
+printf '0\n' >"$t/g/functions/ffs.mtp/ready"
+if sh "$t/pb626-usb" mtp-on; then exit 1; fi
+test "$(sh "$t/pb626-usb" mode)" = Charge
+printf '1\n' >"$t/g/functions/ffs.mtp/ready"
+sh "$t/pb626-usb" mtp-on
+test "$(sh "$t/pb626-usb" mode)" = MTP
+test ! -e "$t/run/pb626-usb-charge-only"
+sh "$t/pb626-usb" mtp-off
+test "$(sh "$t/pb626-usb" mode)" = Console
 echo 'USB state and resume recovery: OK'
