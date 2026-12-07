@@ -134,15 +134,15 @@
           }, },
         { .id="fast", .type=KS_CHOICE, .en="Fast waveform", .ru="Быстрая форма сигнала",
           .option_count=4, .options=(const OptionDef[]){
-            {"du","DU","DU"},
-            {"auto","AUTO","AUTO"},
-            {"a2","A2","A2"},
-            {"du4","DU4","DU4"},
+            {"du","DU — black/white","DU — чёрное/белое"},
+            {"auto","Automatic","Автоматически"},
+            {"a2","A2 — fast B/W","A2 — быстрое ч/б"},
+            {"du4","DU4 — 4 gray levels","DU4 — 4 градации"},
           }, },
         { .id="tone", .type=KS_CHOICE, .en="Tone curve", .ru="Тоновая кривая",
           .option_count=2, .options=(const OptionDef[]){
             {"srgb","sRGB","sRGB"},
-            {"cie-lstar","CIE L*","CIE L*"},
+            {"cie-lstar","CIE L* — lightness","CIE L* — светлота"},
           }, },
         { .id="gamma", .type=KS_CHOICE, .en="Gamma", .ru="Гамма",
           .option_count=16, .options=(const OptionDef[]){

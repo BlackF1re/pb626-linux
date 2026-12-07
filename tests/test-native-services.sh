@@ -249,6 +249,11 @@ test ! -e display/reader-power-button.conf
 grep -Fxq 'sleep_mode=2' display/reader-desktop.conf
 grep -Fxq 'fontname=DejaVu Sans Mono 16' display/lxterminal.conf
 test ! -e display/reader.Xresources
+# The common emulator is a hard dependency; optional utilities declare TryExec.
+grep -Eq '^Depends: .* lxterminal,' scripts/build-debian-rootfs.sh
+grep -Fxq 'TryExec=mc' display/matchbox/pb626-files.desktop
+grep -Fxq 'TryExec=htop' display/matchbox/htop.desktop
+grep -Fxq 'TryExec=ncdu' display/native/pb626-disk-usage.desktop
 sh -n display/pb626-connectivity
 grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"' scripts/build-debian-rootfs.sh
 
