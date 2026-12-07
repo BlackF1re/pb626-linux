@@ -324,3 +324,11 @@ grep -Fq 'storage "/internal" "Internal storage" "rw"' boot/debian/pb626-usb-mtp
 grep -Fq 'storage "/sdcard" "Memory card" "rw"' boot/debian/pb626-usb-mtp
 ! grep -Fq 'for folder in Books Documents Downloads' boot/debian/pb626-usb-mtp
 sh -n boot/debian/pb626-usb-mtp
+
+# A drop-in cannot delete the vendor Before=sockets.target ordering edge.
+ssh_socket=boot/debian/rootfs/etc/systemd/system/ssh.socket
+test ! -e "$unitdir/ssh.socket.d/60-pb626.conf"
+for contract in 'DefaultDependencies=no' 'Requires=pb626-boot-select.service pb626-ssh-guard.service' 'After=pb626-boot-select.service pb626-ssh-guard.service' 'ConditionPathExists=/run/pb626-normal-boot' 'ConditionPathExists=!/etc/ssh/sshd_not_to_be_run' 'ListenStream=22' 'Accept=no' 'WantedBy=multi-user.target'; do
+    grep -Fxq "$contract" "$ssh_socket"
+done
+if grep -Eq '^Before=.*sockets\.target|^WantedBy=.*sockets\.target' "$ssh_socket"; then exit 1; fi

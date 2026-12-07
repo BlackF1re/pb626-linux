@@ -364,6 +364,8 @@ ctl() { sudo systemctl --root="$root" "$@"; }
 ctl set-default pb626-boot.target
 # Remove old early links before enabling the late normal-boot units.
 ctl disable ssh.socket pb626-battery.timer
+# The local ssh.socket replaces the vendor's explicit early ordering.
+test -f "$root/etc/systemd/system/ssh.socket"
 ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-final-frame.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
   systemd-resolved.service systemd-timesyncd.service ssh.socket
 # iwd starts on demand; user can enable it persistently from Settings.
