@@ -21,6 +21,29 @@ static void test_dma_idle_blockers(void)
 	assert(dma_idle_blockers(0, 1, 1, 1, 1, 0) == 63);
 }
 
+static void test_tile_work_summary(void)
+{
+	int pending = 0;
+	uint64_t since = 0;
+	unsigned int cleanup = 0;
+	dirty_tiles[0][0] = 1;
+	dirty_tiles[TILE_ROWS-1][TILE_COLS-1] = 1;
+	cleanup_pixels[0][0] = 2;
+	cleanup_pixels[TILE_ROWS-1][TILE_COLS-1] = 3;
+	refresh_tile_work(100, &pending, &since, &cleanup);
+	assert(pending && since == 100 && cleanup == 5);
+	dirty_tiles[0][0] = 0;
+	cleanup_pixels[0][0] = 0;
+	refresh_tile_work(200, &pending, &since, &cleanup);
+	assert(pending && since == 100 && cleanup == 3);
+	dirty_tiles[TILE_ROWS-1][TILE_COLS-1] = 0;
+	refresh_tile_work(300, &pending, &since, &cleanup);
+	assert(!pending && !since && cleanup == 3);
+	cleanup_pixels[TILE_ROWS-1][TILE_COLS-1] = 0;
+	refresh_tile_work(400, &pending, &since, &cleanup);
+	assert(!pending && !since && !cleanup);
+}
+
 static void test_worker_deadlines(void)
 {
 	int fds[2];
@@ -525,7 +548,7 @@ static void test_x11_capture(void)
 		memset(dirty_tiles, 0, sizeof(dirty_tiles));
 		struct capture_stats repeat = {0};
 		assert(!capture(display, root, offset, full, candidate, pointer, 1, &repeat, &shm));
-		assert(!repeat.changed && !dirty_tiles_pending());
+		assert(!repeat.changed && !scan_tile_work().different);
 		capture_paused = 1;
 		assert(!capture(display, root, offset, full, candidate, pointer, 1, &repeat, &shm));
 		for (int y = pointer.top; y < pointer.bottom; y++)
@@ -760,7 +783,7 @@ static void test_combined_cleanup(void)
 	acknowledge_test(SETTLE_CLEAN, &frame, desired, panel);
 	assert(!cleanup_pixels[0][0] && !ghost_debt(ghost));
 	assert(!ghost_debt(changed) && nibble_get(panel, changed) == 7);
-	assert(!dirty_tiles_pending());
+	assert(!scan_tile_work().different);
 	clean_halo = old_halo;
 }
 
@@ -792,7 +815,7 @@ static void test_prospective_local_cleanup(void)
 	acknowledge_test(command, &frame, desired, panel);
 	assert(!ghost_debt(p) && nibble_get(panel, p) == 7);
 	assert(cleanup_pixels[0][4] == 1 && ghost_debt(unrelated) == CLEAN_AFTER);
-	assert(!dirty_tiles_pending());
+	assert(!scan_tile_work().different);
 
 	/* Absorb an overdue stationary pixel in the same dirty tile. */
 	const size_t stationary = p - 3;
@@ -975,7 +998,7 @@ static void test_gauge_refresh(void)
 		single[0].phase = phase;
 		assert(prepare_gauges(single, desired, &output) == 1);
 		acknowledge_test(CLEAN, &output, desired, panel);
-		update_pending(dirty_tiles_pending(), 1000 + (3 - phase) * 100,
+		update_pending(scan_tile_work().different, 1000 + (3 - phase) * 100,
 			       &pending, &since);
 		assert(pending == (phase != 1));
 		assert(since == (phase != 1 ? 1000u : 0u));
@@ -1004,6 +1027,7 @@ int main(void)
 	test_sleep_frame_history();
 	test_worker_deadlines();
 	test_dma_idle_blockers();
+	test_tile_work_summary();
 	test_packed_rgb565();
 	test_rgb565_candidate();
 	test_gray_rows();
@@ -1050,20 +1074,20 @@ int main(void)
 	assert(nibble_get(panel, pixel) == WHITE);
 	acknowledge_test(PREVIEW, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 0 && dirty_tiles[ty][tx]);
-	assert(dirty_tiles_pending());
+	assert(scan_tile_work().different);
 	int pending = 0;
 	uint64_t since = 0;
-	update_pending(dirty_tiles_pending(), 100, &pending, &since);
+	update_pending(scan_tile_work().different, 100, &pending, &since);
 	assert(pending && since == 100);
 	assert(prepare(PREVIEW, desired, panel, &frame) == 0);
 	assert(dirty_tiles[ty][tx]);
-	update_pending(dirty_tiles_pending(), 200, &pending, &since);
+	update_pending(scan_tile_work().different, 200, &pending, &since);
 	assert(pending && since == 100);
 	assert(prepare(SETTLE, desired, panel, &frame) == 1);
 	acknowledge_test(SETTLE, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 6 && !dirty_tiles[ty][tx]);
-	assert(!dirty_tiles_pending());
-	update_pending(dirty_tiles_pending(), 300, &pending, &since);
+	assert(!scan_tile_work().different);
+	update_pending(scan_tile_work().different, 300, &pending, &since);
 	assert(!pending && !since);
 
 	for (int i = 0; i < CLEAN_AFTER + 2; i++) {
@@ -1110,10 +1134,10 @@ int main(void)
 	assert(!ghost_debt(edge) && !ghost_debt(edge + WIDTH));
 
 	dirty_tiles[ty][tx] = 1; /* Damage that reverted before the next capture. */
-	update_pending(dirty_tiles_pending(), 400, &pending, &since);
+	update_pending(scan_tile_work().different, 400, &pending, &since);
 	assert(pending && since == 400);
 	assert(prepare(SETTLE, desired, panel, &frame) == 0 && !dirty_tiles[ty][tx]);
-	update_pending(dirty_tiles_pending(), 500, &pending, &since);
+	update_pending(scan_tile_work().different, 500, &pending, &since);
 	assert(!pending && !since);
     /* Fast-mode semantics: no fake gray->A2 conversion, exact DU4 levels. */
     static struct shared_frame ff;

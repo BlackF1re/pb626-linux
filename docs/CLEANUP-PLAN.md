@@ -671,3 +671,10 @@ new artifact is available.
   ACL/xattrs, physical behavior, or whether each changed path is intentional.
   Connector download of baseline exceeded its 512 MiB cap; audit runs on
   Actions with read-only repository/artifact permissions. CI/audit pending.
+
+- E Ink scheduler: summarize dirty tiles and outstanding cleanup in one
+  scan after capture, ACK or no-op preparation; reuse that summary for
+  unrelated events and scheduling. A deferred capture updates its pending
+  age before retry. Keep full barriers, pixel history and worker protocol
+  unchanged. Test two edge tiles, cleanup-only state and age preservation;
+  existing gauge/preview/settle tests use the common tile summary. CI pending.

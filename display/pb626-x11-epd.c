@@ -1267,13 +1267,31 @@ static void update_pending(int different, uint64_t now, int *pending, uint64_t *
 	*pending = different;
 }
 
-static int dirty_tiles_pending(void)
+struct tile_work {
+	int different;
+	unsigned int cleanup;
+};
+
+static struct tile_work scan_tile_work(void)
 {
+	struct tile_work work = {0};
 	for (int y = 0; y < TILE_ROWS; y++)
-		for (int x = 0; x < TILE_COLS; x++)
-			if (dirty_tiles[y][x])
-				return 1;
-	return 0;
+		for (int x = 0; x < TILE_COLS; x++) {
+			work.different |= dirty_tiles[y][x];
+			work.cleanup += cleanup_pixels[y][x];
+		}
+	return work;
+}
+
+/* The tile arrays change only during capture, preparation and successful
+ * ACK. Refresh the scheduler's summary at those boundaries, not on
+ * unrelated X events, deadlines or physical button input. */
+static void refresh_tile_work(uint64_t now, int *pending, uint64_t *since,
+			      unsigned int *cleanup_count)
+{
+	struct tile_work work = scan_tile_work();
+	update_pending(work.different, now, pending, since);
+	*cleanup_count = work.cleanup;
 }
 
 /* The factory DU4 supports arbitrary old levels but only four targets.
@@ -1982,6 +2000,7 @@ int main(int argc, char **argv)
 			next_capture = now + (damage ? 16000 : 250000);
 			if (stats.changed)
 				last_damage = now;
+			refresh_tile_work(now, &pending, &pending_since, &cleanup_count);
 			/* X can repaint while we read separate strips. If damage
 			 * arrived during this capture, prefer one fresh snapshot
 			 * over sending a visibly stale intermediate frame.
@@ -2000,18 +2019,8 @@ int main(int argc, char **argv)
 
 		if (!has_frame && !captured)
 			goto wait_input;
-		int different = 0;
-		cleanup_count = 0;
-		for (int y = 0; y < TILE_ROWS; y++)
-			for (int x = 0; x < TILE_COLS; x++) {
-				different |= dirty_tiles[y][x];
-				cleanup_count += cleanup_pixels[y][x];
-			}
-		update_pending(different, now, &pending, &pending_since);
-
 		uint8_t command = captured && (!has_frame || controls.clean_requested || lock_pending) ? RESET :
-            automatic_command(now - last_damage, dirty,
-                              captured, different, cleanup_count);
+			automatic_command(now - last_damage, dirty, captured, pending, cleanup_count);
         if (approximate && command == PREVIEW &&
             (fast_mode == FAST_DU4 ||
              (fast_mode == FAST_AUTO && exact_du4_candidate(frame, previous))))
@@ -2097,11 +2106,11 @@ int main(int argc, char **argv)
 			controls.clean_requested = 0;
 			/* ACK is progress, but only a fully resolved frame clears
 			 * the starvation deadline. Binary-only motion remains fast. */
-			update_pending(dirty_tiles_pending(), update_ack, &pending, &pending_since);
+			refresh_tile_work(update_ack, &pending, &pending_since, &cleanup_count);
 		} else if (command) {
 			/* Preparation may discard reverted damage without sending a
 			 * frame. A preview that leaves gray unresolved stays pending. */
-			update_pending(dirty_tiles_pending(), now, &pending, &pending_since);
+			refresh_tile_work(now, &pending, &pending_since, &cleanup_count);
 		}
 		if (lock_pending && captured && command == RESET && !capture_paused) {
 			lock_pending = 0;
