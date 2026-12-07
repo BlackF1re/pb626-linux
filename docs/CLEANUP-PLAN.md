@@ -581,8 +581,8 @@ and compare the actual emitted current artifact before final acceptance.
   Recovery 47852260361 (success). Baseline comparison remains
   open until actual new artifact is available.
 
-Full build 47850139771 (stage 10–11) is in_progress;
-do not issue a replacement request while it is active.
+Full build 47850139771 (stage 10–11, b983cbf) subsequently completed
+successfully. This does not qualify the later checkpoint 12 or 13 changes.
 No main merge, upstream Kaarne extraction or physical qualification.
 
 ## Checkpoint 13 — in progress
@@ -590,17 +590,21 @@ No main merge, upstream Kaarne extraction or physical qualification.
 - Rootfs inventory: remove redundant per-directory sorting (the final JSONL
   already sorts by path); normalize relative tar path aliases before duplicate
   detection and reject absolute paths before normalization, including `/`.
-  Local Python fixtures passed; CI and full artifact comparison remain pending.
-  No firmware request or changes to runtime, main or upstream Kaarne.
+  dc4c7aa: local Python fixtures, CI 47856043932 and Recovery 47856043236
+  passed. Full artifact comparison remains pending.
+  No firmware request or changes to main or upstream Kaarne.
 
 - Platform discovery: one catalog pass instead of two awk processes; keep
   ordered operations, optional settings/confirm capability, provider and
   unambiguous touch-state discovery. Local isolated shell fixture passed;
-  CI pending. Privileged dispatcher and allowlist unchanged.
+  12de84b: CI 47856290314 and Recovery 47856290523 passed.
+  Privileged dispatcher and allowlist unchanged.
 
 - E Ink: synchronize the pending-frame age at capture, successful ACK,
   no-op preparation and pause. A gauge ACK may create pending gray work
   without X damage; reverted damage must not keep an idle DMA blocker.
   Keep dirty tiles, confirmed history, worker protocol and hardware timings
   unchanged. Local standalone age-transition test passed; integrated gauge
-  and preview/revert regressions added, awaiting CI and device validation.
+  and preview/revert regressions added (f8196ff). E Ink renderer job
+  146759571862 passed; overall CI 47856722219 and Recovery 47856722034
+  were still running when checked. Device validation remains pending.
