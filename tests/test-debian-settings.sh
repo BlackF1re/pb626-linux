@@ -194,9 +194,31 @@ if grep -q 'final-frame' "$tmp/capabilities"; then exit 1; fi
 for invocation in 'final-frame' 'locale' 'button-action sys-../control' 'button-action sys-unknown'; do
     if platform $invocation; then exit 1; fi
 done
-printf '#!/bin/sh\nprintf "%%s\\n" dispatched\n' >"$tmp/actions/sys-reboot"
-chmod +x "$tmp/actions/sys-reboot"
-test "$(platform button-action sys-reboot)" = dispatched
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+platform button-action sys-reboot
+grep -Fxq -- '--no-block reboot' "$PB626_TEST_SYSTEMCTL_LOG"
+# Exercise all catalog action mappings without touching the test sysfs or PID 1.
+printf '#!/bin/sh\nprintf "%%s\\n" "$*"\n' >"$tmp/record-action"
+sed "s|sh $tmp/admin|sh $tmp/record-action|g" "$tmp/control" >"$tmp/action-control"
+while IFS='|' read -r action expected; do
+    test "$(sh "$tmp/action-control" button-action "$action")" = "$expected"
+    if sh "$tmp/action-control" button-action "$action" extra; then exit 1; fi
+done <<'ACTION_CASES'
+sys-touch-power|touch-toggle
+sys-reboot|reboot
+sys-wifi-on|wifi-on
+sys-wifi-off|wifi-off
+sys-light-on|light-on
+sys-light-off|light-off
+sys-light-toggle|light-toggle
+sys-poweroff|poweroff
+sys-light-up|light-up
+sys-light-down|light-down
+sys-usb-charge|usb-mode Charge
+sys-usb-console|usb-mode Console
+sys-usb-mtp|usb-mode MTP
+sys-usb-tether|usb-mode Tethering
+ACTION_CASES
 if platform button-action sys-reboot unexpected; then exit 1; fi
 platform locale ru_RU.UTF-8
 test "$(cat "$tmp/locale.conf")" = 'LANG=ru_RU.UTF-8'

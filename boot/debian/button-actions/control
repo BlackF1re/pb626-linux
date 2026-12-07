@@ -16,7 +16,17 @@ case "$kind" in
         case "$id" in sys-?*) ;; *) exit 2 ;; esac
         [ "${#id}" -lt 24 ] || exit 2
         awk -F '	' -v id="$id" '$1 == "action" && $2 == id { found=1 } END { exit !found }' "$actions/catalog.tsv" || exit 2
-        exec "$actions/$id" ;;
+        # Catalog validation above is still required; no arbitrary root command.
+        case "$id" in
+            sys-reboot|sys-wifi-on|sys-wifi-off|sys-light-on|sys-light-off|sys-light-toggle|sys-poweroff|sys-light-up|sys-light-down) set -- "${id#sys-}" ;;
+            sys-touch-power) set -- touch-toggle ;;
+            sys-usb-charge) set -- usb-mode Charge ;;
+            sys-usb-console) set -- usb-mode Console ;;
+            sys-usb-mtp) set -- usb-mode MTP ;;
+            sys-usb-tether) set -- usb-mode Tethering ;;
+            *) exit 2 ;;
+        esac
+        exec /usr/sbin/pb626-device-ctl "$@" ;;
     operation)
         awk -F '	' -v id="$id" -v n="$#" '$1 == "operation" && $2 == id && n >= $3 && n <= $4 { found=1 } END { exit !found }' "$actions/catalog.tsv" || exit 2 ;;
     *) exit 2 ;;

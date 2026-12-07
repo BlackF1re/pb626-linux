@@ -169,3 +169,11 @@ pinned and hash-verified source preparation. Archive vs checkout mode retains
 the existing caller-specific version/build policy. All three relevant cache
 keys include the helper and pin. Standalone laboratory FEL verification retains
 its independent expected revision and input checks.
+
+## Physical button dispatcher
+
+All fourteen previously installed single-command wrappers have been removed.
+The existing validated catalog and explicit dispatcher map the same action IDs
+to exactly the old arguments. No public action identifiers or user bindings
+change. Tests exercise every mapping, reject extra arguments and retain the
+existing unknown-ID and privileged-operation rejection checks.
