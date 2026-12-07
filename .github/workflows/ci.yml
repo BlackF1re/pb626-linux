@@ -124,6 +124,7 @@ jobs:
             src/settings-backend.c src/settings-network.c src/settings-provider.c \
             $(pkg-config --cflags --libs gio-unix-2.0 gdk-pixbuf-2.0 fontconfig x11) -o /tmp/pb626-fixed-backend)
           /tmp/pb626-fixed-backend --pb626-self-test
+          sh tests/test-storage-backend.sh /tmp/pb626-fixed-backend
           # Compile and link the actual specialized shell, not only the patches
           # and settings backend; catches C declaration/ABI/link failures here.
           if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0; then

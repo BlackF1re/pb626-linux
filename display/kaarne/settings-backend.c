@@ -409,10 +409,32 @@ static bool buttons_write(int n,char **v,bool power_only){
     for(int i=0;i<KA_MAX_KEYS;i++)g_string_append_printf(out,"%d %s %s %s\n",i,b.action[i][0],b.action[i][1],b.action[i][2]);
     bool ok=save("button-bindings.conf",out->str);g_string_free(out,TRUE);return ok;
 }
-static void storage_meta(const char *device){
-    g_autofree char *mount=RUN("lsblk","-dn","-o","MOUNTPOINT",device);
+/* lsblk --raw separates columns with one space, retaining empty columns
+ * and hex-escaping unsafe bytes in names and mountpoints. Read the last
+ * column before trimming the display label; it belongs to the same sample. */
+static const char *storage_mountpoint(const char *line,unsigned columns){
+    if(!line)return NULL;
+    while(columns--){
+        line=strchr(line,' ');
+        if(!line)return NULL;
+        line++;
+    }
+    return line;
+}
+static void storage_meta(const char *device,const char *mount){
     if(!mount){printf("disabled\tdevice\t%s\n",device);return;}
-    printf("storage-meta\tdevice\t%s\t%d\n",device,*g_strstrip(mount)!=0);
+    printf("storage-meta\tdevice\t%s\t%d\n",device,*mount!=0);
+}
+static void storage_unescape(char *line){
+    char *out=line;
+    while(*line){
+        if(line[0]=='\\'&&line[1]=='x'&&g_ascii_isxdigit(line[2])&&g_ascii_isxdigit(line[3])){
+            int byte=g_ascii_xdigit_value(line[2])*16+g_ascii_xdigit_value(line[3]);
+            if(byte){*out++=(char)byte;line+=4;continue;}
+        }
+        *out++=*line++;
+    }
+    *out=0;
 }
 static bool storage_read(void){
     option("device","none","Select a device");
@@ -427,8 +449,18 @@ static bool storage_read(void){
         GMatchInfo *mi=NULL;g_regex_match(re,out,0,&mi);
         for(int i=0;i<64&&g_match_info_matches(mi);i++){
             g_autofree char *path=g_match_info_fetch(mi,1);
-            g_autofree char *label=RUN("lsblk","-dn","-o","NAME,SIZE,FSTYPE,MOUNTPOINT",path);
-            option("device",path,label&&*label?g_strstrip(label):path);storage_meta(path);g_match_info_next(mi,NULL);
+            g_autofree char *label=RUN("lsblk","-drn","-o","NAME,SIZE,FSTYPE,MOUNTPOINT",path);
+            const char *mount=NULL;
+            if(label){
+                char *end=strchr(label,'\n');
+                if(end&&!end[1])*end=0;
+                if(!strchr(label,'\n'))mount=storage_mountpoint(label,3);
+            }
+            bool known=mount!=NULL,mounted=known&&*mount;
+            if(known)storage_unescape(label);
+            option("device",path,known&&*label?g_strstrip(label):path);
+            storage_meta(path,known?(mounted?"1":""):NULL);
+            g_match_info_next(mi,NULL);
         }
         g_match_info_free(mi);g_regex_unref(re);
     }else{
@@ -440,7 +472,7 @@ static bool storage_read(void){
             if(sscanf(lines[i],"%127s %15s %7s %7s",dev,type,rm,hot)!=4||strncmp(dev,"/dev/",5))continue;
             option("device",dev,lines[i]);
             if((strcmp(type,"part")&&strcmp(type,"disk"))||(strcmp(rm,"1")&&strcmp(hot,"1")))printf("disabled\tdevice\t%s\n",dev);
-            else storage_meta(dev);
+            else storage_meta(dev,storage_mountpoint(lines[i],6));
         }
     }
     value("device","none");value("operation","none");return true;
@@ -1220,6 +1252,13 @@ static int pb_self_test(void){
        pb_write_args("pb626.wifi-mode",4,wifi,false,args)||pb_write_args("pb626.eink",12,eink,false,args)||
        pb_write_args("pb626.usb",2,usb,false,args)||pb_write_args("pb626.restart",1,restart,true,args)||
        pb_write_args("pb626.diagnostics",2,ssh,false,args))return 1;
+    char raw[]="mmcblk0p1 1G ext4 /media/My\\x20card";
+    const char *mount=storage_mountpoint(raw,3);
+    if(!mount||strcmp(mount,"/media/My\\x20card")||storage_mountpoint("incomplete",3))return 1;
+    storage_unescape(raw);
+    if(strcmp(raw,"mmcblk0p1 1G ext4 /media/My card"))return 1;
+    mount=storage_mountpoint("mmcblk0p1 1G  ",3);
+    if(!mount||*mount)return 1;
     puts("PB626 fixed settings commands: OK");return 0;
 }
 
