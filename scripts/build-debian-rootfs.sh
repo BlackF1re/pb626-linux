@@ -484,16 +484,29 @@ in_root /bin/bash -euo pipefail -c '
   /usr/libexec/pb626-charge --self-test
   /usr/libexec/pb626/power-policy --self-test
   /usr/libexec/pb626/rotate-screen --self-test
-  # Validate the installed target units/drop-ins with the target Debian
-  # systemd version instead of the host version. No services are started.
-  systemd-analyze --man=no --generators=no --recursive-errors=one verify \
+  # Resolve the actual installed boot, normal/charge, suspend and shutdown
+  # dependency transactions with target systemd and enabled-unit symlinks.
+  # An optional job dropped to break a cycle is also a failed check.
+  graph_log=$(mktemp /tmp/pb626-unit-graph.XXXXXX)
+  graph_rc=0
+  LC_ALL=C systemd-analyze --man=no --generators=no --recursive-errors=one verify \
+    default.target multi-user.target sleep.target suspend.target poweroff.target reboot.target \
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
     pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-usb-mtp.service pb626-sd@mmcblk0p1.service \
     pb626-battery.service pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer \
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket
+    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket \
+    >"$graph_log" 2>&1 || graph_rc=$?
+  cat "$graph_log"
+  if [ "$graph_rc" -ne 0 ] ||
+     grep -Ei "ordering cycle|deleted to break.*cycle|cyclic order" "$graph_log"; then
+    rm -f "$graph_log"
+    exit 1
+  fi
+  rm -f "$graph_log"
+  echo "Installed boot/suspend/shutdown unit graph: OK"
   udevadm verify /usr/lib/udev/rules.d/*-pb626-*.rules
   command -v fsck.fat
   command -v fsck.exfat

@@ -52,6 +52,8 @@ if grep -q '^ExecStartPost=/bin/sleep' "$unitdir/pb626-final-frame.service"; the
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
+# The installed-rootfs check resolves target transactions, rather than
+# relying on these source-level policy assertions to prove acyclicity.
 grep -Fq 'systemd-analyze --man=no --generators=no --recursive-errors=one verify' scripts/build-debian-rootfs.sh
 # Udev-activated native services must wait for the boot-mode decision.
 for unit in pb626-board.service pb626-desktop.service pb626-battery.service pb626-battery-warning.service pb626-usb.service; do
