@@ -81,8 +81,8 @@ static unsigned long tg_pid(Keyboard *k,Window w){
     }
     return 0;
 }
-static AtspiAccessible *tg_hit(Keyboard *k){
-    unsigned long pid=tg_pid(k,tg.target);
+static AtspiAccessible *tg_hit_at(Keyboard *k,Window target,int x,int y){
+    unsigned long pid=tg_pid(k,target);
     if(!pid)return NULL;
     AtspiAccessible *desktop=atspi_get_desktop(0);
     if(!desktop)return NULL;
@@ -100,8 +100,8 @@ static AtspiAccessible *tg_hit(Keyboard *k){
     for(int i=0;i<count&&i<16&&!hit&&g_get_monotonic_time()<deadline;i++){
         AtspiAccessible *a=atspi_accessible_get_child_at_index(app,i,NULL);
         AtspiComponent *c=a?atspi_accessible_get_component_iface(a):NULL;
-        if(c&&atspi_component_contains(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL)){
-            hit=atspi_component_get_accessible_at_point(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL);
+        if(c&&atspi_component_contains(c,x,y,ATSPI_COORD_TYPE_SCREEN,NULL)){
+            hit=atspi_component_get_accessible_at_point(c,x,y,ATSPI_COORD_TYPE_SCREEN,NULL);
             if(!hit)hit=g_object_ref(a);
         }
         g_clear_object(&c);g_clear_object(&a);
@@ -109,12 +109,30 @@ static AtspiAccessible *tg_hit(Keyboard *k){
     g_object_unref(app);
     for(int i=0;i<8&&hit&&g_get_monotonic_time()<deadline;i++){
         AtspiComponent *c=atspi_accessible_get_component_iface(hit);
-        AtspiAccessible *next=c?atspi_component_get_accessible_at_point(c,tg.x,tg.y,ATSPI_COORD_TYPE_SCREEN,NULL):NULL;
+        AtspiAccessible *next=c?atspi_component_get_accessible_at_point(c,x,y,ATSPI_COORD_TYPE_SCREEN,NULL):NULL;
         g_clear_object(&c);
         if(!next||next==hit){g_clear_object(&next);break;}
         g_object_unref(hit);hit=next;
     }
     return hit;
+}
+/* A click may recover missed focus only inside the active X11 client.
+ * Unlike clipboard/selection, password fields are legitimate OSK targets. */
+static AtspiAccessible *tg_keyboard_field(Keyboard *k,Window focus,int x,int y){
+    Window target=tg_at(k,x,y),active=tg_active(k);
+    if(!active)active=focus;
+    if(!tg_within(k,target,active)||!tg_within(k,focus,active)||tg_window_kind(k,target)!=0)return NULL;
+    AtspiAccessible *field=tg_hit_at(k,target,x,y);
+    if(!field)return NULL;
+    AtspiStateSet *states=atspi_accessible_get_state_set(field);
+    AtspiRole role=atspi_accessible_get_role(field,NULL);
+    bool valid=states&&atspi_state_set_contains(states,ATSPI_STATE_FOCUSED)&&
+        !atspi_state_set_contains(states,ATSPI_STATE_DEFUNCT)&&
+        (role==ATSPI_ROLE_TERMINAL||role==ATSPI_ROLE_PASSWORD_TEXT||
+         atspi_state_set_contains(states,ATSPI_STATE_EDITABLE));
+    g_clear_object(&states);
+    if(!valid)g_clear_object(&field);
+    return field;
 }
 static bool tg_editable(AtspiAccessible *a){
     if(!a||atspi_accessible_get_role(a,NULL)==ATSPI_ROLE_PASSWORD_TEXT)return false;
@@ -130,7 +148,7 @@ static bool tg_semantics(Keyboard *k,bool select){
         XWindowAttributes a;
         return XGetWindowAttributes(k->display,tg.target,&a)&&a.width>=120&&a.height>=96;
     }
-    g_clear_object(&tg.object);tg.object=tg_hit(k);
+    g_clear_object(&tg.object);tg.object=tg_hit_at(k,tg.target,tg.x,tg.y);
     if(!tg.object)return false;
     AtspiRole role=atspi_accessible_get_role(tg.object,NULL);
     if(role==ATSPI_ROLE_PASSWORD_TEXT||role==ATSPI_ROLE_SLIDER||role==ATSPI_ROLE_SCROLL_BAR||

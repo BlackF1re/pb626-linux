@@ -627,3 +627,13 @@ new artifact is available.
   clears the old charge-only marker; test real gadget MTP-on/off from
   Charge, including FunctionFS not ready. This is still a regular-file
   fixture, not a real FunctionFS or physical USB test.
+
+- OSK: coalesce XI2 raw release callbacks and cancel obsolete callbacks
+  on explicit toggle. Reuse the existing bounded accessibility hit lookup
+  for click-to-recover of already focused text fields (no new polling).
+  Require a focused accessible in the active X11 client, preserve manual,
+  owner, preview, terminal and secure-window boundaries. Extend installed
+  ARM GTK fixture with keyboard restart and real xterm click; NEdit/Dillo
+  without suitable accessibility semantics still require device investigation.
+  Rebuilt only the affected unified-diff sections from the exact pin; verified
+  patch context and roundtrip in memory. CI and installed tests pending.

@@ -1559,8 +1559,13 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      Atom command, strut, partial, active;
      guint pending_source;
      KuCanvas canvas;
-@@ -56,6 +57,9 @@
-     guint hide_timer, spare_timer;
+@@ -53,9 +54,13 @@
+     gint64 last_shift;
+     guint hold_timer;
+     AtspiAccessible *field;
+-    guint hide_timer, spare_timer;
++    guint hide_timer, spare_timer, pointer_timer;
++    bool a11y_available;
      KeySym spare_symbols[256]; /* Leases of previously empty keycodes. */
      bool disconnected;
 +#ifdef PB626_HID_KEYBOARD
@@ -1569,7 +1574,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      GMainLoop *loop;
  } Keyboard;
  
-@@ -139,7 +143,7 @@
+@@ -139,7 +144,7 @@
          .win_gravity = NorthWestGravity};
      XSetWMNormalHints(k->display, k->window, &hints);
      unsigned long space[12] = {0};
@@ -1578,7 +1583,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      space[10] = (unsigned long)left;
      space[11] = (unsigned long)(left + k->bounds.w - 1);
      XChangeProperty(k->display, k->window, k->strut, XA_CARDINAL, 32,
-@@ -148,6 +152,10 @@
+@@ -148,6 +153,10 @@
                      PropModeReplace, (unsigned char *)space, 12);
      XMoveResizeWindow(k->display, k->window, left, k->bounds.y,
                        (unsigned)k->bounds.w, (unsigned)height);
@@ -1589,7 +1594,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
  }
  
  static KeyCode physical_key(Keyboard *k, const char *name) {
-@@ -513,10 +521,18 @@
+@@ -513,10 +522,18 @@
      k->hide_timer = 0;
  }
  
@@ -1608,7 +1613,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
              XEvent e = {0};
              e.xclient.type = ClientMessage;
              e.xclient.window = k->owner;
-@@ -526,6 +542,7 @@
+@@ -526,6 +543,7 @@
              XSendEvent(k->display, k->owner, False, NoEventMask, &e);
          }
          k->owner = None;
@@ -1616,7 +1621,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
          k->shift = LOWER;
          k->preview = k->symbols = k->held = false;
          k->popup = NO_POPUP;
-@@ -543,6 +560,7 @@
+@@ -543,6 +561,7 @@
              release_buffer(k);
          }
      }
@@ -1624,7 +1629,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      XFlush(k->display);
      if (!k->pending_source) k->pending_source = g_idle_add(pending, k);
  }
-@@ -555,12 +573,12 @@
+@@ -555,12 +574,12 @@
  }
  
  static void schedule_hide(Keyboard *k) {
@@ -1639,7 +1644,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
          g_boxed_free(ATSPI_TYPE_EVENT, event);
          return;
      }
-@@ -570,7 +588,7 @@
+@@ -570,7 +589,7 @@
          bool editable = role==ATSPI_ROLE_TERMINAL || role==ATSPI_ROLE_PASSWORD_TEXT ||
              (states && atspi_state_set_contains(states, ATSPI_STATE_EDITABLE));
          if (states) g_object_unref(states);
@@ -1648,15 +1653,78 @@ diff --git a/src/keyboard.c b/src/keyboard.c
              int revert;
              XGetInputFocus(k->display, &k->focus_window, &revert);
              g_set_object(&k->field, event->source);
-@@ -617,6 +635,7 @@
+@@ -616,7 +635,11 @@
+     return false;
  }
  
++#ifndef PB626_HID_KEYBOARD
++static AtspiAccessible *tg_keyboard_field(Keyboard *k, Window focus, int x, int y);
++#endif
  static void pointer_released(Keyboard *k) {
 +    if(k->manual)return;
      Window root, child;
      int x, y, local_x, local_y;
      unsigned mask;
-@@ -729,6 +748,9 @@
+@@ -632,7 +655,10 @@
+             XTranslateCoordinates(k->display, k->owner, k->root, 0, 0, &ox, &oy, &ignored) &&
+             ku_contains((KuRect){ox, oy, a.width, a.height}, x, y)) return;
+     }
+-    if (k->field) {
++    Window focus;
++    int revert;
++    XGetInputFocus(k->display, &focus, &revert);
++    if (k->field && focus == k->focus_window) {
+         AtspiComponent *component = atspi_accessible_get_component_iface(k->field);
+         if (component) {
+             gboolean hit = atspi_component_contains(component, x, y, ATSPI_COORD_TYPE_SCREEN, NULL);
+@@ -643,9 +669,6 @@
+             }
+         }
+     }
+-    Window focus;
+-    int revert;
+-    XGetInputFocus(k->display, &focus, &revert);
+     if (!k->preview && focus > PointerRoot && is_xterm(k, focus)) {
+         k->focus_window = focus;
+         k->owner = None;
+@@ -653,10 +676,35 @@
+         visibility(k, true);
+         return;
+     }
++#ifndef PB626_HID_KEYBOARD
++    /* Focus events alone cannot recover an already focused field after
++     * a keyboard restart, or a missed accessibility notification.
++     * Probe only on an explicit click, never poll the accessibility tree. */
++    if (k->a11y_available && !k->owner && !k->preview && focus > PointerRoot) {
++        AtspiAccessible *field = tg_keyboard_field(k, focus, x, y);
++        if (field) {
++            k->focus_window = focus;
++            g_set_object(&k->field, field);
++            g_object_unref(field);
++            visibility(k, true);
++            return;
++        }
++    }
++#endif
+     schedule_hide(k);
+ }
+ 
+-static gboolean delayed_pointer(gpointer data){pointer_released(data);return G_SOURCE_REMOVE;}
++static void cancel_pointer(Keyboard *k) {
++    if (k->pointer_timer) g_source_remove(k->pointer_timer);
++    k->pointer_timer = 0;
++}
++
++static gboolean delayed_pointer(gpointer data) {
++    Keyboard *k = data;
++    k->pointer_timer = 0;
++    pointer_released(k);
++    return G_SOURCE_REMOVE;
++}
+ static bool same_symbol(KeySym a, KeySym b) {
+     if (a == b) return true;
+     uint32_t cp = xkb_keysym_to_utf32((xkb_keysym_t)b);
+@@ -729,6 +777,9 @@
      if (!sym || k->preview) return;
      XkbGetState(k->display, XkbUseCoreKbd, &k->state);
      unsigned mods = k->state.mods & (ShiftMask | LockMask | k->level3_mask);
@@ -1666,7 +1734,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      unsigned levels[] = {0, ShiftMask, k->level3_mask, ShiftMask | k->level3_mask};
      KeyCode code = 0;
      unsigned add = 0;
-@@ -744,6 +766,9 @@
+@@ -744,6 +795,9 @@
              }
          }
      }
@@ -1676,7 +1744,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      if (!code) code = spare_key(k, sym);
      if (!code) return;
      if(k->spare_symbols[code])spare_touch(k);
-@@ -874,7 +899,13 @@
+@@ -874,7 +928,13 @@
      draw(k);
  }
  
@@ -1690,12 +1758,26 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      if (e->type == Expose && e->xexpose.count == 0) draw(k);
      else if (e->type == ConfigureNotify && e->xconfigure.window == k->root && k->visible) {
          place(k);
-@@ -904,8 +935,16 @@
+@@ -895,17 +955,27 @@
+         draw(k);
+     } else if (e->type == GenericEvent && e->xcookie.extension == k->xi_opcode &&
+                XGetEventData(k->display, &e->xcookie)) {
+-        if ((e->xcookie.evtype == XI_RawButtonRelease && ((XIRawEvent *)e->xcookie.data)->detail == Button1) ||
+-            e->xcookie.evtype==XI_RawTouchEnd)
+-            g_timeout_add(70,delayed_pointer,k);
++        if (!k->manual && !k->pointer_timer &&
++            ((e->xcookie.evtype == XI_RawButtonRelease && ((XIRawEvent *)e->xcookie.data)->detail == Button1) ||
++             e->xcookie.evtype==XI_RawTouchEnd))
++            k->pointer_timer = g_timeout_add(70, delayed_pointer, k);
+         XFreeEventData(k->display, &e->xcookie);
+     } else if (e->type == ClientMessage && e->xclient.window == k->root && e->xclient.message_type == k->command &&
+                e->xclient.format == 32) {
          long request = e->xclient.data.l[0];
          Window owner = (Window)e->xclient.data.l[1];
          if (request == 1) {
 -            visibility(k, !k->visible);
 -        } else if ((request == 2 || request == 4) && owner) {
++            cancel_pointer(k);
 +            if(k->visible)visibility(k,false);
 +            else {
 +                cancel_hide(k);g_clear_object(&k->field);k->owner=None;k->manual=true;
@@ -1709,7 +1791,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
              g_clear_object(&k->field);
              k->owner = owner;
              k->preview = request == 4;
-@@ -1001,7 +1040,8 @@
+@@ -1001,7 +1071,8 @@
      k.active = atom(&k, "_NET_ACTIVE_WINDOW");
      if (argc != 1) {
          long operation = 0, height = 0, numbers = 0, gap = 0;
@@ -1719,7 +1801,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
          else if (argc == 3 && !strcmp(argv[1], "--hide-for")) operation = 3;
          else if ((argc == 5 || argc == 6) && !strcmp(argv[1], "--preview-for")) {
              operation = 4;
-@@ -1017,7 +1057,7 @@
+@@ -1017,7 +1088,7 @@
          } else if (argc == 2 && !strcmp(argv[1], "--reload")) operation = 5;
          else return EXIT_FAILURE;
          unsigned long owner = 0;
@@ -1728,7 +1810,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
              char *end;
              owner = strtoul(argv[2], &end, 0);
              if (!owner || *end || owner > UINT32_MAX) return EXIT_FAILURE;
-@@ -1037,6 +1077,11 @@
+@@ -1037,6 +1108,11 @@
          return sent ? EXIT_SUCCESS : EXIT_FAILURE;
      }
      k.window = XCreateSimpleWindow(k.display, k.root, 0, 0, 1, 1, 0, 0, WhitePixel(k.display, screen));
@@ -1740,7 +1822,17 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      k.strut = atom(&k, "_NET_WM_STRUT");
      k.partial = atom(&k, "_NET_WM_STRUT_PARTIAL");
      Atom dock = atom(&k, "_NET_WM_WINDOW_TYPE_DOCK");
-@@ -1073,12 +1118,20 @@
+@@ -1064,7 +1140,8 @@
+     preferences(&k);
+     atspi_set_timeout(200, 300);
+     int a11y=atspi_init();
+-    if (a11y == 0 || a11y == 1) {
++    k.a11y_available = a11y == 0 || a11y == 1;
++    if (k.a11y_available) {
+         AtspiEventListener *listener = atspi_event_listener_new(focus_changed, &k, NULL);
+         if (!atspi_event_listener_register(listener, "object:state-changed:focused", NULL)){
+             fprintf(stderr,"Kaarne keyboard: unable to subscribe to accessibility focus events\n");
+@@ -1073,12 +1150,21 @@
      } else {
          fprintf(stderr,"Kaarne keyboard: accessibility bus unavailable (%d)\n",a11y);
      }
@@ -1754,6 +1846,7 @@ diff --git a/src/keyboard.c b/src/keyboard.c
      g_unix_signal_add(SIGINT,stop_keyboard,&k);
      g_main_loop_run(k.loop);
 -    if(!k.disconnected){release_spares(&k);XCloseDisplay(k.display);}
++    cancel_pointer(&k);
 +    if(!k.disconnected){
 +#ifndef PB626_HID_KEYBOARD
 +        tg_shutdown(&k);
@@ -6212,7 +6305,7 @@ index 22422dae1ae7b0bb9365c8db977f300c6cfa63f9..5b9987d174bb1851c2c4f87cffbec9ba
 diff --git a/tests/keyboard.py b/tests/keyboard.py
 --- a/tests/keyboard.py
 +++ b/tests/keyboard.py
-@@ -214,6 +214,14 @@
+@@ -214,6 +214,40 @@
                  wait_for(lambda: not mapped(), "keyboard did not hide again")
                  wait_for(lambda: pixmap_bytes(kid) <= hidden_bytes + 4096,
                           "keyboard pixmaps accumulated after hide/show")
@@ -6224,6 +6317,32 @@ diff --git a/tests/keyboard.py b/tests/keyboard.py
 +                assert mapped(), "manual keyboard dismissed by focus or pointer"
 +            run(daemon, "--toggle")
 +            wait_for(lambda: not mapped(), "manual keyboard did not close")
++            # No new AT-SPI focus event is required when the keyboard restarts
++            # while an editable widget is already focused.
++            field_click(0)
++            wait_for(mapped, "text field did not open before restart")
++            keyboard.terminate()
++            keyboard.wait(timeout=5)
++            keyboard = subprocess.Popen([daemon], env=dict(os.environ, XDG_CONFIG_HOME=scratch))
++            kid = wait_for(window_id, "restarted keyboard window was not created")
++            time.sleep(.4)
++            field_click(0)
++            wait_for(mapped, "click on already focused text field did not recover keyboard")
++            field_click(2)
++            wait_for(lambda: not mapped(), "noneditable field opened keyboard after restart")
++            # Xterm has no AT-SPI text widget. Its existing fallback is a
++            # separate contract and must survive the semantic click fallback.
++            terminal = subprocess.Popen(["xterm", "-title", "PB626 terminal fixture"])
++            try:
++                tid = wait_for(lambda: (m.group(1) if (m := re.search(
++                    r'(0x[0-9a-f]+) "PB626 terminal fixture"', run("xwininfo", "-root", "-tree"))) else None),
++                    "terminal window was not created")
++                run("xdotool", "windowfocus", "--sync", tid)
++                run("xdotool", "mousemove", "--window", tid, "40", "40", "click", "1")
++                wait_for(mapped, "terminal click did not open keyboard")
++            finally:
++                terminal.terminate()
++                terminal.wait(timeout=5)
              print(f"Keyboard server pixmaps: shown={visible_bytes} hidden={hidden_bytes} bytes")
          finally:
              for proc in (app, keyboard, wm):
