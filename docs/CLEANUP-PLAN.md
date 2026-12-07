@@ -557,3 +557,30 @@ diff -u old.jsonl new.jsonl
 Review changed paths/modes and packages, not just counts. This does not
 prove byte equivalence or physical behavior. Keep the baseline artifact
 and compare the actual emitted current artifact before final acceptance.
+
+## Twelfth cleanup checkpoint
+
+- 53f90c6: common USB writer lock and gadget state classification; preserve
+  Wi-Fi-before-USB lock order and HID lease. Exercise the 30 controller
+  transitions and lock, uplink, startup failures against isolated mocks,
+  plus actual gadget mode/resume shell on fake sysfs. CI 47851269461,
+  Recovery 47851269733 passed. Physical MUSB faults remain open.
+- 5add48f: one Debian package metadata generator with original project
+  usr/conffile policy and upstream full-payload policy. Test exact checksums,
+  symlinks and spaces; add installed ARM HID replay to the full build.
+  CI 47851500373 and Recovery 47851500319 passed.
+- a9f7d3d: focused power report and shared field allowlist/collector; privacy
+  fixture, standalone option checks, document distinct rescue/probe/
+  qualification contracts. CI 47851708605 and Recovery 47851708628 passed.
+- 62e0fcc: split qualification evidence from the original 696-row matrix;
+  preserve historical text, IDs, table and old evidence anchors. CI
+  47851940308 and Recovery 47851940302 passed.
+- dd7cc28: stable path and metadata inventory from tree or tar without
+  extraction; rootfs artifact includes compressed manifest. Test archive/tree
+  equality, hardlinks, symlinks, FIFO and invalid paths. CI 47852260320 (success),
+  Recovery 47852260361 (success). Baseline comparison remains
+  open until actual new artifact is available.
+
+Full build 47850139771 (stage 10–11) is in_progress;
+do not issue a replacement request while it is active.
+No main merge, upstream Kaarne extraction or physical qualification.

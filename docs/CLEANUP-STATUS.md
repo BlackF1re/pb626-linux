@@ -6,7 +6,7 @@
 Рабочая ветка: feature/repository-cleanup, [PR №37](https://github.com/BlackF1re/pb626-linux/pull/37).
 Базовая ревизия: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884.
 Последняя подтверждённая полная сборка: 2338195938799e03acb08c237bfceea67368625a (47844206940).
-В этот реестр включены программные изменения до 86a6bc5f322dd30916239db3011c827bd279f7a8 (checkpoint 11).
+В этот реестр включены программные изменения до dd7cc28a7c32fb3e104bfd8e2da5c895c0ed1b00 (checkpoint 12).
 
 - 🟢 — реализовано и подтверждено доступными программными проверками, либо обязательный механизм сохранён. Это не подтверждение физического поведения.
 - 🟡 — отложено владельцем, требует аппаратных испытаний/измерений или ожидает завершения проверки реализации.
@@ -92,7 +92,8 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🔴 Дальнейшая ревизия планирования, отмены, приоритетов и частоты запросов; не объединять независимые job slots ценой блокировки операций.
 - 🟢 Сохранены iwd off/monitor, ручное сканирование, SSH, Console/Charge/MTP/HID/Tethering и согласование Wi-Fi/USB.
 - 🟢 Live USB online read перед unattended sleep; тесты malformed/incomplete scalar.
-- 🔴 Полное поведенческое тестирование автомата USB-режимов и отказов.
+- 🟢 Единая USB lock function с сохранением Wi-Fi→USB lock order и длительности HID lease. UDC status читается один раз, ошибки и противоречивые markers дают Unknown. Матрица 30 переходов контроллера, включая Unknown, lock contention, отсутствие Wi-Fi route и service failures (53f90c6; CI 47851269461, Recovery 47851269733).
+- 🔴 Дополнительная проверка отказов реального configfs/FunctionFS, служб MTP/tether и сочетаний suspend/hotplug с USB-транзакцией.
 - 🟡 Реальные Wi-Fi и HTTP-переходы, все USB режимы, boot, unplug/replug, suspend/resume.
 - 🔴 Первопричина MUSB.
 
@@ -171,18 +172,22 @@ recovery ради уменьшения числа строк. Зелёный п�
 
 - 🟢 Linux, SPL, Kaarne, sunxi-tools pins; единая подготовка; ordered kernel manifest для применения, CI, provenance и cache keys.
 - 🟢 Раздельные стадии Debian base, source prep, kernel, native tools, SPL; согласованная упаковка артефактов.
-- 🔴 Окончательное упрощение пакетирования, rootfs configuration, user configuration, устранение повторений и унификация проверок.
+- 🟢 Единый генератор Debian conffiles/md5sums для runtime/settings/x11-clients и repacked KOReader с сохранением двух исходных политик; тесты symlinks и spaces в именах (5add48f; CI 47851500373, Recovery 47851500319).
+- 🔴 Окончательная ревизия rootfs/user configuration и оставшихся повторений проверок.
 - 🟢 Раздельные kernel/DT/base/native caches; старые Alpine rules удалены; дублирующиеся автоматические сборки сокращены.
 - 🟢 Детерминированное переиспользование gzip members нулевых пропущенных chunks; sequential reads; сохранены байты, хэши и offsets, включая короткий хвост.
 - 🟢 Проверка каждого shell-файла предназначенным интерпретатором.
-- 🔴 Сравнение полного package/payload manifest с исходной квалифицированной прошивкой.
+- 🟢 Генератор стабильного path/type/mode/UID/GID/symlink inventory из дерева и исторического tar без extraction; тест эквивалентности с hardlink/FIFO и отказа при неоднозначных путях (dd7cc28; CI 47852260320, Recovery 47852260361; обе проверки прошли). Эмиссия pb626-rootfs-payload.jsonl.gz в native artifact требует полной сборки.
+- 🔴 Сравнить actual DEBIAN-PACKAGES.txt и payload inventory baseline 91e1eb3 с новым собранным образом; отдельно проверить изменения содержимого/конфигурации, не выводить byte equivalence из path inventory.
 
 ## 12. Диагностика
 
 - 🟢 Memory report объединён с pb626-diagnostics --memory, используется общий PSS reader; старый pb626-profile-memory сохранён как совместимая команда (f0ed822, c824f4a; CI 47840324227, Recovery 47840324519).
-- 🔴 Инвентаризация inspect-live.sh, probe-device.sh, pb626-diagnostics, pb626-diag-clock и pb626-suspend-test; общий proc/sysfs/journal сбор с сохранением специфики FEL и приватности.
-- 🔴 Определить компактный центральный интерфейс inspect/memory/power/display/suspend/soak (имена подкоманд из первоначальной рекомендации не обязательны, существующие параметры не удалять без миграции).
-- 🔴 Отделить тяжёлые бенчмарки от штатного payload при сохранении on-demand доступа.
+- 🟢 Разграничены inspect-live (FEL/Alpine, подробные логи), probe-device (public-shareable allowlist), pb626-diagnostics (Debian on-demand), diag-clock и suspend-test (квалификация). Общий power collector с сохранением поля/формата и privacy fixture (a9f7d3d; CI 47851708605, Recovery 47851708628).
+- 🔴 Дальнейшая ревизия повторяющегося сбора proc/sysfs/journal там, где совместимы контракты отчётов.
+- 🟢 Добавлен focused --power, общий с --memory и power allowlist полного snapshot. Отдельные режимы не запускают активные тесты, PSS/логи в --power не собираются, смешанные аргументы отклоняются (a9f7d3d).
+- 🔴 Решить, нужны ли дополнительные focused display/inspect modes; не дублировать существующие on-demand интерфейсы.
+- 🟢 Тяжёлые бенчмарки функционально отделены opt-in --bench/--panel, не выполняются по умолчанию и в focused modes. Отдельный пакет пока не создан: малый shell-код и общий on-demand timing helper остаются доступными без новых служб; проверить экономию перед изменением состава payload.
 - 🟢 Сохранены read-resume-diagnostic, pb626-soak, диагностика сна, питания, SPL; нет нового daemon.
 - 🟡 Физический overnight soak; сохранить данные до установления root cause.
 
@@ -197,9 +202,11 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Интеграционный fixture прямого асинхронного запроса через установленный backend с mock provider, проверкой busy, refresh и неизменённого draft (db0d34c); обе ориентации прошли в полной сборке 47844206940.
 - 🟢 Проверки bounds по пикселям Xvfb для трёх тем, размеров 10/23/40 и всех уровней Wi-Fi/особых состояний (2f95efb; CI 47846525440, Recovery 47846525457).
 - 🟡 Интеграционная проверка replacement/missing icon и размера ожидает полной ARM-сборки.
+- 🟡 Replay HID через установленный ARM binary добавлен в rootfs build (5add48f); ещё не выполнен на этой ревизии.
 - 🟡 Реальный статусбар и dirty regions быстрых кнопок на устройстве.
 - 🟢 Battery parser/failure/critical sequences, восстановление power policy, buttons, locks, session events/privilege boundary.
-- 🔴 Полный автомат USB и fault combinations.
+- 🟢 Матрица USB mode transaction и отдельные состояния gadget/resume на fixture с обычными файлами (53f90c6, 5add48f).
+- 🔴 Оставшиеся fault combinations на configfs/FunctionFS и межсервисных границах.
 - 🟡 Физические отказы и восстановление.
 - 🟢 E Ink quantization/transitions/packed/scalar/scan reuse, XDamage, rotation/strip/depth, gauge tiles, prepare/commit, SPL emulation, DT equivalence, CID/bounds/final partial chunk/CRC/SHA/recovery fixtures.
 - 🟢 Новые тесты startup exit status/bridge ownership и PSS enumeration пройдены в CI 47839995065 и 47840324227.
@@ -212,7 +219,8 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Установлено: shutdown.pgm не используется текущим final-frame; пользовательский файл не удаляется.
 - 🔴 Установить время и причину утраты картинки выключения.
 - 🟡 Решить необходимость восстановления; при необходимости реализовать и проверить итоговую панель.
-- 🔴 Разделить PB626_FULL_QUALIFICATION.md на текущую матрицу и историю, систематизировать отчёты по коммитам, устранить повторения и сверить оставшиеся документы.
+- 🟢 PB626_FULL_QUALIFICATION.md отделён от PB626_QUALIFICATION_HISTORY.md; все 696 строк таблицы и семь прежних якорей сохранены, исторические PASS не приписаны текущей ветке (62e0fcc; CI 47851940308, Recovery 47851940302).
+- 🔴 Сверить остальные документы, ссылки и исторические выводы по мере завершения работ.
 - 🟢 Исторические доказательства и точные build/CI references сохранены.
 
 ## 15. Физическая квалификация перед main
@@ -228,6 +236,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 CI/Recovery для 67996ad, 8db22d9, c549258, ded3f21, 36fa47b прошли.
 - 🟢 CI 47849646129 и Recovery 47849646059 на 86a6bc5 прошли.
 - 🟡 Полная сборка объединённых этапов 10–11 [47850139771](https://github.com/BlackF1re/pb626-linux/actions/runs/47850139771) на b983cbf; не отменять её новым запросом.
+- 🟡 Полная сборка этапа 12 требуется для новых package metadata, installed HID replay и inventory. Запрашивать после окончания предыдущего firmware run.
 - 🔴 Сравнить весь состав прошивки с baseline.
 - 🟡 Загрузка текущей прошивки; длительное бодрствование, overnight same-workload soak.
 - 🟡 Длительный deep sleep, многократные sleep/wake, RTC, watchdog, abort/reset, аварийное восстановление.
