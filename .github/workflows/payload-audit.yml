@@ -27,6 +27,27 @@ jobs:
           mapfile -t requests < .github/payload-audit-request
           test "${#requests[@]}" -eq 2
           mkdir -p audit
+          # Enumerate every tracked path, including build-only and test files.
+          # Text references are hints, not proof of reachability (globs,
+          # installed names, includes, GitHub/systemd conventions also matter).
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          paths = subprocess.check_output(["git", "ls-files", "-z"]).decode().rstrip("\0").split("\0")
+          content = {p: pathlib.Path(p).read_bytes() for p in paths}
+          sources = {p: b for p, b in content.items() if b"\0" not in b}
+          unreferenced = []
+          with open("audit/source-inventory.jsonl", "w") as out:
+              for p in paths:
+                  name = pathlib.PurePosixPath(p).name.encode()
+                  refs = [q for q, b in sources.items() if q != p and name in b]
+                  row = {"path": p, "bytes": len(content[p]), "text_refs": refs}
+                  out.write(json.dumps(row, ensure_ascii=True) + "\n")
+                  if not refs:
+                      unreferenced.append(p)
+          print("Tracked paths:", len(paths))
+          print("No literal basename reference (review implicit consumers):")
+          print("\n".join(unreferenced))
+          PY
           for i in 0 1; do
             read -r run sha extra <<< "${requests[i]}"
             [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && -z "$extra" ]]
