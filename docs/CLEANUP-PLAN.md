@@ -427,13 +427,15 @@ changes, then consolidates focused diagnostics:
 - 2ff446d: cache Debian detection, use built-in bounded discovery counters,
   clarify manual/managed bridge ownership and preserve DE exit status.
   Add alternative DE and manual bridge teardown fixtures. Recovery
-  47839994914 passed; CI 47839995065 requested.
+  47839994914 and CI 47839995065 passed.
 - f0ed822 / c824f4a: move focused memory report under pb626-diagnostics
   --memory, preserve the installed and source compatibility entry points,
   share PSS collection with snapshot and test sorted results and vanished
   processes. Reject mixed memory modes. No new daemon or sampling.
+  CI 47840200631 / 47840324227 and Recovery 47840200615 / 47840324519 passed.
 - Maintain the separate detailed CLEANUP-STATUS.md with explicit red,
   yellow and green markers rather than subjective completion percentages.
 
-Full firmware requested for the combined batch; physical qualification,
+Full firmware requested for the combined batch (47840849094 on bdccfff);
+physical qualification,
 remaining software tasks and deferred upstream Kaarne remain open.

@@ -131,7 +131,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🔴 Окончательно согласовать dirty/pending/confirmed модели моста, renderer и frame ACK.
 - 🟡 Проверить rollback, TPS65185 recovery, качество частичных обновлений, артефакты и реальную скорость; не менять напряжения/тайминги без доказательств.
 - 🟢 Генерация Xorg layout за один проход; промежуточный файл устранён; сохранены физические кнопки, pointer fallback, privilege split.
-- 🟡 Группировка проверок Debian, встроенные счётчики bounded manual discovery, ранний cleanup trap и явное владение managed/manual bridge; сохранение exit status (2ff446d, итоговая проверка выполняется).
+- 🟢 Группировка проверок Debian, встроенные счётчики bounded manual discovery, ранний cleanup trap и явное владение managed/manual bridge; сохранение exit status (2ff446d, CI 47839995065, Recovery 47839994914).
 - 🔴 Дальнейшая ревизия pb626-native-desktop, pb626-desktop, pb626-user-session и промежуточных сценариев; готовность и время жизни процессов.
 - 🟡 Альтернативные DE, реальный запуск, аварийное восстановление и ручная диагностика.
 
@@ -170,7 +170,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 
 ## 12. Диагностика
 
-- 🟡 Объединить memory report с pb626-diagnostics --memory и общий PSS reader; старый pb626-profile-memory сохранён как совместимая команда (f0ed822, c824f4a; проверка выполняется).
+- 🟢 Memory report объединён с pb626-diagnostics --memory, используется общий PSS reader; старый pb626-profile-memory сохранён как совместимая команда (f0ed822, c824f4a; CI 47840324227, Recovery 47840324519).
 - 🔴 Инвентаризация inspect-live.sh, probe-device.sh, pb626-diagnostics, pb626-diag-clock и pb626-suspend-test; общий proc/sysfs/journal сбор с сохранением специфики FEL и приватности.
 - 🔴 Определить компактный центральный интерфейс inspect/memory/power/display/suspend/soak (имена подкоманд из первоначальной рекомендации не обязательны, существующие параметры не удалять без миграции).
 - 🔴 Отделить тяжёлые бенчмарки от штатного payload при сохранении on-demand доступа.
@@ -188,7 +188,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🔴 Полный автомат USB и fault combinations.
 - 🟡 Физические отказы и восстановление.
 - 🟢 E Ink quantization/transitions/packed/scalar/scan reuse, XDamage, rotation/strip/depth, gauge tiles, prepare/commit, SPL emulation, DT equivalence, CID/bounds/final partial chunk/CRC/SHA/recovery fixtures.
-- 🟡 Новые тесты startup exit status/bridge ownership и PSS enumeration ожидают итогового CI.
+- 🟢 Новые тесты startup exit status/bridge ownership и PSS enumeration пройдены в CI 47839995065 и 47840324227.
 
 ## 14. Документация
 
@@ -204,7 +204,8 @@ recovery ради уменьшения числа строк. Зелёный п�
 ## 15. Физическая квалификация перед main
 
 - 🟢 На cf633e2 полная ARM-сборка 47830849941, CI 47830860524 и Recovery 47830860506 завершились успешно.
-- 🟡 Итоговая новая сборка, CI и Recovery должны быть подтверждены отдельно на её ревизии.
+- 🟢 Все программные изменения этапа 8 прошли CI и Recovery на c824f4a (47840324227 / 47840324519).
+- 🟡 Полная сборка этапа 8: [47840849094](https://github.com/BlackF1re/pb626-linux/actions/runs/47840849094), ревизия bdccfff; итоговые проверки этой ревизии учитываются отдельно.
 - 🔴 Сравнить весь состав прошивки с baseline.
 - 🟡 Загрузка текущей прошивки; длительное бодрствование, overnight same-workload soak.
 - 🟡 Длительный deep sleep, многократные sleep/wake, RTC, watchdog, abort/reset, аварийное восстановление.
