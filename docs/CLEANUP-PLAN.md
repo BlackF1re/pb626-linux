@@ -529,9 +529,11 @@ and Recovery 47846953079 passed on d11a354. Stage ten battery geometry
 - 86a6bc5: bounded explicit HID pad trace recording and offline replay through
   production touch/tick/physical functions, reporting hex bytes to stdout only.
   No X/USB for replay, no recording of keyboard input, private exclusive file,
-  fixed-layout trace. Recovery 47849646059 passed; CI 47849646129 pending.
+  fixed-layout trace. Recovery 47849646059 and CI 47849646129 passed.
   Physical traces and root-cause investigation remain separate.
 
 Request combined stage 10–11 firmware now that stage nine finished. Do not
 claim physical validation from software tests. Main and upstream Kaarne
 remain unchanged.
+
+Combined firmware request: 47850139771 on b983cbf.
