@@ -11,7 +11,7 @@ Do not trade verified electrical behavior for fewer lines.
 
 [x] Merge all existing branch histories without a force push. Preserve qualified
     firmware and record its exact commit.
-[~] 1. Retired code and configuration (initial cleanup implemented; full firmware passed; remaining decisions pending)
+[~] 1. Retired code and configuration (initial cleanup and alternate theme removal implemented; remaining doc/inventory tasks pending)
     - Remove obsolete Taku GTK3 style and live patch installer; preserve GTK
       toolkit defaults and user files. Remove unused pre-iwd networking script
       and uninstalled duplicate xterm launcher.
@@ -71,7 +71,8 @@ Do not trade verified electrical behavior for fewer lines.
       unify battery geometry and Wi-Fi masks; preserve dynamic bolt centering,
       hidden-slot removal, outline unknown states and mono theme.
     - Direct storage operations rather than hidden selection/apply fields.
-      Keep root validation, mount identity, flush/unmount and error reporting.
+      Labels and mount state now use one lsblk snapshot. Keep root validation,
+      mount identity, flush/unmount and error reporting.
 [~] 6. E Ink, graphical session and experiments (Xorg input configuration simplified; rotated damage capture, local gauge initialization and dead scheduling state addressed; physical qualification pending)
     - Keep X11 bridge/renderer separation. Inventory queue depths, packed
       transitions, capture strips, depths, shared DDX, waveform/halo profiles
@@ -341,3 +342,41 @@ The owner explicitly deferred upstream Kaarne consolidation and requested
 removal of the unused alternate Matchbox theme generator. Keep the shipped
 PB626 theme required by the existing WM adapter. Continue cleanup and runtime
 optimization in this repository, preserving features, safety checks and recovery.
+
+## Sixth cleanup checkpoint
+
+The fifth-stage full firmware (47822000798), CI (47822008160) and Recovery
+(47822008222) succeeded on bf532e6. Upstream consolidation is intentionally
+out of scope until the owner reopens it; continue working on the pinned
+PB626 integration. This batch includes:
+
+- c290895: remove host-only alternate theme generation and CI checks; package
+  the single active PB626 theme explicitly. CI 47827387546 and Recovery
+  47827387538 passed.
+- 452ca42: scan settings tokens and properties without allocating split
+  vectors; read available governors once per CPUFreq policy; shorten gesture
+  exception matching. Self-test and gesture fixtures preserve exact matching.
+  CI 47827697124 and Recovery 47827697103 passed.
+- 654f4c5: derive storage labels and mount state from one lsblk raw snapshot
+  per provider device; generic discovery needs only one lsblk invocation.
+  Missing metadata disables the operation; provider and fallback writes still
+  independently validate the requested device and operation. The backend
+  fixture checks process counts, escaped mount names, empty columns, failed
+  discovery and rejected operations. CI 47827928696 and Recovery 47827928671
+  passed. Direct UI action protocol remains a separate cleanup item.
+- 97683da / 4d2aabb: use shell built-in reads for scalar power_supply attributes
+  and the solar phase cache; reject incomplete/multi-line samples. The raw
+  battery guard retains independent measurement, confirmation and final live
+  recheck. A successful live USB online read remains mandatory for unattended
+  sleep. CI 47828253896 / 47828336672 and Recovery 47828253907 / 47828336780
+  passed; no physical power or suspend validation is implied.
+- 887d1af: validate session events only in the installed trusted dispatcher;
+  its fixed reader identity, sanitized environment, allowed arguments and
+  missing-handler policy remain. The controller-to-dispatcher fixture exercises
+  allowed and rejected inputs and verifies the privilege boundary arguments.
+  CI 47828762248 and Recovery 47828762355 requested.
+
+Request another full firmware build. Keep main unchanged. Device geometry and
+installer factoring, direct storage UI actions, input traces, renderer and
+session cleanup, diagnostic consolidation and physical qualification remain
+open. No runtime speed or energy savings are claimed without measurement.
