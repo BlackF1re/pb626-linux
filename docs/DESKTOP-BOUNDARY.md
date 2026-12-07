@@ -30,6 +30,11 @@ Use `scripts/kaarne-revision` to select the newest qualified release commit. The
 
 Obsolete Matchbox Desktop/Panel launcher metadata, the PB626 taskbar and its test, the panel patch and combined panel smoke test are removed. Only the window-manager theme and keyboard integration remain active, together with generic application launchers.
 
+For development, `python3 scripts/build-matchbox-themes.py OUTPUT_DIR` generates
+alternate 32, 48, 56 and 64-pixel decorations and matching buttons. CI checks
+these outputs; neither the generator nor its alternate themes are part of the
+production image. The checked-in PB626 theme is the shipped default.
+
 Firmware artifacts record `KAARNE-REVISION`; the SHA256 manifest covers the independent Kaarne package and the revision pin. Runtime package version 0.2 marks the split package layout. The legacy keyboard diversion is removed only if owned by pb626-runtime; its old symlink is removed only if it points to the exact former private executable.
 
 The fresh reader image seeds user-owned Kaarne bindings: left/right keys, home tap/hold = desktop/applications windows, menu tap/hold/double = installed applications/full refresh/light switch, power tap/double = deep sleep/poweroff. Hold is 500 ms, double interval 350 ms; the ordinary Kaarne default remains unchanged. The image merges a 16-point DejaVu Sans Mono xterm resource. The optional connectivity provider uses the Debian HTTP connectivity endpoint on the associated interface, no redirects or credentials; Kaarne checks healthy connections every five minutes, retries failed probes after 5 and 10 seconds, and requires three consecutive failures before reporting limited connectivity. Portal responses are distinct; foreground cancellation is not a failed probe. It is an indication, not proof of Internet reachability. Disable external checks by creating `~/.config/kaarne/disable-connectivity-check` and restarting the session.

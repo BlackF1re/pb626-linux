@@ -18,8 +18,7 @@ Do not trade verified electrical behavior for fewer lines.
     - Install scripts with correct source shebang; no build-time substitutions.
     - Remove stale build branch filters, legacy Alpine cache entries and unrelated
       remote branch enumeration. Keep explicit/manual build requests.
-    - Determine whether the theme generator is still a useful developer tool;
-      if retained, document its non-production use. Check every deletion by
+    - Retain the theme generator as a documented, non-production developer tool. Check every deletion by
       reference search, package payload and CI, not file age.
     - Correct SSH, bypass, session visual, journal and qualification docs.
       Investigate whether shutdown image support was actually lost before
@@ -72,7 +71,7 @@ Do not trade verified electrical behavior for fewer lines.
       hidden-slot removal, outline unknown states and mono theme.
     - Direct storage operations rather than hidden selection/apply fields.
       Keep root validation, mount identity, flush/unmount and error reporting.
-[ ] 6. E Ink, graphical session and experiments
+[~] 6. E Ink, graphical session and experiments (Xorg input configuration simplified; remaining items pending)
     - Keep X11 bridge/renderer separation. Inventory queue depths, packed
       transitions, capture strips, depths, shared DDX, waveform/halo profiles
       and DMA release. Select production defaults only after hardware evidence;
@@ -81,12 +80,14 @@ Do not trade verified electrical behavior for fewer lines.
       validate rollback and TPS65185 diagnostics, no voltage/timing guesses.
     - One managed startup path and explicit manual diagnostic path, preserve
       privilege split, fallback buttons and other DE compatibility.
-[~] 7. Kernel, DT, SPL and recovery (shared FEL preparation implemented; DT consolidation implemented with equivalence gate; suspend patch consolidation and image constants pending)
+[~] 7. Kernel, DT, SPL and recovery (shared FEL preparation implemented; DT consolidation implemented with equivalence gate; deep-suspend PM/SRAM patch consolidation implemented; image constants and other review pending)
     - Consolidate ELAN binding and profile-specific MMC declarations into final
       board description; compare all effective DTBs (properties/phandles,
       addresses, GPIO, regulators) and verify variants.
-    - Consolidate nine suspend patches into thematic final diffs; compare final
-      kernel sources, compiled configuration, ABI and bootloader resume contract.
+    - Consolidate overlapping suspend patches into thematic final diffs. Five
+      PM/SRAM patches now form one byte-equivalent final source diff; retain
+      independent peripheral/diagnostic patches. Verify compiled configuration,
+      ABI and bootloader resume contract in firmware CI and on hardware.
     - Separate unqualified Lima/SPI modules only if equivalent opt-in access
       and no lost support. Preserve diagnostic kernel features pending failure
       analysis. No unsafe watchdog enabling; qualify suspend/abort/reset.
@@ -280,3 +281,26 @@ session simplification, suspend-patch consolidation, image constants and
 installer factoring, diagnostics consolidation, remaining geometry/dirty-region
 coverage and all physical root-cause investigations. Preserve the historical
 qualification record and opt-in experimental features pending evidence.
+
+## Fourth cleanup checkpoint
+
+The combined third-stage firmware run 47811253323 and CI/Recovery runs
+47811261691/47811261766 passed on 5c0b4440b593a110b10460891d26dd300a8aae99.
+Four subsequent commits also passed CI and Recovery: ea1468e (47815032724/
+47815032798), b367bbf (47815164026/47815164082), 33d25c9 (47815467524/
+47815467593), e488ebf (47815835515/47815835558).
+
+- Reuse deterministic gzip output for repeated omitted zero chunks; preserve
+  indexed archive bytes and digests, including a short final chunk.
+- Check each shell file separately with its intended interpreter.
+- Generate the Xorg configuration directly; preserve button/touch detection,
+  fallback and the X server/client privilege split.
+- Keep the power-policy executable path separate from the CPUFreq loop
+  variable. Assert actual restoration calls, not just successful shell exit.
+- Consolidate five consecutive PM/SRAM patches (765671a); both resulting files
+  match the old sequence on the pinned Linux source, with exact context matching.
+  Full firmware qualification is requested for this batch, not yet assumed.
+
+The theme generator remains a host development tool, not a firmware payload.
+The complete cleanup register and physical qualification remain open. No
+hardware measurements or local full image build were performed for this batch.

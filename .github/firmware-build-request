@@ -1,2 +1,2 @@
-Qualify combined cleanup stage three: keyboard, live link, sleep, gesture cache, DT equivalence, docs and integration tests
-Source: 80081c1ea9403790c6ae3de79d68de644f31dff7
+Qualify cleanup stage four: indexed gzip, shell validation, Xorg configuration, power restoration and consolidated PM/SRAM patches
+Source: 765671acedb28a299fbf3b787856351117c9850a
