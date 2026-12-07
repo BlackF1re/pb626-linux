@@ -3,10 +3,10 @@
 This repository is authoritative for the reader's specialized desktop.
 It is built from the revision stored in
 [scripts/kaarne-revision](../scripts/kaarne-revision), with the PB626
-patch series applied by the rootfs builder.
+final downstream patch applied by the shared preparation script.
 The reader-specific fixed pages and worker are maintained under
-[display/kaarne](../display/kaarne), with [Wi-Fi](../patches/kaarne-wifi-status.patch)
-and [rotation](../patches/kaarne-rotation.patch) changes applied at build time.
+[display/kaarne](../display/kaarne), with the [consolidated downstream patch](../patches/kaarne-pb626.patch)
+and direct device-source overlays applied by [prepare-kaarne.sh](../scripts/prepare-kaarne.sh).
 There is one compiled desktop, not a second shell, external UI module
 or resident customization service.
 

@@ -11,7 +11,7 @@ Do not trade verified electrical behavior for fewer lines.
 
 [x] Merge all existing branch histories without a force push. Preserve qualified
     firmware and record its exact commit.
-[~] 1. Retired code and configuration (initial cleanup implemented; CI and remaining decisions pending)
+[~] 1. Retired code and configuration (initial cleanup implemented; full firmware passed; remaining decisions pending)
     - Remove obsolete Taku GTK3 style and live patch installer; preserve GTK
       toolkit defaults and user files. Remove unused pre-iwd networking script
       and uninstalled duplicate xterm launcher.
@@ -24,7 +24,7 @@ Do not trade verified electrical behavior for fewer lines.
     - Correct SSH, bypass, session visual, journal and qualification docs.
       Investigate whether shutdown image support was actually lost before
       changing behavior. Preserve recorded evidence and private-data ignores.
-[~] 2. One source of truth for Kaarne (shared preparation implemented; consolidation pending)
+[~] 2. One source of truth for Kaarne (shared preparation and exact final patch implemented; upstream extraction and HID sharing pending)
     - Single preparation script used by CI and the firmware build, including
       docks test patch, exact pinned upstream and all overlays in original order.
     - Compare assembled source trees byte-for-byte with the qualified build
@@ -141,3 +141,15 @@ limitations in the PR; do not claim hardware fixes based on host CI alone.
   and full firmware validation remain gates, not assumed successes.
 - Explicit request marker remains the build trigger on branches; manual
   dispatch is unchanged. Old branch names are no longer hard-coded.
+
+## Kaarne consolidation evidence
+
+The old preparation at c386e0a183ed66f0956f6273da9c696ee81e084b and the final
+patch plus unchanged direct overlays produced the same Git tree:
+`3076e8f90491bb7359c555deccf4f370c3d2f716`. The migration export ran in
+[GitHub Actions 47801474896](https://github.com/BlackF1re/pb626-linux/actions/runs/47801474896).
+The exported patch SHA256 is `6d40495a4c4eb5ce9029d3dbc259df7a76d0ba3267a55345c0d03262d8dbc89f`.
+Intermediate patch generations, three text-rewrite scripts and their temporary
+source fragments are no longer required. Device-specific sources and fixtures
+remain editable in display/kaarne and display/hid. The HID keyboard still has a
+separate implementation in the patch; that duplication is a separate refactor.
