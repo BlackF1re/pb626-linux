@@ -791,3 +791,9 @@ no production rootfs mount or package changes. New full build requested.
   reads for USB IDs, CPU idle and sleep attributes; preserve generic full
   snapshot handling of multiline files. Existing privacy/format fixtures
   retained and malformed PSS fixtures added. No periodic process added.
+
+- Soak: explicit begin/end/status for each probe, bounded userspace TERM/KILL
+  deadlines and video runtime-PM state. Preserve existing sync cadence and
+  report limitations for D-state and lost buffered markers. Fixture executes
+  one actual sample with failed watchdog/journal probes and verifies continued
+  collection, markers, and unchanged sync count. No new daemon.

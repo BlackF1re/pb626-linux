@@ -53,7 +53,7 @@ jobs:
           # A shell's -n parses only its first script operand; check each file.
           for f in scripts/{probe-device,inspect-live,profile-memory,prepare-kaarne}.sh \
               scripts/restore/{pb626-install-direct,pb626-net-dispatch}.sh \
-              tests/{probe-smoke,run-x11-test,run-chroot-x11-test,test-chroot-pty,check-installed-packages,test-installed-packages}.sh \
+              tests/{probe-smoke,run-x11-test,run-chroot-x11-test,test-chroot-pty,check-installed-packages,test-installed-packages,test-soak}.sh \
               boot/{pb626-native-desktop,recovery/init,native/pb626-usb,native/pb626-usb-sleep} \
               boot/debian/{pb626-device-ctl,pb626-user-session,pb626-usb-tether,pb626-usb-mtp,button-actions/control} \
               display/pb626-{xsession,session-event,kaarne-session,kaarne-session-event,kaarne-wm,desktop-platform,storage-provider,tether-provider,connectivity,open-document} \
@@ -79,6 +79,7 @@ jobs:
           /tmp/pb626-diag-clock run sleep 0.05
           rc=0; /tmp/pb626-diag-clock run sh -c 'exit 7' || rc=$?; test "$rc" = 7
           sh diagnostics/pb626-diagnostics --self-test
+          sh tests/test-soak.sh
           sh diagnostics/pb626-diagnostics --help
           if sh diagnostics/pb626-diagnostics --memory --bench; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --bench --memory; then exit 1; fi

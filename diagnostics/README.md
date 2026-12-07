@@ -155,3 +155,16 @@ public-shareable inventories have distinct portability/privacy contracts.
 Adding another mode would duplicate these interfaces without a documented
 consumer. Reconsider only if a concrete support workflow requires a stable
 additional report format.
+
+### Overnight soak stage evidence
+
+Each sample in `pb626-soak` records begin/end markers for watchdog,
+services, device telemetry, memory, interrupts, tasks and journal sync,
+with the exit status of each probe. Nonzero userspace failures do not end
+sampling. A missing end marker can narrow investigation to the last begun
+stage if that marker survived; it is not proof of the failing kernel driver.
+The liveness marker and completed sample retain the existing filesystem
+sync cadence. No extra per-stage sync is added, so a hard power loss may
+lose buffered markers. A timeout cannot guarantee interruption of kernel
+D-state I/O. Preserve the raw log and journal before rebooting or running
+another test, when feasible.
