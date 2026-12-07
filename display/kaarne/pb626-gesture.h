@@ -74,16 +74,16 @@ static inline PgConfig pg_cached_config(void){
 }
 static inline bool pg_excluded(const PgConfig *c,const char *name){
     if(!name||!*name)return false;
-    const char *p=c->exceptions;
+    const char *p=c->exceptions;size_t len=strlen(name);
     while(*p){
-        p+=strspn(p," ,");size_t n=strcspn(p,",");
+        p+=strspn(p," ,");size_t span=strcspn(p,","),n=span;
         while(n&&p[n-1]==' ')n--;
-        if(n==strlen(name)){
-            bool same=true;
-            for(size_t i=0;i<n;i++)if(tolower((unsigned char)p[i])!=tolower((unsigned char)name[i]))same=false;
-            if(same)return true;
+        if(n==len){
+            size_t i=0;
+            while(i<n&&tolower((unsigned char)p[i])==tolower((unsigned char)name[i]))i++;
+            if(i==n)return true;
         }
-        p+=strcspn(p,",");
+        p+=span;
         if(*p)p++;
     }
     return false;

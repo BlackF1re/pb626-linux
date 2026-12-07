@@ -10,6 +10,9 @@ int main(void){
     assert(pg_parse("1 1 0 1 0 1 550 64",&c)&&!c.scroll&&!c.menu&&c.handles);
     assert(!pg_parse("1 1 0 1 0 1 551 64",&c));
     strcpy(c.exceptions,"Firefox, NEdit, foo-bar");assert(pg_excluded(&c,"firefox")&&pg_excluded(&c,"NEdit")&&!pg_excluded(&c,"fire"));
+    strcpy(c.exceptions,",  Firefox  ,, foo-bar , NEdit,  ");
+    assert(pg_excluded(&c,"FIREFOX")&&pg_excluded(&c,"foo-bar")&&pg_excluded(&c,"nedit"));
+    assert(!pg_excluded(&c,"Firefox ")&&!pg_excluded(&c,"foo")&&!pg_excluded(&c,"")&&!pg_excluded(&c,NULL));
     assert(pg_axis(4,5,16)==PG_PENDING);
     assert(pg_axis(24,22,16)==PG_PENDING);
     assert(pg_axis(-32,10,16)==PG_HORIZONTAL);

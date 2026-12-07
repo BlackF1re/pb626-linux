@@ -81,9 +81,14 @@ static bool integer(const char *s,int lo,int hi,int *out){
     *out=(int)z;return true;
 }
 static bool listed(const char *list,const char *word){
-    if(!list||!*word)return false;
-    g_auto(GStrv) items=g_strsplit_set(list," \t\r\n",-1);
-    for(int i=0;items[i];i++)if(!strcmp(items[i],word))return true;
+    if(!list||!word||!*word)return false;
+    const char *separators=" \t\r\n";size_t len=strlen(word);
+    for(const char *p=list;*p;){
+        p+=strspn(p,separators);
+        size_t n=strcspn(p,separators);
+        if(n==len&&!memcmp(p,word,n))return true;
+        p+=n;
+    }
     return false;
 }
 const char *platform(void){const char *p=getenv("KAARNE_PLATFORM");return p&&p[0]=='/'?p:NULL;}
@@ -97,10 +102,22 @@ static bool system_set(const char *op,const char *val){
 }
 static char *property(const char *data,const char *key,char separator){
     if(!data)return g_strdup("");
-    g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
-    for(int i=0;lines[i];i++){
-        char *p=strchr(lines[i],separator);if(!p)continue;
-        *p++=0;if(!strcmp(g_strstrip(lines[i]),key))return g_strdup(g_strstrip(p));
+    size_t len=strlen(key);
+    for(const char *line=data;*line;){
+        const char *end=line+strcspn(line,"\n");
+        const char *p=memchr(line,separator,(size_t)(end-line));
+        if(p){
+            const char *start=line,*last=p;
+            while(start<last&&g_ascii_isspace(*start))start++;
+            while(last>start&&g_ascii_isspace(last[-1]))last--;
+            if((size_t)(last-start)==len&&!memcmp(start,key,len)){
+                start=p+1;last=end;
+                while(start<last&&g_ascii_isspace(*start))start++;
+                while(last>start&&g_ascii_isspace(last[-1]))last--;
+                return g_strndup(start,(size_t)(last-start));
+            }
+        }
+        line=*end?end+1:end;
     }
     return g_strdup("");
 }
@@ -208,12 +225,15 @@ static bool identity_read(void){
 }
 static bool cpu(bool write,const char *requested){
     glob_t g={0};if(glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_available_governors",0,NULL,&g)){globfree(&g);return false;}
-    g_autofree char *first=file(g.gl_pathv[0]);g_auto(GStrv) all=g_strsplit_set(first," \n\t",-1);
+    /* One capability snapshot per policy, not one sysfs read per candidate. */
+    g_auto(GStrv) available=g_new0(char *,g.gl_pathc+1);
+    for(size_t i=0;i<g.gl_pathc;i++)available[i]=file(g.gl_pathv[i]);
+    g_auto(GStrv) all=g_strsplit_set(available[0]," \n\t",-1);
     bool success=false;char *current=NULL;
     for(int j=0;all[j];j++){
         if(!*all[j])continue;
         bool common=true;
-        for(size_t i=1;i<g.gl_pathc;i++){g_autofree char *s=file(g.gl_pathv[i]);if(!listed(s,all[j]))common=false;}
+        for(size_t i=1;i<g.gl_pathc&&common;i++)common=listed(available[i],all[j]);
         if(common){
             if(!write)option("governor",all[j],all[j]);
             if(write&&!strcmp(all[j],requested))success=true;
@@ -1170,6 +1190,15 @@ static bool pb_sensor_self_test(void){
 }
 static int pb_self_test(void){
     if(!pb_sensor_self_test())return 1;
+    if(!listed("  one\ttwo\r\nthree  ","two")||listed("one two","tw")||
+       listed("one two","one two")||listed("one","")||listed(NULL,"one")||
+       listed("one\vtwo","two")||!listed("one\vtwo","one\vtwo"))return 1;
+    const char *data="ignored\n\t key \r=  first = value \r\nkey=second\nempty= \t\nother: value";
+    g_autofree char *first=property(data,"key",'='),*empty=property(data,"empty",'='),
+        *absent=property(data,"missing",'='),*other=property(data,"other",':'),
+        *null=property(NULL,"key",'='),*prefix=property("key2=no\nkey=yes","key",'=');
+    if(strcmp(first,"first = value")||*empty||*absent||strcmp(other,"value")||
+       *null||strcmp(prefix,"yes"))return 1;
     if(strcmp(dpi_value(""),"96")||strcmp(dpi_value("auto"),"96")||
        strcmp(dpi_value("invalid"),"96")||strcmp(dpi_value("144"),"144"))return 1;
     char *args[13]={0};
