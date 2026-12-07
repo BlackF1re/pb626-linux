@@ -175,6 +175,7 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
     -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
+    -e "s|/sys/class/rtc/rtc0|$tmp/rtc|g" \
     -e "s|/sys/class/block|$tmp/block|g" \
     -e "s|/media/sdcard|$tmp/media/sdcard|g" \
     -e "s|/dev/mmcblk|$tmp/dev/mmcblk|g" \
@@ -576,6 +577,66 @@ rm "$tmp/net/wlan0/operstate"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
+# Timed idle sleep: verify the actual RTC transaction and the conservative
+# wake attribution, including already armed/unreadable alarms and bad samples.
+rtc="$tmp/rtc"
+mkdir -p "$rtc/device/power" "$rtc/device/wakeup/wakeup0"
+printf 'enabled\n' >"$rtc/device/power/wakeup"
+for outcome in confirmed early late no-event service-failure usb; do
+    : >"$rtc/wakealarm"
+    printf '1001\n' >"$rtc/since_epoch"
+    printf '7\n' >"$rtc/device/wakeup/wakeup0/event_count"
+    admin sleep-idle deep 3
+    admin system-sleep-prepare
+    test "$(cat "$rtc/wakealarm")" = 1200
+    test "$(cat "$tmp/run/pb626-sleep-alarm")" = '1200 3 7'
+    test "$(cat "$tmp/mem_sleep")" = deep
+    printf '1201\n' >"$rtc/since_epoch"
+    printf '8\n' >"$rtc/device/wakeup/wakeup0/event_count"
+    result=success
+    case "$outcome" in
+        early) printf '1199\n' >"$rtc/since_epoch";;
+        late) printf '1216\n' >"$rtc/since_epoch";;
+        no-event) printf '7\n' >"$rtc/device/wakeup/wakeup0/event_count";;
+        service-failure) result=exit-code;;
+        usb) printf '1\n' >"$tmp/power_supply/usb/online";;
+    esac
+    SERVICE_RESULT="$result" admin system-sleep-finish
+    test "$(cat "$rtc/wakealarm")" = 0
+    test ! -e "$tmp/run/pb626-sleep-alarm"
+    test ! -e "$tmp/run/pb626-sleep-active"
+    if [ "$outcome" = confirmed ]; then
+        test "$(cat "$tmp/run/pb626-idle-resume")" = 3
+        rm "$tmp/run/pb626-idle-resume"
+    else
+        test ! -e "$tmp/run/pb626-idle-resume"
+    fi
+    printf '0\n' >"$tmp/power_supply/usb/online"
+done
+for invalid in occupied unreadable bad-count bad-epoch disabled; do
+    : >"$rtc/wakealarm"
+    printf '1001\n' >"$rtc/since_epoch"
+    printf '7\n' >"$rtc/device/wakeup/wakeup0/event_count"
+    printf 'enabled\n' >"$rtc/device/power/wakeup"
+    case "$invalid" in
+        occupied) printf '1800\n' >"$rtc/wakealarm";;
+        unreadable) rm "$rtc/wakealarm"; mkdir "$rtc/wakealarm";;
+        bad-count) printf '7\n8\n' >"$rtc/device/wakeup/wakeup0/event_count";;
+        bad-epoch) printf 'invalid\n' >"$rtc/since_epoch";;
+        disabled) printf 'disabled\n' >"$rtc/device/power/wakeup";;
+    esac
+    admin sleep-idle deep 3
+    if admin system-sleep-prepare; then echo "Accepted RTC $invalid" >&2; exit 1; fi
+    admin system-sleep-finish
+    test ! -e "$tmp/run/pb626-sleep-alarm"
+    test ! -e "$tmp/run/pb626-idle-resume"
+    case "$invalid" in
+        occupied) test "$(cat "$rtc/wakealarm")" = 1800;;
+        unreadable) rmdir "$rtc/wakealarm";;
+        *) test ! -s "$rtc/wakealarm";;
+    esac
+done
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 # Explicit sleep allows USB; unattended sleep enforces the live VBUS gate.
 if admin power-gestures s2idle light 500; then exit 1; fi
 if admin power-gestures-status; then exit 1; fi

@@ -19,6 +19,13 @@ read_scalar() {
         if IFS= read -r scalar_extra || [ -n "$scalar_extra" ]; then return 1; fi
     } 2>/dev/null <"$1"
 }
+# RTC sysfs counters and epochs are canonical unsigned decimal. Bound the
+# input before shell arithmetic; a read failure must never arm an alarm.
+read_rtc_uint() {
+    read_scalar "$1" || return 1
+    case "$scalar" in ''|*[!0-9]*|0[0-9]*) return 1 ;; esac
+    [ "${#scalar}" -le 10 ]
+}
 read_light() {
     enabled=0
     level=50
@@ -732,8 +739,10 @@ system-sleep-prepare|system-sleep-finish)
             rm -f /run/pb626-sleep-alarm
             if current=$(cat "$alarm") && [ "$current" = "$target" ]; then printf '0\n' >"$alarm"; fi
             for count in "$rtc"/device/wakeup/wakeup*/event_count; do
-                events=$(cat "$count" 2>/dev/null) || continue
-                now=$(cat "$rtc/since_epoch") || continue
+                read_rtc_uint "$count" || continue
+                events=$scalar
+                read_rtc_uint "$rtc/since_epoch" || continue
+                now=$scalar
                 if [ "$events" -gt "$before" ] && [ "$now" -ge "$target" ] && [ "$now" -le "$((target + 15))" ] &&
                    [ "${SERVICE_RESULT:-success}" = success ] && usb_unplugged; then
                     printf '%s\n' "$delay" >/run/pb626-idle-resume
@@ -760,18 +769,22 @@ system-sleep-prepare|system-sleep-finish)
         mkdir -p "$state/suspend-test"
         exec 7>>"$state/suspend-test/lock"
         flock -n 7 || exit 1
-        [ -r "$alarm" ] && [ -z "$(cat "$alarm")" ] || exit 1
-        [ "$(cat "$rtc/device/power/wakeup")" = enabled ] || exit 1
+        # An unused wakealarm legitimately returns EOF without a newline.
+        # Unlike a scalar attribute, it must be read with status preserved.
+        current=$(cat "$alarm") && [ -z "$current" ] || exit 1
+        read_scalar "$rtc/device/power/wakeup" && [ "$scalar" = enabled ] || exit 1
         for count in "$rtc"/device/wakeup/wakeup*/event_count; do
-            before=$(cat "$count") || exit 1
+            read_rtc_uint "$count" || exit 1
+            before=$scalar
             break
         done
-        now=$(cat "$rtc/since_epoch")
+        read_rtc_uint "$rtc/since_epoch" || exit 1
+        now=$scalar
         # PCF8563 alarms have minute resolution. Round up to the next minute.
         target=$(( (now + delay * 60 + 59) / 60 * 60 ))
         printf '%s %s %s\n' "$target" "$delay" "$before" >/run/pb626-sleep-alarm
         printf '%s\n' "$target" >"$alarm"
-        [ "$(cat "$alarm")" = "$target" ] || exit 1
+        read_rtc_uint "$alarm" && [ "$scalar" = "$target" ] || exit 1
     fi
     if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged; fi
     ;;
