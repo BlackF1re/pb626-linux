@@ -1,2 +1,2 @@
-Qualify cleanup stage four: indexed gzip, shell validation, Xorg configuration, power restoration and consolidated PM/SRAM patches
-Source: 765671acedb28a299fbf3b787856351117c9850a
+Qualify cleanup stage five: rotated XDamage capture, sparse gauge initialization, inactive timing removal and fallback pointer cleanup
+Source: 9f2e3bca63c8b50eb27ba946d0c6a1dfb11284c7

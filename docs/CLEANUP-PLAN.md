@@ -71,7 +71,7 @@ Do not trade verified electrical behavior for fewer lines.
       hidden-slot removal, outline unknown states and mono theme.
     - Direct storage operations rather than hidden selection/apply fields.
       Keep root validation, mount identity, flush/unmount and error reporting.
-[~] 6. E Ink, graphical session and experiments (Xorg input configuration simplified; remaining items pending)
+[~] 6. E Ink, graphical session and experiments (Xorg input configuration simplified; rotated damage capture, local gauge initialization and dead scheduling state addressed; physical qualification pending)
     - Keep X11 bridge/renderer separation. Inventory queue depths, packed
       transitions, capture strips, depths, shared DDX, waveform/halo profiles
       and DMA release. Select production defaults only after hardware evidence;
@@ -304,3 +304,30 @@ Four subsequent commits also passed CI and Recovery: ea1468e (47815032724/
 The theme generator remains a host development tool, not a firmware payload.
 The complete cleanup register and physical qualification remain open. No
 hardware measurements or local full image build were performed for this batch.
+
+## Fifth cleanup checkpoint
+
+Fourth-stage firmware 47816808002, CI 47816818670 and Recovery 47816818600
+passed on d20d94c. The next batch focuses on the existing X11 bridge:
+
+- Logical tile grid and both padding offsets retain partial XDamage capture
+  in all four rotations (4d8c0c9). Full-frame startup, rotation-change,
+  sleep/wake and manual reset barriers remain unchanged.
+- Gauge scrubs initialize only marked IPC tiles (bb6a2e4); the worker and ACK
+  already ignore unmarked samples. Reference tests cover overlap, phases and
+  partial edge tiles in every orientation.
+- Remove the obsolete always-zero layout deadline and skip timing calls when
+  capture profiling is disabled (d8159b5). Retain opt-in profiling and frame
+  accounting. No scheduling timeout or waveform changes.
+- Xvfb can combine multiple GC draws into a bounding rectangle. Correct the
+  new test to exercise each small damage event separately and supply explicit
+  disjoint XDamage regions for the overflow case (71daf45). The initial CI
+  failure was reproduced with local Xvfb; the corrected CI 47821412054 and
+  Recovery 47821412129 succeeded. Existing full-frame reference comparisons,
+  visual depths and strip-size tests remain enabled.
+- Repaint the old fallback pointer bounds when hiding the cursor (9f2e3bc);
+  test clipped bounds and the full-region fallback.
+
+Request full firmware qualification for this batch. No measured physical
+speedup or new hardware qualification is claimed; the main branch remains
+unchanged. The other completion-register items remain open.
