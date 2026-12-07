@@ -823,3 +823,43 @@ fixture, pixmaps shown=497040 hidden=0), Windows installer and Qualification.
 Optional compiler/kernel audit matrices were skipped, as configured.
 Stage 15 final CI 47871455877 and Recovery 47871456127 passed. Request
 full stage 15 qualification and baseline vs d2f90b8 payload audit now.
+
+- Actual baseline vs d2f90b8 payload audit 47877328921: 22878 -> 22863,
+  same 15 intentional removals, zero additions or metadata changes,
+  43 changed contents, same package names. Emitted inventory verified.
+- 6ebf0c5 bounded asynchronous helper allocation to declared byte limit
+  plus terminator. Initially the catalog patch lacked trailing unchanged
+  context (CI 47877722454 rejected it); d6cb55d restores three exact
+  upstream context lines. CI 47878110962 / Recovery 47878110079 passed.
+  Boundary tests exercise 512 KiB / 8 MiB, invalid and overflow lengths.
+  No changes to job slots or timing; this is a capacity bound, not PSS.
+- 0d85700 compares hardlink equivalence classes rather than tar link
+  direction. Tests cover chain targets, reversed carrier and unlinking
+  equal-content files. Expanded workflow 3486df6 checks actual native,
+  Recovery, Windows kit, diagnostics files, verifies their manifests and
+  build identities, and compares published artifact names. CI 47878552941
+  and Recovery 47878553063 passed; expanded audit 47878535376 passed,
+  artifact 16085877379. Inspected actual ZIP comparison: no hardlink
+  groups added/removed, all 15 rootfs removals expected. Outer file counts:
+  native 20->21 (manifest), recovery 17->17, Windows 85->87 (layout JSON
+  and serial-recovery module), diagnostics 5->5. No outer file removed,
+  all 12 artifact names identical. SHA256 changes: 14 native, 12 recovery,
+  20 Windows, 4 diagnostics. Native config/DTB/module digest/BT0 menu
+  unchanged; kernel zImage/raw/recovery images differ. Source pin and
+  config script match baseline; old deep PM/SRAM patch series consolidated
+  earlier; no assertion of byte equivalence of changed binaries. ACL/xattrs
+  not assessed. Repeat on final revision; stage artifacts not all compared
+  internally (only names for stages outside the four deliverables).
+- efa3a2d: checked ordinary relative inline Markdown paths in 38 tracked
+  Markdown files, excluding fenced blocks/external links/anchors. Found
+  one missing historical test link; fetched exact file from published
+  960b71e and pinned that link. Local 8042c3d not resolvable through API;
+  retain historical wording rather than assert a new model result.
+- cf070e6: strict scalar read of idle-network and live operstate, reject
+  incomplete/multiline/whitespace samples; valid explicit opt-out still
+  allows network-connected idle sleep, VBUS and battery gates unchanged.
+  Fixture tests malformed samples and explicit opt-out. Recovery passed;
+  CI 47879423093 pending at checkpoint.
+- Stage 15 full run 47877323492 on 9a3db28: Debian rootfs 146832927804
+  passed; Windows installer/Qualification not yet completed at checkpoint.
+  No new request until this run concludes.

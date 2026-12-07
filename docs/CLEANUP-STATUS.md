@@ -6,7 +6,7 @@
 Рабочая ветка: feature/repository-cleanup, [PR №37](https://github.com/BlackF1re/pb626-linux/pull/37).
 Базовая ревизия: 91e1eb37b2b5f5165c21a5048fe7ed8227ebe884.
 Последняя подтверждённая полная сборка: d2f90b87d15b46b900b2e68630621343b15d9c88 (47867907266).
-В этот реестр включены этапы 1–14 и изменения этапа 15 до b45d9c4. CI/Recovery на 3d4eec1 прошли (47870065586 / 47870065472); CI/Recovery для soak на b45d9c4 также прошли (47870771298 / 47870771401). Физическая квалификация не выполнена.
+В этот реестр включены этапы 1–15 и изменения этапа 16 до cf070e6. Полная ARM-сборка этапа 14 прошла; CI/Recovery на 3486df6 прошли (47878552941 / 47878553063); Recovery cf070e6 прошёл (47879422996), CI 47879423093 выполняется. Физическая квалификация не выполнена.
 
 - 🟢 — реализовано и подтверждено доступными программными проверками, либо обязательный механизм сохранён. Это не подтверждение физического поведения.
 - 🟡 — отложено владельцем, требует аппаратных испытаний/измерений или ожидает завершения проверки реализации.
@@ -45,7 +45,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Исправлены source shebang, устранены преобразования при установке pb626-desktop/pb626-xsession.
 - 🟢 Удалены старые фильтры веток сборки, записи Alpine cache и git ls-remote --heads в SPL-сборке.
 - 🟢 Сохранены явный запрос полной сборки, ручной запуск и исключения приватных данных.
-- 🔴 Финальная инвентаризация всех оставшихся файлов, фактических потребителей, зависимостей и payload.
+- 🔴 Финальная инвентаризация всех оставшихся файлов, фактических потребителей, зависимостей и payload. 47878535376 сравнивает rootfs, outer native, Recovery, Windows Installer, diagnostics и список всех Actions artifacts; ни одного исчезнувшего файла внешних комплектов. Проверены реальные установки display/no-color, monitor desktop, matchbox theme, storage/tether providers и overlays в build-debian-rootfs/prepare-kaarne; не удалять по имени. Полная reachability всего дерева остаётся.
 
 ## 3. Kaarne
 
@@ -71,7 +71,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 
 Дополнительно: desktop-platform discover читает catalog за один проход вместо двух; проверен полный ответ, включая отсутствие optional capability, settings/confirm, provider и 0/1/2 touch attributes (12de84b; CI 47856290314, Recovery 47856290523).
 - 🟢 CPUFreq, LED, touch и SD: чтение scalar без cat, LED path без subshell, проверка live touch один раз перед записью, проверка результата после записи; malformed LED max отклоняется до изменения trigger (7716a37, 32d3edc; CI 47843337611).
-- 🔴 Ревизия оставшихся повторных чтений sysfs, запусков процессов, частоты периодических операций и записи на eMMC. 50b0ea7: устранены идентичные записи scalar preferences (fixture проверяет inode); 3d4eec1: диагностика PSS без awk на каждый PID и единый scalar emitter focused power report; CI/Recovery прошли.
+- 🔴 Ревизия оставшихся повторных чтений sysfs, запусков процессов, частоты периодических операций и записи на eMMC. 50b0ea7: устранены идентичные записи scalar preferences (fixture проверяет inode); 3d4eec1: диагностика PSS без awk на каждый PID и единый scalar emitter focused power report; CI/Recovery прошли. cf070e6: строгий scalar read для idle-network и operstate, без cat и без принятия неполных/противоречивых значений за разрешение unattended sleep; CI выполняется.
 - 🔴 Полная ревизия power/light locks и комбинаций конкурентных аппаратных операций. 50b0ea7: изменения light/LED preference во сне не включают физический выход; awake восстанавливает предпочтения отдельно, существующие lock/policy сохранены. Последовательности sleep/preference/restore/dim/undim/awake проверены на host; физические комбинации остаются.
 - 🟡 Длительная физическая проверка блокировок и сна.
 
@@ -91,7 +91,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Единое чтение RSSI для статусбара и настроек независимо от открытой страницы; parser fixtures.
 - 🟢 Именованные KA_LINK_JOB и KA_CONNECTIVITY_JOB; отдельные дедлайны link и HTTP, гистерезис, captive portal, опциональность проверки; HTTP не читает RSSI.
 - 🟢 Остальные числовые job IDs в catalog/shell/settings-view заменены именованными константами с прежними значениями; общая классификация disposable jobs (568e723; CI 47843337611).
-- 🔴 Дальнейшая ревизия планирования, отмены, приоритетов и частоты запросов; не объединять независимые job slots ценой блокировки операций.
+- 🔴 Дальнейшая ревизия планирования, отмены, приоритетов и частоты запросов; не объединять независимые job slots ценой блокировки операций. 6ebf0c5/d6cb55d: ёмкость буфера helper ограничена фактическим лимитом плюс NUL (512 КиБ/8 МиБ); переполнение и точная граница проверены. Исправлен контекст патча; CI 47878110962 / Recovery 47878110079 прошли. Остальные свойства планировщика остаются.
 - 🟢 Сохранены iwd off/monitor, ручное сканирование, SSH, Console/Charge/MTP/HID/Tethering и согласование Wi-Fi/USB.
 - 🟢 Live USB online read перед unattended sleep; тесты malformed/incomplete scalar.
 - 🟢 Единая USB lock function с сохранением Wi-Fi→USB lock order и длительности HID lease. UDC status читается один раз, ошибки и противоречивые markers дают Unknown. Матрица 30 переходов контроллера, включая Unknown, lock contention, отсутствие Wi-Fi route и service failures (53f90c6; CI 47851269461, Recovery 47851269733).
@@ -175,12 +175,12 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Linux, SPL, Kaarne, sunxi-tools pins; единая подготовка; ordered kernel manifest для применения, CI, provenance и cache keys.
 - 🟢 Раздельные стадии Debian base, source prep, kernel, native tools, SPL; согласованная упаковка артефактов.
 - 🟢 Единый генератор Debian conffiles/md5sums для runtime/settings/x11-clients и repacked KOReader с сохранением двух исходных политик; тесты symlinks и spaces в именах (5add48f; CI 47851500373, Recovery 47851500319).
-- 🔴 Окончательная ревизия rootfs/user configuration и оставшихся повторений проверок. 05358cb/5421a6f: общий build-only helper installed package verification, каждый пакет проверяется однократно, ошибки dpkg/dpkg-query не принимаются за пустой успешный вывод. Exact-sequence/failure fixtures прошли в CI 47869761410; полная сборка с новым helper ещё не выполнена.
+- 🔴 Окончательная ревизия rootfs/user configuration и оставшихся повторений проверок. 05358cb/5421a6f: общий build-only helper installed package verification, каждый пакет проверяется однократно, ошибки dpkg/dpkg-query не принимаются за пустой успешный вывод. Exact-sequence/failure fixtures прошли в CI 47869761410; Debian rootfs 146832927804 полной сборки 47877323492 прошёл с новым helper; итоговая Qualification ещё не завершена.
 - 🟢 Раздельные kernel/DT/base/native caches; старые Alpine rules удалены; дублирующиеся автоматические сборки сокращены.
 - 🟢 Детерминированное переиспользование gzip members нулевых пропущенных chunks; sequential reads; сохранены байты, хэши и offsets, включая короткий хвост.
 - 🟢 Проверка каждого shell-файла предназначенным интерпретатором.
 - 🟢 Генератор стабильного path/type/mode/UID/GID/symlink inventory из дерева и исторического tar без extraction; тест эквивалентности с hardlink/FIFO и отказа при неоднозначных путях (dd7cc28; CI 47852260320, Recovery 47852260361; обе проверки прошли). Эмиссия pb626-rootfs-payload.jsonl.gz в native artifact требует полной сборки.
-- 🟢 Сравнены actual DEBIAN-PACKAGES.txt, архивный payload и SHA256 каждого regular file baseline 91e1eb3 и собранного b8963fa; emitted inventory b8963fa совпадает с архивом (audit 47861802808, artifact 16079595093). 15 ожидаемых удалений, 0 добавлений/изменений metadata, 42 изменённых содержимого; только версии трёх проектных пакетов. Изменения project code, dpkg bookkeeping, fontconfig caches и resolver backup выделены отдельно. Не доказаны ACL/xattrs, hardlink topology, byte equivalence изменённых файлов. Финальный повтор для итогового образа остаётся в разделе 15.
+- 🟢 Сравнены actual DEBIAN-PACKAGES.txt, архивный payload и SHA256 каждого regular file baseline 91e1eb3 и собранного b8963fa; emitted inventory b8963fa совпадает с архивом (audit 47861802808, artifact 16079595093). 15 ожидаемых удалений, 0 добавлений/изменений metadata, 42 изменённых содержимого; только версии трёх проектных пакетов. Изменения project code, dpkg bookkeeping, fontconfig caches и resolver backup выделены отдельно. Не доказаны ACL/xattrs, hardlink topology, byte equivalence изменённых файлов. Дополнительный audit 47878535376 на d2f90b8: 43 изменённых содержимого, прежние 15 ожидаемых удалений, 0 добавлений/изменений metadata, ни одной добавленной или удалённой группы hardlink; ACL/xattrs всё ещё не подтверждены. Финальный повтор для итогового образа остаётся в разделе 15.
 
 ## 12. Диагностика
 
@@ -222,7 +222,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Установлена история: bc2c2f5 (30 ноября) заменил board-owned picker на optional session PGM; 5ef973b (1 декабря) намеренно заменил provider/PGM на reset панели, исключил событие из адаптера и сократил timeout 90→15 s. Это произошло до baseline; оптическую причину отдельно не утверждать. Ссылки и границы доказательства в SESSION-VISUALS.md.
 - 🟡 Решить необходимость восстановления; при необходимости реализовать и проверить итоговую панель.
 - 🟢 PB626_FULL_QUALIFICATION.md отделён от PB626_QUALIFICATION_HISTORY.md; все 696 строк таблицы и семь прежних якорей сохранены, исторические PASS не приписаны текущей ветке (62e0fcc; CI 47851940308, Recovery 47851940302).
-- 🔴 Сверить остальные документы, ссылки и исторические выводы по мере завершения работ.
+- 🔴 Сверить остальные документы, ссылки и исторические выводы по мере завершения работ. Проверены обычные относительные inline Markdown-ссылки во всех 38 .md; найдена одна ссылка на удалённый test-resume-diagnostic.py. efa3a2d: файл подтверждён в опубликованной 960b71e и ссылка закреплена на ней; локальная 8042c3d недоступна через API. Историческое утверждение о PASS сохранено; внешние ссылки, anchors и остальные содержательные утверждения не объявлены проверенными.
 - 🟢 Исторические доказательства и точные build/CI references сохранены.
 
 ## 15. Физическая квалификация перед main
@@ -239,7 +239,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 CI 47849646129 и Recovery 47849646059 на 86a6bc5 прошли.
 - 🟢 Полная сборка объединённых этапов 10–11 [47850139771](https://github.com/BlackF1re/pb626-linux/actions/runs/47850139771) на b983cbf завершилась успешно; не подтверждает более поздние изменения.
 - 🟢 Полная сборка этапов 12–13 [47857253319](https://github.com/BlackF1re/pb626-linux/actions/runs/47857253319) на b8963fa завершилась успешно; не включает последующие изменения этапа 14.
-- 🔴 Сравнить весь состав финальной прошивки с baseline. Реальные audit b983cbf и b8963fa: 22 878 → 22 863 объектов, 15 ожидаемых удалений, 0 новых/изменённых metadata, 40/42 изменения содержимого; версии трёх проектных пакетов изменились, набор пакетов тот же (47860611144 / 47861802808, artifacts 16078676827 / 16079595093). Emitted manifest b8963fa проверен. Повторить для итогового образа и сверить остальные артефакты вне rootfs.
+- 🔴 Сравнить весь состав финальной прошивки с baseline. Реальные audit b983cbf и b8963fa: 22 878 → 22 863 объектов, 15 ожидаемых удалений, 0 новых/изменённых metadata, 40/42 изменения содержимого; версии трёх проектных пакетов изменились, набор пакетов тот же (47860611144 / 47861802808, artifacts 16078676827 / 16079595093). Emitted manifest b8963fa проверен. d2f90b8: audit 47877328921 и расширенный 47878535376 (artifact 16085877379), 43 content changes, hardlink topology совпала, список 12 опубликованных артефактов совпал. Native 20→21 файл (inventory), Recovery 17→17, Windows Installer 85→87 (layout JSON и serial module), Diagnostics 5→5; 0 удалений внешних файлов. Изменения SHA256 зафиксированы; DTB native, config, modules digest, BT0 menu unchanged, но zImage/raw и recovery binaries изменились. Полный повтор для итоговой ревизии и ACL/xattrs ещё нужны.
 - 🟡 Загрузка текущей прошивки; длительное бодрствование, overnight same-workload soak.
 - 🟡 Длительный deep sleep, многократные sleep/wake, RTC, watchdog, abort/reset, аварийное восстановление.
 - 🟡 USB все режимы и reconnect; Wi-Fi после boot/wake, интернет-индикатор.
@@ -250,7 +250,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟡 Замеры RAM/PSS, CPU, refresh latency, энергопотребления и автономности в сравнении с baseline.
 - 🟡 Финальная функциональная/аппаратная приёмка и merge после решения владельца.
 
-Полная сборка этапа 14 [47862598464](https://github.com/BlackF1re/pb626-linux/actions/runs/47862598464) упала в Debian rootfs (146781334742): xterm fixture не смог выделить PTY (errno 19, отсутствовал devpts в chroot). d2f90b8 исправляет test-only namespace, a950e22 проверяет реальное выделение PTY для четырёх вариантов ptmx и teardown; CI 47868157618 / Recovery 47868157925 прошли. Повторная полная сборка [47867907266](https://github.com/BlackF1re/pb626-linux/actions/runs/47867907266) на d2f90b8 завершилась успешно, включая ARM xterm/GTK/Matchbox, installer validation и Qualification; runtime-изменения этапа 15 в неё не входят. Запрошены отдельная полная сборка этапа 15 и payload audit d2f90b8.
+Полная сборка этапа 14 [47862598464](https://github.com/BlackF1re/pb626-linux/actions/runs/47862598464) упала в Debian rootfs (146781334742): xterm fixture не смог выделить PTY (errno 19, отсутствовал devpts в chroot). d2f90b8 исправляет test-only namespace, a950e22 проверяет реальное выделение PTY для четырёх вариантов ptmx и teardown; CI 47868157618 / Recovery 47868157925 прошли. Повторная полная сборка [47867907266](https://github.com/BlackF1re/pb626-linux/actions/runs/47867907266) на d2f90b8 завершилась успешно, включая ARM xterm/GTK/Matchbox, installer validation и Qualification; runtime-изменения этапа 15 в неё не входят. Отдельная полная сборка этапа 15 [47877323492](https://github.com/BlackF1re/pb626-linux/actions/runs/47877323492) на 9a3db28 выполняется (Debian rootfs уже PASS); payload audits 47877328921 и 47878535376 прошли. Изменения stage 16 не входят в неё.
 
 ## 16. Очередь оставшейся работы
 
