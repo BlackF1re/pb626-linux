@@ -5841,11 +5841,28 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
      custom_platform=1;
      setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
-@@ -110,6 +111,88 @@ static void audit_home_grid(Shell *s){
+@@ -110,6 +111,105 @@ static void audit_home_grid(Shell *s){
  }
  /* Run against the compiled catalog, not a second hardcoded menu model.
   * A distribution can run the same fixture with its adapted page declarations. */
 +static void audit_status_bounds(Shell *s){
++    /* Use a deterministic alpha fixture even if the real icon cache is full. */
++    unsigned char alpha[ICON_SIZE*ICON_SIZE]={0};
++    const char *tag="@pb626-audit-bounds";
++    Icon saved_icon=s->icons[0];
++    s->icons[0]=(Icon){.id=(char *)tag,.data=alpha,.found=1};
++    for(int y=0;y<ICON_SIZE;y++)for(int x=0;x<ICON_SIZE/2;x++)alpha[y*ICON_SIZE+x]=0xf0;
++    KuRect left=status_themed_bounds(s,tag,40);
++    assert(left.x==0&&left.y==0&&left.w==20&&left.h==40);
++    /* A replaced cache entry starts with no cached geometry, at the same size. */
++    s->icons[0]=(Icon){.id=(char *)tag,.data=alpha,.found=1};
++    memset(alpha,0,sizeof alpha);
++    for(int y=0;y<ICON_SIZE;y++)for(int x=ICON_SIZE/2;x<ICON_SIZE;x++)alpha[y*ICON_SIZE+x]=0xf0;
++    KuRect right=status_themed_bounds(s,tag,40);
++    assert(right.x==20&&right.y==0&&right.w==20&&right.h==40);
++    s->icons[0]=saved_icon;
++    KuRect missing=status_themed_bounds(s,tag,40);
++    assert(!missing.x&&!missing.y&&missing.w==40&&missing.h==40);
 +    const char *tags[]={"@kaarne-frontlight-on","@kaarne-touchscreen-off"};
 +    for(unsigned j=0;j<sizeof tags/sizeof tags[0];j++){
 +        Icon *i=icon_get(s,tags[j]);
@@ -5930,7 +5947,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
  static void audit_compiled_pages(Shell *s){
      int ow=s->w,oh=s->h,ob=s->body_h,of=s->font_percent,ov=s->view;
      KsCatalog *old=s->extensions,*c=ks_builtin(true);assert(c);s->extensions=c;
-@@ -139,6 +222,7 @@ static void audit_compiled_pages(Shell *s){
+@@ -139,6 +239,7 @@ static void audit_compiled_pages(Shell *s){
                      assert(len>0&&(size_t)len<sizeof state-used);used+=(size_t)len;
                  }
                  assert(ks_state(p,state,used));
@@ -5938,7 +5955,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
                  s->view=EXT_SETTINGS_VIEW;s->app_page=0;body(s);
                  int last=body_page_max;
                  for(int page=0;page<=last;page++){
-@@ -270,7 +354,7 @@ static void audit_compact(Shell *s){
+@@ -270,7 +371,7 @@ static void audit_compact(Shell *s){
      s->panel_visible=0;s->tabs_visible=1;s->quick=1;
      for(int edge=0;edge<4;edge++){
          s->status_position=edge;geometry(s);quick_page=0;
@@ -5947,7 +5964,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          QuickLayout q=quick_layout(s,count);
          assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
          for(int page=0;page<q.pages;page++){
-@@ -374,6 +458,93 @@ static void audit_transients(Shell *s){
+@@ -374,6 +475,93 @@ static void audit_transients(Shell *s){
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -6041,7 +6058,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
  int main(int argc,char **argv){
      bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
      if(argc!=3&&!compiled_only)return 2;
-@@ -383,7 +554,7 @@ int main(int argc,char **argv){
+@@ -383,7 +571,7 @@ int main(int argc,char **argv){
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
@@ -6051,13 +6068,38 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      render(s,"Рабочий стол",HOME,0);
      s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;
 diff --git a/tests/render.c b/tests/render.c
-index 5bd4f6d7daaad4f121f919975cbcf36c34f16ed4..f02beb9743d8fff77fa9a33282b22eccaddeb8dd 100644
 --- a/tests/render.c
 +++ b/tests/render.c
-@@ -66,6 +66,45 @@ static void wifi_glyphs(KuCanvas *c,Display *d,Drawable p){
+@@ -66,6 +66,71 @@ static void wifi_glyphs(KuCanvas *c,Display *d,Drawable p){
      }
      for(int i=0;i<3;i++)XDestroyImage(special[i]);
  }
++/* The cached envelope must contain every visible sample, including the
++ * monochrome outlines and the reduced sizes used by narrow status panels. */
++static void wifi_bounds(KuCanvas *c,Display *d,Drawable p){
++    const int sizes[]={10,23,40};
++    for(int theme=0;theme<3;theme++){
++        ku_theme(c,theme);
++        unsigned long paper=c->colors[KU_PAPER].pixel;
++        for(unsigned i=0;i<sizeof sizes/sizeof sizes[0];i++){
++            int side=sizes[i];KuRect area={24,760,side,side};
++            for(int state=0;state<4;state++){
++                KuRect b=ku_wifi_status_bounds(side,state);
++                for(int bars=0;bars<=(state?0:4);bars++){
++                    ku_clear(c,area);ku_wifi_status(c,area,bars,state);
++                    XImage *im=XGetImage(d,p,area.x,area.y,side,side,AllPlanes,ZPixmap);
++                    assert(im);int count=0;
++                    for(int y=0;y<side;y++)for(int x=0;x<side;x++){
++                        if(XGetPixel(im,x,y)==paper)continue;
++                        assert(x>=b.x&&y>=b.y&&x<b.x+b.w&&y<b.y+b.h);count++;
++                    }
++                    assert(count>0);XDestroyImage(im);
++                }
++            }
++        }
++    }
++    ku_theme(c,0);
++}
 +static void battery_gauges(KuCanvas *c,Display *d,Drawable p){
 +    const int width=ku_battery_status_width(62,false),reserve=ku_battery_bolt_reserve(62);
 +    assert(width==68&&reserve==14&&ku_battery_status_width(62,true)==82);
@@ -6100,15 +6142,16 @@ index 5bd4f6d7daaad4f121f919975cbcf36c34f16ed4..f02beb9743d8fff77fa9a33282b22ecc
  int main(void){
      Display *d=XOpenDisplay(NULL);assert(d);
      XSetErrorHandler(on_error);
-@@ -74,6 +113,7 @@ int main(void){
+@@ -74,6 +139,8 @@ int main(void){
      KuCanvas c={0};
      assert(ku_open(&c,d,p,DefaultVisual(d,screen),DefaultColormap(d,screen)));
      wifi_glyphs(&c,d,p);
++    wifi_bounds(&c,d,p);
 +    battery_gauges(&c,d,p);
      ku_clear(&c,(KuRect){0,0,760,1024});
      ku_clip(&c,(KuRect){20,20,64,64});
      ku_surface(&c,(KuRect){0,0,128,128},0,KU_INK,KU_INK,0);
-@@ -104,7 +144,8 @@ int main(void){
+@@ -104,7 +171,8 @@ int main(void){
      ku_status(&c,(KuRect){24,584,300,96},KU_STALE,"Battery","Updated 09:41");
      ku_row(&c,(KuRect){336,584,300,80},"Settings","System",0);
      ku_battery(&c,24,650,50,false,false,"50%");
