@@ -19,7 +19,7 @@ def tree_entries(root):
                     os.readlink(path) if kind == "l" else "")
         if kind == "d":
             with os.scandir(path) as files:
-                children = sorted(files, key=lambda item: item.name)
+                children = list(files)
             for child in children:
                 yield from visit(child.path, child.name if name == "." else name+"/"+child.name)
     return visit(root, ".")
@@ -35,11 +35,10 @@ def archive_entries(archive):
     with tarfile.open(archive, "r|*") as tar:
         for member in tar:
             path = member.name
-            while path.startswith("./"):
-                path = path[2:]
-            path = path.rstrip("/") or "."
-            if path.startswith("/") or ".." in path.split("/"):
+            parts = path.split("/")
+            if not path or path.startswith("/") or ".." in parts:
                 raise ValueError(f"Invalid archive member: {path!r}")
+            path = "/".join(part for part in parts if part not in ("", ".")) or "."
             kind = kinds.get(member.type)
             if kind is None:
                 raise ValueError(f"Unsupported archive member: {path!r}")

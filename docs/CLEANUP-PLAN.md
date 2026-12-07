@@ -584,3 +584,11 @@ and compare the actual emitted current artifact before final acceptance.
 Full build 47850139771 (stage 10–11) is in_progress;
 do not issue a replacement request while it is active.
 No main merge, upstream Kaarne extraction or physical qualification.
+
+## Checkpoint 13 — in progress
+
+- Rootfs inventory: remove redundant per-directory sorting (the final JSONL
+  already sorts by path); normalize relative tar path aliases before duplicate
+  detection and reject absolute paths before normalization, including `/`.
+  Local Python fixtures passed; CI and full artifact comparison remain pending.
+  No firmware request or changes to runtime, main or upstream Kaarne.
