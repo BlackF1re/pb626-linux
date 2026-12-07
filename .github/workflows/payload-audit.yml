@@ -1,10 +1,11 @@
 name: Payload audit
 
-# Explicit opt-in; never rebuild or cancel firmware. Compare existing artifacts.
+# Explicit opt-in (also verify a change to this workflow); never rebuild or
+# cancel firmware. Compare existing artifacts.
 on:
   push:
     branches-ignore: [main]
-    paths: ['.github/payload-audit-request']
+    paths: ['.github/payload-audit-request', '.github/workflows/payload-audit.yml']
   workflow_dispatch:
 
 permissions:
@@ -37,9 +38,37 @@ jobs:
                 --name pb626-native-debian13-armhf --dir "$role"
             (cd "$role" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
             printf '%s\t%s\t%s\n' "$role" "$run" "$sha" >> audit/revisions.tsv
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+                --jq '.artifacts[].name' | LC_ALL=C sort > "audit/$role-artifacts.txt"
+            for deliverable in pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
+                gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+                    --name "$deliverable" --dir "$role-$deliverable"
+            done
+            (cd "$role-pb626-debian-recovery/recovery" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
+            (cd "$role-pb626-debian-recovery/tools" && sha256sum --strict -c SHA256SUMS)
+            (cd "$role-pb626-windows-installer" && sha256sum --strict -c SHA256SUMS && test "$(cat native/BUILD-COMMIT)" = "$sha" && test "$(cat recovery/BUILD-COMMIT)" = "$sha")
+            (cd "$role-pb626-diagnostics" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
+            # Include every actual regular file, not only paths named in a
+            # manifest (e.g. recovery copyright and license files). Artifact
+            # transport does not certify UNIX metadata of these outer files.
+            for deliverable in native pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
+                dir="$role"
+                if [ "$deliverable" != native ]; then dir="$role-$deliverable"; fi
+                (cd "$dir" && find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum) \
+                    > "audit/$role-$deliverable.sha256"
+            done
           done
           python3 scripts/rootfs-inventory.py --compare baseline candidate > audit/comparison.jsonl
           head -n 1 audit/comparison.jsonl
+          compare() {
+              local rc=0
+              diff -u "audit/baseline-$1" "audit/candidate-$1" > "audit/$1.diff" || rc=$?
+              test "$rc" -le 1
+          }
+          compare artifacts.txt
+          for deliverable in native pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
+              compare "$deliverable.sha256"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-payload-audit
