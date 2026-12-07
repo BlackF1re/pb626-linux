@@ -197,10 +197,17 @@ def manifest(path):
         m = re.fullmatch(r'([0-9a-fA-F]{64})  ([A-Za-z0-9_.+/-]+)', line)
         require(m is not None, 'Malformed native manifest')
         name = m[2][2:] if m[2].startswith('./') else m[2]
-        require(not name.startswith('/') and '..' not in name.split('/') and name not in sums,
+        require(all(part not in ('', '.', '..') for part in name.split('/')) and name not in sums,
                 'Unsafe/duplicate manifest entry')
         sums[name] = m[1].lower()
     return sums
+
+
+def verified_bytes(path, sums):
+    """Hash exactly the bytes the caller will consume, without a second read."""
+    data = path.read_bytes()
+    require(sha(data) == sums.get(path.name), 'Invalid artifact: '+path.name)
+    return data
 
 
 class EthernetRecovery:
@@ -484,19 +491,20 @@ def check_windows_recovery(r, kit, ready=True):
 
 def checked_inputs(kit, spl_mode='qualified'):
     native = kit/'native'
-    rev = (native/'BUILD-COMMIT').read_text().strip()
+    sums = manifest(native/'SHA256SUMS')
+    rev = verified_bytes(native/'BUILD-COMMIT', sums).decode('ascii').strip()
     require(re.fullmatch('[0-9a-f]{40}', rev)
             and (kit/'recovery/BUILD-COMMIT').read_text().strip() == rev,
             'Native/recovery commits differ')
-    sums = manifest(native/'SHA256SUMS')
-    for name in ('BUILD-COMMIT', 'KERNELRELEASE', 'raw-linux.img', 'pb626-rootfs.ext4.gz', 'pb626-rootfs.bmap.json',
-                 'pb626-bt0-menu.raw', 'pb626-native-zImage', 'pb626-elan-emmc-native.dtb'):
+    for name in ('KERNELRELEASE', 'pb626-rootfs.ext4.gz', 'pb626-rootfs.bmap.json', 'pb626-bt0-menu.raw'):
         require(filehash(native/name) == sums.get(name), 'Invalid artifact: '+name)
     sys.path.insert(0, str(kit/'source/scripts'))
-    raw = (native/'raw-linux.img').read_bytes()
-    require(0 < len(raw) <= 0x800000+512, 'Kernel too large')
-    validate_native_pair(raw, (native/'pb626-native-zImage').read_bytes(),
-                         (native/'pb626-elan-emmc-native.dtb').read_bytes())
+    raw_path = native/'raw-linux.img'
+    require(0 < raw_path.stat().st_size <= 0x800000+SECTOR, 'Kernel too large')
+    raw = verified_bytes(raw_path, sums)
+    require(0 < len(raw) <= 0x800000+SECTOR, 'Kernel too large')
+    validate_native_pair(raw, verified_bytes(native/'pb626-native-zImage', sums),
+                         verified_bytes(native/'pb626-elan-emmc-native.dtb', sums))
     sys.path.insert(0, str(kit/'source/BT0-uncaged'))
     bt0 = importlib.import_module('build')
     spl = None

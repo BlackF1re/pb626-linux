@@ -777,3 +777,10 @@ no production rootfs mount or package changes. New full build requested.
   verification mismatch/error, dependency query error/unexpected dependency,
   audit text/error, and one verification per package. Temporary helper is
   removed before the rootfs inventory; no runtime dependency changes.
+
+- Installer manifest review: reject ambiguous relative aliases, empty path
+  components and traversal, still accept standard sha256sum ./file prefix.
+  Hash BUILD-COMMIT/raw/kernel/DTB bytes exactly once when loading them for
+  pair validation; keep streaming checks for the large image and other
+  files, preserve independent recovery CID/geometry and CRC constraints.
+  Add invalid alias and verified-bytes fixtures. No on-device writes.

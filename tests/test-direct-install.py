@@ -97,10 +97,23 @@ class DirectInstallTests(unittest.TestCase):
             h = '0'*64
             p.write_text(h+'  ./file\n')
             self.assertEqual(direct.manifest(p), {'file':h})
-            for bad in ('../file','/file','./file\n'+h+'  file'):
+            for bad in ('../file','/file','./file\n'+h+'  file','././file',
+                        'a//file','a/./file','file/','./'): 
                 p.write_text(h+'  '+bad+'\n')
                 with self.assertRaises(RuntimeError):
                     direct.manifest(p)
+
+    def test_verified_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/'raw-linux.img'
+            p.write_bytes(b'original')
+            sums = {p.name: direct.sha(b'original')}
+            self.assertEqual(direct.verified_bytes(p, sums), b'original')
+            p.write_bytes(b'changed')
+            with self.assertRaisesRegex(RuntimeError, 'Invalid artifact: raw-linux.img'):
+                direct.verified_bytes(p, sums)
+            with self.assertRaises(RuntimeError):
+                direct.verified_bytes(p, {})
 
     def test_write_frame(self):
         class Mock:
