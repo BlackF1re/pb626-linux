@@ -68,11 +68,10 @@ usb_unplugged() {
         read_scalar "$supply/type" || return 1
         [ "$scalar" = USB ] || continue
         seen=1
-        [ -r "$supply/online" ] || return 1
-        for attr in present online; do
-            [ -r "$supply/$attr" ] || continue
-            read_scalar "$supply/$attr" && [ "$scalar" = 0 ] || return 1
-        done
+        if [ -r "$supply/present" ]; then
+            read_scalar "$supply/present" && [ "$scalar" = 0 ] || return 1
+        fi
+        read_scalar "$supply/online" && [ "$scalar" = 0 ] || return 1
     done
     [ "$seen" = 1 ]
 }
