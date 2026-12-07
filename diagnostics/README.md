@@ -115,3 +115,12 @@ The last recorded sample bounds observable progress; silence alone does not prov
 which component failed. Deep sleep explicitly refuses an already active hardware
 watchdog, so do not enable RuntimeWatchdogSec on an unqualified image. pstore is
 not assumed available; a reserved-memory ramoops layout requires separate qualification.
+
+### Focused memory report
+
+`pb626-diagnostics --memory` produces the existing focused memory, PSS,
+reclaim, cgroup and power-management report. `pb626-profile-memory` and the
+repository's `scripts/profile-memory.sh` remain compatibility entry points.
+The full diagnostics snapshot and memory report share the process PSS reader.
+No new daemon or sampling interval is introduced. The focused report keeps
+its previous omission of device serial numbers and network addresses.
