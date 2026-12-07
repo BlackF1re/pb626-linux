@@ -592,3 +592,8 @@ No main merge, upstream Kaarne extraction or physical qualification.
   detection and reject absolute paths before normalization, including `/`.
   Local Python fixtures passed; CI and full artifact comparison remain pending.
   No firmware request or changes to runtime, main or upstream Kaarne.
+
+- Platform discovery: one catalog pass instead of two awk processes; keep
+  ordered operations, optional settings/confirm capability, provider and
+  unambiguous touch-state discovery. Local isolated shell fixture passed;
+  CI pending. Privileged dispatcher and allowlist unchanged.

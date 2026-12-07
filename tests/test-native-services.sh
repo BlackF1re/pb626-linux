@@ -256,6 +256,44 @@ grep -Fq '/sys/bus/i2c/drivers/ektf2227/*/touch_enabled' boot/debian/pb626-devic
 grep -Fq "printf 'touch-state" display/pb626-desktop-platform
 for script in boot/debian/pb626-device-ctl display/pb626-desktop-platform display/pb626-kaarne-session; do sh -n "$script"; done
 
+# Discovery is a read-only platform contract. Check the full response, not
+# only whether the implementation contains particular strings.
+platform="$fixture/platform"
+mkdir -p "$platform/button-actions" "$platform/touch/one" "$platform/touch/two"
+sed -e "s|/usr/libexec/pb626|$platform|g" \
+    -e "s|/sys/bus/i2c/drivers/ektf2227|$platform/touch|g" \
+    display/pb626-desktop-platform >"$fixture/discover"
+printf '#!/bin/sh\nexit 99\n' >"$platform/button-actions/control"
+chmod +x "$platform/button-actions/control"
+catalog="$platform/button-actions/catalog.tsv"
+printf 'action\tplain\tLabel\tTranslation\noperation\tzeta\t0\t0\noperation\talpha\t1\t1\n' >"$catalog"
+{
+    printf 'version\t1\nbuttons\t%s\noperations\tzeta alpha\n' "$catalog"
+    printf 'physical-buttons\t1\npower-key\t1\nsleep-modes\t1\n'
+} >"$fixture/discover.expected"
+sh "$fixture/discover" discover >"$fixture/discover.actual"
+cmp "$fixture/discover.expected" "$fixture/discover.actual"
+for kind in settings confirm; do
+    printf 'action\tflagged\tLabel\tTranslation\t%s\n' "$kind" >>"$catalog"
+    printf '1\n' >"$platform/touch/one/touch_enabled"
+    cp "$platform/button-actions/control" "$platform/storage-provider"
+    {
+        printf 'version\t1\nbuttons\t%s\noperations\tzeta alpha\nsettings-actions\t1\n' "$catalog"
+        printf 'physical-buttons\t1\npower-key\t1\nsleep-modes\t1\n'
+        printf 'storage\t%s\ntouch-state\t%s\n' "$platform/storage-provider" "$platform/touch/one/touch_enabled"
+    } >"$fixture/discover.expected"
+    sh "$fixture/discover" discover >"$fixture/discover.actual"
+    cmp "$fixture/discover.expected" "$fixture/discover.actual"
+    printf '1\n' >"$platform/touch/two/touch_enabled"
+    sh "$fixture/discover" discover >"$fixture/discover.actual"
+    sed '/^touch-state/d' "$fixture/discover.expected" | cmp - "$fixture/discover.actual"
+    rm "$platform/touch/two/touch_enabled"
+    sed -i '/^action.*flagged/d' "$catalog"
+done
+if sh "$fixture/discover" discover extra; then exit 1; fi
+rm "$platform/button-actions/control"
+if sh "$fixture/discover" discover; then exit 1; fi
+
 # Exercise the actual privileged dispatcher on a private mock sysfs.
 mkdir -p "$fixture/touch-driver/0-0010"
 printf '1\n' > "$fixture/touch-driver/0-0010/touch_enabled"
