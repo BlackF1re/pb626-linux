@@ -859,31 +859,44 @@ static void test_exact_preview_policy(void)
 
 static void test_gauge_refresh(void)
 {
-	static struct shared_frame output;
+	static struct shared_frame output, expected;
 	static uint8_t desired[PACKED_PIXELS];
-	struct gauge_refresh gauges[2] = {{{7, 12, 10, 14}, 3}, {{32, 41, 36, 42}, 0}};
 	enum pb_rotation rotations[] = {PB_ROT_0, PB_ROT_90, PB_ROT_180, PB_ROT_270};
 	memset(desired, 0x77, sizeof desired);
 	for (size_t r = 0; r < sizeof rotations / sizeof rotations[0]; r++) {
 		capture_rotation = rotations[r];
+		int w = logical_width(capture_rotation), h = logical_height(capture_rotation);
+		struct gauge_refresh gauges[2] = {
+			{{w - 39, h - 37, w - 3, h - 2}, 3},
+			{{w - 30, h - 10, w, h}, 2},
+		};
+		/* Overlap, clipped edge tiles, different phases and an inactive
+		 * gauge. Compare to the former full-frame initialization. */
 		for (int phase = 3; phase > 0; phase--) {
-			gauges[0].phase = gauges[1].phase = phase;
-			assert(prepare_gauges(gauges, desired, &output) == 10);
-			unsigned changed = 0;
-			for (size_t i = 0; i < PIXELS; i++)
-				changed += output.pixels[i] != KEEP;
-			assert(changed == 10);
+			gauges[0].phase = phase;
+			gauges[1].phase = phase - 1;
+			memset(&output, 0xa5, sizeof output);
+			memset(expected.tiles, 0, sizeof expected.tiles);
+			memset(expected.pixels, KEEP, sizeof expected.pixels);
+			unsigned count = 0;
 			for (int n = 0; n < 2; n++) {
+				if (!gauges[n].phase)
+					continue;
 				struct rect a = gauges[n].area;
 				for (int y = a.top; y < a.bottom; y++)
 					for (int x = a.left; x < a.right; x++) {
-						int px, py, dx, dy;
-						capture_row_coordinates(capture_rotation, x, y, &px, &py, &dx, &dy);
-						assert(output.tiles[py / TILE][px / TILE]);
-						assert(output.pixels[py * WIDTH + px] ==
-						       (SCRUB | (phase == 3 ? 0 : phase == 2 ? WHITE : 7)));
+						size_t i = panel_index(capture_rotation, x, y);
+						expected.tiles[i / WIDTH / TILE][i % WIDTH / TILE] = 1;
+						expected.pixels[i] = SCRUB | (gauges[n].phase == 3 ? 0 :
+							gauges[n].phase == 2 ? WHITE : 7);
+						count++;
 					}
 			}
+			assert(prepare_gauges(gauges, desired, &output) == count);
+			assert(!memcmp(output.tiles, expected.tiles, sizeof output.tiles));
+			for (size_t i = 0; i < PIXELS; i++)
+				assert(output.pixels[i] == (expected.tiles[i / WIDTH / TILE][i % WIDTH / TILE] ?
+					expected.pixels[i] : 0xa5));
 		}
 	}
 	capture_rotation = PB_ROT_0;

@@ -13,6 +13,7 @@ enum { LEVELS = 16, TRANSITIONS = LEVELS * LEVELS };
 enum mode { INIT, DU, GC16, GL16, A2, DU4, MIXED };
 
 struct shared_frame {
+	/* Only marked tiles contain current samples; other bytes are unspecified. */
 	uint8_t tiles[TILE_ROWS][TILE_COLS];
 	uint8_t pixels[PIXELS];
 	/* Worker result, valid only after the update ACK. Indexed by old | target << 4. */

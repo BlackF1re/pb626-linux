@@ -1426,7 +1426,6 @@ static unsigned prepare_gauges(const struct gauge_refresh gauges[2], const uint8
 {
 	unsigned count = 0;
 	memset(frame->tiles, 0, sizeof(frame->tiles));
-	memset(frame->pixels, KEEP, sizeof(frame->pixels));
 	for (int n = 0; n < 2; n++) {
 		if (!gauges[n].phase)
 			continue;
@@ -1438,8 +1437,19 @@ static unsigned prepare_gauges(const struct gauge_refresh gauges[2], const uint8
 				size_t i = (size_t)py * WIDTH + px;
 				unsigned level = gauges[n].phase == 3 ? 0 :
 					gauges[n].phase == 2 ? WHITE : nibble_get(desired, i);
+				int tx = px / TILE, ty = py / TILE;
+				/* The worker reads only marked tiles. Initialize a tile
+				 * on its first use, without clearing the entire screen.
+				 * Overlapping gauges must retain earlier writes. */
+				if (!frame->tiles[ty][tx]) {
+					int right, bottom;
+					tile_bounds(tx, ty, &right, &bottom);
+					for (int row = ty * TILE; row < bottom; row++)
+						memset(frame->pixels + row * WIDTH + tx * TILE,
+						       KEEP, right - tx * TILE);
+					frame->tiles[ty][tx] = 1;
+				}
 				frame->pixels[i] = level | SCRUB;
-				frame->tiles[py / TILE][px / TILE] = 1;
 				count++;
 			}
 		}
