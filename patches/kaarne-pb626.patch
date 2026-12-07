@@ -1232,7 +1232,7 @@ diff --git a/src/catalog.c b/src/catalog.c
      if(j->fd>=0)close(j->fd);
      if(j->pid>0)kill(-j->pid,SIGKILL);
      for(int i=0;i<j->count;i++)free(j->ids[i]);
-@@ -342,7 +393,11 @@
+@@ -342,10 +393,14 @@
      char b[8192];ssize_t n=0;
      if(j->fd<0)return;
      while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
@@ -1248,6 +1248,9 @@ diff --git a/src/catalog.c b/src/catalog.c
 -            size_t cap=j->cap?j->cap*2:16384;
 -            if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
 +        if(cap!=j->cap){
+             char *p=realloc(j->data,cap);if(!p){cancel_slot(s,j);return;}j->data=p;j->cap=cap;
+         }
+         memcpy(j->data+j->len,b,(size_t)n);j->len+=(size_t)n;j->data[j->len]=0;
 @@ -355,6 +410,15 @@
      if(!j->reaped)return;
      int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
