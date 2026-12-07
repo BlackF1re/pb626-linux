@@ -188,7 +188,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 Разграничены inspect-live (FEL/Alpine, подробные логи), probe-device (public-shareable allowlist), pb626-diagnostics (Debian on-demand), diag-clock и suspend-test (квалификация). Общий power collector с сохранением поля/формата и privacy fixture (a9f7d3d; CI 47851708605, Recovery 47851708628).
 - 🔴 Дальнейшая ревизия повторяющегося сбора proc/sysfs/journal там, где совместимы контракты отчётов.
 - 🟢 Добавлен focused --power, общий с --memory и power allowlist полного snapshot. Отдельные режимы не запускают активные тесты, PSS/логи в --power не собираются, смешанные аргументы отклоняются (a9f7d3d).
-- 🔴 Решить, нужны ли дополнительные focused display/inspect modes; не дублировать существующие on-demand интерфейсы.
+- 🟢 Дополнительные focused display/inspect modes не нужны без конкретного потребителя: full report, journalctl/V4L2, --power и отдельная opt-in panel qualification покрывают нужные интерфейсы; rescue/public inventory имеют самостоятельные контракты. Решение зафиксировано в diagnostics/README.md.
 - 🟢 Тяжёлые бенчмарки функционально отделены opt-in --bench/--panel, не выполняются по умолчанию и в focused modes. Отдельный пакет пока не создан: малый shell-код и общий on-demand timing helper остаются доступными без новых служб; проверить экономию перед изменением состава payload.
 - 🟢 Сохранены read-resume-diagnostic, pb626-soak, диагностика сна, питания, SPL; нет нового daemon.
 - 🟡 Физический overnight soak; сохранить данные до установления root cause.
@@ -219,7 +219,7 @@ recovery ради уменьшения числа строк. Зелёный п�
 - 🟢 RELIABILITY.md: SSH socket; power-features.md: Bypass; SESSION-VISUALS.md: события и final-frame; DESKTOP-BOUNDARY.md: состав DE и удалённый theme generator; bug-report journal paths.
 - 🟢 CLEANUP-PLAN.md: план, checkpoint history, проверенные ревизии и evidence. Настоящий CLEANUP-STATUS.md: подробный текущий реестр.
 - 🟢 Установлено: shutdown.pgm не используется текущим final-frame; пользовательский файл не удаляется.
-- 🔴 Установить время и причину утраты картинки выключения.
+- 🟢 Установлена история: bc2c2f5 (30 ноября) заменил board-owned picker на optional session PGM; 5ef973b (1 декабря) намеренно заменил provider/PGM на reset панели, исключил событие из адаптера и сократил timeout 90→15 s. Это произошло до baseline; оптическую причину отдельно не утверждать. Ссылки и границы доказательства в SESSION-VISUALS.md.
 - 🟡 Решить необходимость восстановления; при необходимости реализовать и проверить итоговую панель.
 - 🟢 PB626_FULL_QUALIFICATION.md отделён от PB626_QUALIFICATION_HISTORY.md; все 696 строк таблицы и семь прежних якорей сохранены, исторические PASS не приписаны текущей ветке (62e0fcc; CI 47851940308, Recovery 47851940302).
 - 🔴 Сверить остальные документы, ссылки и исторические выводы по мере завершения работ.

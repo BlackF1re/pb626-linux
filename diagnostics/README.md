@@ -142,3 +142,16 @@ it with the detailed diagnostic report, which can include network/boot logs.
 not an ordinary inventory. `pb626-diag-clock` is a small on-demand timing
 helper; active benchmarks remain opt-in and never run in focused reports.
 No additional resident services or required dependencies are introduced.
+
+### Focused display/inspect decision
+
+Do not add a separate `--display` or `--inspect` command at this stage.
+The full read-only report already includes the renderer's journal, V4L2
+identity, input, backlight, device PM and boot timings. For a short targeted
+check, the existing `journalctl -b -u pb626-desktop.service`, `v4l2-ctl -D`
+and `--power` interfaces suffice; `--panel` is intentionally an active,
+stopped-desktop qualification test, not a display inventory. Rescue and
+public-shareable inventories have distinct portability/privacy contracts.
+Adding another mode would duplicate these interfaces without a documented
+consumer. Reconsider only if a concrete support workflow requires a stable
+additional report format.

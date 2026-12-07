@@ -637,3 +637,14 @@ new artifact is available.
   without suitable accessibility semantics still require device investigation.
   Rebuilt only the affected unified-diff sections from the exact pin; verified
   patch context and roundtrip in memory. CI and installed tests pending.
+
+- Historical shutdown artwork investigation completed: bc2c2f5 (2026-11-30)
+  replaced the board picker by optional session PGM; 5ef973b (2026-12-01)
+  deliberately replaced the provider/PGM path by panel reset, removed the
+  event and shortened the service timeout. See SESSION-VISUALS.md. This
+  is a pre-baseline policy, not a cleanup regression. No restoration or
+  user-image deletion without owner decision and physical qualification.
+- Reviewed the diagnostics CLI, full snapshot, focused modes and separate
+  FEL/public/qualification interfaces: no additional focused display or
+  inspect mode without a concrete consumer; rationale in diagnostics/README.
+  Keep existing formats and active tests separate.
