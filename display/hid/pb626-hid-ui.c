@@ -281,8 +281,10 @@ static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
     c->steps=MAX(c->steps,MAX(steps,1u));
 }
 
-static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
-    Touchpad *p=&h->motion;
+/* Gesture interpretation is independent of X11 and USB I/O. The report
+ * adapter below consumes the signed relative scroll/pinch deltas. */
+typedef struct { int wheel,pan; bool pinch; } PadScroll;
+static PadScroll pair_delta(Touchpad *p,PadPosition before,PadPosition pos,int pinch,int scroll){
     double dx=pos.x-before.x,dy=pos.y-before.y,span=pos.span-before.span;
     if(p->gesture==PAD_UNDECIDED){
         dx=pos.x-p->origin.x;
@@ -298,9 +300,9 @@ static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
         /* Don't resolve a gesture from the first finger's update alone. */
         bool separating=lesser_travel>=3&&alignment<0;
         bool anchored=lesser_travel<3&&fabs(span)>=28&&fabs(span)>=travel*1.8;
-        if(h->pinch&&fabs(span)>=8&&fabs(span)>travel*1.8&&(separating||anchored))
+        if(pinch&&fabs(span)>=8&&fabs(span)>travel*1.8&&(separating||anchored))
             p->gesture=PAD_PINCH;
-        else if(travel<8||lesser_travel<3||alignment<=0)return;
+        else if(travel<8||lesser_travel<3||alignment<=0)return (PadScroll){0};
         else if(fabs(dx)>fabs(dy)*1.6)p->gesture=PAD_SCROLL_X;
         else if(fabs(dy)>fabs(dx)*1.6)p->gesture=PAD_SCROLL_Y;
         else p->gesture=PAD_SCROLL_BOTH;
@@ -316,12 +318,16 @@ static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
             p->wheel=0;
         }
     }
-    if(p->gesture==PAD_PINCH)p->wheel+=span*h->scroll/56.0;
-    if(p->gesture==PAD_SCROLL_Y||p->gesture==PAD_SCROLL_BOTH)p->wheel-=dy*h->scroll/40.0;
-    if(p->gesture==PAD_SCROLL_X||p->gesture==PAD_SCROLL_BOTH)p->pan+=dx*h->scroll/40.0;
-    int wheel=take_delta(&p->wheel),pan=take_delta(&p->pan);
+    if(p->gesture==PAD_PINCH)p->wheel+=span*scroll/56.0;
+    if(p->gesture==PAD_SCROLL_Y||p->gesture==PAD_SCROLL_BOTH)p->wheel-=dy*scroll/40.0;
+    if(p->gesture==PAD_SCROLL_X||p->gesture==PAD_SCROLL_BOTH)p->pan+=dx*scroll/40.0;
+    return (PadScroll){take_delta(&p->wheel),take_delta(&p->pan),p->gesture==PAD_PINCH};
+}
+static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
+    PadScroll delta=pair_delta(&h->motion,before,pos,h->pinch,h->scroll);
+    int wheel=delta.wheel,pan=delta.pan;
     if(!wheel&&!pan)return;
-    if(p->gesture==PAD_PINCH){
+    if(delta.pinch){
         unsigned char mod[9]={2,1},zero[9]={2};
         if(report(h->fd,mod,sizeof mod))mouse(h,h->mouse_buttons,0,0,wheel,0);
         report(h->fd,zero,sizeof zero);
@@ -701,7 +707,28 @@ static bool expect_reports(int fd,const unsigned char *expected,size_t size,cons
     return false;
 }
 
+static bool pair_delta_test(void){
+    PadPosition start={.count=2,.x=100,.y=130,.span=60,
+        .contact_x={100,100},.contact_y={100,160}};
+    Touchpad p={.origin=start,.pair_tap=true};
+    PadPosition moved=start;
+    moved.contact_y[0]+=20;moved.y+=10;moved.span-=20;
+    PadScroll d=pair_delta(&p,start,moved,0,4);
+    if(d.wheel||d.pan||p.gesture!=PAD_UNDECIDED||!p.pair_tap)return false;
+    PadPosition both=moved;
+    both.contact_y[1]+=20;both.y+=10;both.span=60;
+    d=pair_delta(&p,moved,both,0,4);
+    if(d.wheel!=-2||d.pan||d.pinch||p.gesture!=PAD_SCROLL_Y||p.pair_tap)return false;
+    p=(Touchpad){.origin=start,.pair_tap=true};
+    moved=start;moved.contact_y[0]-=28;moved.contact_y[1]+=28;moved.span+=56;
+    d=pair_delta(&p,start,moved,1,4);
+    if(d.wheel!=4||d.pan||!d.pinch||p.gesture!=PAD_PINCH)return false;
+    p=(Touchpad){.origin=start,.pair_tap=true};
+    d=pair_delta(&p,start,moved,0,4);
+    return !d.wheel&&!d.pan&&!d.pinch&&p.gesture==PAD_UNDECIDED&&p.pair_tap;
+}
 static int selftest(void){
+    if(!pair_delta_test())return 1;
     if(usage(KEY_A+8)!=4||usage(KEY_0+8)!=39||usage(KEY_PAGEUP+8)!=75||usage(0))return 1;
     Hid h={.mode=MODE_GAME,.w=760,.h=1024,.fd=-1};
     for(int i=0;i<10;i++)h.map[i]=i+1;
