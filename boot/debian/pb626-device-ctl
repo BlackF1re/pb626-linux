@@ -90,6 +90,12 @@ lock_state() {
     exec 9>"$state/${1:-settings}.lock"
     flock -x -w 5 9 || { echo "Board settings are busy; retry" >&2; exit 1; }
 }
+# Every USB writer uses this lock; Wi-Fi callers acquire wifi.lock first.
+# fd 8 remains open through the HID lease and synchronous systemd jobs.
+lock_usb() {
+    exec 8>/run/lock/pb626-usb-mode.lock
+    flock -x "$@" 8 || exit 1
+}
 # Called under settings.lock. Merge only the validated section's keys;
 # never source EnvironmentFile data or overwrite unrelated preferences.
 desktop_patch() {
@@ -486,8 +492,7 @@ sd-mount|sd-unmount|sd-autounmount)
     # Keep slow storage I/O out of the battery/board settings lock.
     # Manual eject also serializes with USB mode changes.
     if [ "$1" = sd-unmount ]; then
-        exec 8>/run/lock/pb626-usb-mode.lock
-        flock -x -w 10 8 || exit 1
+        lock_usb -w 10
     fi
     exec 9>/run/lock/pb626-sd.lock
     flock -x -w 30 9 || exit 1
@@ -789,8 +794,7 @@ wifi-mode)
     [ -e "/sys/class/net/$iface/phy80211" ] || exit 1
     lock_state wifi
     # Lock order: Wi-Fi, then USB. Serialize tether stop/start with mode changes.
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -x -w 5 8 || exit 1
+    lock_usb -w 5
     systemctl is-active --quiet pb626-usb-tether.service && exit 1
     previous=$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')
     case "$previous" in managed|monitor) ;; *) exit 1;; esac
@@ -836,8 +840,7 @@ usb-tether-on|usb-tether-off|usb-mtp-on|usb-mtp-off)
     [ -e /run/pb626-normal-boot ] || exit 1
     # Legacy provider calls share the same lease as usb-mode and HID.
     # Wait for systemd to finish the job before releasing the lock.
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -n -x 8 || exit 1
+    lock_usb -n
     case "$1" in
         usb-tether-*) service=pb626-usb-tether.service; other=pb626-usb-mtp.service ;;
         usb-mtp-*) service=pb626-usb-mtp.service; other=pb626-usb-tether.service ;;
@@ -860,19 +863,18 @@ hid-session)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in keyboard|touchpad|controller) ;; *) exit 2 ;; esac
     [ -e /run/pb626-normal-boot ] || exit 1
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -n -x 8 || exit 1
+    lock_usb -n
     exec /usr/libexec/pb626-usb hid-session "$2"
     ;;
 usb-mode)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in Charge|Console|MTP|Tethering|HID) ;; *) exit 2 ;; esac
     [ -e /run/pb626-normal-boot ] || exit 1
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -n -x 8 || exit 1
+    lock_usb -n
     gadget=/usr/libexec/pb626-usb
     # A missing/unbound gadget is recoverable on explicit user action.
     current=$("$gadget" mode) || current=Unknown
+    case "$current" in Charge|Console|MTP|Tethering|HID) ;; *) current=Unknown ;; esac
     [ "$current" != "$2" ] || exit 0
     if [ "$2" = Tethering ]; then
         uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
@@ -905,8 +907,7 @@ wifi-off)
     [ "$#" -eq 1 ] || exit 2
     lock_state wifi
     # Lock order: Wi-Fi, then USB. Serialize tether stop/start with mode changes.
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -x -w 5 8 || exit 1
+    lock_usb -w 5
     systemctl stop pb626-usb-tether.service
     systemctl disable --now iwd.service
     # Block after stopping iwd, then explicitly lower wireless interfaces.

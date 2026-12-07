@@ -15,6 +15,23 @@ for s in pb626-usb pb626-usb-sleep; do
 done
 printf 'test-udc\n' >"$t/g/UDC"
 test "$(sh "$t/pb626-usb" mode)" = Console
+ln -s "$t/g/functions/ffs.mtp" "$t/g/configs/c.1/ffs.mtp"
+test "$(sh "$t/pb626-usb" mode)" = MTP
+rm "$t/g/configs/c.1/ffs.mtp"
+ln -s "$t/g/functions/rndis.tether" "$t/g/configs/c.1/rndis.tether"
+test "$(sh "$t/pb626-usb" mode)" = Tethering
+rm "$t/g/configs/c.1/rndis.tether"
+: >"$t/run/pb626-hid-mode"
+test "$(sh "$t/pb626-usb" mode)" = HID
+: >"$t/run/pb626-usb-charge-only"
+if sh "$t/pb626-usb" mode; then exit 1; fi
+rm "$t/run/pb626-usb-charge-only"
+ln -s "$t/g/functions/hid.input" "$t/g/configs/c.1/hid.input"
+printf '\n' >"$t/g/UDC"
+if sh "$t/pb626-usb" mode; then exit 1; fi
+rm "$t/g/configs/c.1/hid.input"
+test "$(sh "$t/pb626-usb" mode)" = HID
+rm "$t/run/pb626-hid-mode"
 printf '\n' >"$t/g/UDC"
 if sh "$t/pb626-usb" mode; then exit 1; fi
 touch "$t/run/pb626-usb-charge-only"

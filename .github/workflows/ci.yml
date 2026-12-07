@@ -154,6 +154,7 @@ jobs:
           rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
           test "$rc" = 7
           sh tests/test-usb-recovery.sh
+          sh tests/test-usb-mode.sh
           if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
             cat /tmp/pb626-native-test.log >&2
             exit 1

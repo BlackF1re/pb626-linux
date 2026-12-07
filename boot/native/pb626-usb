@@ -143,11 +143,15 @@ console)
     bind
     ;;
 mode)
-    [ -r "$g/UDC" ] || { echo Unknown; exit 1; }
+    # Read UDC once, and distinguish an unreadable attribute from an
+    # intentionally unbound gadget. Conflicting selection flags are unknown.
+    if ! IFS= read -r udc <"$g/UDC" 2>/dev/null; then echo Unknown; exit 1; fi
     if [ -f "$hid_selected" ]; then
-        if [ -L "$cfg/hid.input" ] && [ -z "$(cat "$g/UDC")" ]; then echo Unknown; exit 1; fi
+        if [ -f "$charge_selected" ] || { [ -L "$cfg/hid.input" ] && [ -z "$udc" ]; }; then
+            echo Unknown; exit 1
+        fi
         echo HID
-    elif [ -z "$(cat "$g/UDC")" ]; then
+    elif [ -z "$udc" ]; then
         if [ -f "$charge_selected" ]; then echo Charge; else echo Unknown; exit 1; fi
     elif [ -L "$cfg/ffs.mtp" ]; then echo MTP
     elif [ -L "$cfg/rndis.tether" ]; then echo Tethering
