@@ -30,7 +30,7 @@ runtime=(
   libdecor-0-0 libwayland-cursor0 libwayland-egl1
   xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev
   xinit xauth x11-xserver-utils x11-utils xinput x11-apps x11-xkb-utils xkb-data xrestop
-  xfonts-base xfonts-75dpi xfonts-utils xbitmaps fonts-liberation xdotool xterm nedit
+  xfonts-base xfonts-75dpi xfonts-utils xbitmaps fonts-liberation xdotool xterm mousepad
   matchbox-window-manager keyboard-configuration at-spi2-core
   matchbox-common libmatchbox1 mupdf
   hicolor-icon-theme
@@ -99,7 +99,7 @@ in_build env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-reco
   libx11-dev libxext-dev libxft-dev libxrender-dev libxcursor-dev libxfixes-dev \
   libxtst-dev libxdamage-dev libxrandr-dev libxi-dev libxkbcommon-dev libatspi2.0-dev libpng-dev libjpeg-dev libexpat1-dev \
   libmatchbox-dev libstartup-notification0-dev libcairo2-dev libcrypt-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libnl-genl-3-dev \
-  xserver-xorg-dev xutils-dev libpciaccess-dev xvfb python3-gi gir1.2-gtk-3.0
+  xserver-xorg-dev xutils-dev libpciaccess-dev xvfb python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
 
 in_build env DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends matchbox-window-manager=1.2.2+git20200512-2
 

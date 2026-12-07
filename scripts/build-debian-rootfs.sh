@@ -271,6 +271,9 @@ sudo install -m 644 display/reader-buttons.conf "$build/tmp/pb626-reader-buttons
 in_x11_test python3 /tmp/pb626-check-app-lists-toggle.py /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager /tmp/pb626-reader-buttons.conf
 in_x11_test dbus-run-session -- \
     python3 /tmp/kaarne/tests/keyboard.py /usr/bin/kaarne-keyboard /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager
+sudo install -m 644 tests/test-app-osk.py "$build/tmp/pb626-test-app-osk.py"
+in_x11_test dbus-run-session -- \
+    python3 /tmp/pb626-test-app-osk.py /usr/bin/kaarne-keyboard /tmp/pb626-build/wm-install/usr/bin/matchbox-window-manager mousepad
 sudo install -m 644 "${kaarne_debs[0]}" "$work/kaarne.deb"
 sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
@@ -302,7 +305,7 @@ sudo install -m 644 "$work/koreader-pb626.deb" "$root/tmp/koreader-pb626.deb"
 in_root dpkg -i /tmp/koreader-pb626.deb
 sudo rm "$root/tmp/koreader-pb626.deb"
 # Image policy, not a dependency of pb626-runtime. Replace both files to select another DE.
-sudo install -D -m 644 display/matchbox/pb626-editor.desktop "$root/usr/local/share/applications/nedit.desktop"
+sudo install -D -m 644 display/matchbox/pb626-editor.desktop "$root/usr/local/share/applications/mousepad.desktop"
 sudo install -D -m 755 display/pb626-kaarne-session "$root/etc/pb626/session"
 sudo install -D -m 755 display/pb626-kaarne-session-event "$root/etc/pb626/session-event"
 sudo install -D -m 755 display/pb626-connectivity "$root/etc/pb626/connectivity"
@@ -468,16 +471,16 @@ in_root /bin/bash -euo pipefail -c '
   done
   rm /tmp/pb626-ldd
   test -x /usr/lib/xorg/Xorg || test -x /usr/bin/Xorg
-  for exe in iwctl systemctl systemd-run mupdf koreader ncdu xterm kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
+  for exe in iwctl systemctl systemd-run mupdf koreader ncdu xterm mousepad kaarne kaarne-session xrestop xinput; do command -v "$exe"; done
   test -s /usr/share/icons/hicolor/index.theme
-  for id in rocks.koreader.KOReader nedit pb626-calculator pb626-disk-usage pb626-monitor debian-xterm mc; do
+  for id in rocks.koreader.KOReader mousepad pb626-calculator pb626-disk-usage pb626-monitor debian-xterm mc; do
     if [ "$(KAARNE_DEBUG_ICONS=1 runuser -u reader -- /usr/libexec/kaarne/desktop icons "$id.desktop" | od -An -tu1 -N1)" -ne 1 ]; then
       echo "Application icon failed to load: $id" >&2
       exit 1
     fi
   done
   test "$(tput -T pb626-mono colors || :)" = -1
-  for unexpected in apk gcc matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle pb626-device-settings pb626-display-settings pb626-usb-settings pb626-battery-settings pb626-applications-settings kaarne-system-settings kaarne-wifi-settings kaarne-poweroff-picker; do
+  for unexpected in apk gcc nedit matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle pb626-device-settings pb626-display-settings pb626-usb-settings pb626-battery-settings pb626-applications-settings kaarne-system-settings kaarne-wifi-settings kaarne-poweroff-picker; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
       exit 1

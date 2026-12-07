@@ -11,7 +11,7 @@ static struct {
     int handle_x[2],handle_y[2],menu_count,menu_actions[4];
     gint64 handle_last;
     Time selection_time,clipboard_time;
-    bool live,accepted,down,terminal,legacy,primary,editable,canvas_open,menu_visible,selection_pending,paste_only;
+    bool live,accepted,down,legacy,primary,editable,canvas_open,menu_visible,selection_pending,paste_only;
     guint timer,finish;
     Window target,menu,primary_owner,handles[2];
     PgConfig config;
@@ -47,7 +47,7 @@ static Window tg_at(Keyboard *k,int x,int y){
     }
     return w;
 }
-/* 1 = native Kaarne, 2 = native/secure bypass, 3 = xterm, 4 = legacy editor, 0 = semantic probe. */
+/* 1 = native Kaarne, 2 = native/secure bypass, 3 = xterm, 0 = semantic probe. */
 static int tg_window_kind(Keyboard *k,Window w){
     for(int i=0;i<24&&w&&w!=k->root;i++,w=tg_parent(k,w)){
         if(w==tg.menu||w==k->window||w==tg.handles[0]||w==tg.handles[1])return 2;
@@ -57,7 +57,6 @@ static int tg_window_kind(Keyboard *k,Window w){
         int kind=0;
         if(!g_ascii_strncasecmp(cl,"kaarne",6)||!strncmp(title,"Kaarne",6))kind=1;
         if(!g_ascii_strcasecmp(cl,"xterm")||!g_ascii_strcasecmp(res,"xterm")||!g_ascii_strcasecmp(cl,"uxterm"))kind=3;
-        if(!g_ascii_strcasecmp(cl,"nedit")||!g_ascii_strcasecmp(res,"nedit"))kind=4;
         if(pg_excluded(&tg.config,cl)||pg_excluded(&tg.config,res))kind=2;
         if(!g_ascii_strcasecmp(cl,"koreader")||!g_ascii_strcasecmp(res,"koreader")||
            !g_ascii_strncasecmp(cl,"xsecurelock",11)||!g_ascii_strncasecmp(res,"xsecurelock",11)||
@@ -391,7 +390,7 @@ static void tg_touch(Keyboard *k,int kind,XIDeviceEvent *e){
         if(w==tg.menu||w==tg.handles[0]||w==tg.handles[1]){XIAllowTouchEvents(k->display,e->deviceid,e->detail,k->root,XIRejectTouch);XFlush(k->display);return;}
         tg_hide(k);
         tg.source=e->deviceid;tg.touch=e->detail;tg.target=w;tg.live=true;tg.accepted=false;
-        tg.x=tg.last_x=x;tg.y=tg.last_y=y;tg.axis=PG_PENDING;tg.scroll_x=tg.scroll_y=0;tg.terminal=mode==3;tg.legacy=mode==3||mode==4;tg.primary=false;
+        tg.x=tg.last_x=x;tg.y=tg.last_y=y;tg.axis=PG_PENDING;tg.scroll_x=tg.scroll_y=0;tg.legacy=mode==3;tg.primary=false;
         if(mode==1&&tg.config.enabled&&tg.config.pages){
             unsigned long stamp=e->time;
             XChangeProperty(k->display,w,tg_atom(k,"_PB626_TOUCH_BEGIN"),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&stamp,1);
