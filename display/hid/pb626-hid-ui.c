@@ -62,8 +62,8 @@ typedef struct {
 typedef struct {
     Display *d; Window root,win; KuCanvas ui; Keyboard keyboard;
     Atom physical,active; Window old_focus;
-    int mode,w,h,fd,lease,guard_status;pid_t guard;
-    char state[256];bool ready,configured,quit,failed,direct;
+    int mode,w,h,fd,lease;pid_t guard;
+    char state[256];bool configured,quit,failed,direct;
     uint64_t deadline;int xi;
     KuRect exit,pad,left,right,dpad,game[8]; Contact t[2];
     int sensitivity,acceleration,scroll,pinch,pages,map[10];
@@ -76,6 +76,20 @@ static bool write_failed;
 static uint64_t now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+t.tv_nsec/1000000;}
 static void stop_signal(int sig){(void)sig;stopped=1;}
 static int bound(int x,int lo,int hi){return x<lo?lo:x>hi?hi:x;}
+/* Poll only until the next scheduled operation. The shared keyboard still
+ * services its GLib sources at the existing 20 ms maximum interval. */
+static int poll_wait(const Hid *h,uint64_t at,uint64_t check){
+    uint64_t deadline=check;
+    if(h->mode==MODE_KEYBOARD)deadline=MIN(deadline,at+20);
+    for(int i=0;i<2;i++)
+        if(h->t[i].active&&h->t[i].area==AREA_EXIT)
+            deadline=MIN(deadline,h->t[i].at+650);
+    if(h->mode==MODE_PAD&&h->configured){
+        if(h->motion.frame_pending)deadline=MIN(deadline,h->motion.frame_at+FRAME_WAIT_MS);
+        if(h->motion.cursor.next)deadline=MIN(deadline,h->motion.cursor.next);
+    }
+    return deadline<=at?0:(int)MIN(deadline-at,(uint64_t)INT_MAX);
+}
 enum { TRACE_LIMIT=20000 };
 static void trace_close(Hid *h){
     if(h->trace){if(fclose(h->trace))fprintf(stderr,"HID trace close failed\n");h->trace=NULL;}
@@ -791,8 +805,23 @@ static bool pair_delta_test(void){
     d=pair_delta(&p,start,moved,0,4);
     return !d.wheel&&!d.pan&&!d.pinch&&p.gesture==PAD_UNDECIDED&&p.pair_tap;
 }
+static bool poll_wait_test(void){
+    Hid h={.mode=MODE_PAD,.configured=true};
+    if(poll_wait(&h,1000,1250)!=250||poll_wait(&h,1251,1250)!=0)return false;
+    h.motion.frame_pending=true;h.motion.frame_at=1000;
+    if(poll_wait(&h,1000,1250)!=2||poll_wait(&h,1003,1250)!=0)return false;
+    h.motion.frame_pending=false;h.motion.cursor.next=1008;
+    if(poll_wait(&h,1000,1250)!=8||poll_wait(&h,1009,1250)!=0)return false;
+    h.motion.cursor.next=0;
+    h.t[1]=(Contact){.active=true,.area=AREA_EXIT,.at=400};
+    if(poll_wait(&h,1000,1250)!=50||poll_wait(&h,1050,1250)!=0)return false;
+    h.t[1].active=false;h.mode=MODE_GAME;
+    if(poll_wait(&h,1000,1250)!=250)return false;
+    h.mode=MODE_KEYBOARD;
+    return poll_wait(&h,1000,1250)==20&&poll_wait(&h,1245,1250)==5;
+}
 static int selftest(void){
-    if(!cursor_model_test()||!pair_delta_test())return 1;
+    if(!cursor_model_test()||!pair_delta_test()||!poll_wait_test())return 1;
     if(usage(KEY_A+8)!=4||usage(KEY_0+8)!=39||usage(KEY_PAGEUP+8)!=75||usage(0))return 1;
     Hid h={.mode=MODE_GAME,.w=760,.h=1024,.fd=-1};
     for(int i=0;i<10;i++)h.map[i]=i+1;
@@ -1020,21 +1049,15 @@ int main(int argc,char **argv){
             if(configured&&!h.configured){h.configured=true;neutral(&h);render(&h);}
             if(!h.configured&&now()>=h.deadline)break;
             Window focus;int revert;XGetInputFocus(h.d,&focus,&revert);if(focus!=h.win)break;
-            if(waitpid(h.guard,&h.guard_status,WNOHANG)==h.guard){h.guard=0;break;}
+            if(waitpid(h.guard,NULL,WNOHANG)==h.guard){h.guard=0;break;}
         }
         for(int i=0;i<2;i++)if(h.t[i].active&&h.t[i].area==AREA_EXIT&&now()-h.t[i].at>=650)h.quit=true;
         if(h.quit||stopped||write_failed)break;
-        int wait=20;
-        if(h.mode==MODE_PAD&&h.configured){
-            uint64_t at=now();
-            pad_tick(&h,at);
-            if(h.motion.frame_pending)
-                wait=MIN(wait,(int)(h.motion.frame_at+FRAME_WAIT_MS-at));
-            if(h.motion.cursor.next)wait=MIN(wait,(int)(h.motion.cursor.next-at));
-        }
-        if(h.mode==MODE_PAD&&XPending(h.d))continue;
+        if(h.mode==MODE_PAD&&h.configured)pad_tick(&h,now());
+        if(h.quit||stopped||write_failed)break;
+        if(XPending(h.d))continue;
         struct pollfd p={ConnectionNumber(h.d),POLLIN,0};
-        if(poll(&p,1,wait)>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
+        if(poll(&p,1,poll_wait(&h,now(),check))>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
     }
     cleanup(&h);return write_failed?1:0;
 }
