@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #define _GNU_SOURCE
 #include <gio/gio.h>
+#include <gio/gdesktopappinfo.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <fontconfig/fontconfig.h>
 #include <X11/Xlib.h>
@@ -142,6 +143,32 @@ static bool restore_xkb(void){
     }
     return true;
 }
+static void layout_options(void){
+    g_autofree char *data=file("/usr/share/X11/xkb/rules/evdev.lst");
+    g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
+    bool section=false;unsigned count=0;
+    for(unsigned i=0;lines[i]&&count<KS_OPTIONS;i++){
+        char *p=g_strstrip(lines[i]);
+        if(*p=='!'){section=!strcmp(g_strstrip(p+1),"layout");continue;}
+        if(!section||!*p)continue;
+        char *end=p+strcspn(p," \t");if(!*end)continue;
+        *end++=0;end=g_strstrip(end);
+        if(strspn(p,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(p))continue;
+        option("layouts",p,end);count++;
+    }
+}
+static void gesture_options(void){
+    GList *apps=g_app_info_get_all();GHashTable *seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+    unsigned count=0;
+    for(GList *p=apps;p&&count<KS_OPTIONS;p=p->next){
+        if(!G_IS_DESKTOP_APP_INFO(p->data)||!g_app_info_should_show(p->data))continue;
+        const char *id=g_desktop_app_info_get_startup_wm_class(G_DESKTOP_APP_INFO(p->data));
+        if(!id||!*id||!plain(id)||strspn(id,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")!=strlen(id))continue;
+        if(!g_hash_table_add(seen,g_ascii_strdown(id,-1)))continue;
+        option("exceptions",id,g_app_info_get_display_name(p->data));count++;
+    }
+    g_hash_table_unref(seen);g_list_free_full(apps,g_object_unref);
+}
 static bool keyboard_read(void){
     int a[]={450,320,32,1,6,100};g_autofree char *p=pref("keyboard.conf");
     (void)sscanf(p,"%d %d %d %d %d %d",&a[0],&a[1],&a[2],&a[3],&a[4],&a[5]);
@@ -150,7 +177,7 @@ static bool keyboard_read(void){
     for(int i=0;i<6;i++)number(names[i],CLAMP(a[i],lo[i],hi[i]));
     g_autofree char *out=RUN("setxkbmap","-query");if(!out)return false;
     g_autofree char *l=property(out,"layout",':'),*v=property(out,"variant",':');
-    value("layouts",*l?l:"us");value("variants",v);return true;
+    layout_options();value("layouts",*l?l:"us");value("variants",v);return true;
 }
 static bool keyboard_write(int n,char **v){
     if(!EXACT("hold","double","height","numbers","gap","repeat","layouts","variants"))return false;
@@ -1148,7 +1175,7 @@ static int pb_gesture_settings(const char *verb,int n,char **v){
         PgConfig c=pg_config();
         number("enabled",c.enabled);number("pages",c.pages);number("scroll",c.scroll);
         number("select",c.select);number("menu",c.menu);number("handles",c.handles);
-        number("hold",c.hold);number("step",c.step);value("exceptions",c.exceptions);
+        number("hold",c.hold);number("step",c.step);gesture_options();value("exceptions",c.exceptions);
         return fflush(stdout)==0?0:1;
     }
     PgConfig c=pg_defaults();

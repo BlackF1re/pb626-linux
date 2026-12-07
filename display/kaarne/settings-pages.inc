@@ -224,7 +224,7 @@
         { .id="handles", .type=KS_SWITCH, .en="Selection handles", .ru="Маркеры выделения", .enabled_source=1, .enabled_value="1" },
         { .id="hold", .type=KS_SLIDER, .en="Hold duration (ms)", .ru="Длительность удержания (мс)", .min=300, .max=1000, .step=50, .enabled_source=1, .enabled_value="1" },
         { .id="step", .type=KS_SLIDER, .en="Scroll step (px)", .ru="Шаг прокрутки (пиксели)", .min=24, .max=96, .step=8, .enabled_source=1, .enabled_value="1" },
-        { .id="exceptions", .type=KS_TEXT, .en="Exceptions (WM_CLASS, comma-separated)", .ru="Исключения (WM_CLASS, через запятую)" },
+        { .id="exceptions", .type=KS_TEXT, .dynamic=true, .en="Exceptions (WM_CLASS, comma-separated)", .ru="Исключения (WM_CLASS, через запятую)" },
       } },
 
     { .id="kaarne.keyboard", .group=2, .slot="keyboard", .parent="input", .icon="input-keyboard",
@@ -236,7 +236,7 @@
         { .id="numbers", .type=KS_SWITCH, .en="Number row", .ru="Цифровой ряд", },
         { .id="gap", .type=KS_NUMBER, .en="Key spacing (px)", .ru="Расстояние между клавишами (пкс)", .min=2, .max=14, .step=1, },
         { .id="repeat", .type=KS_NUMBER, .en="Backspace repeat (ms)", .ru="Повтор Backspace (мс)", .min=50, .max=500, .step=1, },
-        { .id="layouts", .type=KS_TEXT, .en="XKB layouts (comma-separated, up to 4)", .ru="Раскладки XKB (до 4 через запятую)", },
+        { .id="layouts", .type=KS_TEXT, .dynamic=true, .en="XKB layouts (comma-separated, up to 4)", .ru="Раскладки XKB (до 4 через запятую)", },
         { .id="variants", .type=KS_TEXT, .en="XKB variants (comma-separated)", .ru="Варианты XKB (через запятую)", },
       } },
 
