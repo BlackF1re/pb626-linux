@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Stable rootfs inventory; optional archive content hashes, never extract."""
 import argparse
+from collections import Counter
+import gzip
 import hashlib
 import json
 import os
+from pathlib import Path
 import stat
 import tarfile
 
@@ -87,16 +90,68 @@ def inventory(entries):
         yield json.dumps(row, ensure_ascii=True, separators=(",", ":"))
 
 
+def artifact_inventory(directory):
+    directory = Path(directory)
+    rows = {}
+    for row in archive_entries(directory/"pb626-native-rootfs.tar.gz", True):
+        if row[0] in rows:
+            raise ValueError(f"Duplicate path: {row[0]!r}")
+        rows[row[0]] = row
+    manifest = directory/"pb626-rootfs-payload.jsonl.gz"
+    if manifest.exists():
+        with gzip.open(manifest, "rt", encoding="utf-8") as stream:
+            emitted = [json.loads(line) for line in stream]
+        if emitted != [rows[path][:6] for path in sorted(rows)]:
+            raise ValueError(f"Emitted metadata differs from archive: {directory}")
+    packages = Counter((directory/"DEBIAN-PACKAGES.txt").read_text().splitlines())
+    return rows, packages, manifest.exists()
+
+
+def compare_artifacts(baseline, candidate):
+    old, old_packages, old_manifest = artifact_inventory(baseline)
+    new, new_packages, new_manifest = artifact_inventory(candidate)
+    changes = []
+    counts = {"added": 0, "removed": 0, "metadata_changed": 0, "contents_changed": 0}
+    for path in sorted(old.keys() | new.keys()):
+        before, after = old.get(path), new.get(path)
+        if before == after:
+            continue
+        if before is None:
+            kinds = ["added"]
+        elif after is None:
+            kinds = ["removed"]
+        else:
+            kinds = []
+            if before[:6] != after[:6] or before[7] != after[7]:
+                kinds.append("metadata_changed")
+            if before[6] != after[6]:
+                kinds.append("contents_changed")
+        for kind in kinds:
+            counts[kind] += 1
+        changes.append({"path": path, "changes": kinds, "before": before, "after": after})
+    yield {"baseline_paths": len(old), "candidate_paths": len(new),
+           "baseline_manifest_verified": old_manifest, "candidate_manifest_verified": new_manifest,
+           "counts": counts, "package_lines_removed": sorted((old_packages-new_packages).elements()),
+           "package_lines_added": sorted((new_packages-old_packages).elements())}
+    yield from changes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--tree")
     group.add_argument("--archive")
+    group.add_argument("--compare", nargs=2, metavar=("BASELINE", "CANDIDATE"),
+                       help="compare two verified native artifact directories")
     parser.add_argument("--hash-contents", action="store_true",
                         help="archive only: append file SHA256 and device numbers")
     args = parser.parse_args()
-    if args.hash_contents and args.tree:
+    if args.hash_contents and not args.archive:
         parser.error("--hash-contents requires --archive")
+    if args.compare:
+        for row in compare_artifacts(*args.compare):
+            print(json.dumps(row, ensure_ascii=True, separators=(",", ":")))
+        return
     entries = tree_entries(args.tree) if args.tree else archive_entries(args.archive, args.hash_contents)
     for row in inventory(entries):
         print(row)

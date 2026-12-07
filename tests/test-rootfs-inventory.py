@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compare the same payload as a live tree and a tar, without device access."""
+import gzip
 import hashlib
 import importlib.util
 import io
@@ -69,6 +70,39 @@ class InventoryTests(unittest.TestCase):
                         out.addfile(member)
                     with self.assertRaises(ValueError):
                         list(inv.archive_entries(path, True))
+
+    def test_compare_verified_artifact_payloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            for name, payload, mode, version in (("old", b"old", 0o644, "1"),
+                                                  ("new", b"new", 0o600, "2")):
+                root = base/name
+                root.mkdir()
+                archive = root/"pb626-native-rootfs.tar.gz"
+                with tarfile.open(archive, "w:gz") as out:
+                    member = tarfile.TarInfo("etc/config")
+                    member.mode, member.size = mode, len(payload)
+                    out.addfile(member, io.BytesIO(payload))
+                    member = tarfile.TarInfo("removed" if name == "old" else "added")
+                    out.addfile(member)
+                (root/"DEBIAN-PACKAGES.txt").write_text(f"pkg\t{version}\n")
+                if name == "new":
+                    with gzip.open(root/"pb626-rootfs-payload.jsonl.gz", "wt") as stream:
+                        for row in inv.inventory(inv.archive_entries(archive)):
+                            stream.write(row+"\n")
+            summary, *changes = inv.compare_artifacts(base/"old", base/"new")
+            self.assertEqual(summary["counts"], {"added": 1, "removed": 1,
+                                                 "metadata_changed": 1, "contents_changed": 1})
+            self.assertFalse(summary["baseline_manifest_verified"])
+            self.assertTrue(summary["candidate_manifest_verified"])
+            self.assertEqual(summary["package_lines_added"], ["pkg\t2"])
+            self.assertEqual(summary["package_lines_removed"], ["pkg\t1"])
+            self.assertEqual(changes[1]["path"], "etc/config")
+            self.assertEqual(changes[1]["changes"], ["metadata_changed", "contents_changed"])
+            with gzip.open(base/"new/pb626-rootfs-payload.jsonl.gz", "wt") as stream:
+                stream.write("[]\n")
+            with self.assertRaisesRegex(ValueError, "Emitted metadata differs"):
+                list(inv.compare_artifacts(base/"old", base/"new"))
 
     def test_reject_ambiguous_inventory(self):
         row = inv.entry("a", "-", 0o644, 0, 0)

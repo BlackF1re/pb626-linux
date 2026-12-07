@@ -659,3 +659,15 @@ new artifact is available.
   restart/terminal cases) on host CI under an isolated Xvfb, D-Bus and
   Openbox, without replacing installed ARM/Matchbox testing. Test-only
   dependencies do not enter the device image. CI pending.
+
+- Explicit Payload audit workflow: compare two already successful firmware
+  runs (request file pins both IDs and SHAs), verify BUILD-COMMIT and stage
+  SHA256SUMS, stream both rootfs tars, verify emitted metadata where present,
+  report added/removed paths, mode/owner/link/device and regular-file content
+  changes, and exact package-line differences. No firmware rebuild or
+  production dependencies. First comparison uses the last completed candidate
+  b983cbf (47850139771) against qualified 91e1eb3 (47795444494), while
+  47857253319 remains active. Reports do not certify hardlink topology,
+  ACL/xattrs, physical behavior, or whether each changed path is intentional.
+  Connector download of baseline exceeded its 512 MiB cap; audit runs on
+  Actions with read-only repository/artifact permissions. CI/audit pending.

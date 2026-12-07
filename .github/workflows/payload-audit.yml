@@ -1,0 +1,48 @@
+name: Payload audit
+
+# Explicit opt-in; never rebuild or cancel firmware. Compare existing artifacts.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/payload-audit-request']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare verified native artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tests/test-rootfs-inventory.py
+          mapfile -t requests < .github/payload-audit-request
+          test "${#requests[@]}" -eq 2
+          mkdir -p audit
+          for i in 0 1; do
+            read -r run sha extra <<< "${requests[i]}"
+            [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && -z "$extra" ]]
+            role=baseline
+            if [ "$i" = 1 ]; then role=candidate; fi
+            actual=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion] | @tsv')
+            test "$actual" = "$sha"$'\t'success
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+                --name pb626-native-debian13-armhf --dir "$role"
+            (cd "$role" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
+            printf '%s\t%s\t%s\n' "$role" "$run" "$sha" >> audit/revisions.tsv
+          done
+          python3 scripts/rootfs-inventory.py --compare baseline candidate > audit/comparison.jsonl
+          head -n 1 audit/comparison.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-payload-audit
+          path: audit/
+          if-no-files-found: error
+          retention-days: 90
