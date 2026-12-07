@@ -797,3 +797,17 @@ no production rootfs mount or package changes. New full build requested.
   report limitations for D-state and lost buffered markers. Fixture executes
   one actual sample with failed watchdog/journal probes and verifies continued
   collection, markers, and unchanged sync count. No new daemon.
+
+Checkpoint 15 verification: real PTY allocation and private mount teardown
+passed on a950e22 (CI 47868157618, Recovery 47868157925). Full retry
+47867907266 on d2f90b8 remains in progress in Debian rootfs; all other
+executed jobs passed at this checkpoint. Stage 15 runtime changes are not
+included in that build. Controller checks passed on 50b0ea7 (CI 47868433264,
+Recovery 47868433325). Managed PID fixture initially wrote a literal dollar
+instead of the PID; fixed in 651cc8b. Package fixture initially expected 10
+rather than 11 packages; replaced count with exact sequence in 5421a6f.
+Combined CI 47869761410 and Recovery 47869761474 passed, including installer
+checks. Diagnostics CI 47870065586 and Recovery 47870065472 passed on
+3d4eec1. Soak b45d9c4 Recovery 47870771401 passed, CI 47870771298 still
+running. Do not infer physical qualification or close broad audit tasks
+from these partial improvements.
