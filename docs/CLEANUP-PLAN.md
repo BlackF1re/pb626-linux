@@ -153,3 +153,11 @@ Intermediate patch generations, three text-rewrite scripts and their temporary
 source fragments are no longer required. Device-specific sources and fixtures
 remain editable in display/kaarne and display/hid. The HID keyboard still has a
 separate implementation in the patch; that duplication is a separate refactor.
+
+## Ordered kernel inputs
+
+One manifest (`scripts/kernel-patches.list`) now drives the production patch
+order, the complete host CI patch application, provenance and all three kernel
+cache keys. The pinned revision is read from `scripts/kernel-revision`.
+The old 18-patch order is unchanged; no kernel driver code was modified.
+The host renderer fixture now uses the UAPI after patch application.

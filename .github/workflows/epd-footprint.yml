@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           git init -q /tmp/pb626-audit-kernel
-          pin=facc87117511221bb61410e3f92ad8579697f736
+          pin=$(cat scripts/kernel-revision)
           git -C /tmp/pb626-audit-kernel fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
           test "$(git -C /tmp/pb626-audit-kernel rev-parse FETCH_HEAD)" = "$pin"
           mkdir -p /tmp/pb626-audit-uapi/linux
