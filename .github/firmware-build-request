@@ -1,2 +1,2 @@
-Qualify cleanup stages ten and eleven: icon geometry, HID model and trace diagnostics, capture, installer and recovery
-Source: 86a6bc5f322dd30916239db3011c827bd279f7a8
+Qualify cleanup checkpoints twelve and thirteen: USB transactions, package metadata, installed HID replay, payload inventory, E Ink pending age and platform discovery
+Source: f8196ff0d51cd1210d387274409505841a06a2b7

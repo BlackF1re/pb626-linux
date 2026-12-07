@@ -605,6 +605,11 @@ No main merge, upstream Kaarne extraction or physical qualification.
   without X damage; reverted damage must not keep an idle DMA blocker.
   Keep dirty tiles, confirmed history, worker protocol and hardware timings
   unchanged. Local standalone age-transition test passed; integrated gauge
-  and preview/revert regressions added (f8196ff). E Ink renderer job
-  146759571862 passed; overall CI 47856722219 and Recovery 47856722034
-  were still running when checked. Device validation remains pending.
+  and preview/revert regressions added (f8196ff). CI 47856722219
+  (including E Ink renderer job 146759571862) and Recovery 47856722034
+  passed. Device validation remains pending.
+
+Request one full firmware build for checkpoints 12–13 via the existing
+firmware-build-request marker, after the successful stage 10–11 run.
+Keep the payload comparison and installed ARM/HID checks open until the
+new artifact is available.
