@@ -21,10 +21,22 @@ export NO_COLOR=1 CLICOLOR=0
 # Session policy is selected by the image or administrator, not the renderer.
 session=/etc/pb626/session
 [ -x "$session" ] || { echo 'Graphical session missing' >&2; exit 1; }
+# The managed bridge belongs to the parent launcher. Only a locally
+# started diagnostic bridge may be stopped by this dispatcher.
 screen=
-if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then pb626-x11-epd "$1" "$2" & screen=$!; fi
-"$session" & desktop=$!
-trap 'kill "$desktop" ${screen:+"$screen"} 2>/dev/null || :' EXIT
+desktop=
+cleanup() {
+    if [ -n "$desktop" ]; then kill "$desktop" 2>/dev/null || :; fi
+    if [ -n "$screen" ]; then kill "$screen" 2>/dev/null || :; fi
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+if [ -z "${PB626_EPD_BRIDGE_PID:-}" ]; then
+    pb626-x11-epd "$1" "$2" & screen=$!
+fi
+"$session" & desktop=$!
 if [ -n "${PB626_EPD_BRIDGE_PID:-}" ]; then : > "${PB626_EPD_SESSION_STARTED:?}"; fi
-wait "$desktop"
+rc=0
+wait "$desktop" || rc=$?
+desktop=
+exit "$rc"

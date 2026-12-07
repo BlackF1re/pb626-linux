@@ -11,6 +11,8 @@ waveform=$(realpath "$waveform")
 umask 077
 work=/run/pb626-desktop
 managed=no
+debian=no
+[ ! -f /etc/debian_version ] || debian=yes
 if [ "${RUNTIME_DIRECTORY:-}" = "$work" ]; then
     [ -d "$work" ] || exit 1
     managed=yes
@@ -20,7 +22,7 @@ fi
 # Opt-in only. Never allow a user session to select a privileged module
 # path. The packaged Xorg dummy remains installed and is the default.
 unset PB626_DDX_SHARED
-if [ "$managed" = yes ] && [ -f /etc/debian_version ] &&
+if [ "$managed" = yes ] && [ "$debian" = yes ] &&
    [ -f /etc/pb626/ddx-shared-qualified ] &&
    [ -f /usr/lib/pb626/xorg/drivers/dummy_drv.so ]; then
     export PB626_DDX_SHARED=1
@@ -38,11 +40,11 @@ trap 'exit 1' HUP INT TERM
 # Debian uses a weak, bounded systemd device dependency for ELAN.
 # Manual launches retain the bounded discovery window.
 if [ "$managed" = no ]; then
-    for attempt in $(seq 1 20); do
+    for ((attempt=0; attempt<20; attempt++)); do
         found=no
         for event in /sys/class/input/event*; do
             [ -r "$event/device/name" ] || continue
-            case "$(cat "$event/device/name")" in
+            case "$(<"$event/device/name")" in
                 *[Ee][Ll][Aa][Nn]*) [ ! -c "/dev/input/${event##*/}" ] || found=yes ;;
             esac
         done
@@ -61,7 +63,7 @@ power_device=
         case "$name" in
             *[Ee][Ll][Aa][Nn]*) ;;
             axp20x-pek)
-                if [ -f /etc/debian_version ]; then power_device="/dev/input/${event##*/}"; fi
+                if [ "$debian" = yes ]; then power_device="/dev/input/${event##*/}"; fi
                 continue ;;
             'GPIO Keys'|*.lradc)
                 button_devices="$button_devices /dev/input/${event##*/}"
@@ -101,7 +103,7 @@ if [ -f /proc/device-tree/chosen/pb626,emmc-root ]; then
     export XDG_RUNTIME_DIR="$work/session"
     export PB626_EPD_SESSION_STARTED="$work/session/clients.started"
     client=/usr/libexec/pb626-user-session
-    if [ -f /etc/debian_version ]; then export PB626_SYSTEM_SLEEP=1; fi
+    if [ "$debian" = yes ]; then export PB626_SYSTEM_SLEEP=1; fi
     export PB626_POWER_BUTTON_EDGES=1
     # Only the hardware bridge/worker inherit modest OOM protection.
     # systemd-run --scope execs the command in place (systemd 257), so
@@ -109,7 +111,7 @@ if [ -f /proc/device-tree/chosen/pb626,emmc-root ]; then
     # stop the separate cgroup before desktop shutdown or restart.
     (
         printf '%s\n' -500 >/proc/self/oom_score_adj || :
-        if [ "$managed" = yes ] && [ -f /etc/debian_version ] && [ "${PB626_RESOURCE_SCOPE:-1}" = 1 ]; then
+        if [ "$managed" = yes ] && [ "$debian" = yes ] && [ "${PB626_RESOURCE_SCOPE:-1}" = 1 ]; then
             exec systemd-run --scope --quiet --collect --expand-environment=no \
                 --unit="pb626-renderer-$$.scope" --slice=pb626.slice \
                 --property=BindsTo=pb626-desktop.service \
@@ -131,7 +133,7 @@ case ${PB626_XORG_DEPTH:-} in
     *) echo 'PB626_XORG_DEPTH must be 16 or 24' >&2; exit 2 ;;
 esac
 xorg=/usr/bin/Xorg
-if [ -f /etc/debian_version ] && [ -x /usr/lib/xorg/Xorg ]; then
+if [ "$debian" = yes ] && [ -x /usr/lib/xorg/Xorg ]; then
     xorg=/usr/lib/xorg/Xorg
 fi
 if [ "${PB626_DDX_SHARED:-0}" = 1 ]; then
@@ -141,7 +143,7 @@ xinit "$client" "$waveform" "$work/ready" -- \
     "$xorg" :0 vt2 -nolisten tcp -nocursor -auth "$XAUTHORITY" "$@" \
     -config "$work/xorg.conf" -logfile /run/pb626-xorg.log &
 xinit_pid=$!
-if [ -f /etc/debian_version ] && [ -n "$bridge_pid" ]; then
+if [ "$debian" = yes ] && [ -n "$bridge_pid" ]; then
     # Debian runs this wrapper under Bash; no periodic process polling.
     wait -n "$xinit_pid" "$bridge_pid"
 else

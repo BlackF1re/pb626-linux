@@ -145,6 +145,30 @@ sed "s|^session=/etc/pb626/session$|session=$fixture/session|" display/pb626-xse
 PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" TEST_SESSION_RESULT="$fixture/result" sh "$fixture/dispatcher"
 test "$(cat "$fixture/result")" = ok
 test -f "$fixture/ready"
+# An alternative DE's exit status must survive dispatcher cleanup.
+printf '%s\n' '#!/bin/sh' 'exit 7' >"$fixture/session"
+rc=0
+PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" sh "$fixture/dispatcher" || rc=$?
+test "$rc" = 7
+# Manual rescue owns a separate bridge, and must stop it when the DE exits.
+cat >"$fixture/pb626-x11-epd" <<'EOF'
+#!/bin/sh
+trap 'printf "%s\n" stopped >"$TEST_BRIDGE_STOP"; exit 0' TERM
+: >"$TEST_BRIDGE_READY"
+while :; do sleep 0.05; done
+EOF
+cat >"$fixture/session" <<'EOF'
+#!/bin/sh
+i=0
+while [ ! -e "$TEST_BRIDGE_READY" ] && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i+1)); done
+test -e "$TEST_BRIDGE_READY"
+EOF
+chmod +x "$fixture/pb626-x11-epd"
+export TEST_BRIDGE_READY="$fixture/bridge-ready" TEST_BRIDGE_STOP="$fixture/bridge-stop"
+PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID= sh "$fixture/dispatcher" waveform ready
+i=0
+while [ ! -e "$TEST_BRIDGE_STOP" ] && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i+1)); done
+test "$(cat "$TEST_BRIDGE_STOP")" = stopped
 rm -f "$fixture/session"
 if PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" sh "$fixture/dispatcher"; then exit 1; fi
 test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop
