@@ -770,3 +770,10 @@ no production rootfs mount or package changes. New full build requested.
   a shell read loop with the same first-assignment and allowlist semantics.
   Functional fixture checks the actual managed PID, DE exit code, and
   synchronous manual teardown. CI pending.
+
+- Rootfs installed package check: remove duplicate verification of
+  pb626-runtime and explicitly reject nonzero dpkg/dpkg-query status even
+  with empty stdout. Test the exact build helper on missing status,
+  verification mismatch/error, dependency query error/unexpected dependency,
+  audit text/error, and one verification per package. Temporary helper is
+  removed before the rootfs inventory; no runtime dependency changes.

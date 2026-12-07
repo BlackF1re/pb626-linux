@@ -388,19 +388,14 @@ sudo chmod 1777 "$root/tmp"
 test "$(sudo stat -c '%a:%u:%g' "$root/usr/bin/doas")" = 4755:0:0
 
 # ARM-side checks verify real target loader, package state and privilege
-# metadata rather than accidentally resolving host paths.
+# metadata rather than accidentally resolving host paths. The package check
+# is a test-only helper, not part of the installed payload.
+sudo install -m 755 tests/check-installed-packages.sh "$root/tmp/pb626-check-installed-packages"
+in_root /tmp/pb626-check-installed-packages
+sudo rm "$root/tmp/pb626-check-installed-packages"
 in_root /bin/bash -euo pipefail -c '
   test "$(dpkg --print-architecture)" = armhf
-  for package in pb626-runtime pb626-settings pb626-x11-clients kaarne koreader hicolor-icon-theme ncdu less file zip unzip; do
-    dpkg -s "$package" | grep -qx "Status: install ok installed"
-    test -z "$(dpkg --verify "$package")"
-  done
-  ! dpkg-query -W -f="\${Depends}" pb626-runtime | grep -Eq "matchbox|iwgtk|xidle|(^|, )tk(,|$)"
-  audit=$(dpkg --audit)
-  test -z "$audit" || { printf "%s\n" "$audit" >&2; exit 1; }
   test -s /var/lib/dpkg/info/pb626-runtime.md5sums
-  verify=$(dpkg --verify pb626-runtime)
-  test -z "$verify" || { printf "%s\n" "$verify" >&2; exit 1; }
   apt-get -o Dir::Cache::pkgcache="" -o Dir::Cache::srcpkgcache="" check
   test -x /sbin/init
   test "$(readlink -f /sbin/init)" = /usr/lib/systemd/systemd

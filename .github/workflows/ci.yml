@@ -53,7 +53,7 @@ jobs:
           # A shell's -n parses only its first script operand; check each file.
           for f in scripts/{probe-device,inspect-live,profile-memory,prepare-kaarne}.sh \
               scripts/restore/{pb626-install-direct,pb626-net-dispatch}.sh \
-              tests/{probe-smoke,run-x11-test,run-chroot-x11-test,test-chroot-pty}.sh \
+              tests/{probe-smoke,run-x11-test,run-chroot-x11-test,test-chroot-pty,check-installed-packages,test-installed-packages}.sh \
               boot/{pb626-native-desktop,recovery/init,native/pb626-usb,native/pb626-usb-sleep} \
               boot/debian/{pb626-device-ctl,pb626-user-session,pb626-usb-tether,pb626-usb-mtp,button-actions/control} \
               display/pb626-{xsession,session-event,kaarne-session,kaarne-session-event,kaarne-wm,desktop-platform,storage-provider,tether-provider,connectivity,open-document} \
@@ -166,6 +166,7 @@ jobs:
           sh tests/test-usb-recovery.sh
           sh tests/test-usb-mode.sh
           bash tests/test-debian-package-metadata.sh
+          sh tests/test-installed-packages.sh
           python3 tests/test-rootfs-inventory.py
           if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
             cat /tmp/pb626-native-test.log >&2
