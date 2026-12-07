@@ -36,7 +36,7 @@ Do not trade verified electrical behavior for fewer lines.
       are obsolete. Keep equivalent test fixtures; pin the integrated revision.
     - Replace copied HID keyboard with shared UI/layout and distinct output
       backends; retain standalone HID functionality and ordinary OSK.
-[ ] 3. Device operations and telemetry
+[~] 3. Device operations and telemetry (button wrappers, shared battery schema, sample errors and Wi-Fi lock implemented; remaining lock and suspend work pending)
     - Inventory all control callers and privilege allowlists; consolidate legacy
       suspend/suspend-idle and current sleep paths without changing gates.
     - Replace duplicate button-action wrappers with one validated dispatcher and
@@ -81,7 +81,7 @@ Do not trade verified electrical behavior for fewer lines.
       validate rollback and TPS65185 diagnostics, no voltage/timing guesses.
     - One managed startup path and explicit manual diagnostic path, preserve
       privilege split, fallback buttons and other DE compatibility.
-[ ] 7. Kernel, DT, SPL and recovery
+[~] 7. Kernel, DT, SPL and recovery (shared FEL preparation implemented; DT/suspend consolidation and image constants pending)
     - Consolidate ELAN binding and profile-specific MMC declarations into final
       board description; compare all effective DTBs (properties/phandles,
       addresses, GPIO, regulators) and verify variants.
@@ -95,7 +95,7 @@ Do not trade verified electrical behavior for fewer lines.
     - Share FEL source preparation for Linux/Windows; keep independent serial
       and TCP recovery, verified backup/restore, CRC/SHA and calibration.
       Isolate old Recovery class after checking actual callers and fixtures.
-[ ] 8. Build, diagnostics, tests and docs
+[~] 8. Build, diagnostics, tests and docs (ordered kernel inputs and shared Kaarne preparation implemented; remaining items pending)
     - One ordered manifest per upstream source, same inputs for application,
       provenance and cache keys. Preserve native/kernel/DT/base cache isolation.
       Split rootfs script into logical preparation/build/package/configuration/
@@ -199,3 +199,20 @@ concurrent USB tether transition during Wi-Fi mode/off. Storage/USB and sleep
 lock semantics otherwise stay unchanged. Tests hold each resource lock while
 exercising an independent operation and reject a concurrent USB mode change.
 Remaining power/sleep/light lock review is not complete.
+
+## Second cleanup qualification checkpoint
+
+- Initial cleanup full firmware: [47796449060](https://github.com/BlackF1re/pb626-linux/actions/runs/47796449060) succeeded.
+- Exact Kaarne migration and host CI: 47801474896, 47801919652 succeeded.
+- Ordered kernel inputs: CI 47802455561 succeeded.
+- FEL preparation: CI 47802612588 and Recovery 47802612635 succeeded.
+- Button dispatcher: CI 47802986429 and Recovery 47802986212 succeeded.
+- Battery telemetry: CI 47803523907 and Recovery 47803523826 succeeded.
+- Network lock commit dc784fa: CI 47803914332 and Recovery 47803914360 requested; full firmware qualification requested with this checkpoint.
+
+Remaining work stays open in the completion register. In particular, a consolidated
+patch is not an upstream Kaarne integration; HID sharing, UI and networking
+refactors, sleep/power lock ordering, hardware diagnostics and root-cause
+investigation still require their own review. The developer-only Matchbox theme
+generator is retained pending a decision on alternate window decoration sizes.
+No hardware test is inferred from a successful CI build.
