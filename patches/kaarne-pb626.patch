@@ -7253,12 +7253,18 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    const char *queries[]={"hOmE","02:AA:BB:CC:DD:01"};
 +    for(int q=0;q<2;q++){
 +        snprintf(c->filter,sizeof c->filter,"%s",queries[q]);s->app_page=0;modal_draw(s);audit_wifi_modal_targets(s);
-+        int matches=0,search=0;
++        int matches=0,search=0,clear=0;
 +        for(int i=0;i<s->target_count;i++){
-+            if(s->targets[i].action==EXT_FILTER)search++;
++            if(s->targets[i].action==EXT_FILTER){
++                if(s->targets[i].arg==0)search++;
++                else if(s->targets[i].arg==-1)clear++;
++                else assert(!"unexpected Wi-Fi search target");
++            }
 +            if(s->targets[i].action==EXT_OPTION){assert(s->targets[i].arg==1);matches++;}
 +        }
-+        assert(search==1&&matches==1);
++        /* The inline clear affordance is a distinct EXT_FILTER target. */
++        assert(search==1&&clear==1&&matches==1);
++        if(q==0){action(s,EXT_FILTER,-1,(KuRect){0},0);assert(!c->filter[0]);}
 +    }
 +    modal_close(s);assert(!wifi_password_visible&&!wifi_form_window);
 +    c->choice=c->edit_field=c->gesture_key=-1;c->filter[0]=0;ks_unload(p);
