@@ -411,7 +411,7 @@ diff --git a/include/kaarne/ui.h b/include/kaarne/ui.h
  
  #define KU_TEXT_LIMIT 4096
  #define KU_MIN_TARGET 64
-+#define KU_NAV_TARGET 96
++#define KU_NAV_TARGET 80
  #define KU_GAP 8
  #define KU_MARGIN 24
  #define KU_MAX_DIM 8192
@@ -1613,7 +1613,7 @@ index 105931e5fa3281cf2a65e801caa0538bc60b91cb..af3ab32f258a7d511d4368a1f39db66a
  void ku_pagination(KuCanvas *c,KuRect r,int index,int count,unsigned f){
 -    if(r.w<2*KU_MIN_TARGET)return;
 +    KuRect prev=ku_page_arrow(r,false),next=ku_page_arrow(r,true);
-+    if(!prev.w)return;
++    if(count<=1||!prev.w)return;
      char text[48];
      snprintf(text,sizeof text,"%d / %d",count>0?bounded(index,count-1)+1:0,max(0,count));
 -    ku_icon_button(c,(KuRect){r.x,r.y,KU_MIN_TARGET,r.h},KU_LEFT,f|(index<=0?KU_UNAVAILABLE:0));
@@ -4109,7 +4109,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        KuRect r={24,8,KU_NAV_TARGET,KU_NAV_TARGET};
 +        icon_button(s,r,KU_LEFT,BACK,0);
 +        int x=r.x+r.w+16;
-+        text(s,(KuRect){x,r.y,s->w-x-24-(s->view==SETTINGS?72:0),r.h},KU_TITLE,KU_INK,name);
++        text(s,(KuRect){x,r.y,s->w-x-24-(s->view==SETTINGS?KU_NAV_TARGET+8:0),r.h},KU_TITLE,KU_INK,name);
 +        return BACK_HEADER;
 +    }
 +    text(s,(KuRect){24,12,s->w-48,64},KU_TITLE,KU_INK,name);
@@ -4423,7 +4423,7 @@ diff --git a/src/shell.c b/src/shell.c
  }
  static void settings(Shell *s){
      int y=heading(s,_("Settings"),1);
-+    icon_button(s,(KuRect){s->w-88,8,64,64},KU_SEARCH,GO,SETTINGS_SEARCH);
++    icon_button(s,(KuRect){s->w-24-KU_NAV_TARGET,8,KU_NAV_TARGET,KU_NAV_TARGET},KU_SEARCH,GO,SETTINGS_SEARCH);
      struct SettingRow {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[10+KS_PAGES]={
          {_("Network"),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,0,s->wifi>=0||s->wifi_enabled>=0||provider_children(s,"network",(int[KS_PAGES]){0})>0},
          {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform||ks_has_children(s->extensions,"power")},
@@ -8332,7 +8332,7 @@ index 22422dae1ae7b0bb9365c8db977f300c6cfa63f9..5b9987d174bb1851c2c4f87cffbec9ba
 +
 +# Match the PB626 personalization patch: 96 px navigation controls,
 +# 16 px header spacing and 4 px footer spacing.
-+NAV_TARGET = 96
++NAV_TARGET = 80
 +BACK_HEADER = NAV_TARGET + 16
 +PAGE_FOOTER = NAV_TARGET + 4
 +
