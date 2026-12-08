@@ -137,3 +137,13 @@ Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job 
 - **Debian rootfs/firmware job: PASS.** The `Build Debian firmware` step and `Verify and stamp firmware` completed successfully after the prior Wi-Fi audit and dock fixture corrections. The compiled X11 suite, snapshots, dock integration, installed keyboard settings and app-OSK tests are within that step; its success means the complete sequence passed.
 - Produced `pb626-native-debian13-armhf` (831,970,415 bytes) and `pb626-ui-package-review` (6,330,680 bytes), plus all prerequisite stage artifacts.
 - Current remaining workflow: Windows installer assembly/validation and final Qualification report. Do not yet label the full workflow green.
+
+
+## Full production build — final result (2026-12-08)
+
+- [Workflow run 48070793867](https://github.com/BlackF1re/pb626-linux/actions/runs/48070793867): **SUCCESS**; qualification artifact says `PASS`.
+- Built source SHA: `b1e1cc1dda3f6b8d32682c98b9c52aad2c83c1fc` (patch with both audit-fixture corrections).
+- All 13 required qualification dependencies reported `success`: host-checks, restore-checks, PowerShell 5.1, kernel, Debian base, bootloader, FEL host, diagnostics, Debian native, recovery, Windows host, Windows kit assembly, Windows kit validation.
+- Artifacts: `pb626-native-debian13-armhf` (831,970,415 bytes), `pb626-windows-installer` (486,992,635 bytes), `pb626-ui-package-review` (6,330,680 bytes), `pb626-full-build-report` (440 bytes), plus recovery, FEL, bootloader, SPL and host tools.
+- The qualification JSON explicitly limits scope to **compilation, packaging and host/model tests; no hardware qualification**. Experimental compiler/kernel audit matrices were intentionally skipped per request.
+- The two iterations were stale assertions in the downstream test fixture, not changes to the runtime behavior: the Wi-Fi audit had to count the inline clear target separately; the docks fixture had to select row 1 after the panel menu was reordered.
