@@ -161,3 +161,21 @@ Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job 
 - Power, RTC, storage: D01–D11. E Ink, resource use, stability: E01–E08; E07 soak follows other ordinary checks, E08 is evidence collection on naturally occurring failure.
 - F01–F08 remain separate LAB scope, requiring their documented prerequisites and explicit approval; no intentional hardware faults or destructive restore are part of ordinary acceptance.
 - No functional outcome for the patched image is marked PASS yet. Record each subsequent operator result with its exact scope and update this journal.
+
+
+## Patched-image operator findings — 2026-12-09
+
+New observations after flashing the rebuilt candidate (expected b1e1cc1, run 48070793867). No PASS inferred.
+
+| ID | Observation / requested behavior | Status |
+|---|---|---|
+| R01 | Lock enabled: sleep pictogram is drawn before lock even on cold boot; show only lock screen in that transition. | OPEN |
+| R02 | Perpendicular docks steal corners from side statusbar; statusbar must occupy entire edge, with other docks yielding. | OPEN |
+| R03 | Statusbar foreground black even in normal theme; unfilled gauge bars remain slightly gray. | OPEN |
+| R04 | Match collapsed statusbar border to shutter perimeter thickness/color; open shared seam should be subtle, with shutter side borders flush to statusbar. | OPEN |
+| R05 | Increase shutter depth/width as appropriate to reduce truncation of Russian labels. | OPEN |
+| R06 | Icons visibly appear later than other UI elements; investigate loading/render path. | OPEN |
+| R07 | Intermittent desktop tap selects app with outline but does not launch it. | OPEN |
+| R08 | HID touchpad closes immediately after opening. | OPEN |
+
+Operator continues testing; do not infer cause or hardware fix without evidence.
