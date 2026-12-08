@@ -213,3 +213,25 @@ Static checks: regenerated changed unified-diff sections against the pinned upst
 - `c9d111c`, `279d05e`, `e336338`: explicit icon pack precedence, exact packed 48×48 raster cache with bounded records/source reads, source and Debian decoder upgrade invalidation, and local same-extent tab repaint. No embedded icons or new resident daemon. `382751b`, `69ab9e6`, `c60b4db`: host icon-cache test and explicit SVG loader dependency. `942963a`: adjacent-cell X11 pixel preservation test.
 - CI on 029da52, 8977f5c, c9d111c and 382751b passed before adding the new dedicated icon regression to CI. The first dedicated SVG test failed at icon loading, not at byte equality; the new run with explicit SVG loader and diagnostics needs verification. Do not interpret earlier CI as covering the new icon test. No firmware build or device measurement yet.
 - Device retest: cold/warm icon latency, actual selected pack/fallback, RAM/PSS including Xft glyphs, CPU idle wakeups, clock and battery freshness, visible widgets, same-extent/changed-extent tab titles, HID keyboard timers, disconnect/focus and all R01–R08. Retain existing electrical, storage, authentication and recovery defaults. Measure hardware experiments separately.
+
+
+## Second hardware pass — 2026-12-09 (firmware requested by 53f687b)
+
+User observations R09–R20. All require hardware retest; new source changes are not in the installed image. No additional full firmware request.
+
+| ID | Observation / acceptance criterion | Source status |
+| --- | --- | --- |
+| R09 | Desktop editor: widgets must move like applications. | 872e73a, 91ceaf7: saved 2×1 grid anchors, select then tap destination, swap widgets and preserve unaffected app cells on all pages of the existing shared widget layout. Cancel restores snapshot. Need persistence/rotation/geometry tests. |
+| R10 | Highlight only the currently selected movable element, not transient cell focus. | 872e73a: suppress generic focus outline for edit cells, explicit widget selection. RETEST. |
+| R11 | USB: single radio list, mode-specific content inline immediately after selected row, no alternate generic layout; HID profile actions/settings; ACM terminal parameters; MTP actual exported directories. | ae7b599: specialized paginated list, console parameters and MTP config snapshot, HID actions. Need both orientations and mode transitions. |
+| R12 | Searchable default USB mode selector at bottom of USB screen. Initial default ACM. | OPEN: separate persistent boot policy, not current active mode. Preserve recovery and ACM fallback when selected mode cannot start; validate through authorized controller. |
+| R13 | Shutter bypass toggle must not repaint unrelated tiles. | 872e73a: separate bypass job kind prevents Wi-Fi/rotation tiles changing availability solely due to bypass. Confirm actual damage on hardware, including async icon load. |
+| R14 | Storage: internal first, removable if present with mount/unmount icon, automount switch below. | ae7b599: read-only internal root filesystem free/total, icon mount control. OPEN: automount policy and switch; must preserve removable-only authorization, avoid automount/unmount conflict with active MTP, no root filesystem unmount. |
+| R15 | Swipe past last/first page goes back like top-left button. Intermediate size for Back/Next/Search. | 162800a, d9841cf, d29bef8: actual enabled Back action at boundary (not Home/editor/shutter), 80 px controls, X11 gesture fixture. |
+| R16 | Close recent-apps view when last application closes. | 872e73a: react to client-list transition from nonempty to empty, return Home. |
+| R17 | No paging controls for a single page. | 872e73a, d9841cf: shell and shared paginator skip one-page drawing. |
+| R18 | Rotation error with bottom nav, top app tabs, right status bar. | a62dda2: diagnostic failure stage and rollback result; root cause OPEN pending device evidence. Do not relax RandR/input atomic rollback. |
+| R19 | Reboot should show same final white or configured shutdown image as poweroff. | 9297120: existing final-frame systemd service also enabled at reboot. WHITE-frame path only; verify configured-image path/ordering separately. |
+| R20 | Separate inactivity policy on PIN/pattern lock after wake/boot; timeout/brightness and subsequent sleep configurable in lock settings. | OPEN: separate lock-owned inactivity clock, dim/restore and sleep policy, no password/grab bypass, no reuse of unlocked shell idle timer without checking lock lifecycle. |
+
+First CI caught misleading switch indentation and missing view/action enums in touch-gesture test harness; addressed in 91ceaf7 and d29bef8. Latest aggregate CI not yet established. Preserve the previously installed firmware for continued observation; do not trigger a new expensive build until requested.
