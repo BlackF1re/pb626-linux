@@ -365,6 +365,9 @@ sudo install -d -m 755 -o 1000 -g 1000 "$root/home/reader/.config/"gtk-{3,4}.0
 sudo install -m 644 -o 1000 -g 1000 display/gtk4.css "$root/home/reader/.config/gtk-4.0/gtk.css"
 sudo install -D -m 600 -o 1000 -g 1000 display/lxterminal.conf "$root/home/reader/.config/lxterminal/lxterminal.conf"
 sudo chown 1000:1000 "$root/home/reader/.config/lxterminal"
+# LXTerminal starts an interactive non-login Bash; profile.d alone is insufficient.
+printf '\n# PB626 local graphical terminal defaults\n[ ! -r /etc/profile.d/pb626-no-color.sh ] || . /etc/profile.d/pb626-no-color.sh\n' | sudo tee -a "$root/home/reader/.bashrc" >/dev/null
+sudo chown 1000:1000 "$root/home/reader/.bashrc"
 sudo install -d -m 700 "$root/var/lib/pb626"
 sudo install -d "$root/var/log/journal"
 
@@ -485,6 +488,8 @@ in_root /bin/bash -euo pipefail -c '
     fi
   done
   test "$(tput -T pb626-mono colors || :)" = -1
+  env -u SSH_CONNECTION -u SSH_TTY DISPLAY=:0 TERM=xterm-256color COLORTERM=truecolor sh -ec '\''. /etc/profile.d/pb626-no-color.sh; test "$TERM" = pb626-mono; test "$NO_COLOR" = 1; test -z "${COLORTERM:-}"'\''
+  env DISPLAY=:0 SSH_CONNECTION=test TERM=xterm-256color sh -ec '\''. /etc/profile.d/pb626-no-color.sh; test "$TERM" = xterm-256color'\''
   for unexpected in apk gcc nedit xterm matchbox-desktop matchbox-panel matchbox-keyboard pb626-taskbar iwgtk xidle pb626-device-settings pb626-display-settings pb626-usb-settings pb626-battery-settings pb626-applications-settings kaarne-system-settings kaarne-wifi-settings kaarne-poweroff-picker; do
     if command -v "$unexpected" >/dev/null; then
       echo "Unexpected executable in Debian rootfs: $unexpected" >&2
