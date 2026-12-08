@@ -5,24 +5,24 @@
 int main(void){
     KsCatalog *c=ks_builtin(false);assert(c&&c->count==34);
     const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={6,9,2,7,1,2,10,3};
+    const int fields[]={10,9,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));
     int storage_index=ks_find(c,"kaarne.storage");assert(storage_index>=0);
     KsPage *storage=c->pages[storage_index];
-    assert(storage->count==1&&!strcmp(storage->fields[0].id,"device")&&!*storage->confirm);
-    const char *devices="option\tdevice\tnone\tNone\noption\tdevice\t/dev/mmcblk0p1\tSD\nstorage-meta\tdevice\t/dev/mmcblk0p1\t1\noption\tdevice\t/dev/mmcblk1\tUnknown\ndisabled\tdevice\t/dev/mmcblk1\nvalue\tdevice\tnone\n";
+    assert(storage->count==2&&!strcmp(storage->fields[0].id,"device")&&!*storage->confirm);
+    const char *devices="option\tdevice\tnone\tNone\noption\tdevice\t/dev/mmcblk0p1\tSD\nstorage-meta\tdevice\t/dev/mmcblk0p1\t1\noption\tdevice\t/dev/mmcblk1\tUnknown\ndisabled\tdevice\t/dev/mmcblk1\nvalue\tdevice\tnone\nvalue\tautomount\t1\n";
     assert(ks_state(storage,devices,strlen(devices)));
     assert(storage->fields[0].options[1].storage&&storage->fields[0].options[1].mounted);
     assert(storage->fields[0].options[2].disabled&&!storage->fields[0].options[2].storage);
     assert(!ks_changed(storage)&&storage->fields[0].draft==0);
     KsPage *u=c->pages[ks_find(c,"pb626.usb")];
-    const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\n";
+    const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\n";
     assert(ks_state(u,hid,strlen(hid))&&ks_visible(u,1)&&ks_visible(u,5));
-    const char *charge="value\tmode\tCharge\nvalue\ttablet\tUnavailable\n";
+    const char *charge="value\tmode\tCharge\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\n";
     assert(ks_state(u,charge,strlen(charge))&&!ks_visible(u,1)&&!ks_visible(u,5));
-    const char *unknown="value\tmode\tUnknown\nvalue\ttablet\tUnavailable\ndisabled\tmode\tUnknown\n";
+    const char *unknown="value\tmode\tUnknown\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\ndisabled\tmode\tUnknown\n";
     assert(ks_state(u,unknown,strlen(unknown))&&!ks_visible(u,1));
     assert(u->fields[0].actual==5&&u->fields[0].options[5].disabled&&ks_valid(&u->fields[0],1));
     KsPage *p=c->pages[ks_find(c,"pb626.eink")];assert(p->autosave&&p->restart_field==7&&!ks_visible(p,6));

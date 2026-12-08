@@ -1,7 +1,7 @@
 /* Complete fixed page list for the PocketBook build. Edit this source, not an installed manifest. */
     { .id="pb626.usb", .group=0, .slot="usb", .parent="root", .icon="drive-removable-media",
       .en="USB", .ru="USB", .confirm_en="Switching mode disconnects existing USB data sessions. Continue?", .confirm_ru="Смена режима прервёт текущие USB-соединения. Продолжить?", .autosave=true,
-      .count=9, .fields=(const FieldDef[]){
+      .count=10, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Connection mode", .ru="Режим подключения",
           .option_count=6, .options=(const OptionDef[]){
             {"Charge","Charging only","Только зарядка"},
@@ -19,6 +19,8 @@
         { .id="console-parameters", .type=KS_STATUS, .en="Serial terminal", .ru="Параметры терминала", .visible_source=1, .visible_value="Console" },
         { .id="mtp-home", .type=KS_STATUS, .en="Internal storage", .ru="Встроенный накопитель", .visible_source=1, .visible_value="MTP" },
         { .id="mtp-card", .type=KS_STATUS, .en="Memory card", .ru="Карта памяти", .visible_source=1, .visible_value="MTP" },
+        { .id="default-mode", .type=KS_CHOICE, .en="Default USB mode", .ru="Режим USB по умолчанию",
+          .option_count=5, .options=(const OptionDef[]){{"Charge","Charging only","Только зарядка"},{"Console","Console (ACM)","Консоль (ACM)"},{"MTP","Files (MTP)","Файлы (MTP)"},{"Tethering","USB tethering","USB-модем"},{"HID","HID input","Ввод (HID)"}} },
       } },
 
     { .id="pb626.hid-settings", .group=0, .slot="-", .parent="pb626.usb", .icon="preferences-system", .en="HID settings", .ru="Настройки HID", .confirm_en="", .confirm_ru="", .section=true },
@@ -265,9 +267,10 @@
       } },
 
     { .id="kaarne.storage", .group=3, .slot="storage", .parent="root", .icon="drive-harddisk",
-      .en="Storage", .ru="Накопители", .confirm_en="", .confirm_ru="",
-      .count=1, .fields=(const FieldDef[]){
+      .en="Storage", .ru="Накопители", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=2, .fields=(const FieldDef[]){
         { .id="device", .type=KS_CHOICE, .en="Device / capacity / mount point", .ru="Устройство / объём / точка подключения", .dynamic=true, },
+        { .id="automount", .type=KS_SWITCH, .en="Automatically mount memory card", .ru="Автомонтирование карты памяти" },
       } },
 
     { .id="kaarne.dpi", .group=1, .slot="dpi", .parent="display", .icon="preferences-desktop-font",

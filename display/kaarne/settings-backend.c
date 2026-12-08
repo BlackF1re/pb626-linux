@@ -514,7 +514,10 @@ static bool storage_read(void){
             }
         }
     }
-    value("device","none");return true;
+    value("device","none");
+    const char *adapter=getenv("KAARNE_PLATFORM");
+    g_autofree char *automount=adapter&&*adapter?RUN(adapter,"sd-automount-read"):NULL;
+    value("automount",automount&&!strcmp(g_strstrip(automount),"0")?"0":"1");return true;
 }
 static bool storage_write(const char *path,const char *op){
     if(strcmp(op,"mount")&&strcmp(op,"unmount"))return false;
@@ -605,6 +608,8 @@ static bool pb_usb_read(void){
     g_autofree char *mode=pb_usb_mode();
     const char *actual=mode&&listed("Charge Console MTP Tethering HID",g_strstrip(mode))?mode:"Unknown";
     value("mode",actual);
+    g_autofree char *def=PB_READ("usb-default-read");
+    value("default-mode",def&&listed("Charge Console MTP Tethering HID",g_strstrip(def))?def:"Console");
     value("tablet","Not implemented / Не реализован");
     value("console-parameters","COM / /dev/ttyACM* · 115200 8N1");
     /* The responder binds a snapshot of its exports when it starts; do not
@@ -906,6 +911,7 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         args[4]="restart-desktop";args[5]=NULL;return true;
     }
     if(!strcmp(page,"pb626.usb")&&EXACT("mode")&&listed("Charge Console MTP Tethering HID",v[1])){args[4]="usb-mode";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.usb")&&EXACT("default-mode")&&listed("Charge Console MTP Tethering HID",v[1])){args[4]="usb-default-set";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.wifi-mode")&&EXACT("adapter","mode")&&pb_name(v[1])&&strcmp(v[1],"none")&&listed("managed monitor",v[3])){args[4]="wifi-mode";args[5]=v[1];args[6]=v[3];args[7]=NULL;}
     else if(!strcmp(page,"pb626.battery")&&EXACT("warning","critical")){
         int w,c;if(!integer(v[1],5,30,&w)||!integer(v[3],2,10,&c)||c>=w)return false;
@@ -1361,6 +1367,7 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.identity")&&EXACT("hostname")&&*v[1]&&strlen(v[1])<=63&&v[1][0]!='-'&&v[1][strlen(v[1])-1]!='-'&&strspn(v[1],"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")==strlen(v[1]))ok=system_set("hostname",v[1]);
         else if(!strcmp(page,"kaarne.cpu")&&EXACT("governor"))ok=cpu(true,v[1]);
         else if(!strcmp(page,"kaarne.storage")&&EXACT("device","operation"))ok=storage_write(v[1],v[3]);
+        else if(!strcmp(page,"kaarne.storage")&&EXACT("automount")&&listed("0 1",v[1])){const char *adapter=getenv("KAARNE_PLATFORM");ok=adapter&&*adapter&&DO(adapter,"sd-automount-set",v[1]);}
         else if(!strcmp(page,"kaarne.dpi")&&EXACT("dpi")&&(dpi_valid(v[1])||!strcmp(v[1],"auto"))){
             const char *dpi=dpi_value(v[1]);
             g_autofree char *old=RUN("xrdb","-query"),*p=g_strdup_printf("%s\n",dpi);

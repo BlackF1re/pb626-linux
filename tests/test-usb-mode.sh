@@ -49,7 +49,7 @@ cat >"$tmp/bin/ip" <<'MOCK'
 #!/bin/sh
 printf '1.1.1.1 dev %s src 192.0.2.1\n' "${TEST_UPLINK:-wlan0}"
 MOCK
-chmod +x "$tmp/bin/"*
+chmod +x "$tmp/bin/"* "$tmp/ctl"
 ctl() { sh "$tmp/ctl" "$@"; }
 for from in Charge Console MTP Tethering HID Unknown; do
     for to in Charge Console MTP Tethering HID; do
