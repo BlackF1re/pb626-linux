@@ -3738,7 +3738,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    (void)bg;
 +    /* Draw a usable symbol immediately; a missing asset must not leave an
 +     * empty control. The cache replaces it with the themed icon when ready. */
-+    if(!themed_render(s,r,name,ink))ku_icon(&s->ui,r,fallback,ink);
++    if(!themed_render(s,r,name,ink))ku_icon_native(&s->ui,r,fallback,ink);
  }
  static bool themed_control(void *ctx,KuRect r,KuIcon icon,KuColor ink){
      static const char *const names[]={
@@ -5519,7 +5519,7 @@ diff --git a/src/shell.c b/src/shell.c
 -        q.w=max(1,min(480,root_w-thick-(edge==2?right:left)));
 -        available=max(1,root_h-top-bottom);
 -        q.x=edge==2?thick:root_w-thick-q.w;
-+        q.w=max(1,min(352,root_w-thick-(edge==2?right:left)));
++        q.w=max(1,min(384,root_w-thick-(edge==2?right:left)));
 +        if(docks&&s->status_visible){q.y=0;available=root_h;}
 +        else available=max(1,root_h-top-bottom);
 +        q.x=edge==2?thick:root_w-thick-q.w;
@@ -6493,7 +6493,7 @@ diff --git a/src/shell.c b/src/shell.c
          ka_buttons_edge(&physical_keys,(int)k,(int)v,monotonic_ms(),physical_action,s);
      }
  }
-@@ -3258,26 +4179,30 @@
+@@ -3258,26 +4179,37 @@
      }
      if(XFilterEvent(e,None))return;
      switch(e->type){
@@ -6519,11 +6519,20 @@ diff --git a/src/shell.c b/src/shell.c
 -    case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
 -    case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){quick_close(s,false);}
 +    case FocusIn:if((e->xfocus.window==s->win||e->xfocus.window==wifi_form_window)&&s->ic)XSetICFocus(s->ic);break;
-+    case FocusOut:pg_page_cancel(s);if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){quick_close(s,false);}
-         if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);
++    case FocusOut:{
++        /* Ignore focus changes from temporary grabs and events queued before
++         * a focus restoration. Neither is a reason to discard a valid tap. */
++        if(e->xfocus.mode!=NotifyNormal||e->xfocus.detail==NotifyInferior)break;
++        Window focus;int revert;XGetInputFocus(s->d,&focus,&revert);
++        if(focus==e->xfocus.window)break;
++        pg_page_cancel(s);
++        if(e->xfocus.window==overlay&&s->quick&&!modal)quick_close(s,false);
++        if(slider.drag.active&&e->xfocus.window==slider.window)slider_cancel(s);
+-        if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);
 -        if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);
+-        ku_cancel(&s->input);break;
 +        if((e->xfocus.window==s->win||e->xfocus.window==wifi_form_window)&&s->ic)XUnsetICFocus(s->ic);
-         ku_cancel(&s->input);break;
++        ku_cancel(&s->input);break;}
 -    case ButtonPress:click(s,&e->xbutton,1);break;
 +    case ButtonPress:
 +        if(s->settings_poll)settings_job_cancel(s);
@@ -6534,7 +6543,7 @@ diff --git a/src/shell.c b/src/shell.c
          if(e->xmotion.window==tabs_dock&&(e->xmotion.state&Button1Mask)){
              if(tab_press&&tab_at(e->xmotion.x,e->xmotion.y)!=tab_press)tab_cancel();
              if(tab_more_pressed&&!ku_contains(tab_more,e->xmotion.x,e->xmotion.y))tab_cancel();
-@@ -3287,23 +4212,30 @@
+@@ -3287,23 +4219,30 @@
          slider_motion(s,&e->xmotion);break;
      case KeyPress:key(s,&e->xkey);break;
      case PropertyNotify:
@@ -6575,7 +6584,7 @@ diff --git a/src/shell.c b/src/shell.c
      unsigned long deadline=monotonic_ms()+10000;int rc=1;
      while(monotonic_ms()<deadline){
          while(XPending(d)){
-@@ -3319,8 +4251,52 @@
+@@ -3319,8 +4258,52 @@
  done:
      XDestroyWindow(d,reply);XCloseDisplay(d);return rc;
  }
@@ -6628,7 +6637,7 @@ diff --git a/src/shell.c b/src/shell.c
      if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2],0);
      if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
         (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
-@@ -3342,11 +4318,16 @@
+@@ -3342,11 +4325,30 @@
      sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
@@ -6638,6 +6647,20 @@ diff --git a/src/shell.c b/src/shell.c
 +    struct nl_sock *mode_sock=wifi_mode_watch();
 +    int mode_fd=mode_sock?nl_socket_get_fd(mode_sock):-1;
      sample(s);sample_resources();reload_icon_theme(s);s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
++    /* Queue the fixed, frequently used symbols before opening settings or
++     * the shutter. One bounded helper batch, no extra resident process. */
++    static const char *const common_icons[]={
++        "@go-home","@view-app-grid","@preferences-system-windows","@input-keyboard",
++        "@preferences-system","@network-wireless","@kaarne-frontlight-on",
++        "@kaarne-frontlight-off","@coffee","@view-refresh","@system-shutdown",
++        "@kaarne-orientation-portrait","@kaarne-orientation-landscape",
++        "@kaarne-bypass-on","@kaarne-bypass-off","@system-suspend","@video-display",
++        "@kaarne-touchscreen-off","@window-close","@system-search","@folder",
++        "@emblem-ok","@list-add","@list-remove"};
++    for(unsigned i=0;i<sizeof common_icons/sizeof common_icons[0]&&ui_wanted_count<32;i++){
++        bool seen=false;for(int j=0;j<ui_wanted_count;j++)if(!strcmp(ui_wanted[j],common_icons[i]))seen=true;
++        if(!seen&&!icon_get(s,common_icons[i]))ui_wanted[ui_wanted_count++]=common_icons[i];
++    }
 -    panels(s);idle_init(s);
 -    unsigned long battery_last=monotonic_ms();
 +    touch_refresh();panels(s);idle_init(s);
@@ -6648,7 +6671,7 @@ diff --git a/src/shell.c b/src/shell.c
          while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
          tab_tick(s);quick_hold_tick(s);light_tick(s);reload_settings_style(s);
          if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;back_to(s,DESKTOP);}
-@@ -3365,14 +4346,11 @@
+@@ -3365,14 +4367,11 @@
          }
          if(*power_key_pending){
              if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
@@ -6667,7 +6690,7 @@ diff --git a/src/shell.c b/src/shell.c
                  else if(!strcmp(power_key_pending,"poweroff"))platform(s,"poweroff",NULL);
                  else if(!strcmp(power_key_pending,"light")){
                      sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);
-@@ -3381,7 +4359,7 @@
+@@ -3381,7 +4380,7 @@
              power_key_pending[0]=0;
          }
          if(touch_pending&&!session_suspending){
@@ -6676,7 +6699,7 @@ diff --git a/src/shell.c b/src/shell.c
              if(s->job.fd<0){
                  touch_pending=false;
                  if(touch_allowed(s)){
-@@ -3407,7 +4385,8 @@
+@@ -3407,7 +4406,8 @@
              }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_blank)){
                  s->idle_dim.pending=false;
                  if(s->quick)quick_close(s,true);
@@ -6686,7 +6709,7 @@ diff --git a/src/shell.c b/src/shell.c
                      if(idle_light_command(s,helper,false,"100"))s->idle_dim_active=true;
                  }
              }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_dim)){
-@@ -3419,40 +4398,79 @@
+@@ -3419,40 +4419,79 @@
                  }
              }
          }
@@ -6779,7 +6802,7 @@ diff --git a/src/shell.c b/src/shell.c
              ui_icons_start(s,ui_wanted,ui_wanted_count);ui_wanted_count=0;
          }
          if(!s->blank.window&&!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
-@@ -3461,7 +4479,7 @@
+@@ -3461,7 +4500,7 @@
          if(config_changed){config_changed=0;config_save(s);}
          XFlush(s->d);
          if(XPending(s->d))continue;
@@ -6788,7 +6811,7 @@ diff --git a/src/shell.c b/src/shell.c
          int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
          /* Keep the fallback deadline independent of unrelated input or jobs. */
          if(!panel_mode&&!fullscreen_active){
-@@ -3478,8 +4496,9 @@
+@@ -3478,8 +4517,9 @@
          int hold_delay=quick_hold_wait(s);if(hold_delay>=0&&(timeout<0||hold_delay<timeout))timeout=hold_delay;
          int light_delay=light_wait(s);if(light_delay>=0&&(timeout<0||light_delay<timeout))timeout=light_delay;
          int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
@@ -6800,7 +6823,7 @@ diff --git a/src/shell.c b/src/shell.c
              unsigned long now=monotonic_ms();int retry=ssid_due<=now?0:(int)(ssid_due-now);
              if(timeout<0||retry<timeout)timeout=retry;
          }
-@@ -3499,26 +4518,71 @@
+@@ -3499,26 +4539,71 @@
              }
          }
          if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
@@ -6877,7 +6900,7 @@ diff --git a/src/shell.c b/src/shell.c
          int minute=(int)(time(NULL)/60);
          if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);if(s->wifi!=1)s->wifi_connectivity=0;draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
      }
-@@ -3526,6 +4590,8 @@
+@@ -3526,6 +4611,8 @@
      ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
      quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
      modal_close(s);if(battery_fd>=0)close(battery_fd);
