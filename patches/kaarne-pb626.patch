@@ -5435,6 +5435,34 @@ diff --git a/src/shell.c b/src/shell.c
  static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
  static int margins[4];
  typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enabled;} QuickItem;
++static int quick_caption_height(Shell *s){
++    return max(24,(24*s->font_percent+99)/100);
++}
++/* Split only at UTF-8 boundaries, preferring a word boundary. An unusually
++ * long SSID may still be ellipsized on line two; ordinary labels keep the
++ * user's font scale. The bounded scratch buffer is not a new icon cache. */
++static const char *quick_caption_split(Shell *s,const char *label,int width,char first[256]){
++    size_t len=strlen(label),fit=0,word=0;
++    if(len<256&&ku_text_width(&s->ui,KU_META,label)<=width){
++        memcpy(first,label,len+1);return NULL;
++    }
++    for(size_t i=1;i<=len&&i<256;i++){
++        if(((unsigned char)label[i]&0xc0)==0x80)continue;
++        memcpy(first,label,i);first[i]=0;
++        if(ku_text_width(&s->ui,KU_META,first)>width)break;
++        fit=i;if(label[i]==' ')word=i;
++    }
++    size_t split=word?word:fit;
++    if(!split){first[0]=0;return label;}
++    memcpy(first,label,split);first[split]=0;
++    const char *rest=label+split;while(*rest==' ')rest++;
++    return *rest?rest:NULL;
++}
++static void quick_caption(Shell *s,KuRect r,KuColor ink,const char *label){
++    char first[256];const char *rest=quick_caption_split(s,label,r.w,first);
++    ku_text(&s->ui,r,KU_META,ink,first,true);
++    if(rest){r.y+=r.h;ku_text(&s->ui,r,KU_META,ink,rest,true);}
++}
 -static int quick_items(Shell *s,QuickItem out[12]){
 -    int n=0;bool wifi_busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
 -    if(s->wifi_enabled>=0&&(custom_platform||has_program("rfkill")))
@@ -5503,34 +5531,6 @@ diff --git a/src/shell.c b/src/shell.c
      return n;
  }
  static int quick_edge(Shell *s){return s->status_position<0?(s->panel_position==1?0:1):s->status_position;}
-+static int quick_caption_height(Shell *s){
-+    return max(24,(24*s->font_percent+99)/100);
-+}
-+/* Split only at UTF-8 boundaries, preferring a word boundary. An unusually
-+ * long SSID may still be ellipsized on line two; ordinary labels keep the
-+ * user's font scale. The bounded scratch buffer is not a new icon cache. */
-+static const char *quick_caption_split(Shell *s,const char *label,int width,char first[256]){
-+    size_t len=strlen(label),fit=0,word=0;
-+    if(len<256&&ku_text_width(&s->ui,KU_META,label)<=width){
-+        memcpy(first,label,len+1);return NULL;
-+    }
-+    for(size_t i=1;i<=len&&i<256;i++){
-+        if(((unsigned char)label[i]&0xc0)==0x80)continue;
-+        memcpy(first,label,i);first[i]=0;
-+        if(ku_text_width(&s->ui,KU_META,first)>width)break;
-+        fit=i;if(label[i]==' ')word=i;
-+    }
-+    size_t split=word?word:fit;
-+    if(!split){first[0]=0;return label;}
-+    memcpy(first,label,split);first[split]=0;
-+    const char *rest=label+split;while(*rest==' ')rest++;
-+    return *rest?rest:NULL;
-+}
-+static void quick_caption(Shell *s,KuRect r,KuColor ink,const char *label){
-+    char first[256];const char *rest=quick_caption_split(s,label,r.w,first);
-+    ku_text(&s->ui,r,KU_META,ink,first,true);
-+    if(rest){r.y+=r.h;ku_text(&s->ui,r,KU_META,ink,rest,true);}
-+}
 @@ -2084,35 +2753,39 @@
      bool docks=!panel_mode&&!fullscreen_active;
      int left=docks?margins[2]:0,right=docks?margins[3]:0,top=docks?margins[1]:0,bottom=docks?margins[0]:0;
