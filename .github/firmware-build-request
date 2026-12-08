@@ -1,8 +1,7 @@
-Full production firmware rebuild requested for feature/repository-cleanup after correcting two stale integration assertions.
-Source branch HEAD before request: 8fde58f729c04dda94925cc8ee37cfe689c6ab4c
-First rootfs audit failure: Wi-Fi selector audit counted the distinct inline search-entry and clear-square EXT_FILTER targets as one; now asserts arg=0 and arg=-1 separately and exercises clear.
-Second rootfs audit failure: panels settings list was reordered to Status bar, Navigation panel, Application tabs, but tests/docks.py still clicked row 2 (Navigation). Updated it to select row 1 (Status bar) before toggling visibility. This is a fixture coordinate mismatch, not a firmware panel toggle defect.
-Patch hunk syntax/counts validated.
+Full production firmware rebuild requested for feature/repository-cleanup.
+Source branch HEAD before request: 2c0bed561cbfe21d000cb86ef08d56e9172e2fb2
+Includes R01–R08, five-column shutter, wrapped captions, bounded exact icon raster cache, Xft scale cache, visibility-gated refresh, local tab repaint and GLib/X11 HID wait integration.
+CI 48146110357: PASS; Recovery tests 48146110480: PASS.
 Scope: full megi-fel production pipeline including Debian firmware, Windows installer kit and qualification gate.
 Experimental kernel/compiler audit: disabled.
-Requested: 2026-12-08
+Requested: 2026-12-09
