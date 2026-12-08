@@ -10,5 +10,6 @@ patches/suspend/sun5i-pm-axp-diagnostic.patch
 patches/suspend/sun5i-usb-phy-restore.patch
 patches/suspend/pb626-pcf8563-irq.patch
 patches/suspend/pb626-axp209-rtc-wake.patch
+patches/suspend/pb626-axp209-irq-wake.patch
 patches/pb626-charge-reboot.patch
 patches/rtl8188e-restore-rf-after-stop.patch

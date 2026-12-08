@@ -793,6 +793,7 @@ system-sleep-prepare|system-sleep-finish)
     rm -f /run/pb626-idle-resume
     if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged || exit 1; fi
     : >/run/pb626-sleep-active
+    "$power_policy" wake-restore || exit 1
     "$power_policy" charge-suspend || exit 1
     printf '%s\n' "$mode" >/sys/power/mem_sleep
     if [ "$delay" -gt 0 ]; then
