@@ -751,6 +751,19 @@ static void cleanup(Hid *h){
     }
 }
 static bool within(KuRect r,int w,int h){return r.x>=0&&r.y>=0&&r.w>=64&&r.h>=64&&r.x+r.w<=w&&r.y+r.h<=h;}
+static gboolean hid_test_timer(gpointer data){
+    *(bool *)data=true;return G_SOURCE_REMOVE;
+}
+static bool hid_wait_test(Hid *h){
+    bool ready=false;guint timer=g_timeout_add(5,hid_test_timer,&ready);
+    uint64_t deadline=now()+500;
+    while(!ready&&now()<deadline){
+        while(XPending(h->d)){XEvent e;XNextEvent(h->d,&e);}
+        if(!hid_wait(h,50))break;
+    }
+    if(!ready)g_source_remove(timer);
+    return ready;
+}
 static int layout_test(void){
     for(int mode=0;mode<3;mode++){
         Hid h={.fd=-1,.lease=-1,.mode=mode};
@@ -771,6 +784,7 @@ static int layout_test(void){
             Keyboard *k=&h.keyboard;
             ok=ok&&k->count>0&&k->bounds.h<=h.h-80&&k->bounds.w==h.w;
             if(h.w>h.h)ok=ok&&k->bounds.h==h.h-80;
+            ok=ok&&hid_wait_test(&h);
         }
         /* The exit target must not arm on a slide into it. */
         touch(&h,99,TOUCH_BEGIN,h.exit.x+h.exit.w+5,h.exit.y+8,100,0,100);
