@@ -76,11 +76,10 @@ static bool write_failed;
 static uint64_t now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+t.tv_nsec/1000000;}
 static void stop_signal(int sig){(void)sig;stopped=1;}
 static int bound(int x,int lo,int hi){return x<lo?lo:x>hi?hi:x;}
-/* Poll only until the next scheduled operation. The shared keyboard still
- * services its GLib sources at the existing 20 ms maximum interval. */
+/* Poll only until the next scheduled HID operation. GLib supplies its own
+ * timeout and descriptors when the shared keyboard is active. */
 static int poll_wait(const Hid *h,uint64_t at,uint64_t check){
     uint64_t deadline=check;
-    if(h->mode==MODE_KEYBOARD)deadline=MIN(deadline,at+20);
     for(int i=0;i<2;i++)
         if(h->t[i].active&&h->t[i].area==AREA_EXIT)
             deadline=MIN(deadline,h->t[i].at+650);
@@ -89,6 +88,35 @@ static int poll_wait(const Hid *h,uint64_t at,uint64_t check){
         if(h->motion.cursor.next)deadline=MIN(deadline,h->motion.cursor.next);
     }
     return deadline<=at?0:(int)MIN(deadline-at,(uint64_t)INT_MAX);
+}
+/* Merge the shared keyboard's GLib sources into the X11 wait. The
+ * context is owned only across prepare/query/check/dispatch, never across
+ * an unrelated HID operation. A ready source must not delay X events. */
+static bool hid_wait(Hid *h,int timeout){
+    if(h->mode!=MODE_KEYBOARD){
+        struct pollfd p={ConnectionNumber(h->d),POLLIN,0};
+        return !(poll(&p,1,timeout)>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)));
+    }
+    GMainContext *context=g_main_context_default();
+    if(!g_main_context_acquire(context)){
+        struct pollfd p={ConnectionNumber(h->d),POLLIN,0};
+        return !(poll(&p,1,MIN(timeout,20))>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)));
+    }
+    GPollFD local[16],*fds=local;
+    gint priority,glib_timeout,n,capacity=15;
+    gboolean ready=g_main_context_prepare(context,&priority);
+    while((n=g_main_context_query(context,priority,&glib_timeout,fds,capacity))>capacity){
+        if(fds!=local)g_free(fds);
+        capacity=n;fds=g_new(GPollFD,(gsize)capacity+1);
+    }
+    if(ready)timeout=0;
+    else if(glib_timeout>=0)timeout=MIN(timeout,glib_timeout);
+    fds[n]=(GPollFD){.fd=ConnectionNumber(h->d),.events=G_IO_IN};
+    gint rc=g_poll(fds,(guint)n+1,timeout);
+    bool ok=rc<=0||!(fds[n].revents&(G_IO_ERR|G_IO_HUP|G_IO_NVAL));
+    if(rc>=0&&g_main_context_check(context,priority,fds,n))g_main_context_dispatch(context);
+    if(fds!=local)g_free(fds);
+    g_main_context_release(context);return ok;
 }
 enum { TRACE_LIMIT=20000 };
 static void trace_close(Hid *h){
@@ -826,7 +854,7 @@ static bool poll_wait_test(void){
     h.t[1].active=false;h.mode=MODE_GAME;
     if(poll_wait(&h,1000,1250)!=250)return false;
     h.mode=MODE_KEYBOARD;
-    return poll_wait(&h,1000,1250)==20&&poll_wait(&h,1245,1250)==5;
+    return poll_wait(&h,1000,1250)==250&&poll_wait(&h,1245,1250)==5;
 }
 static int selftest(void){
     if(!cursor_model_test()||!pair_delta_test()||!poll_wait_test())return 1;
@@ -1068,8 +1096,7 @@ int main(int argc,char **argv){
         if(h.mode==MODE_PAD&&h.configured)pad_tick(&h,now());
         if(h.quit||stopped||write_failed)break;
         if(XPending(h.d))continue;
-        struct pollfd p={ConnectionNumber(h.d),POLLIN,0};
-        if(poll(&p,1,poll_wait(&h,now(),check))>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
+        if(!hid_wait(&h,poll_wait(&h,now(),check)))break;
     }
     cleanup(&h);return write_failed?1:0;
 }
