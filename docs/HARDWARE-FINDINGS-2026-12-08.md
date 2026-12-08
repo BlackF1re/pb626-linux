@@ -24,10 +24,63 @@ Tested image: `78ff18949f9bf7ecbb66ce04feaf6ce5dc773f3b`, build 48017084817. The
 | C04-01 | USB ACM login gets cursor-position responses (e.g. ESC [ 1 ; 1 R); first login fails, second works. | No auth/getty change without identifying sending process and terminal client. Capture startup exchange in both directions; check a second terminal client and reconnect. | OPEN |
 | SEC-01 | Cooldown, max PIN attempts, text password and optional hint. | Deferred by operator; no security-policy changes. | DEFERRED |
 
-## Historical run status
+## Actual operator results — update 2026-12-08
 
-A01 PASS; A02 excluded; A03–A08 TODO. B01 PASS, B02 RETEST, B03 preliminary PASS only, B04 PASS, B05 PASS, B06 RETEST, B07 PASS, B08 PASS, B13 PASS, B18 FAIL, B19 PASS, B20 PASS. C04 RETEST (ACM works, SSH not tested). Other scenarios TODO.
+### Test environment and evidence
 
-Total 68: 9 confirmed PASS, 1 preliminary PASS, 1 FAIL, 3 RETEST, 1 excluded, 53 TODO. The old PASS/FAIL results belong exclusively to the tested image and must not be promoted to the new image. After installing a validated new image, rerun affected scenarios, with B18 first and independent USB console ready. Verify lock/unlock after the locale and prompt changes. Continue B09 only on a clearly identified image.
+- PC: Windows 11; PowerShell 5.1.
+- PocketBook: candidate already installed; access to on-device terminal.
+- Backup: operator reports a complete, verified backup.
+- Baseline comparison: deliberately not performed (A02 excluded by instruction).
+- Package validation: `PB626.ps1 -Action Validate` completed successfully. The console verified package build/commit `78ff18949f9bf7ecbb66ce04feaf6ce5dc773f3b`, 86 files, DTB profiles `ncm` and `rndis`, standard profile, raw kernel 6,376,960 bytes, 282 mapped rootfs chunks, and bootloader SHA256 `b0f25dfb398c426bfa9569ac9979f91b0228623a60c345edbfb8940f84e1ad4c`.
+- Important: these results describe the installed candidate `78ff...`, **not** the firmware rebuilt with the cleanup-branch fixes below. No patched candidate has yet been installed or hardware-regression-tested.
 
-CI and Recovery tests passed for 9d0a1a0 and dc90aa4 at the time of writing; final follow-up code and build still require verification. No main-branch merge or release is implied.
+### Completed operator stages
+
+| Stage | Status | Confirmed checks / detail | Outstanding note |
+|---|---|---|---|
+| A01 | PASS | Windows package Validate succeeded as above. | — |
+| A02 | EXCLUDED | Baseline comparison intentionally skipped. | Do not infer baseline performance deltas. |
+| A05 | PASS (operator statement) | Full verified backup available. | Preserve private backup/CID data. |
+| A06 | ALREADY INSTALLED | Candidate is installed before this session. | No reflash was performed as part of these tests. |
+| B01 | PASS | Center/four corners; Left/Right/Home/Menu; short Power; touch and physical keys after rotation; no false/double events. | Home action on desktop should jump to page 1 when currently on a later page (fix committed; retest on patched build). |
+| B02 | PARTIAL / RETEST | Quick-settings rotation between supported portrait and landscape modes works. Four separate angle controls are not required. | The earlier per-orientation checks for image, menus, edge buttons, scrolling, OSK, docks and residual bands were not confirmed. Test those in both supported modes on patched image. |
+| B03 | PASS (quick visual sweep) | Three themes; portrait/landscape; minimum/maximum font. No immediate visual defect observed. | Font scaling should adapt row widths/metrics and list pagination, not only glyph size; code change partial, retest. |
+| B04 | PASS | English/Russian keyboard search; empty result for nonexistent query; result navigation; back retains context; parameter search; clear query. | Add an integrated square clear-X affordance to all relevant search fields/searchable dropdowns; code change committed, retest. |
+| B05 | PASS | Exit without Apply retains old value; Revert; Apply; persistence after reopening and reboot; original value restored. | — |
+| B06 | PARTIAL | Reset cancellation leaves settings unchanged; Appearance reset works; user data preserved. | Navigation, Statusbar, Tabs, Quick settings, Desktop reset scopes; unaffected sections; shortcuts/folders preservation were not verified. Proposed central “Recovery and reset” menu; code change committed, retest. |
+| B07 | PASS with UX defects recorded | Hide/restore statusbar and nav bar in both orders; disable nav buttons leaving one; hold visible panel opens settings; restore initial configuration. | Hold action fired on release instead of hold threshold and opened generic settings, not Statusbar settings. Both fixes committed; retest. |
+| B08 | PASS | Status/nav panels at all four edges; same-edge placement; no overlap; app-tab switching and focus restoration; minimum panel size; rotation geometry; original configuration restored. | Additional requested layout refinement: settings order status → navigation → app tabs; thinner separator between nav and tabs; side statusbar opens a full-height, narrow, attached shutter. Code committed; retest exact geometry. |
+| B13 | PASS (functional) | Mousepad/LXTerminal text input; taps outside field; focus changes; app switching; app menu open/close; 90° rotation; manual OSK close. | htop rendered colour; monochrome policy committed for local graphical terminals, including shell defaults. Retest htop and other terminal apps; remote SSH/serial intentionally unaffected. |
+| B18 part 1 | PASS | Short/long/double gesture ×5; no unintended short event for hold/double; persistence through reboot; restore original assignments. | — |
+| B18 part 2 | PASS after correcting assignments | Full-screen app; Home/Applications/Recent mappings removed; later verified fallback Home returns to desktop. | Earlier “not confirmed” was due to Home action not assigned; corrected setup established fallback. Retest on patched build. |
+| B19 | PASS | Touch can be toggled off and back on by assigned physical key; with touch off, Home action returns to desktop. | — |
+| B20 | PASS | Lock opens; wrong PIN rejected; OSK works; Home/Menu/gestures/touch toggle cannot bypass; correct PIN unlocks; image/focus/input restored; lock persists over sleep/wake. | Localize prompt/date; temporarily show “Incorrect code” in prompt location; code committed, retest. Deferred future policy: cooldown, max attempts then password, optional hint; password text string and PIN disabled under that policy. No policy change made now. |
+
+### Additional observations retained
+
+1. USB serial first login displayed cursor-position response bytes at the login prompt (for example `^[[1;1R` and repeated `^[[24;80R`), followed by `Login incorrect`; a subsequent root login succeeded. Terminal access works, but the origin of these CPR/DSR responses is not yet isolated. Do not alter getty/authentication blindly; investigate terminal-side query/response handling and compare another client.
+2. Frontlight slider and +/- controls visually repainted when only the brightness state was toggled; intended unchanged controls should remain stable. Partial-damage fix committed; hardware retest pending.
+3. Reset actions should be grouped under a dedicated “Recovery and reset” settings destination. Branch change exists; not yet tested on device.
+4. The side shutter requirement is **full length of the statusbar**, not a short popup merely docked to its edge.
+
+### Branch fix / CI state (source validation only)
+
+Fixes are present in `feature/repository-cleanup` / PR #37 and await hardware regression on a newly built image. CI and Recovery tests completed successfully for:
+- `9d0a1a0`: CI run 48062531708; Recovery 48062531750.
+- `dc90aa4`: CI 48063076349; Recovery 48063076305.
+- `265c64e`: CI 48063606720; Recovery 48063606732.
+- `ce9f465`: CI 48063818562; Recovery 48063818570.
+- `8f3ea5f`: CI 48064028407; Recovery 48064028396.
+
+Passing CI/Recovery is not proof of hardware behavior. The original candidate's run and source-branch CI results must not be conflated.
+
+### Next sequence
+
+1. Build/package the current cleanup branch; identify exact artifact/run and validate it on Windows before installation.
+2. Install only after confirming backup and recovery prerequisites; record the new flashed image hash/commit.
+3. Hardware regression first: B18/B19 fallback, B07 hold/direct settings, B08 dock/shutter geometry, B13 monochrome terminals, B20 locale/retry display, B02 orientation rendering, B03 adaptive scaling, B04 clear-X, B06 reset scope, B02 frontlight partial redraw.
+4. Then continue the next untouched planned case B09.
+5. Investigate the USB ttyGS0 CPR/DSR login noise separately. Keep A02 excluded unless explicitly reinstated.
+
+Do not count any cleanup-branch fix as hardware PASS until the corresponding check is repeated on the exact newly flashed image.
