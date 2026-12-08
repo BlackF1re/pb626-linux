@@ -121,3 +121,11 @@ Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job 
 - Patch commit: `4d0745a18c7d0fd27cc969da62c58f5a1d186688`; hunk header correction: `57031fa70841e5836273976691db3537232672aa`.
 - PR CI run [48068619623](https://github.com/BlackF1re/pb626-linux/actions/runs/48068619623) passed.
 - Full rebuild requested with experimental audit disabled: [48068685905](https://github.com/BlackF1re/pb626-linux/actions/runs/48068685905), immutable source SHA `0adea6f4af2d588276234d1fcee626822d293bf6`. At this snapshot all CI, kernel, base, Windows host, FEL, recovery, SPL and emulator jobs have passed; Debian firmware/rootfs build is still running. No final qualification or installer artifact yet.
+
+
+### Second rebuild finding and current attempt
+
+- Rebuild [48068685905](https://github.com/BlackF1re/pb626-linux/actions/runs/48068685905) passed the compiled Wi-Fi modal audit in both portrait and landscape; it then failed in the pinned upstream `tests/docks.py` fixture at `Status off persisted`.
+- Cause: the downstream patch intentionally reordered the Panels category list to Status bar / Navigation panel / Application tabs, but the test fixture still clicked the second row, thereby opening Navigation settings and toggling the navigation panel instead of status visibility.
+- Corrected the fixture click to the first row (Status bar) in `patches/kaarne-pb626.patch`; product behavior was not changed. Patch hunk counts remain consistent.
+- Third full pipeline [48070793867](https://github.com/BlackF1re/pb626-linux/actions/runs/48070793867), source SHA `b1e1cc1dda3f6b8d32682c98b9c52aad2c83c1fc`, is running. All completed jobs so far pass; Debian rootfs stage has started. Await final native/X11 audits and installer/qualification gate.
