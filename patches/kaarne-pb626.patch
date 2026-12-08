@@ -7694,7 +7694,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          for(int page=0;page<q.pages;page++){
              quick_page=page;quick_draw(s);
              XWindowAttributes bounds;
-@@ -374,8 +504,233 @@
+@@ -374,8 +504,259 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -7718,6 +7718,32 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    assert(XGetPixel(image,0,0)==s->ui.colors[KU_PAPER].pixel);XDestroyImage(image);
 +    ku_target(&s->ui,s->win);XFreePixmap(s->d,pix);status_valid=false;
 +    fprintf(stderr,"UX audit: status slots repaint locally and erase removed items OK\n");
++}
++static void audit_tab_damage(Shell *s){
++    /* A title update with the same extent must not clear a neighboring cell. */
++    s->font_percent=100;s->tabs_visible=1;s->tabs_position=1;
++    s->name=XInternAtom(s->d,"_NET_WM_NAME",False);s->utf8=XInternAtom(s->d,"UTF8_STRING",False);
++    tabs_dock=XCreateSimpleWindow(s->d,s->root,0,0,240,64,0,0,0);
++    Window first=XCreateSimpleWindow(s->d,s->root,0,0,10,10,0,0,0);
++    Window second=XCreateSimpleWindow(s->d,s->root,0,0,10,10,0,0,0);
++    XMapWindow(s->d,tabs_dock);XStoreName(s->d,first,"A");XSync(s->d,False);
++    tab_count=s->window_count=2;tab_offset=0;tab_layout_valid=true;tab_active=first;
++    tab_windows[0]=s->windows[0]=first;tab_windows[1]=s->windows[1]=second;
++    tab_rects[0]=(KuRect){0,0,88,64};tab_rects[1]=(KuRect){88,0,88,64};
++    ku_target(&s->ui,tabs_dock);ku_clear(&s->ui,(KuRect){0,0,240,64});
++    tab_changed(s,first,false);
++    ku_surface(&s->ui,(KuRect){100,20,1,1},0,KU_INK,KU_INK,0);XSync(s->d,False);
++    XImage *before=XGetImage(s->d,tabs_dock,0,0,88,64,AllPlanes,ZPixmap);assert(before);
++    XStoreName(s->d,first,"B");tab_changed(s,first,false);XSync(s->d,False);
++    XImage *after=XGetImage(s->d,tabs_dock,0,0,88,64,AllPlanes,ZPixmap);assert(after);
++    bool changed=false;
++    for(int y=0;y<64;y++)for(int x=0;x<88;x++)if(XGetPixel(before,x,y)!=XGetPixel(after,x,y))changed=true;
++    assert(changed);XDestroyImage(before);XDestroyImage(after);
++    XImage *other=XGetImage(s->d,tabs_dock,100,20,1,1,AllPlanes,ZPixmap);assert(other);
++    assert(XGetPixel(other,0,0)==s->ui.colors[KU_INK].pixel);XDestroyImage(other);
++    ku_target(&s->ui,s->root);XDestroyWindow(s->d,first);XDestroyWindow(s->d,second);XDestroyWindow(s->d,tabs_dock);
++    tabs_dock=None;tab_layout_valid=false;tab_count=0;tab_active=None;
++    fprintf(stderr,"UX audit: same-extent tab title repaint preserves adjacent cell OK\n");
 +}
 +static void audit_list_dividers(Shell *s){
 +    Pixmap scratch=XCreatePixmap(s->d,s->root,160,160,DefaultDepth(s->d,DefaultScreen(s->d)));assert(scratch);
@@ -7921,14 +7947,14 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +        s->d=XOpenDisplay(NULL);assert(s->d);int screen=DefaultScreen(s->d);
 +        s->root=s->win=RootWindow(s->d,screen);
 +        assert(ku_open(&s->ui,s->d,s->root,DefaultVisual(s->d,screen),DefaultColormap(s->d,screen)));
-+        audit_status_damage(s);ku_close(&s->ui);XCloseDisplay(s->d);free(s);return 0;
++        audit_status_damage(s);audit_tab_damage(s);ku_close(&s->ui);XCloseDisplay(s->d);free(s);return 0;
 +    }
      bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
 +    if(argc==3&&!strcmp(argv[1],"--snapshots"))snapshot_dir=argv[2];
      if(argc!=3&&!compiled_only)return 2;
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Shell *s=calloc(1,sizeof *s);assert(s);
-@@ -383,7 +738,52 @@
+@@ -383,7 +764,52 @@
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
