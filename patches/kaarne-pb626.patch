@@ -332,11 +332,14 @@ diff --git a/data/lock b/data/lock
  # Only allow a post-lock notification command, not arbitrary locker options.
  if [ "${1:-}" = -- ]; then shift; fi
  xsecurelock -- /usr/libexec/kaarne/lock-wake-parent "$@" &
-@@ -87,5 +129,12 @@
+@@ -87,5 +129,15 @@
      wait "$child" || status=$?
      if kill -0 "$child" 2>/dev/null; then continue; fi
      child=
 +    if [ "$status" = 0 ]; then
++        case " ${KAARNE_PLATFORM_OPERATIONS:-} " in
++            *" lock-light "*) "${KAARNE_PLATFORM:?}" light-undim || : ;;
++        esac
 +        usb_policy usb-unlock || echo "Kaarne: USB default restore failed" >&2
 +    fi
 +    if [ "$status" = 0 ] && "$auth" --check-clean; then
@@ -2351,15 +2354,18 @@ diff --git a/src/keyboard.c b/src/keyboard.c
 diff --git a/src/lock.c b/src/lock.c
 --- a/src/lock.c
 +++ b/src/lock.c
-@@ -14,6 +14,7 @@
+@@ -14,8 +14,10 @@
  #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
 +#include <sys/file.h>
  #include <sys/random.h>
  #include <sys/stat.h>
++#include <sys/wait.h>
  #include <time.h>
-@@ -24,17 +25,23 @@
+ #include <unistd.h>
+ 
+@@ -24,17 +26,26 @@
  #endif
  #define _(s) gettext(s)
  #define LIMIT 36
@@ -2378,7 +2384,10 @@ diff --git a/src/lock.c b/src/lock.c
 +    unsigned long retry,erase_at;
      char path[4096],first[128],pin[64],notice[128];
 -    KuRect keys[12],grid,controls[9];
-+    KuRect keys[12],grid,controls[12];
++    KuRect keys[12],grid,controls[13];
++    int dim_after,dim_level,sleep_after,idle_dimmed,idle_sleep_sent,idle_job_op;
++    unsigned long idle_at,idle_retry;
++    pid_t idle_job;
  } Lock;
  
 +enum { PIN_ZERO=9, PIN_ERASE, PIN_LEGACY_SUBMIT };
@@ -2388,7 +2397,7 @@ diff --git a/src/lock.c b/src/lock.c
  static int min(int a,int b){return a<b?a:b;}
  static int max(int a,int b){return a>b?a:b;}
  static unsigned long ms(void){
-@@ -59,7 +66,7 @@
+@@ -59,7 +70,7 @@
      char line[512];int theme=0,font=100,v;
      while(fgets(line,sizeof line,file)){
          if(sscanf(line,"theme=%d",&v)==1&&v>=0&&v<=2)theme=v;
@@ -2397,7 +2406,7 @@ diff --git a/src/lock.c b/src/lock.c
      }
      fclose(file);ku_theme(&l->ui,theme);ku_font_scale(&l->ui,font);
      XSetWindowBackground(l->d,l->win,l->ui.colors[KU_PAPER].pixel);
-@@ -73,48 +80,68 @@
+@@ -73,48 +84,140 @@
  }
  /* Return 0 for absent, -1 for invalid, 1 for a usable record. */
  static int load(Lock *l){
@@ -2438,6 +2447,78 @@ diff --git a/src/lock.c b/src/lock.c
 -    if(!random_bytes(random,sizeof random)||!crypt_gensalt_rn("$y$",0,random,sizeof random,salt,sizeof salt))goto done;
 -    char *hash=crypt_r(secret,salt,cd);
 -    if(!hash||strncmp(hash,"$y$",3))goto done;
++/* Independent settings: sleep delay is measured after the dim deadline
++ * (or from last input if dimming is disabled). Zero disables each stage. */
++static bool idle_path(const Lock *l,char path[4096]){
++    const char *slash=strrchr(l->path,'/');if(!slash)return false;
++    int n=snprintf(path,4096,"%.*s/lock-idle.conf",(int)(slash-l->path),l->path);
++    return n>0&&n<4096;
++}
++static void idle_load(Lock *l){
++    l->dim_after=30;l->dim_level=0;l->sleep_after=120;
++    char path[4096];if(!idle_path(l,path))return;
++    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);if(fd<0)return;
++    struct stat st;
++    if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_uid!=getuid()||st.st_size>128){close(fd);return;}
++    FILE *file=fdopen(fd,"r");if(!file){close(fd);return;}
++    int a,b,c;char extra;
++    if(fscanf(file,"%d %d %d %c",&a,&b,&c,&extra)==3&&a>=0&&a<=3600&&b>=0&&b<=100&&c>=0&&c<=3600){
++        l->dim_after=a;l->dim_level=b;l->sleep_after=c;
++    }
++    fclose(file);
++}
++static bool idle_save(Lock *l){
++    char path[4096],temp[4200];if(!idle_path(l,path))return false;
++    char dir[4096];snprintf(dir,sizeof dir,"%s",path);
++    for(char *p=dir+1;*p;p++)if(*p=='/'){
++        *p=0;int rc=mkdir(dir,0700),err=errno;*p='/';if(rc&&err!=EEXIST)return false;
++    }
++    if(snprintf(temp,sizeof temp,"%s.XXXXXX",path)>=(int)sizeof temp)return false;
++    int fd=mkstemp(temp);if(fd<0)return false;
++    FILE *file=fdopen(fd,"w");if(!file){close(fd);unlink(temp);return false;}
++    bool ok=fprintf(file,"%d %d %d\n",l->dim_after,l->dim_level,l->sleep_after)>0&&!fflush(file)&&!fsync(fd);
++    if(fclose(file))ok=false;
++    if(ok&&rename(temp,path)==0)return true;
++    unlink(temp);return false;
++}
++enum { LOCK_DIM=1,LOCK_RESTORE,LOCK_SLEEP };
++static int idle_due(const Lock *l,unsigned long now){
++    if(l->idle_dimmed&&l->dim_after&&now-l->idle_at<(unsigned long)l->dim_after*1000)return LOCK_RESTORE;
++    if(l->sleep_after&&!l->idle_sleep_sent&&now-l->idle_at>=(unsigned long)(l->dim_after+l->sleep_after)*1000)return LOCK_SLEEP;
++    if(l->dim_after&&!l->idle_dimmed&&now-l->idle_at>=(unsigned long)l->dim_after*1000)return LOCK_DIM;
++    return 0;
++}
++static void idle_tick(Lock *l){
++    if(l->setup)return;
++    const char *platform=getenv("KAARNE_PLATFORM"),*operations=getenv("KAARNE_PLATFORM_OPERATIONS");
++    if(!platform||!operations||!strstr(operations,"lock-light"))return;
++    unsigned long now=ms();
++    if(l->idle_job>0){
++        int status=0;pid_t done=waitpid(l->idle_job,&status,WNOHANG);
++        if(!done)return;
++        if(done>0&&WIFEXITED(status)&&WEXITSTATUS(status)==0){
++            if(l->idle_job_op==LOCK_DIM)l->idle_dimmed=1;
++            if(l->idle_job_op==LOCK_RESTORE)l->idle_dimmed=0;
++        }else l->idle_retry=now+5000;
++        l->idle_job=0;
++    }
++    if(now<l->idle_retry)return;
++    int op=idle_due(l,now);if(!op)return;
++    char percent[8];snprintf(percent,sizeof percent,"%d",l->dim_level);
++    pid_t pid=fork();
++    if(pid==0){
++        if(op==LOCK_DIM)execl(platform,platform,"lock-light",percent,(char *)NULL);
++        if(op==LOCK_RESTORE)execl(platform,platform,"light-undim",(char *)NULL);
++        if(op==LOCK_SLEEP)execl(platform,platform,"suspend","s2idle",(char *)NULL);
++        _exit(127);
++    }
++    if(pid<0){l->idle_retry=now+5000;return;}
++    l->idle_job=pid;l->idle_job_op=op;
++    if(op==LOCK_SLEEP)l->idle_sleep_sent=1;
++}
++static void idle_activity(Lock *l){
++    if(!l->setup){l->idle_at=ms();l->idle_sleep_sent=0;l->idle_retry=0;}
++}
 +static int write_config(const Lock *l,const Config *c,const char *hash){
 +    char temp[4200],dir[4096];
      snprintf(dir,sizeof dir,"%s",l->path);
@@ -2488,7 +2569,7 @@ diff --git a/src/lock.c b/src/lock.c
  static int verify(const char *secret,const char *hash){
      struct crypt_data *cd=calloc(1,sizeof *cd);if(!cd)return 0;
      char *got=crypt_r(secret,hash,cd);unsigned diff=1;
-@@ -125,7 +152,7 @@
+@@ -125,7 +228,7 @@
  }
  static void reset(Lock *l){
      explicit_bzero(l->pin,sizeof l->pin);explicit_bzero(l->nodes,sizeof l->nodes);
@@ -2497,7 +2578,7 @@ diff --git a/src/lock.c b/src/lock.c
  }
  static int shuffle(Lock *l){
      for(int i=0;i<10;i++)l->order[i]=(i+1)%10;
-@@ -179,15 +206,36 @@
+@@ -179,15 +282,36 @@
      char secret[128];encode(l,secret);
      if(l->retry&&(long)(ms()-l->retry)<0){explicit_bzero(secret,sizeof secret);return 0;}
      if(l->stage>=3){
@@ -2536,7 +2617,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(l->stage==1){snprintf(l->first,sizeof l->first,"%s",secret);l->stage=2;notice(l,_("Confirm your code"));}
      else if(strcmp(l->first,secret)){l->stage=1;explicit_bzero(l->first,sizeof l->first);notice(l,_("Codes do not match"));}
      else if(save(l,secret)){explicit_bzero(secret,sizeof secret);explicit_bzero(l->first,sizeof l->first);return 1;}
-@@ -202,34 +250,57 @@
+@@ -202,34 +326,73 @@
      l->previous_stage=l->stage;l->previous_pattern=l->cfg.pattern;l->previous_rows=l->cfg.rows;l->previous_cols=l->cfg.cols;l->previous_w=w;l->previous_h=h;
      memset(l->controls,0,sizeof l->controls);memset(l->keys,0,sizeof l->keys);
      if(l->stage==0){
@@ -2546,7 +2627,7 @@ diff --git a/src/lock.c b/src/lock.c
 -        if(h<460&&!compact)step=min(68,max(42,(h-68)/7));
 -        ku_icon_button(c,(KuRect){24,0,64,64},KU_LEFT,0);
 -        ku_text(c,(KuRect){104,0,w-128,64},KU_TITLE,KU_INK,_("Screen lock"),false);
-+        step=min(68,max(28,(h-KU_NAV_TARGET-4)/(compact?8:10)));
++        step=min(68,max(28,(h-KU_NAV_TARGET-4)/(compact?9:11)));
 +        ku_icon_button(c,back_button,KU_LEFT,0);
 +        ku_text(c,(KuRect){136,0,w-160,KU_NAV_TARGET},KU_TITLE,KU_INK,_("Screen lock"),false);
          const char *names[]={_("Pattern"),_("Shuffle digits"),_("Show digits"),_("Show connecting lines"),_("Show selected points")};
@@ -2588,7 +2669,23 @@ diff --git a/src/lock.c b/src/lock.c
 +        l->controls[10]=(KuRect){x,y,wide,step-4};
 +        ku_switch(c,l->controls[10],_("Clear screen after unlocking"),l->cfg.clean?KU_SELECTED:0);
 +        y+=step;
++        l->controls[12]=(KuRect){x,y,wide,step-4};
++        ku_button(c,l->controls[12],_("Lock inactivity"),KU_SECONDARY_BUTTON,0);y+=step;
 +        label(l,(KuRect){x,y,wide,step},KU_SECONDARY,l->notice);
++    }else if(l->setup&&l->stage==5){
++        int wide=min(600,w-48),x=(w-wide)/2,y=KU_NAV_TARGET+8,step=min(104,max(60,(h-y-44)/3));
++        ku_icon_button(c,back_button,KU_LEFT,0);
++        ku_text(c,(KuRect){KU_NAV_TARGET+40,0,w-KU_NAV_TARGET-64,KU_NAV_TARGET},KU_TITLE,KU_INK,_("Lock inactivity"),false);
++        const char *labels[]={_("Dim after (seconds; 0 = off)"),_("Locked brightness (%)"),_("Sleep after dim (seconds; 0 = off)")};
++        int values[]={l->dim_after,l->dim_level,l->sleep_after};
++        for(int i=0;i<3;i++,y+=step){
++            ku_text(c,(KuRect){x,y,wide,32},KU_SECONDARY,KU_INK,labels[i],false);
++            int bh=step-36,bw=min(80,wide/4);char number[16];snprintf(number,sizeof number,"%d",values[i]);
++            l->controls[2*i]=(KuRect){x,y+32,bw,bh};l->controls[2*i+1]=(KuRect){x+wide-bw,y+32,bw,bh};
++            ku_button(c,l->controls[2*i],"−",KU_SECONDARY_BUTTON,0);ku_button(c,l->controls[2*i+1],"+",KU_SECONDARY_BUTTON,0);
++            ku_text(c,(KuRect){x+bw,y+32,wide-2*bw,bh},KU_BODY,KU_INK,number,true);
++        }
++        label(l,(KuRect){x,y,wide,40},KU_SECONDARY,l->notice);
      }else{
          char clock[32],date[128];time_t t=time(NULL);struct tm tm;
          localtime_r(&t,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%A, %e %B",&tm);
@@ -2606,7 +2703,7 @@ diff --git a/src/lock.c b/src/lock.c
          if(l->cfg.pattern){
              int a=min(w-40,h-head-104);
              l->grid=(KuRect){(w-a)/2,head+12,a,a};
-@@ -265,41 +336,90 @@
+@@ -265,41 +428,102 @@
          }else{
              char display[192];size_t n=0;
              for(int i=0;i<l->count;i++){if(l->cfg.reveal)display[n++]=l->pin[i];else {memcpy(display+n,"•",3);n+=3;}}
@@ -2681,10 +2778,21 @@ diff --git a/src/lock.c b/src/lock.c
 +    if(l->setup&&ku_contains(back_button,x,y))return back(l);
      if(l->retry&&(long)(ms()-l->retry)<0)return 0;
      if(*l->notice){l->notice[0]=0;l->dirty=1;}
++    if(l->setup&&l->stage==5){
++        int *values[]={&l->dim_after,&l->dim_level,&l->sleep_after};
++        int steps[]={15,10,30},limits[]={3600,100,3600};
++        for(int i=0;i<6;i++)if(ku_contains(l->controls[i],x,y)){
++            int *v=values[i/2],old=*v;
++            *v=max(0,min(limits[i/2],*v+(i%2?steps[i/2]:-steps[i/2])));
++            if(!idle_save(l)){*v=old;notice(l,_("Unable to save lock settings"));}
++            l->dirty=2;break;
++        }
++        return 0;
++    }
      if(l->stage==0){
 -        if(ku_contains((KuRect){24,0,64,64},x,y))return -1;
 -        for(int i=0;i<9;i++)if(ku_contains(l->controls[i],x,y)){
-+        for(int i=0;i<12;i++)if(ku_contains(l->controls[i],x,y)){
++        for(int i=0;i<13;i++)if(ku_contains(l->controls[i],x,y)){
              switch(i){
              case 0:l->cfg.pattern^=1;break;case 1:l->cfg.shuffle^=1;break;case 2:l->cfg.reveal^=1;break;
              case 3:l->cfg.lines^=1;break;case 4:l->cfg.points^=1;break;
@@ -2706,10 +2814,11 @@ diff --git a/src/lock.c b/src/lock.c
 +                else if(!save_options(l,l->saved.enabled,!l->saved.clean))notice(l,_("Unable to save lock settings"));
 +                break;
 +            case 11:l->cfg.pin_length=l->cfg.pin_length==8?4:l->cfg.pin_length+2;break;
++            case 12:l->stage=5;l->dirty=2;break;
              }
              l->dirty=1;break;
          }
-@@ -308,21 +428,24 @@
+@@ -308,25 +532,30 @@
          else if(ku_contains(l->keys[11],x,y))return submit(l);
          else if(ku_contains(l->grid,x,y)){reset(l);l->old_x=x;l->old_y=y;trace(l,x,y);l->down=1;}
      }else for(int i=0;i<12;i++)if(ku_contains(l->keys[i],x,y)){
@@ -2731,7 +2840,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(l->retry&&(long)(ms()-l->retry)<0)return 0;
 -    if(l->stage==0)return ch==27?-1:0;
 -    if(ch=='\r'||ch=='\n')return submit(l);
-+    if(l->stage==0)return 0;
++    if(l->stage==0||l->stage==5)return 0;
 +    if(ch=='\r'||ch=='\n')return l->cfg.pattern||!l->cfg.pin_length?submit(l):0;
      if(ch==27||ch==21){reset(l);return 0;}
      if(l->cfg.pattern)return 0;
@@ -2742,7 +2851,14 @@ diff --git a/src/lock.c b/src/lock.c
      return 0;
  }
  static int self_test(void){
-@@ -339,14 +462,43 @@
+-    Lock l={.cfg={.pattern=1,.rows=4,.cols=5}};
++    Lock l={.cfg={.pattern=1,.rows=4,.cols=5},.dim_after=30,.sleep_after=120,.idle_at=1000};
++    if(idle_due(&l,30999)||idle_due(&l,31000)!=LOCK_DIM)return 1;
++    l.idle_dimmed=1;if(idle_due(&l,2000)!=LOCK_RESTORE||idle_due(&l,151000)!=LOCK_SLEEP)return 1;
+     node(&l,0);node(&l,4);node(&l,19);
+     if(l.count!=8||l.nodes[1]!=1||l.nodes[5]!=9||l.nodes[7]!=19)return 1;
+     char salt[CRYPT_GENSALT_OUTPUT_SIZE];char bytes[16]={0};
+@@ -339,14 +568,43 @@
  }
  int main(int argc,char **argv){
      if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
@@ -2765,7 +2881,8 @@ diff --git a/src/lock.c b/src/lock.c
      l.setup=strstr(argv[0],"lock-settings")!=NULL;
 -    if(!l.setup&&!parent){fprintf(stderr,"Kaarne: missing XSCREENSAVER_WINDOW\n");return 1;}
      if(!config_path(l.path,sizeof l.path))return 1;
-     int loaded=load(&l);
+-    int loaded=load(&l);
++    int loaded=load(&l);idle_load(&l);
 +    if(argc==2&&!strcmp(argv[1],"--check-config"))return loaded==1?0:loaded==0?1:2;
 +    if(argc==2&&!strcmp(argv[1],"--check-enabled"))return loaded<0?2:loaded&&l.cfg.enabled?0:1;
 +    if(argc==2&&!strcmp(argv[1],"--check-clean"))return loaded==1&&l.cfg.clean?0:1;
@@ -2789,7 +2906,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(!shuffle(&l))return 1;
      l.d=XOpenDisplay(NULL);if(!l.d)return 1;
      int screen=DefaultScreen(l.d);Window root=RootWindow(l.d,screen);
-@@ -355,7 +507,6 @@
+@@ -355,7 +613,6 @@
          XStoreName(l.d,l.win,"Kaarne Lock Settings");
          Atom type=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE",False),normal=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE_NORMAL",False);
          XChangeProperty(l.d,l.win,type,XA_ATOM,32,PropModeReplace,(unsigned char *)&normal,1);
@@ -2797,7 +2914,7 @@ diff --git a/src/lock.c b/src/lock.c
      }else{
          char *end=NULL;unsigned long v=strtoul(parent,&end,0);
          if(!v||!end||*end)return 1;
-@@ -367,8 +518,6 @@
+@@ -367,8 +624,6 @@
          XStoreName(l.d,l.win,"Kaarne Unlock");
          XSelectInput(l.d,l.parent,StructureNotifyMask);
          /* XSecureLock leaves the auth parent unmapped until the helper maps it. */
@@ -2806,13 +2923,14 @@ diff --git a/src/lock.c b/src/lock.c
          l.backdrop=kv_backdrop(l.d,l.win);
          if(l.backdrop)XSetWindowBackgroundPixmap(l.d,l.win,l.backdrop);
      }
-@@ -378,40 +527,71 @@
+@@ -378,40 +633,76 @@
      l.w=wa.width;l.h=wa.height;
      if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
      if(l.setup)setup_theme(&l);
+-    l.dirty=2;int result=0,was=1;
 +    XMapRaised(l.d,l.win);
 +    if(l.parent)XMapRaised(l.d,l.parent);
-     l.dirty=2;int result=0,was=1;
++    l.dirty=2;int result=0,was=1;idle_activity(&l);
 +    int waiting_for_panel=presenting&&access(presenting,F_OK)==0;
 +    unsigned long panel_deadline=ms()+110000;
 +    draw(&l);
@@ -2847,17 +2965,19 @@ diff --git a/src/lock.c b/src/lock.c
 +        if(sleeping&&access(sleeping,F_OK)==0)break;
 +        if(p[1].revents&POLLIN){
 +            unsigned char b[32];ssize_t n=read(STDIN_FILENO,b,sizeof b);if(n<=0)break;
-+            if(!waiting_for_panel)for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);
++            if(!waiting_for_panel){idle_activity(&l);for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);}
 +            explicit_bzero(b,sizeof b);
 +        }
 +        if(waiting_for_panel){
 +            waiting_for_panel=(long)(ms()-panel_deadline)<0&&access(presenting,F_OK)==0;
++            idle_activity(&l);
 +            continue;
 +        }
          if(result)break;
          Window rr,child;int rx,ry,x,y;unsigned mask;
          if(XQueryPointer(l.d,l.win,&rr,&child,&rx,&ry,&x,&y,&mask)){
              int pressed=(mask&Button1Mask)!=0;
++            if(pressed)idle_activity(&l);
              if(pressed&&!was)result=press(&l,x,y);
              else if(pressed&&l.down&&l.cfg.pattern&&l.stage!=0)trace(&l,x,y);
 +            else if(pressed)repeat_erase(&l,x,y);
@@ -2871,7 +2991,10 @@ diff --git a/src/lock.c b/src/lock.c
              }
              was=pressed;
          }
++        if(!result)idle_tick(&l);
      }
++    /* Never let a delayed dim worker race the successful unlock restore. */
++    if(l.idle_job>0){int status;while(waitpid(l.idle_job,&status,0)<0&&errno==EINTR){}}
 +    if(result==1&&!l.setup&&l.cfg.clean&&system("/usr/bin/kaarne --prepare-unlock")!=0)
 +        fputs("Kaarne: unable to pause E Ink updates for unlock\n",stderr);
      explicit_bzero(l.pin,sizeof l.pin);explicit_bzero(l.first,sizeof l.first);
