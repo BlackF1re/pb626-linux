@@ -6063,7 +6063,7 @@ diff --git a/src/shell.c b/src/shell.c
      }else{
          KeyCode code=XKeysymToKeycode(s->d,XStringToKeysym(a));
          if(code){XTestFakeKeyEvent(s->d,code,True,CurrentTime);XTestFakeKeyEvent(s->d,code,False,CurrentTime);}
-@@ -3173,12 +3958,32 @@
+@@ -3173,12 +3958,38 @@
          if(f){(void)ka_buttons_load_v2(&physical_keys,f);fclose(f);}
      }
  }
@@ -6076,6 +6076,11 @@ diff --git a/src/shell.c b/src/shell.c
 +        }
 +    return false;
 +}
++static int home_recovery_mode(int touch,bool fullscreen){
++    if(touch==0&&!has_button_binding("touch-toggle","sys-touch-power",NULL))return 1;
++    if(fullscreen&&!has_button_binding("desktop-home","applications","recent-apps"))return 2;
++    return 0;
++}
  static void physical_edge(Shell *s,const XClientMessageEvent *e){
      if(!physical_enabled)return;
 +    /* The foreground native HID window owns previous/next and Home/Menu.
@@ -6086,7 +6091,7 @@ diff --git a/src/shell.c b/src/shell.c
 +            unsigned long n=0;unsigned long *tag=(unsigned long *)property(s,focus,atom(s,"_PB626_HID_ACTIVE"),XA_CARDINAL,1,&n);
 +            bool hid=tag&&n==1&&tag[0]==1;if(tag)XFree(tag);
 +            if(hid){XEvent forward={0};forward.xclient=*e;forward.xclient.window=focus;
-+                XResetScreenSaver(s->d);ka_buttons_cancel(&physical_keys);XSendEvent(s->d,focus,False,NoEventMask,&forward);XFlush(s->d);return;}
++                home_recovery=0;XResetScreenSaver(s->d);ka_buttons_cancel(&physical_keys);XSendEvent(s->d,focus,False,NoEventMask,&forward);XFlush(s->d);return;}
 +        }
 +    }
      long k=e->data.l[0],v=e->data.l[1];
@@ -6096,16 +6101,17 @@ diff --git a/src/shell.c b/src/shell.c
 -    if(session_suspending){ka_buttons_cancel(&physical_keys);return;}
 +    if(session_suspending){home_recovery=0;ka_buttons_cancel(&physical_keys);return;}
      XResetScreenSaver(s->d);
-     if(s->blank.window){if(v==0){idle_blank_close(s);ka_buttons_cancel(&physical_keys);}return;}
+-    if(s->blank.window){if(v==0){idle_blank_close(s);ka_buttons_cancel(&physical_keys);}return;}
++    if(s->blank.window){home_recovery=0;if(v==0){idle_blank_close(s);ka_buttons_cancel(&physical_keys);}return;}
      if(pointer_fallback&&k<KA_LEGACY_KEYS){
-@@ -3190,6 +3995,21 @@
++        home_recovery=0;
+@@ -3190,6 +4001,20 @@
      }else{
          bool idle=true;for(int i=0;i<KA_MAX_KEYS;i++)if(physical_keys.keys[i].down||physical_keys.keys[i].pending){idle=false;break;}
          if(v==1&&idle)reload_buttons(s);
 +        if(k==2&&!pointer_fallback){
 +            if(v==1&&!home_recovery){
-+                if(touch_refresh()==0&&!has_button_binding("touch-toggle","sys-touch-power",NULL))home_recovery=1;
-+                else if(fullscreen_active&&!has_button_binding("desktop-home","applications","recent-apps"))home_recovery=2;
++                home_recovery=home_recovery_mode(touch_refresh(),fullscreen_active);
 +                if(home_recovery)ka_buttons_cancel(&physical_keys);
 +            }
 +            if(home_recovery){
@@ -6120,7 +6126,7 @@ diff --git a/src/shell.c b/src/shell.c
          ka_buttons_edge(&physical_keys,(int)k,(int)v,monotonic_ms(),physical_action,s);
      }
  }
-@@ -3258,26 +4078,30 @@
+@@ -3258,26 +4083,30 @@
      }
      if(XFilterEvent(e,None))return;
      switch(e->type){
@@ -6161,7 +6167,7 @@ diff --git a/src/shell.c b/src/shell.c
          if(e->xmotion.window==tabs_dock&&(e->xmotion.state&Button1Mask)){
              if(tab_press&&tab_at(e->xmotion.x,e->xmotion.y)!=tab_press)tab_cancel();
              if(tab_more_pressed&&!ku_contains(tab_more,e->xmotion.x,e->xmotion.y))tab_cancel();
-@@ -3287,23 +4111,30 @@
+@@ -3287,23 +4116,30 @@
          slider_motion(s,&e->xmotion);break;
      case KeyPress:key(s,&e->xkey);break;
      case PropertyNotify:
@@ -6202,7 +6208,7 @@ diff --git a/src/shell.c b/src/shell.c
      unsigned long deadline=monotonic_ms()+10000;int rc=1;
      while(monotonic_ms()<deadline){
          while(XPending(d)){
-@@ -3319,8 +4150,40 @@
+@@ -3319,8 +4155,52 @@
  done:
      XDestroyWindow(d,reply);XCloseDisplay(d);return rc;
  }
@@ -6215,6 +6221,18 @@ diff --git a/src/shell.c b/src/shell.c
 +    return !panel_mode&&!fullscreen_active&&!session_suspending&&!s->blank.window&&
 +        s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&s->job.fd<0&&!s->quick&&!modal&&
 +        *s->wifi_interface&&(capability("KAARNE_CONNECTIVITY_COMMAND")||access("/usr/bin/nmcli",X_OK)==0);
++}
++/* Link strength/SSID polling is presentation work, not connectivity policy.
++ * Do not wake a fullscreen application for an unmapped status dock. */
++static bool wifi_link_needed(Shell *s,const KsPage *page){
++    return (!panel_mode&&!fullscreen_active&&s->status_visible&&(s->status_mask&STATUS_WIFI))||
++        (s->quick&&(quick_mask(s)&(1<<Q_WIFI)))||
++        (s->visible&&(s->view==NETWORK_SETTINGS||(page&&!strcmp(page->id,"kaarne.wifi"))));
++}
++static bool wifi_link_ready(Shell *s,const KsPage *page){
++    return wifi_link_needed(s,page)&&!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&
++        !*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&s->job.fd<0&&
++        s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface;
 +}
 +static bool wifi_poll_ready(Shell *s){
 +    if(!s->visible||s->view!=EXT_SETTINGS_VIEW||session_suspending||s->settings_job.fd>=0||
@@ -6243,7 +6261,7 @@ diff --git a/src/shell.c b/src/shell.c
      if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2],0);
      if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
         (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
-@@ -3342,11 +4205,16 @@
+@@ -3342,11 +4222,16 @@
      sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
      if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
      fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
@@ -6263,7 +6281,7 @@ diff --git a/src/shell.c b/src/shell.c
          while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
          tab_tick(s);quick_hold_tick(s);light_tick(s);reload_settings_style(s);
          if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;back_to(s,DESKTOP);}
-@@ -3365,14 +4233,11 @@
+@@ -3365,14 +4250,11 @@
          }
          if(*power_key_pending){
              if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
@@ -6282,7 +6300,7 @@ diff --git a/src/shell.c b/src/shell.c
                  else if(!strcmp(power_key_pending,"poweroff"))platform(s,"poweroff",NULL);
                  else if(!strcmp(power_key_pending,"light")){
                      sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);
-@@ -3381,7 +4246,7 @@
+@@ -3381,7 +4263,7 @@
              power_key_pending[0]=0;
          }
          if(touch_pending&&!session_suspending){
@@ -6291,7 +6309,7 @@ diff --git a/src/shell.c b/src/shell.c
              if(s->job.fd<0){
                  touch_pending=false;
                  if(touch_allowed(s)){
-@@ -3407,7 +4272,8 @@
+@@ -3407,7 +4289,8 @@
              }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_blank)){
                  s->idle_dim.pending=false;
                  if(s->quick)quick_close(s,true);
@@ -6301,7 +6319,7 @@ diff --git a/src/shell.c b/src/shell.c
                      if(idle_light_command(s,helper,false,"100"))s->idle_dim_active=true;
                  }
              }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_dim)){
-@@ -3419,10 +4285,46 @@
+@@ -3419,10 +4302,46 @@
                  }
              }
          }
@@ -6350,7 +6368,7 @@ diff --git a/src/shell.c b/src/shell.c
          if(!about){
              if(s->job.kind==KA_BANNER_JOB)job_cancel(s);
              free(s->banner);s->banner=NULL;s->banner_failed=false;
-@@ -3430,29 +4332,30 @@
+@@ -3430,29 +4349,27 @@
              if(!banner_start(s))s->banner_failed=true;
          }
          if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
@@ -6368,11 +6386,9 @@ diff --git a/src/shell.c b/src/shell.c
          /* SSID is a presentation detail, queried only while relevant. Do
           * not run on synthetic sysfs or preempt pending hardware actions. */
 -        if(!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&
-+        bool show_ssid=(s->status_visible&&(s->status_mask&STATUS_WIFI))||s->quick||(s->visible&&s->view==NETWORK_SETTINGS)||(visible_page&&!strcmp(visible_page->id,"kaarne.wifi"));
-+        if(show_ssid&&!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&
-            s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&
+-           s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&
 -           (s->quick||(s->visible&&s->view==NETWORK_SETTINGS))&&s->job.fd<0&&monotonic_ms()>=ssid_due){
-+           s->job.fd<0&&monotonic_ms()>=ssid_due){
++        if(wifi_link_ready(s,visible_page)&&monotonic_ms()>=ssid_due){
              ssid_due=monotonic_ms()+30000ul;ssid_command(s);
          }
 -        bool wants_modal=s->confirm||*s->message;
@@ -6390,7 +6406,7 @@ diff --git a/src/shell.c b/src/shell.c
              ui_icons_start(s,ui_wanted,ui_wanted_count);ui_wanted_count=0;
          }
          if(!s->blank.window&&!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
-@@ -3461,7 +4364,7 @@
+@@ -3461,7 +4378,7 @@
          if(config_changed){config_changed=0;config_save(s);}
          XFlush(s->d);
          if(XPending(s->d))continue;
@@ -6399,7 +6415,7 @@ diff --git a/src/shell.c b/src/shell.c
          int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
          /* Keep the fallback deadline independent of unrelated input or jobs. */
          if(!panel_mode&&!fullscreen_active){
-@@ -3478,8 +4381,10 @@
+@@ -3478,8 +4395,9 @@
          int hold_delay=quick_hold_wait(s);if(hold_delay>=0&&(timeout<0||hold_delay<timeout))timeout=hold_delay;
          int light_delay=light_wait(s);if(light_delay>=0&&(timeout<0||light_delay<timeout))timeout=light_delay;
          int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
@@ -6407,12 +6423,11 @@ diff --git a/src/shell.c b/src/shell.c
 -           s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&(s->quick||(s->visible&&s->view==NETWORK_SETTINGS))){
 +        if(connectivity_ready(s))pb_deadline(&timeout,s->wifi_connectivity_due);
 +        if(wifi_poll_ready(s))pb_deadline(&timeout,s->settings_poll_at);
-+        if(show_ssid&&!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&s->job.fd<0&&
-+           s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface){
++        if(wifi_link_ready(s,visible_page)){
              unsigned long now=monotonic_ms();int retry=ssid_due<=now?0:(int)(ssid_due-now);
              if(timeout<0||retry<timeout)timeout=retry;
          }
-@@ -3499,26 +4404,63 @@
+@@ -3499,26 +4417,63 @@
              }
          }
          if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
@@ -6481,7 +6496,7 @@ diff --git a/src/shell.c b/src/shell.c
          int minute=(int)(time(NULL)/60);
          if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);if(s->wifi!=1)s->wifi_connectivity=0;draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
      }
-@@ -3526,6 +4468,8 @@
+@@ -3526,6 +4481,8 @@
      ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
      quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
      modal_close(s);if(battery_fd>=0)close(battery_fd);
@@ -6720,7 +6735,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
      custom_platform=1;
      setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
-@@ -110,16 +111,125 @@
+@@ -110,16 +111,131 @@
  }
  /* Run against the compiled catalog, not a second hardcoded menu model.
   * A distribution can run the same fixture with its adapted page declarations. */
@@ -6824,6 +6839,12 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    }
 +}
 +static const char *snapshot_dir;
++static KsCatalog *fixture_catalog(bool russian){
++    KsCatalog *c=ks_builtin(russian);assert(c);
++    const char *path="/usr/libexec/pb626/button-actions/catalog.tsv";
++    assert(ks_buttons(c,access(path,R_OK)==0?path:NULL,russian));
++    return c;
++}
 +static void review_snapshot(Shell *s,const char *name,int page){
 +    if(!snapshot_dir)return;
 +    char path[4096];
@@ -6837,7 +6858,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 -    for(int compact=0;compact<2;compact++){
 -        s->w=compact?max(500,root_w-192):root_w;
 -        s->h=s->body_h=compact?root_h-256:root_h-136;
-+    KsCatalog *old=s->extensions,*c=ks_builtin(snapshot_dir?!strcmp(_("Settings"),"Настройки"):true);assert(c);s->extensions=c;
++    KsCatalog *old=s->extensions,*c=fixture_catalog(snapshot_dir?!strcmp(_("Settings"),"Настройки"):true);s->extensions=c;
 +    for(int compact=0;compact<(snapshot_dir?1:2);compact++){
 +        if(!snapshot_dir){
 +            s->w=compact?max(500,root_w-192):root_w;
@@ -6851,7 +6872,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
                  char state[32768];size_t used=0;
                  for(int i=0;i<p->count;i++){
                      KsField *f=&p->fields[i];char number[32];const char *value="Example";
-@@ -139,11 +249,13 @@
+@@ -139,11 +255,13 @@
                      assert(len>0&&(size_t)len<sizeof state-used);used+=(size_t)len;
                  }
                  assert(ks_state(p,state,used));
@@ -6865,7 +6886,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
                  }
                  ks_unload(p);
              }
-@@ -270,7 +382,7 @@
+@@ -270,7 +388,7 @@
      s->panel_visible=0;s->tabs_visible=1;s->quick=1;
      for(int edge=0;edge<4;edge++){
          s->status_position=edge;geometry(s);quick_page=0;
@@ -6874,7 +6895,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          QuickLayout q=quick_layout(s,count);
          assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
          for(int page=0;page<q.pages;page++){
-@@ -374,8 +486,197 @@
+@@ -374,8 +492,227 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -7047,6 +7068,36 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    assert(config_reset_visual(sample,QUICK_EDITOR)&&sample->quick_mask==-1);
 +    for(int i=0;i<Q_COUNT;i++)assert(sample->quick_order[i]==i);
 +    assert(!config_reset_visual(sample,POWER_SETTINGS));
++    /* Exercise every active/inactive slot and gesture for both escape paths. */
++    KaButtons saved_buttons=physical_keys;
++    ka_buttons_defaults(&physical_keys);
++    for(int k=0;k<KA_MAX_KEYS;k++)for(int j=0;j<KA_GESTURES;j++)strcpy(physical_keys.action[k][j],"none");
++    for(int k=0;k<KA_MAX_KEYS;k++)for(int j=0;j<KA_GESTURES;j++){
++        uint32_t bit=UINT32_C(1)<<k;
++        physical_keys.active=0;
++        strcpy(physical_keys.action[k][j],"touch-toggle");
++        assert(home_recovery_mode(0,false)==1&&home_recovery_mode(1,true)==2);
++        physical_keys.active=bit;
++        assert(home_recovery_mode(0,false)==0&&home_recovery_mode(0,true)==2);
++        strcpy(physical_keys.action[k][j],"desktop-home");
++        assert(home_recovery_mode(0,true)==1&&home_recovery_mode(1,true)==0);
++        strcpy(physical_keys.action[k][j],"none");
++    }
++    physical_keys=saved_buttons;
++    sample->status_visible=1;sample->status_mask=STATUS_WIFI;
++    bool saved_fullscreen=fullscreen_active;int saved_panel_mode=panel_mode;
++    panel_mode=0;fullscreen_active=false;
++    assert(wifi_link_needed(sample,NULL));
++    fullscreen_active=true;
++    assert(!wifi_link_needed(sample,NULL));
++    sample->quick=1;sample->quick_mask=1<<Q_SETTINGS;
++    assert(!wifi_link_needed(sample,NULL));
++    sample->quick_mask|=1<<Q_WIFI;
++    assert(wifi_link_needed(sample,NULL));
++    sample->quick=0;sample->visible=1;sample->view=NETWORK_SETTINGS;
++    assert(wifi_link_needed(sample,NULL));
++    sample->visible=0;assert(!wifi_link_needed(sample,NULL));
++    fullscreen_active=saved_fullscreen;panel_mode=saved_panel_mode;
 +    free(sample);
 +    strcpy(picker_input,"us,ru,de");strcpy(picker_variants,",phonetic,nodeadkeys");
 +    assert(picker_toggle(true,"ru")&&!strcmp(picker_input,"us,de")&&!strcmp(picker_variants,",nodeadkeys"));
@@ -7072,7 +7123,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      if(argc!=3&&!compiled_only)return 2;
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Shell *s=calloc(1,sizeof *s);assert(s);
-@@ -383,7 +684,29 @@
+@@ -383,7 +720,52 @@
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
@@ -7081,7 +7132,9 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    if(snapshot_dir){
 +        const int views[]={HOME,APPS,WINDOWS,SETTINGS,DESKTOP,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,POWER,POWER_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,QUICK_EDITOR};
 +        const char *names[]={"home","applications","windows","settings","desktop","appearance","panels","navigation","tabs","status-panel","input","power","battery","display","network","quick-editor"};
-+        KsCatalog *catalog=ks_builtin(!strcmp(_("Settings"),"Настройки"));assert(catalog);s->extensions=catalog;
++        bool russian=!strcmp(_("Settings"),"Настройки");
++        KsCatalog *catalog=fixture_catalog(russian);s->extensions=catalog;
++        physical_enabled=true;
 +        s->visible=1;
 +        for(int theme=0;theme<3;theme++){
 +            s->theme=theme;apply_theme(s);s->quick=0;
@@ -7095,6 +7148,27 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +            s->quick=1;assert(quick_background(s));quick_geometry(s);XMapRaised(s->d,overlay);
 +            for(int page=0;page<=quick_page_max;page++){quick_page=page;quick_draw(s);char name[32];snprintf(name,sizeof name,"theme-%d-shutter",theme);review_snapshot(s,name,page);}
 +            XUnmapWindow(s->d,overlay);XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;s->quick=0;
++            /* Search in both supported languages, including the keyboard page. */
++            search_other=fixture_catalog(!russian);
++            const char *queries[]={"keyboard","клавиатура","no-such-setting-626"};
++            for(int q=0;q<3;q++){
++                snprintf(settings_query,sizeof settings_query,"%s",queries[q]);
++                ku_edit_init(&settings_edit,settings_query,sizeof settings_query);
++                s->view=SETTINGS_SEARCH;s->app_page=0;body(s);panels(s);
++                bool found=false,any=false;int last=body_page_max;
++                int key=ks_find(catalog,"kaarne.keyboard");assert(key>=0);
++                for(int page=0;page<=last;page++){
++                    s->app_page=page;body(s);
++                    audit_targets(s,"settings search",s->targets,s->target_count,s->w,s->body_h);
++                    for(int j=0;j<s->target_count;j++)if(s->targets[j].action==SETTINGS_RESULT){
++                        any=true;if(s->targets[j].arg==key*(KS_FIELDS+1))found=true;
++                    }
++                    char name[64];snprintf(name,sizeof name,"theme-%d-search-%d",theme,q);
++                    review_snapshot(s,name,page);
++                }
++                assert(q<2?found:!any);
++            }
++            ks_free(search_other);search_other=NULL;settings_query[0]=0;
 +            audit_compiled_pages(s);
 +        }
 +        XCloseDisplay(s->d);return 0;
