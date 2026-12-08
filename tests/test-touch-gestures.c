@@ -16,7 +16,7 @@ typedef struct {
     int view,page,app_page,quick,target_count,input;
     Target targets[4];
 } Shell;
-enum { PREV=1,NEXT,QUERY,FORM_FIELD,EXT_TEXT,EXT_FILTER,SLIDER };
+enum { PREV=1,NEXT,QUERY,FORM_FIELD,EXT_TEXT,EXT_FILTER,SLIDER,BACK,HOME,EDIT };
 static Window overlay,pressed_window,wifi_form_window;
 static bool session_suspending,modal,wifi_form_mapped,dropdown,busy;
 static int noverlay,quick_page,root_w=760,dispatched;
@@ -103,6 +103,12 @@ static void check_shell(Shell *s){
     assert(!pg_page.active&&!shell_release(s,200,15));
     modal=true;shell_press(s,400,250,true);
     assert(!pg_page.active);modal=false;
+    /* A menu with one page still accepts a swipe to its actual Back target. */
+    s->targets[0]=(Target){.action=BACK,.enabled=true};s->target_count=1;
+    shell_press(s,400,250,true);
+    assert(pg_page.active&&shell_release(s,200,250)&&dispatched==BACK);
+    s->view=HOME;shell_press(s,400,250,true);
+    assert(!pg_page.active&&!shell_release(s,200,250)&&!dispatched);
 }
 static void picker_press(Picker *p,bool touch){
     XEvent e=button(p->win,ButtonPress,400,250,123);
