@@ -104,3 +104,10 @@ Source SHA is pinned at `b7ac394a187fbc06916e0f0ea5e7887e567d7056`; later branch
 Completed successfully and uploaded: kernel stage, Debian base stage (integrity/cache check), bootloader stage, RAM recovery, diagnostics, eMMC tools, FEL host tools, Windows host tools, SPL emulation report, PowerShell 5.1, Recovery tests, shared DDX, E Ink renderer, BT0 hook, and Windows host-tool validation. The kernel was validated from its cache; the stage is stamped for this run. Experimental audit matrices are skipped intentionally.
 
 Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job (installing build tools after downloading/verifying the base). Debian native firmware, Windows installer-kit assembly/check, and final qualification gate have not yet completed. No final `pb626-full-build-report` or `pb626-windows-installer` artifact yet; do not declare overall success until those and the gate finish.
+
+
+### Full build progress — latest snapshot
+
+- Workflow run `48066753016` is still **in progress** (source SHA `b7ac394a187fbc06916e0f0ea5e7887e567d7056`).
+- Completed successfully: kernel stage; Debian base stage; diagnostics; Windows host tools; PowerShell 5.1; shared DDX; FEL host tools; recovery package/tests; scripts/host tests; E Ink renderer; BT0 hook; RAM recovery; SPL/bootloader; Cortex-A8 model/emulation. Artifacts currently include `pb626-spl-emulation-report`, `pb626-debian-recovery`, `pb626-emmc-tools`, `pb626-debian-base-stage`, `pb626-diagnostics`, `pb626-fel-host-tools`, `pb626-kernel-stage`, `pb626-bootloader-stage`, `pb626-windows-host-tools`.
+- Remaining active stage: `Build Debian firmware` in Debian rootfs job. Debian-native artifact, Windows installer kit and final qualification/report gate are not yet available.
