@@ -1732,7 +1732,7 @@ diff --git a/src/desktop.c b/src/desktop.c
 +}
 +static gboolean raster_read(const char *slot,const char *key,unsigned char *pixels){
 +    char data[RASTER_HEADER+RASTER_BYTES];GStatBuf st;
-+    if(!slot||g_stat(slot,&st)||!S_ISREG(st.st_mode)||st.st_size!=sizeof data)return FALSE;
++    if(!slot||g_stat(slot,&st)||!S_ISREG(st.st_mode)||st.st_size!=(off_t)sizeof data)return FALSE;
 +    FILE *file=g_fopen(slot,"rb");if(!file)return FALSE;
 +    gboolean complete=fread(data,1,sizeof data,file)==sizeof data&&fgetc(file)==EOF&&!ferror(file);
 +    fclose(file);gboolean ok=FALSE;
