@@ -9,10 +9,38 @@ are assembled by [prepare-kaarne.sh](../scripts/prepare-kaarne.sh).
 - Home: app/folder grid, named pages, shortcuts and optional widgets (two horizontal cells).
 - Shutter: tap the status bar; long press opens Settings. Configure visible controls and their order in Personalization.
 - Navigation, status and application-tab panels: configure size, edge and visibility independently. The navigation bar uses equal touch targets and a content-edge active marker.
-- Appearance: light/dark/monochrome, font, icon theme and text scale. Native controls use the built-in symbolic icon pack; app icons use their selected theme.
+- Appearance: light/dark/monochrome, font, icon theme and text scale. Explicitly selected icon packs supply semantic UI tags as well as app icons; the standard KaarneUI symbolic assets remain the default and fallback.
 - Input: configurable physical keys, touch gestures, keyboard layout and HID peripherals.
 
 [Settings and shutter behavior](interface-review.md) · [Backend ownership](settings-ownership.md) · [USB HID](USB-HID.md).
+
+## Resource policy
+
+The disposable desktop helper resolves each tag or desktop entry against the
+current icon pack and inheritance chain. Theme indices are shared within a
+helper batch. The optional user cache at `$XDG_CACHE_HOME/kaarne/raster-v1`
+(default `~/.cache/kaarne/raster-v1`) stores the same existing 48×48
+packed gray/alpha bytes, not a lower-quality image. It has 128 slots
+(304 KiB of record data, excluding filesystem overhead). Source-content,
+representation and decoder/package version changes invalidate records;
+corruption is a miss. Files larger than 256 KiB, unsupported types and SVG
+with potential external references bypass this cache. No icon assets are
+embedded in the shell, no resident image-codec process is added. Delete the
+derived cache or set `KAARNE_DISABLE_RASTER_CACHE=1` to compare fresh decoding.
+The shell's existing bounded RAM icon cache remains in use.
+
+The Xft canvas keeps up to two inactive font scales, released when changing
+font preferences or closing the canvas. This trades bounded additional font
+resources for fewer reopen operations. Resource widgets and USB-status
+refreshes are scheduled only when their view is visible; the independent
+battery safety policy is unchanged. Title/icon property notifications repaint
+one visible application tab when its extent is unchanged, otherwise the
+existing full layout rebuild is used. HID keyboard integrates GLib readiness
+with the X11 wait while keeping USB/focus and exit deadlines.
+
+These are source-level optimizations. Compare PSS, CPU wakeups, raster
+cache hit/miss latency, physical E Ink update cadence and HID behavior on the
+reader; no device-level savings are claimed until measured.
 
 ## Automatic on-screen keyboard
 
