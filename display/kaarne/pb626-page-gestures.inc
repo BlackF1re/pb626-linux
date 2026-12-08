@@ -8,6 +8,13 @@ static Target *pg_page_target(Shell *s,Window w,int direction){
         t[i].action==(direction>0?NEXT:PREV)))return &t[i];
     return NULL;
 }
+/* Edge exit is offered only where the actual back button is available.
+ * Do not close the desktop, editor, shutter or an unrelated modal. */
+static Target *pg_back_target(Shell *s,Window w){
+    if(w==overlay||s->quick||s->view==HOME||s->view==EDIT)return NULL;
+    for(int i=0;i<s->target_count;i++)if(s->targets[i].enabled&&s->targets[i].action==BACK)return &s->targets[i];
+    return NULL;
+}
 static void pg_page_cancel(Shell *s){
     if(pg_page.active){pg_page.active=false;ku_cancel(&s->input);pressed_window=None;}
 }
@@ -19,7 +26,7 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
         if(!cfg.enabled||!cfg.pages||!pg_touch_tag(s->d,e->window,e->time)||s->blank.window||session_suspending||
            (modal&&!wifi_form_mapped)||dropdown||navigation_busy(s))return false;
         if(e->window!=(s->quick?overlay:wifi_form_mapped?wifi_form_window:s->win)||
-           !pg_page_target(s,e->window,0))return false;
+           (!pg_page_target(s,e->window,0)&&!pg_back_target(s,e->window)))return false;
         Target *t=e->window==overlay?overlay_targets:s->targets;
         int n=e->window==overlay?noverlay:s->target_count;
         for(int i=0;i<n;i++)if(ku_contains(t[i].rect,e->x,e->y)){
@@ -43,6 +50,7 @@ static bool pg_page_event(Shell *s,XButtonEvent *e,int press){
     ku_cancel(&s->input);pressed_window=None;
     if(valid&&delta){
         Target *t=pg_page_target(s,e->window,delta);
+        if(!t)t=pg_back_target(s,e->window);
         if(t){Target target=*t;action(s,target.action,target.arg,target.rect,target.rect.x);}
     }
     return true;
