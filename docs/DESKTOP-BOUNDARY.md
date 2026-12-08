@@ -39,7 +39,7 @@ The fresh reader image seeds user-owned Kaarne bindings: left/right keys, home t
 
 Touch power is an optional device capability (`KAARNE_TOUCH_POWER_STATE`, read-only state, and `touch-toggle` platform operation). The ELAN driver releases all contacts, drains IRQ, asserts reset and disables its regulator without removing the input device. Disabling touch is temporary: the driver restores touch on every system resume and fresh probe. Sleep, shutdown and reboot remain available regardless of touch state. Other input devices and physical keys are unaffected. The board helper accepts no arbitrary path or GPIO argument.
 
-The packaged Matchbox adapter honors single-edge `_NET_WM_STRUT_PARTIAL` geometry and avoids its legacy incremental dock resizing for those clients. Kaarne reserves horizontal edges first; side panels occupy only the remaining height. Legacy docks without partial struts retain their original policy. The native client build checks actual dock rectangles with the patched WM on Xvfb.
+The packaged Matchbox adapter honors single-edge `_NET_WM_STRUT_PARTIAL` geometry and avoids its legacy incremental dock resizing for those clients. Kaarne reserves the statusbar's entire edge first, including both corners. Remaining navigation and application-tab docks yield to it, with horizontal reservations preceding vertical ones. Legacy docks without partial struts retain their original policy. The native client build checks actual dock rectangles with the patched WM on Xvfb.
 
 ## Touch gesture policy
 
