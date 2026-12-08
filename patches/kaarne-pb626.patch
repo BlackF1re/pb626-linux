@@ -6941,7 +6941,7 @@ diff --git a/tests/docks.py b/tests/docks.py
                      time.sleep(.2);x,y,w,h=geom(win)
 -                    click(x+w//2,y+192);time.sleep(.2)
 -                    click(x+56,y+120)
-+                    click(x+w//2,y+BACK_HEADER+72+32);time.sleep(.2)
++                    click(x+w//2,y+BACK_HEADER+32);time.sleep(.2)
 +                    click(x+56,y+BACK_HEADER+32)
                      wait(lambda:"status_visible=0\n" in (cfg/"desktop.conf").read_text(),"Status off persisted")
                      def hidden(n):
