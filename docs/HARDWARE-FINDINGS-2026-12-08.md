@@ -147,3 +147,17 @@ Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job 
 - Artifacts: `pb626-native-debian13-armhf` (831,970,415 bytes), `pb626-windows-installer` (486,992,635 bytes), `pb626-ui-package-review` (6,330,680 bytes), `pb626-full-build-report` (440 bytes), plus recovery, FEL, bootloader, SPL and host tools.
 - The qualification JSON explicitly limits scope to **compilation, packaging and host/model tests; no hardware qualification**. Experimental compiler/kernel audit matrices were intentionally skipped per request.
 - The two iterations were stale assertions in the downstream test fixture, not changes to the runtime behavior: the Wi-Fi audit had to count the inline clear target separately; the docks fixture had to select row 1 after the panel menu was reordered.
+
+
+## Patched candidate installed — next hardware audit
+
+- Operator reports that the successful rebuilt image was flashed and the book rebooted. Expected build source: `b1e1cc1dda3f6b8d32682c98b9c52aad2c83c1fc`, run [48070793867](https://github.com/BlackF1re/pb626-linux/actions/runs/48070793867). Exact installed-image identity, new kit Validate and installation/readback log have not been independently supplied; record them under A01/A06. This is an operator installation report, not a new functional PASS.
+- Practical checklist: [HARDWARE-CHECKLIST-RU.md](HARDWARE-CHECKLIST-RU.md), 60 ordinary scenarios and 8 separately authorized LAB scenarios, not the entire 696-criterion historical registry.
+- A02 remains excluded. A03/A04/A07/A08 lack complete evidence in the previous audit; A05 backup was reported verified. Do not reflash just to repeat A06.
+- Safety first: verify independent recovery and ordinary boot (A03/A04/A07/A08) and console access (C04), then B18/B19/B07/B20. B19's prior PASS covers the explicit touch-toggle rescue only: the no-assignment automatic touch restoration remains unverified.
+- Regression and completion: B01/B02/B03/B04/B06/B07/B08/B13/B18/B19/B20. B03 previous quick visual sweep is not proof of every settings-page/theme/orientation combination. Check frontlight partial damage under B11/D01. B05 historical PASS retained as evidence, not automatically a new-image PASS.
+- Untouched interface scenarios: B09–B12, B14–B17.
+- Network and USB: C01–C13; USB serial was used previously but C04 policy/reconnect/CPR issue is not closed.
+- Power, RTC, storage: D01–D11. E Ink, resource use, stability: E01–E08; E07 soak follows other ordinary checks, E08 is evidence collection on naturally occurring failure.
+- F01–F08 remain separate LAB scope, requiring their documented prerequisites and explicit approval; no intentional hardware faults or destructive restore are part of ordinary acceptance.
+- No functional outcome for the patched image is marked PASS yet. Record each subsequent operator result with its exact scope and update this journal.
