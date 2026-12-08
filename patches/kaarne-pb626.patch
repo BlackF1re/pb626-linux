@@ -3368,7 +3368,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(networks+extra<=max(0,(s->body_h-y)/72))per=max(1,networks+extra);
      int pages=max(1,(networks+extra+per-1)/per);
      s->app_page=clamp(s->app_page,0,pages-1);
-@@ -51,85 +83,262 @@
+@@ -51,85 +83,306 @@
      for(int i=first;i<last&&i<networks+extra;i++,y+=72){
          KuRect r={24,y,w,64};
          if(i<networks){
@@ -3414,7 +3414,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    int w=s->w-48,y=heading(s,p->label,1),rows[16],n=0;
 +    for(int i=0;i<5;i++){
 +        rows[n++]=i;
-+        if(p->loaded&&f->draft==i){
++        if((p->loaded||p->fields[4].status)&&f->draft==i){
 +            if(i==1)rows[n++]=100+6;
 +            if(i==2){rows[n++]=100+7;if(p->fields[8].status&&strcmp(p->fields[8].status,"—"))rows[n++]=100+8;}
 +            if(i==4)for(int j=1;j<=5;j++)rows[n++]=100+j;
@@ -3440,7 +3440,9 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +            int i=id-100;KsField *d=&p->fields[i];item.x+=32;item.w-=32;
 +            if(i==9){
 +                item.x-=32;item.w+=32;
-+                ku_dropdown(&s->ui,item,p->loaded?d->options[d->draft].label:_("Unknown"),false,ready?flags(s):KU_UNAVAILABLE);
++                text(s,(KuRect){item.x,item.y,item.w,26},KU_META,KU_MUTED,d->label);
++                KuRect control={item.x,item.y+26,item.w,item.h-26};
++                ku_dropdown(&s->ui,control,p->loaded?d->options[d->draft].label:_("Unknown"),false,ready?flags(s):KU_UNAVAILABLE);
 +                target_enabled(s,item,EXT_CHOICE,9,ready);
 +            }else if(d->type==KS_STATUS){
 +                text(s,(KuRect){item.x+8,item.y,item.w-16,30},KU_SECONDARY,KU_MUTED,d->label);
@@ -3518,6 +3520,59 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 +    return true;
 +}
++static void extension_selector(Shell *s,KsPage *p,bool gesture,bool choice,int selection_page,bool wifi_detail,bool wifi_adapter){
++    KsCatalog *c=s->extensions;int w=s->w-48;
++    /* An expanded selector is a transient control on the current form, not
++       another navigation page. Keep the form visible, and intercept taps. */
++    const char *gestures[]={_("Single press"),_("Long press"),_("Double press")};
++    KsField *field=choice?&p->fields[c->choice]:NULL;
++    int selected=gesture?c->gestures[c->gesture_key]:field->draft;
++    int count=gesture?3:field->option_count,indices[KS_OPTIONS],visible=0;
++    for(int i=0;i<count;i++){
++        const char *name=gesture?gestures[i]:field->options[i].label;
++        if(gesture||!*c->filter||contains_fold(name,c->filter)||contains_fold(field->options[i].id,c->filter))
++            indices[visible++]=i;
++    }
++    bool search=choice&&(field->option_count>8||(!strcmp(p->id,"pb626.usb")&&!strcmp(field->id,"default-mode"))||(!strcmp(p->id,"pb626.macbook")&&!strcmp(field->id,"entry"))||((wifi_detail||!strcmp(p->id,"kaarne.profiles"))&&!strcmp(field->id,"mac")));
++    int open_action=gesture?EXT_GESTURE:EXT_CHOICE,open_arg=gesture?c->gesture_key:c->choice;
++    KuRect anchor={24,BACK_HEADER,w,64};
++    for(int i=0;i<s->target_count;i++)if(s->targets[i].action==open_action&&s->targets[i].arg==open_arg){anchor=s->targets[i].rect;break;}
++    int top=(wifi_detail||wifi_adapter)?16:BACK_HEADER;
++    int avail=max(0,s->body_h-top-8),extra=64+(search?72:0);
++    int capacity=max(0,(avail-extra)/64);
++    bool paged=visible>capacity&&avail-extra>=PAGE_FOOTER+64;
++    if(paged)capacity=max(1,(avail-extra-PAGE_FOOTER)/64);
++    int np=capacity?max(1,(visible+capacity-1)/capacity):1;
++    s->app_page=clamp(selection_page,0,np-1);
++    int shown=capacity?min(capacity,max(0,visible-s->app_page*capacity)):0;
++    int ph=extra+shown*64+(np>1?PAGE_FOOTER:0);
++    /* While the keyboard reserves most of a short work area, keep the
++       search control usable and show the results after Enter hides it. */
++    int py=clamp(anchor.y,top,max(top,s->body_h-ph-8));
++    s->target_count=(wifi_detail||wifi_adapter)?0:1;body_page_max=0;
++    if(avail<64)return;
++    ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
++    const char *label=selected>=0&&selected<count?(gesture?gestures[selected]:field->options[selected].label):_("Unknown");
++    KuRect head={24,py,w,64};
++    ku_dropdown(&s->ui,head,label,true,flags(s));
++    target(s,head,open_action,open_arg);py+=64;
++    if(search&&py+64<=s->body_h){
++        KuRect filter={24,py,w,64};
++        ku_search_field(&s->ui,filter,c->edit_field==-2?c->filter:*c->filter?c->filter:_("Search"),c->edit_field==-2?s->form_edit.cursor:0,c->edit_field==-2?KU_FOCUSED:flags(s));
++        filter.w-=filter.h;
++        target(s,filter,EXT_FILTER,0);
++        target(s,(KuRect){filter.x+filter.w,filter.y,filter.h,filter.h},EXT_FILTER,-1);py+=72;
++    }
++    for(int j=0;j<shown&&py+64<=s->body_h;j++,py+=64){
++        int i=indices[s->app_page*capacity+j];KuRect item={24,py,w,64};
++        bool enabled=gesture||(!field->options[i].disabled&&ks_valid(field,i));
++        ku_option(&s->ui,item,gesture?gestures[i]:field->options[i].label,
++            (enabled?flags(s):KU_UNAVAILABLE)|(i==selected?KU_SELECTED:0));
++        target_enabled(s,item,gesture?EXT_GESTURE_PICK:EXT_OPTION,i,enabled);
++        if(j+1<shown&&py+128<=s->body_h)list_divider(s,item,0);
++    }
++    if(np>1&&py+KU_NAV_TARGET<=s->body_h)pagination(s,py,s->app_page,np);
++}
  static void extension_view(Shell *s){
      KsPage *p=extension_page(s);if(!p)return;
      KsCatalog *c=s->extensions;
@@ -3532,25 +3587,14 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    if(!strcmp(p->id,"pb626.macbook")){wifi_book_view(s,p,busy);return;}
 +    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&storage_page(s,p,busy))return;
      if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&wifi_page(s,p,busy))return;
-+    if(!strcmp(p->id,"pb626.usb")&&c->choice==9){
-+        KsField *f=&p->fields[9];heading(s,f->label,1);
-+        int y=BACK_HEADER;KuRect search={24,y,w,64};
-+        ku_search_field(&s->ui,search,c->edit_field==-2?c->filter:*c->filter?c->filter:_("Search"),c->edit_field==-2?s->form_edit.cursor:0,c->edit_field==-2?KU_FOCUSED:flags(s));
-+        target(s,(KuRect){search.x,search.y,search.w-64,64},EXT_FILTER,0);
-+        target(s,(KuRect){search.x+search.w-64,search.y,64,64},EXT_FILTER,-1);y+=72;
-+        int ids[5],n=0;for(int i=0;i<f->option_count;i++)if(!*c->filter||contains_fold(f->options[i].label,c->filter)||contains_fold(f->options[i].id,c->filter))ids[n++]=i;
-+        int per=max(1,(s->body_h-y-8)/72);
-+        if(n>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/72);
-+        int pages=max(1,(n+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
-+        for(int j=s->app_page*per;j<n&&j<(s->app_page+1)*per&&y+64<=s->body_h;j++,y+=72){
-+            int i=ids[j];KuRect item={24,y,w,64};
-+            ku_option(&s->ui,item,f->options[i].label,(ready?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
-+            target_enabled(s,item,EXT_OPTION,i,ready);
++    if(!strcmp(p->id,"pb626.usb")&&(c->choice<0||c->choice==9)&&c->gesture_key<0){
++        int selection_page=s->app_page;
++        if(c->choice==9)s->app_page=c->return_page;
++        if(pb_usb_view(s,p,busy)){
++            if(c->choice==9)extension_selector(s,p,false,true,selection_page,false,false);
++            return;
 +        }
-+        if(pages>1&&y+PAGE_FOOTER<=s->body_h)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
-+        return;
 +    }
-+    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&pb_usb_view(s,p,busy))return;
      bool gesture=c->gesture_key>=0;
      bool choice=c->choice>=0&&c->choice<p->count&&p->fields[c->choice].type==KS_CHOICE;
      int selection_page=s->app_page;
@@ -3653,7 +3697,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
              /* Staged forms expose short choices directly if they fit one row.
                 Longer lists retain the dropdown, so the form stays compact. */
              if(!p->autosave&&(cols!=f->option_count||cols>4))cols=0;
-@@ -141,6 +350,13 @@
+@@ -141,6 +394,13 @@
          used+=h;
      }
      starts[pages]=rows;
@@ -3667,7 +3711,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      s->app_page=clamp(s->app_page,0,pages-1);
      int first=starts[s->app_page],last=starts[s->app_page+1];
      for(int row=first;row<last;y+=heights[row++]){
-@@ -157,6 +373,42 @@
+@@ -157,6 +417,42 @@
          int i=bindings?3*keys+row-keys:field_rows[row];
          bool field_ready=ready&&ks_interactive(p,i);
          KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
@@ -3710,7 +3754,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
          if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,f->type==KS_SLIDER?w/2:w,32},KU_SECONDARY,KU_INK,f->label);
          if(f->type==KS_CHOICE&&columns[row]){
              int cols=columns[row],bw=(w-(cols-1)*8)/cols;
-@@ -187,26 +439,53 @@
+@@ -187,73 +483,54 @@
              ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
              target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
          }else if(f->type==KS_SWITCH){
@@ -3770,61 +3814,54 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
      if(!gesture&&!choice)return;
  
-     /* An expanded selector is a transient control on the current form, not
-@@ -220,22 +499,23 @@
-         if(gesture||!*c->filter||contains_fold(name,c->filter)||contains_fold(field->options[i].id,c->filter))
-             indices[visible++]=i;
-     }
+-    /* An expanded selector is a transient control on the current form, not
+-       another navigation page. Keep the form visible, and intercept taps. */
+-    const char *gestures[]={_("Single press"),_("Long press"),_("Double press")};
+-    KsField *field=choice?&p->fields[c->choice]:NULL;
+-    int selected=gesture?c->gestures[c->gesture_key]:field->draft;
+-    int count=gesture?3:field->option_count,indices[KS_OPTIONS],visible=0;
+-    for(int i=0;i<count;i++){
+-        const char *name=gesture?gestures[i]:field->options[i].label;
+-        if(gesture||!*c->filter||contains_fold(name,c->filter)||contains_fold(field->options[i].id,c->filter))
+-            indices[visible++]=i;
+-    }
 -    bool search=choice&&field->option_count>8;
-+    bool search=choice&&(field->option_count>8||(!strcmp(p->id,"pb626.macbook")&&!strcmp(field->id,"entry"))||((wifi_detail||!strcmp(p->id,"kaarne.profiles"))&&!strcmp(field->id,"mac")));
-     int open_action=gesture?EXT_GESTURE:EXT_CHOICE,open_arg=gesture?c->gesture_key:c->choice;
+-    int open_action=gesture?EXT_GESTURE:EXT_CHOICE,open_arg=gesture?c->gesture_key:c->choice;
 -    KuRect anchor={24,88,w,64};
-+    KuRect anchor={24,BACK_HEADER,w,64};
-     for(int i=0;i<s->target_count;i++)if(s->targets[i].action==open_action&&s->targets[i].arg==open_arg){anchor=s->targets[i].rect;break;}
+-    for(int i=0;i<s->target_count;i++)if(s->targets[i].action==open_action&&s->targets[i].arg==open_arg){anchor=s->targets[i].rect;break;}
 -    int avail=max(0,s->body_h-88),extra=64+(search?72:0);
-+    int top=(wifi_detail||wifi_adapter)?16:BACK_HEADER;
-+    int avail=max(0,s->body_h-top-8),extra=64+(search?72:0);
-     int capacity=max(0,(avail-extra)/64);
+-    int capacity=max(0,(avail-extra)/64);
 -    bool paged=visible>capacity&&capacity>1;
 -    if(paged)capacity=max(1,(avail-extra-68)/64);
-+    bool paged=visible>capacity&&avail-extra>=PAGE_FOOTER+64;
-+    if(paged)capacity=max(1,(avail-extra-PAGE_FOOTER)/64);
-     int np=capacity?max(1,(visible+capacity-1)/capacity):1;
-     s->app_page=clamp(selection_page,0,np-1);
-     int shown=capacity?min(capacity,max(0,visible-s->app_page*capacity)):0;
+-    int np=capacity?max(1,(visible+capacity-1)/capacity):1;
+-    s->app_page=clamp(selection_page,0,np-1);
+-    int shown=capacity?min(capacity,max(0,visible-s->app_page*capacity)):0;
 -    int ph=extra+shown*64+(np>1?68:0);
-+    int ph=extra+shown*64+(np>1?PAGE_FOOTER:0);
-     /* While the keyboard reserves most of a short work area, keep the
-        search control usable and show the results after Enter hides it. */
+-    /* While the keyboard reserves most of a short work area, keep the
+-       search control usable and show the results after Enter hides it. */
 -    int py=clamp(anchor.y,88,max(88,s->body_h-ph));
 -    s->target_count=1;body_page_max=0;
-+    int py=clamp(anchor.y,top,max(top,s->body_h-ph-8));
-+    s->target_count=(wifi_detail||wifi_adapter)?0:1;body_page_max=0;
-     if(avail<64)return;
-     ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
-     const char *label=selected>=0&&selected<count?(gesture?gestures[selected]:field->options[selected].label):_("Unknown");
-@@ -244,9 +524,10 @@
-     target(s,head,open_action,open_arg);py+=64;
-     if(search&&py+64<=s->body_h){
-         KuRect filter={24,py,w,64};
+-    if(avail<64)return;
+-    ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
+-    const char *label=selected>=0&&selected<count?(gesture?gestures[selected]:field->options[selected].label):_("Unknown");
+-    KuRect head={24,py,w,64};
+-    ku_dropdown(&s->ui,head,label,true,flags(s));
+-    target(s,head,open_action,open_arg);py+=64;
+-    if(search&&py+64<=s->body_h){
+-        KuRect filter={24,py,w,64};
 -        if(c->edit_field==-2)ku_edit_field(&s->ui,filter,c->filter,s->form_edit.cursor,KU_FOCUSED);
 -        else ku_field(&s->ui,filter,*c->filter?c->filter:_("Search"),flags(s));
 -        target(s,filter,EXT_FILTER,0);py+=72;
-+        ku_search_field(&s->ui,filter,c->edit_field==-2?c->filter:*c->filter?c->filter:_("Search"),c->edit_field==-2?s->form_edit.cursor:0,c->edit_field==-2?KU_FOCUSED:flags(s));
-+        filter.w-=filter.h;
-+        target(s,filter,EXT_FILTER,0);
-+        target(s,(KuRect){filter.x+filter.w,filter.y,filter.h,filter.h},EXT_FILTER,-1);py+=72;
-     }
-     for(int j=0;j<shown&&py+64<=s->body_h;j++,py+=64){
-         int i=indices[s->app_page*capacity+j];KuRect item={24,py,w,64};
-@@ -254,6 +535,7 @@
-         ku_option(&s->ui,item,gesture?gestures[i]:field->options[i].label,
-             (enabled?flags(s):KU_UNAVAILABLE)|(i==selected?KU_SELECTED:0));
-         target_enabled(s,item,gesture?EXT_GESTURE_PICK:EXT_OPTION,i,enabled);
-+        if(j+1<shown&&py+128<=s->body_h)list_divider(s,item,0);
-     }
+-    }
+-    for(int j=0;j<shown&&py+64<=s->body_h;j++,py+=64){
+-        int i=indices[s->app_page*capacity+j];KuRect item={24,py,w,64};
+-        bool enabled=gesture||(!field->options[i].disabled&&ks_valid(field,i));
+-        ku_option(&s->ui,item,gesture?gestures[i]:field->options[i].label,
+-            (enabled?flags(s):KU_UNAVAILABLE)|(i==selected?KU_SELECTED:0));
+-        target_enabled(s,item,gesture?EXT_GESTURE_PICK:EXT_OPTION,i,enabled);
+-    }
 -    if(np>1&&py+64<=s->body_h)pagination(s,py,s->app_page,np);
-+    if(np>1&&py+KU_NAV_TARGET<=s->body_h)pagination(s,py,s->app_page,np);
++    extension_selector(s,p,gesture,choice,selection_page,wifi_detail,wifi_adapter);
  }
 diff --git a/src/shell.c b/src/shell.c
 --- a/src/shell.c
