@@ -1,5 +1,7 @@
-Full production firmware build requested for feature/repository-cleanup.
-Source branch HEAD before request: 2cc49d7dfd9bbbc96b98187e16734c6b79b71bf1
+Full production firmware rebuild requested for feature/repository-cleanup after repairing the failing rootfs X11 audit.
+Source branch HEAD before request: 57031fa70841e5836273976691db3537232672aa
+Failure: Kaarne Wi-Fi searchable selector audit counted EXT_FILTER targets as one, but inline search now intentionally has two distinct targets (text input arg=0 and clear-square arg=-1). Updated test to assert both and exercise clear action; product behavior unchanged.
+Patch hunk syntax/counts validated; all unified-diff hunks are internally consistent.
 Scope: .github/workflows/megi-fel.yml full pipeline (kernel, Debian base/native, bootloader, FEL tools, diagnostics, recovery, Windows PowerShell/host tools/installer kit, qualification gate).
 Experimental kernel/compiler audit: disabled.
 Requested: 2026-12-08
