@@ -467,6 +467,15 @@ static bool storage_read(void){
     option("device","none","Select a device");
     const char *provider=getenv("KAARNE_STORAGE_COMMAND");
     if(provider&&provider[0]=='/'){
+        /* The root filesystem is informational only, never passed to the
+         * removable-device mount/unmount API. */
+        struct statvfs fs;
+        if(!statvfs("/",&fs)){
+            char label[128];unsigned long long total=(unsigned long long)fs.f_blocks*fs.f_frsize/1048576;
+            unsigned long long available=(unsigned long long)fs.f_bavail*fs.f_frsize/1048576;
+            snprintf(label,sizeof label,"%llu MiB / %llu MiB · /",available,total);
+            option("device","internal",label);puts("disabled\tdevice\tinternal");
+        }
         /* The adapter returns a bounded JSON array with a validated device
          * path. Extract just its path; the privileged provider revalidates it. */
         g_autofree char *out=RUN(provider,"list");
@@ -597,6 +606,14 @@ static bool pb_usb_read(void){
     const char *actual=mode&&listed("Charge Console MTP Tethering HID",g_strstrip(mode))?mode:"Unknown";
     value("mode",actual);
     value("tablet","Not implemented / Не реализован");
+    value("console-parameters","COM / /dev/ttyACM* · 115200 8N1");
+    /* The responder binds a snapshot of its exports when it starts; do not
+     * infer a second export solely from the present card mount state. */
+    gchar *conf=NULL;gsize length=0;
+    bool known=!strcmp(actual,"MTP")&&g_file_get_contents("/run/pb626-usb-mtp/umtprd.conf",&conf,&length,NULL)&&length<16384;
+    value("mtp-home",known&&strstr(conf,"storage \"/internal\"")?"/home/reader":"—");
+    value("mtp-card",known&&strstr(conf,"storage \"/sdcard\"")?"/media/sdcard":"—");
+    g_free(conf);
     puts("disabled\tmode\tUnknown");
     if(strcmp(actual,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
     return true;

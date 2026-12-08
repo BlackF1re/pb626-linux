@@ -1,7 +1,7 @@
 /* Complete fixed page list for the PocketBook build. Edit this source, not an installed manifest. */
     { .id="pb626.usb", .group=0, .slot="usb", .parent="root", .icon="drive-removable-media",
       .en="USB", .ru="USB", .confirm_en="Switching mode disconnects existing USB data sessions. Continue?", .confirm_ru="Смена режима прервёт текущие USB-соединения. Продолжить?", .autosave=true,
-      .count=6, .fields=(const FieldDef[]){
+      .count=9, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Connection mode", .ru="Режим подключения",
           .option_count=6, .options=(const OptionDef[]){
             {"Charge","Charging only","Только зарядка"},
@@ -16,6 +16,9 @@
         { .id="start-controller", .type=KS_ACTION, .en="Controller", .ru="Контроллер", .visible_source=1, .visible_value="HID" },
         { .id="tablet", .type=KS_STATUS, .en="Graphics tablet", .ru="Графический планшет", .visible_source=1, .visible_value="HID" },
         { .id="hid-settings", .type=KS_ACTION, .en="Device settings", .ru="Настройки устройств", .visible_source=1, .visible_value="HID" },
+        { .id="console-parameters", .type=KS_STATUS, .en="Serial terminal", .ru="Параметры терминала", .visible_source=1, .visible_value="Console" },
+        { .id="mtp-home", .type=KS_STATUS, .en="Internal storage", .ru="Встроенный накопитель", .visible_source=1, .visible_value="MTP" },
+        { .id="mtp-card", .type=KS_STATUS, .en="Memory card", .ru="Карта памяти", .visible_source=1, .visible_value="MTP" },
       } },
 
     { .id="pb626.hid-settings", .group=0, .slot="-", .parent="pb626.usb", .icon="preferences-system", .en="HID settings", .ru="Настройки HID", .confirm_en="", .confirm_ru="", .section=true },

@@ -3228,7 +3228,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(networks+extra<=max(0,(s->body_h-y)/72))per=max(1,networks+extra);
      int pages=max(1,(networks+extra+per-1)/per);
      s->app_page=clamp(s->app_page,0,pages-1);
-@@ -51,85 +83,229 @@
+@@ -51,85 +83,238 @@
      for(int i=first;i<last&&i<networks+extra;i++,y+=72){
          KuRect r={24,y,w,64};
          if(i<networks){
@@ -3265,42 +3265,46 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +             !ready||station->draft<=0?_("Initializing Wi-Fi…"):_("No networks in current scan"));
      return true;
  }
-+/* The specialized USB selector keeps device actions immediately below the
-+ * five native radio choices when space permits. On very short/narrow work
-+ * areas the ordinary paginated provider remains available. */
++/* One radio list, with mode-specific details inserted immediately after the
++ * selected row. Compact work areas paginate this same model, never fall
++ * through to an unrelated generic layout. */
 +static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
-+    if(strcmp(p->id,"pb626.usb")||p->count!=6||p->fields[0].option_count!=6)return false;
-+    KsField *f=&p->fields[0];
-+    bool devices=p->loaded&&ks_visible(p,1);
-+    int w=s->w-48,longest=0;
-+    for(int i=0;i<6;i++)longest=max(longest,ku_text_width(&s->ui,KU_BODY,f->options[i].label));
-+    int cols=clamp((w+8)/max(140,longest+64),1,s->body_h<700?3:2);
-+    int action_cols=s->body_h<760&&w>=440?2:1;
-+    int options_y=BACK_HEADER+32;
-+    int y=options_y+((6+cols-1)/cols)*68;
-+    int needed=y+(devices?8+((5+action_cols-1)/action_cols)*72:0);
-+    if(needed+8>s->body_h)return false;
-+    s->app_page=0;
-+    heading(s,p->label,1);
-+    text(s,(KuRect){24,BACK_HEADER,w,32},KU_SECONDARY,KU_INK,busy?_("Loading…"):p->failed?_("Operation failed"):f->label);
-+    int bw=(w-(cols-1)*8)/cols;
-+    for(int i=0;i<6;i++){
-+        KuRect item={24+(i%cols)*(bw+8),options_y+(i/cols)*68,bw,64};
-+        bool enabled=p->loaded&&!busy&&ks_valid(f,i)&&!f->options[i].disabled;
-+        ku_radio(&s->ui,item,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(p->loaded&&f->draft==i?KU_SELECTED:0));
-+        target_enabled(s,item,EXT_DIRECT_OPTION,i,enabled);
++    if(strcmp(p->id,"pb626.usb")||p->count!=9||p->fields[0].option_count!=6)return false;
++    KsField *f=&p->fields[0];bool ready=p->loaded&&!busy;
++    int w=s->w-48,y=heading(s,p->label,1),rows[16],n=0;
++    for(int i=0;i<5;i++){
++        rows[n++]=i;
++        if(p->loaded&&f->draft==i){
++            if(i==1)rows[n++]=100+6;
++            if(i==2){rows[n++]=100+7;if(p->fields[8].status&&strcmp(p->fields[8].status,"—"))rows[n++]=100+8;}
++            if(i==4)for(int j=1;j<=5;j++)rows[n++]=100+j;
++        }
 +    }
-+    if(devices){
-+        y+=8;bw=(w-(action_cols-1)*8)/action_cols;
-+        for(int i=1;i<6;i++){
-+            int j=i-1;KuRect item={24+(j%action_cols)*(bw+8),y+(j/action_cols)*72,bw,64};
-+            KsField *d=&p->fields[i];
++    if(!ready||f->actual==5){
++        text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));y+=36;
++    }
++    int available=s->body_h-y-8;
++    int per=max(1,available/72);
++    if(n>per)per=max(1,(available-PAGE_FOOTER)/72);
++    int pages=max(1,(n+per-1)/per);
++    s->app_page=clamp(s->app_page,0,pages-1);
++    int first=s->app_page*per,last=min(n,first+per);
++    for(int row=first;row<last;row++,y+=72){
++        int id=rows[row];KuRect item={24,y,w,64};
++        if(id<100){
++            bool enabled=ready&&ks_valid(f,id)&&!f->options[id].disabled;
++            ku_radio(&s->ui,item,f->options[id].label,(enabled?flags(s):KU_UNAVAILABLE)|(p->loaded&&f->draft==id?KU_SELECTED:0));
++            target_enabled(s,item,EXT_DIRECT_OPTION,id,enabled);
++        }else{
++            int i=id-100;KsField *d=&p->fields[i];item.x+=32;item.w-=32;
 +            if(d->type==KS_STATUS){
 +                text(s,(KuRect){item.x+8,item.y,item.w-16,30},KU_SECONDARY,KU_MUTED,d->label);
 +                text(s,(KuRect){item.x+8,item.y+30,item.w-16,32},KU_META,KU_MUTED,d->status?d->status:_("Unavailable"));
-+            }else extension_button(s,item,d->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,!busy&&p->loaded&&ks_interactive(p,i)&&!ks_changed(p));
++            }else extension_button(s,item,d->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,ready&&ks_interactive(p,i)&&!ks_changed(p));
 +        }
++        if(row+1<last&&id<100&&rows[row+1]<100)list_divider(s,(KuRect){24,y,w,64},8);
 +    }
++    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 +    return true;
 +}
 +static bool wifi_book_list(const KsPage *p){
@@ -3355,10 +3359,15 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    s->app_page=clamp(s->app_page,0,pages-1);
 +    if(!total)text(s,(KuRect){24,y,w,64},KU_BODY,KU_MUTED,_("No removable storage"));
 +    for(int i=1+s->app_page*per;i<dev->option_count&&i<1+(s->app_page+1)*per;i++,y+=80){
-+        KsOption *o=&dev->options[i];int bw=min(220,max(96,w/3));
-+        ku_text(&s->ui,(KuRect){24,y,w-bw-12,32},KU_BODY,KU_INK,o->id,false);
++        KsOption *o=&dev->options[i];int bw=o->storage?64:0;
++        ku_text(&s->ui,(KuRect){24,y,w-bw-12,32},KU_BODY,KU_INK,!strcmp(o->id,"internal")?_("Internal storage"):o->id,false);
 +        ku_text(&s->ui,(KuRect){24,y+32,w-bw-12,32},KU_META,KU_MUTED,o->label,false);
-+        if(o->storage)extension_button(s,(KuRect){24+w-bw,y,bw,64},o->mounted?_("Unmount safely"):_("Mount"),KU_SECONDARY_BUTTON,STORAGE_TOGGLE,i,!busy&&!o->disabled);
++        if(o->storage){
++            KuRect button={24+w-bw,y,bw,64};bool enabled=!busy&&!o->disabled;
++            ku_surface(&s->ui,button,8,KU_PAPER,enabled?KU_INK:KU_DISABLED,enabled&&flags(s)?3:2);
++            themed_icon(s,(KuRect){button.x+12,button.y+12,40,40},o->mounted?"@media-eject":"@drive-removable-media",o->mounted?KU_UP:KU_DOWN,KU_PAPER,enabled?KU_INK:KU_DISABLED);
++            target_enabled(s,button,STORAGE_TOGGLE,i,enabled);
++        }
 +    }
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 +    return true;
@@ -3480,7 +3489,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
              /* Staged forms expose short choices directly if they fit one row.
                 Longer lists retain the dropdown, so the form stays compact. */
              if(!p->autosave&&(cols!=f->option_count||cols>4))cols=0;
-@@ -141,6 +317,13 @@
+@@ -141,6 +326,13 @@
          used+=h;
      }
      starts[pages]=rows;
@@ -3494,7 +3503,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      s->app_page=clamp(s->app_page,0,pages-1);
      int first=starts[s->app_page],last=starts[s->app_page+1];
      for(int row=first;row<last;y+=heights[row++]){
-@@ -157,6 +340,42 @@
+@@ -157,6 +349,42 @@
          int i=bindings?3*keys+row-keys:field_rows[row];
          bool field_ready=ready&&ks_interactive(p,i);
          KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
@@ -3537,7 +3546,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
          if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,f->type==KS_SLIDER?w/2:w,32},KU_SECONDARY,KU_INK,f->label);
          if(f->type==KS_CHOICE&&columns[row]){
              int cols=columns[row],bw=(w-(cols-1)*8)/cols;
-@@ -187,26 +406,53 @@
+@@ -187,26 +415,53 @@
              ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
              target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
          }else if(f->type==KS_SWITCH){
@@ -3598,7 +3607,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(!gesture&&!choice)return;
  
      /* An expanded selector is a transient control on the current form, not
-@@ -220,22 +466,23 @@
+@@ -220,22 +475,23 @@
          if(gesture||!*c->filter||contains_fold(name,c->filter)||contains_fold(field->options[i].id,c->filter))
              indices[visible++]=i;
      }
@@ -3630,7 +3639,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(avail<64)return;
      ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
      const char *label=selected>=0&&selected<count?(gesture?gestures[selected]:field->options[selected].label):_("Unknown");
-@@ -244,9 +491,10 @@
+@@ -244,9 +500,10 @@
      target(s,head,open_action,open_arg);py+=64;
      if(search&&py+64<=s->body_h){
          KuRect filter={24,py,w,64};
@@ -3644,7 +3653,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      }
      for(int j=0;j<shown&&py+64<=s->body_h;j++,py+=64){
          int i=indices[s->app_page*capacity+j];KuRect item={24,py,w,64};
-@@ -254,6 +502,7 @@
+@@ -254,6 +511,7 @@
          ku_option(&s->ui,item,gesture?gestures[i]:field->options[i].label,
              (enabled?flags(s):KU_UNAVAILABLE)|(i==selected?KU_SELECTED:0));
          target_enabled(s,item,gesture?EXT_GESTURE_PICK:EXT_OPTION,i,enabled);
