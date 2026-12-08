@@ -1687,7 +1687,7 @@ diff --git a/src/desktop.c b/src/desktop.c
  }
  static char *saved_icon_theme(void){
      char *path=g_build_filename(g_get_user_config_dir(),"kaarne","icon-theme",NULL);
-@@ -229,10 +233,67 @@
+@@ -229,10 +233,72 @@
      }
      fclose(f);return result;
  }
@@ -1711,9 +1711,13 @@ diff --git a/src/desktop.c b/src/desktop.c
 +    if(!file){g_free(data);return NULL;}
 +    gboolean complete=fread(data,1,len,file)==len&&fgetc(file)==EOF&&!ferror(file);
 +    fclose(file);if(!complete){g_free(data);return NULL;}data[len]=0;
-+    if(svg&&(memchr(data,0,len)||g_strstr_len(data,len,"href")||g_strstr_len(data,len,"url")||g_strstr_len(data,len,"<!")||g_strstr_len(data,len,"<?xml-stylesheet"))){g_free(data);return NULL;}
++    if(svg&&(memchr(data,0,len)||g_strstr_len(data,len,"href")||g_strstr_len(data,len,"url")||g_strstr_len(data,len,"<!DOCTYPE")||g_strstr_len(data,len,"<!ENTITY")||g_strstr_len(data,len,"@import")||g_strstr_len(data,len,"<?xml-stylesheet"))){g_free(data);return NULL;}
 +    GChecksum *sum=g_checksum_new(G_CHECKSUM_SHA256);
-+    char version[128];g_snprintf(version,sizeof version,"kaarne-raster-v1:%d:%d:%s:",ICON_SIZE,named,gdk_pixbuf_version);
++    /* The Debian package database stamp invalidates cached output after a
++     * decoder/library package upgrade, even if GdkPixbuf itself is unchanged. */
++    GStatBuf packages={0};(void)g_stat("/var/lib/dpkg/status",&packages);
++    char version[192];g_snprintf(version,sizeof version,"kaarne-raster-v1:%d:%d:%s:%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ":%" G_GINT64_FORMAT ":",
++        ICON_SIZE,named,gdk_pixbuf_version,(gint64)packages.st_size,(gint64)packages.st_mtime,(gint64)packages.st_ctime);
 +    g_checksum_update(sum,(const guchar *)version,strlen(version));
 +    g_checksum_update(sum,(const guchar *)path,strlen(path)+1);
 +    g_checksum_update(sum,(const guchar *)data,len);g_free(data);
@@ -1727,16 +1731,17 @@ diff --git a/src/desktop.c b/src/desktop.c
 +    char *path=g_build_filename(dir,name,NULL);g_free(dir);return path;
 +}
 +static gboolean raster_read(const char *slot,const char *key,unsigned char *pixels){
-+    gchar *data=NULL;gsize len=0;GStatBuf st;
-+    if(!slot||g_stat(slot,&st)||!S_ISREG(st.st_mode)||st.st_size!=RASTER_HEADER+RASTER_BYTES||
-+       !g_file_get_contents(slot,&data,&len,NULL))return FALSE;
-+    gboolean ok=FALSE;
-+    if(len==RASTER_HEADER+RASTER_BYTES&&!memcmp(data,key,64)){
++    char data[RASTER_HEADER+RASTER_BYTES];GStatBuf st;
++    if(!slot||g_stat(slot,&st)||!S_ISREG(st.st_mode)||st.st_size!=sizeof data)return FALSE;
++    FILE *file=g_fopen(slot,"rb");if(!file)return FALSE;
++    gboolean complete=fread(data,1,sizeof data,file)==sizeof data&&fgetc(file)==EOF&&!ferror(file);
++    fclose(file);gboolean ok=FALSE;
++    if(complete&&!memcmp(data,key,64)){
 +        char *hash=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar *)data+RASTER_HEADER,RASTER_BYTES);
 +        ok=!memcmp(data+64,hash,64);g_free(hash);
 +        if(ok)memcpy(pixels,data+RASTER_HEADER,RASTER_BYTES);
 +    }
-+    g_free(data);return ok;
++    return ok;
 +}
 +static void raster_write(const char *slot,const char *key,const unsigned char *pixels){
 +    if(!slot)return;
@@ -1755,7 +1760,7 @@ diff --git a/src/desktop.c b/src/desktop.c
      if(!theme||!*theme){
          GKeyFile *settings=g_key_file_new();
          char *path=g_build_filename(g_get_user_config_dir(),"gtk-3.0","settings.ini",NULL);
-@@ -242,22 +303,31 @@
+@@ -242,22 +308,31 @@
      for(int i=0;i<argc&&i<64;i++){
          unsigned char pixels[ICON_SIZE*ICON_SIZE];
          memset(pixels,15,sizeof pixels);
@@ -1794,7 +1799,7 @@ diff --git a/src/desktop.c b/src/desktop.c
          if(p){
              int w=gdk_pixbuf_get_width(p),h=gdk_pixbuf_get_height(p);
              int stride=gdk_pixbuf_get_rowstride(p),n=gdk_pixbuf_get_n_channels(p);
-@@ -277,9 +347,15 @@
+@@ -277,9 +352,15 @@
              }
              g_object_unref(p);
          }
