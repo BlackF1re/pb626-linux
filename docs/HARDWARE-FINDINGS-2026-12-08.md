@@ -235,3 +235,16 @@ User observations R09–R20. All require hardware retest; new source changes are
 | R20 | Separate inactivity policy on PIN/pattern lock after wake/boot; timeout/brightness and subsequent sleep configurable in lock settings. | OPEN: separate lock-owned inactivity clock, dim/restore and sleep policy, no password/grab bypass, no reuse of unlocked shell idle timer without checking lock lifecycle. |
 
 First CI caught misleading switch indentation and missing view/action enums in touch-gesture test harness; addressed in 91ceaf7 and d29bef8. Latest aggregate CI not yet established. Preserve the previously installed firmware for continued observation; do not trigger a new expensive build until requested.
+
+
+### R09–R23 implementation and requested production rebuild
+
+Source before build request: `c3b813178fe1369668a92fe1a4bcd60743d31e9e`. Recovery tests 48167996700: success; CI 48167996704: in_progress. Earlier complete CI 48167668931 and Recovery 48167669037 passed on 84ba631; the later translation and VBUS error-reporting change is included in the new qualification run.
+
+- R09–R10: movable 2×1 widget anchors, app displacement preserving other cells, edit snapshot/cancel and explicit selection highlight. Existing shared grid applies to all home pages. R11: USB radio layout with mode-dependent details; R12: independent persistent default mode, searchable dropdown, initial ACM. R13: independent bypass job. R14: built-in filesystem read-only overview, removable mount controls and persistent automount policy for subsequent insertion. R15–R17: boundary Back gesture, intermediate navigation controls, recent-app empty transition and single-page paginator.
+- R18: instrument rotation failure stage and rollback result. No reproduced device failure; remains OPEN pending a log and actual dock-layout retest.
+- R19: final-frame service also runs at reboot; user image decoded as reader into a bounded PGM, white fallback on failure. R20: separate lock inactivity settings; initial dim after 30 s, brightness 0%, sleep 120 s after dim, zero disables individual timers. Restore preferred brightness on activity/unlock. Lock sleep uses s2idle.
+- R21: reapply USB wake policy before suspend and fail visibly when VBUS wake IRQ arming fails. Existing A13 ENMI wake support retained; duplicate patch removed after CI detected conflict. Physical wake (especially deep suspend) not established. Verify both sleep modes and inspect kernel wake logs.
+- R22: charge-only while enabled graphical lock is active, including early boot, actual gadget detach, guard on data mode/legacy/HID activation and resume bind, restore configured mode only after normal locker success or unlocked startup. On unavailable default, stay charge-only. This is a device/session policy, not a security boundary against code already running with reader/root privileges. Independent recovery unchanged.
+- R23: existing startup waits for secure input grab, not correct PIN; autostart/shell continue behind lock. Expanded real X11 lifecycle fixture to assert concurrent startup, dim, wrong code and USB restoration order with mocked board adapter. Full-image and hardware results pending.
+- All source-level changes require on-device acceptance. No new hardware PASS. In particular R18 and R21 cannot be closed solely by building a firmware. 

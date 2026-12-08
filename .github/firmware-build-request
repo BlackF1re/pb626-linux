@@ -1,7 +1,7 @@
 Full production firmware rebuild requested for feature/repository-cleanup.
-Source branch HEAD before request: 2c0bed561cbfe21d000cb86ef08d56e9172e2fb2
-Includes R01–R08, five-column shutter, wrapped captions, bounded exact icon raster cache, Xft scale cache, visibility-gated refresh, local tab repaint and GLib/X11 HID wait integration.
-CI 48146110357: PASS; Recovery tests 48146110480: PASS.
+Source branch HEAD before request: c3b813178fe1369668a92fe1a4bcd60743d31e9e
+Includes prior R01–R08 and new R09–R23 source changes: widget editing, USB mode/default and locked charging-only policy, storage automount, navigation, final frame, lock inactivity, wake arming and concurrent startup test. R18 rotation and R21 physical USB wake require device retest; no claim of hardware PASS.
+Recovery tests 48167996700: success; CI 48167996704: in_progress.
 Scope: full megi-fel production pipeline including Debian firmware, Windows installer kit and qualification gate.
 Experimental kernel/compiler audit: disabled.
 Requested: 2026-12-09
