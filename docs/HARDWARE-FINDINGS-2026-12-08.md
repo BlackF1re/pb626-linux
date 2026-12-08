@@ -111,3 +111,13 @@ Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job 
 - Workflow run `48066753016` is still **in progress** (source SHA `b7ac394a187fbc06916e0f0ea5e7887e567d7056`).
 - Completed successfully: kernel stage; Debian base stage; diagnostics; Windows host tools; PowerShell 5.1; shared DDX; FEL host tools; recovery package/tests; scripts/host tests; E Ink renderer; BT0 hook; RAM recovery; SPL/bootloader; Cortex-A8 model/emulation. Artifacts currently include `pb626-spl-emulation-report`, `pb626-debian-recovery`, `pb626-emmc-tools`, `pb626-debian-base-stage`, `pb626-diagnostics`, `pb626-fel-host-tools`, `pb626-kernel-stage`, `pb626-bootloader-stage`, `pb626-windows-host-tools`.
 - Remaining active stage: `Build Debian firmware` in Debian rootfs job. Debian-native artifact, Windows installer kit and final qualification/report gate are not yet available.
+
+
+## Full build failure diagnosis and rebuild — 2026-12-08
+
+- Failed run: [48066753016](https://github.com/BlackF1re/pb626-linux/actions/runs/48066753016), rootfs X11 audit aborted in `audit_wifi_modals` at `assert(search==1&&matches==1)`.
+- Diagnosis: the implementation now intentionally creates two distinct `EXT_FILTER` hit targets for the inline search widget (entry target `arg=0`, clear-square target `arg=-1`). The regression audit still counted all `EXT_FILTER` targets as one, so the test's expectation was stale; the option filter itself had one matching Home/MAC option. This was a test assertion mismatch, not a compiler or package build error.
+- Fix in `patches/kaarne-pb626.patch`: audit now separately asserts one search entry, one clear target, one matching option; invokes clear target and verifies the filter empties. Corrected unified-diff hunk count; all patch hunk counts validate.
+- Patch commit: `4d0745a18c7d0fd27cc969da62c58f5a1d186688`; hunk header correction: `57031fa70841e5836273976691db3537232672aa`.
+- PR CI run [48068619623](https://github.com/BlackF1re/pb626-linux/actions/runs/48068619623) passed.
+- Full rebuild requested with experimental audit disabled: [48068685905](https://github.com/BlackF1re/pb626-linux/actions/runs/48068685905), immutable source SHA `0adea6f4af2d588276234d1fcee626822d293bf6`. At this snapshot all CI, kernel, base, Windows host, FEL, recovery, SPL and emulator jobs have passed; Debian firmware/rootfs build is still running. No final qualification or installer artifact yet.
