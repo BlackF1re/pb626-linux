@@ -468,6 +468,19 @@ led-status)
         echo unavailable
     fi
     ;;
+sd-automount-read)
+    [ "$#" -eq 1 ] || exit 2
+    if [ -r "$state/sd-automount" ]; then
+        read_scalar "$state/sd-automount" || exit 1
+        case "$scalar" in 0|1) printf '%s\n' "$scalar";; *) exit 1;; esac
+    else echo 1; fi
+    ;;
+sd-automount-set)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in 0|1) ;; *) exit 2;; esac
+    lock_state
+    atomic_save sd-automount "$2"
+    ;;
 storage-list)
     [ "$#" -eq 1 ] || exit 2
     device=$(sd_device) || { echo '[]'; exit 0; }
@@ -500,6 +513,13 @@ sd-check)
         ext4) exec e2fsck -f -n "$device";;
         *) echo "Unsupported SD filesystem" >&2; exit 1;;
     esac
+    ;;
+sd-automount)
+    [ "$#" -eq 2 ] && [ -z "${DOAS_USER:-}" ] || exit 2
+    if [ -r "$state/sd-automount" ]; then
+        read_scalar "$state/sd-automount" && [ "$scalar" = 1 ] || exit 0
+    fi
+    exec "$0" sd-mount "$2"
     ;;
 sd-mount|sd-unmount|sd-autounmount)
     case "$1:$#" in
@@ -876,13 +896,43 @@ usb-tether-on|usb-tether-off|usb-mtp-on|usb-mtp-off)
     esac
     case "$1" in
         *-on)
-            [ ! -e /run/pb626-hid-mode ] || exit 1
+            [ ! -e /run/pb626-usb-locked ] && [ ! -e /run/pb626-hid-mode ] || exit 1
             mode=$(systemctl show -p ActiveState --value "$other") || exit 1
             [ "$mode" = inactive ] || { echo "Disable the other USB data mode first." >&2; exit 1; }
             systemctl start "$service"
             ;;
         *-off) systemctl stop "$service" ;;
     esac
+    ;;
+usb-default-read)
+    [ "$#" -eq 1 ] || exit 2
+    if [ -r "$state/usb-default" ]; then
+        read_scalar "$state/usb-default" || exit 1
+        case "$scalar" in Charge|Console|MTP|Tethering|HID) printf '%s\n' "$scalar";; *) exit 1;; esac
+    else echo Console; fi
+    ;;
+usb-default-set)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in Charge|Console|MTP|Tethering|HID) ;; *) exit 2;; esac
+    lock_state
+    atomic_save usb-default "$2"
+    ;;
+usb-lock)
+    [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
+    : >/run/pb626-usb-locked
+    /usr/libexec/pb626-usb lock-detach
+    lock_usb -w 15
+    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service
+    /usr/libexec/pb626-usb charge-only
+    ;;
+usb-unlock)
+    [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
+    mode=$("$0" usb-default-read) || mode=Console
+    rm -f /run/pb626-usb-locked
+    if ! "$0" usb-mode "$mode"; then
+        echo "USB default mode unavailable; restoring console" >&2
+        exec "$0" usb-mode Console
+    fi
     ;;
 usb-mode-status)
     [ "$#" -eq 1 ] || exit 2
@@ -893,6 +943,7 @@ hid-session)
     case "$2" in keyboard|touchpad|controller) ;; *) exit 2 ;; esac
     [ -e /run/pb626-normal-boot ] || exit 1
     lock_usb -n
+    [ ! -e /run/pb626-usb-locked ] || exit 1
     exec /usr/libexec/pb626-usb hid-session "$2"
     ;;
 usb-mode)
@@ -900,6 +951,7 @@ usb-mode)
     case "$2" in Charge|Console|MTP|Tethering|HID) ;; *) exit 2 ;; esac
     [ -e /run/pb626-normal-boot ] || exit 1
     lock_usb -n
+    [ "$2" = Charge ] || [ ! -e /run/pb626-usb-locked ] || exit 1
     gadget=/usr/libexec/pb626-usb
     # A missing/unbound gadget is recoverable on explicit user action.
     current=$("$gadget" mode) || current=Unknown

@@ -8,6 +8,7 @@ sd = configparser.ConfigParser(interpolation=None, strict=False)
 sd.read(units / "pb626-sd@.service")
 assert {"pb626-desktop.service", "pb626-usb-mtp.service"} <= set(sd["Unit"]["Before"].split())
 assert "media-sdcard.mount" in sd["Unit"]["After"].split()
+assert sd["Service"]["ExecStart"].endswith("sd-automount /dev/%I")
 assert sd["Service"]["ExecStop"].endswith("sd-autounmount /dev/%I")
 ctl = Path("boot/debian/pb626-device-ctl").read_text()
 check = ctl.split("\nsd-check)\n", 1)[1].split("\nsd-mount|", 1)[0]

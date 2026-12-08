@@ -3,12 +3,13 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/run/lock" "$tmp/net/wlan0/phy80211" "$tmp/bin"
+mkdir -p "$tmp/run/lock" "$tmp/net/wlan0/phy80211" "$tmp/bin" "$tmp/state"
 export TEST_ROOT="$tmp"
 : >"$tmp/run/pb626-normal-boot"
 sed -e "s|/usr/libexec/pb626-usb|$tmp/bin/gadget|g" \
     -e "s|/run/pb626-|$tmp/run/pb626-|g" \
     -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
+    -e "s|state=/var/lib/pb626|state=$tmp/state|g" \
     -e "s|/sys/class/net|$tmp/net|g" \
     -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
     boot/debian/pb626-device-ctl >"$tmp/ctl"
@@ -19,7 +20,7 @@ printf 'gadget %s\n' "$*" >>"$TEST_ROOT/log"
 case "$1" in
     mode) cat "$TEST_ROOT/mode";;
     start|console) echo Console >"$TEST_ROOT/mode";;
-    charge-only) echo Charge >"$TEST_ROOT/mode";;
+    charge-only|lock-detach) echo Charge >"$TEST_ROOT/mode";;
     hid-select) echo HID >"$TEST_ROOT/mode";;
     hid-session) test "$2" = touchpad && test "$(cat "$TEST_ROOT/mode")" = HID;;
     *) exit 2;;
@@ -76,6 +77,15 @@ if ctl hid-session tablet; then exit 1; fi
     if ctl usb-mode Charge || ctl hid-session touchpad; then exit 1; fi
     test ! -s "$tmp/log"
 ) 8>"$tmp/run/lock/pb626-usb-mode.lock"
+test "$(ctl usb-default-read)" = Console
+ctl usb-default-set MTP
+test "$(ctl usb-default-read)" = MTP
+ctl usb-lock
+test "$(cat "$tmp/mode")" = Charge
+for mode in Console MTP HID Tethering; do if ctl usb-mode "$mode"; then exit 1; fi; done
+if ctl hid-session touchpad || ctl usb-mtp-on; then exit 1; fi
+ctl usb-unlock
+test "$(cat "$tmp/mode")" = MTP
 rm "$tmp/run/pb626-normal-boot"
 : >"$tmp/log"
 if ctl usb-mode Charge || ctl hid-session touchpad; then exit 1; fi

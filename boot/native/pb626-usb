@@ -8,6 +8,7 @@ cfg="$g/configs/c.1"
 hid="$g/functions/hid.input"
 hid_selected=/run/pb626-hid-mode
 charge_selected=/run/pb626-usb-charge-only
+locked=/run/pb626-usb-locked
 device_name() {
     read -r name </proc/sys/kernel/hostname
     case "$name" in
@@ -16,6 +17,8 @@ device_name() {
     printf '%s\n' "$name"
 }
 bind() {
+    # MTP/tether cleanup may restore configuration, but not bind it.
+    if [ -e "$locked" ]; then unbind; return; fi
     IFS= read -r bound_udc <"$g/UDC" || return 1
     if [ -n "$bound_udc" ]; then
         rm -f "$charge_selected"
@@ -26,7 +29,9 @@ bind() {
         n=$((n+1))
         for udc in /sys/class/udc/*; do
             [ -d "$udc" ] || continue
+            [ ! -e "$locked" ] || return 1
             if echo "${udc##*/}" >"$g/UDC"; then
+                if [ -e "$locked" ]; then unbind; return 1; fi
                 # A successful explicit data-mode bind supersedes Charge,
                 # including the legacy standalone MTP/tether entry points.
                 rm -f "$charge_selected"
@@ -70,13 +75,19 @@ hid_idle() {
     acm_config
 }
 case "${1:-}" in
+lock-detach)
+    [ -e "$locked" ] || exit 1
+    [ ! -d "$g" ] || unbind
+    ;;
 hid-select)
+    [ ! -e "$locked" ] || exit 1
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
     unbind
     rm -f "$charge_selected"
     : >"$hid_selected"
     ;;
 hid-session)
+    [ ! -e "$locked" ] || exit 1
     [ "$#" -eq 2 ] && [ -f "$hid_selected" ] && [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
     serial="$2"
     case "$2" in
@@ -126,6 +137,11 @@ hostname)
     device_name
     ;;
 start)
+    if [ -e /home/reader/.config/kaarne/lock.conf ] || [ -L /home/reader/.config/kaarne/lock.conf ]; then
+        rc=0
+        runuser -u reader -- env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config /usr/libexec/kaarne/auth_kaarne --check-enabled || rc=$?
+        if [ "$rc" -ne 1 ]; then : >"$locked"; fi
+    fi
     grep -q ' /sys/kernel/config configfs ' /proc/mounts ||
         mount -t configfs configfs /sys/kernel/config
     mkdir -p "$g/strings/0x409" "$cfg/strings/0x409" "$g/functions/acm.usb0"
@@ -138,7 +154,7 @@ start)
     [ ! -d "$mtp" ] || rmdir "$mtp"
     remove_rndis
     acm_config
-    bind
+    if [ -e "$locked" ]; then : >"$charge_selected"; else bind; fi
     ;;
 charge-only)
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] || exit 1
@@ -149,6 +165,7 @@ charge-only)
     : >"$charge_selected"
     ;;
 console)
+    [ ! -e "$locked" ] || exit 1
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] && [ ! -d "$hid" ] || exit 1
     rm -f "$hid_selected" "$charge_selected"
     unbind
@@ -187,6 +204,7 @@ mode)
     esac
     ;;
 tether-on)
+    [ ! -e "$locked" ] || exit 1
     [ ! -f "$hid_selected" ] || exit 1
     [ -d "$g/functions/acm.usb0" ] || exit 1
     [ ! -d "$fn" ] || exit 1
@@ -224,11 +242,13 @@ tether-off)
     bind
     ;;
 mtp-prepare)
+    [ ! -e "$locked" ] || exit 1
     [ ! -f "$hid_selected" ] || exit 1
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] || exit 1
     mkdir "$mtp"
     ;;
 mtp-on)
+    [ ! -e "$locked" ] || exit 1
     # Keep the console bound while FunctionFS is preparing its descriptors.
     [ -r "$mtp/ready" ] && [ "$(cat "$mtp/ready")" = 1 ] || exit 1
     name=$(device_name)
