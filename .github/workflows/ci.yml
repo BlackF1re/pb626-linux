@@ -135,7 +135,8 @@ jobs:
           if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0; then
             bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi build/desktop
+          python3 tests/test-icon-raster-cache.py /tmp/pb626-kaarne-patch-check/build/desktop
           /tmp/pb626-kaarne-patch-check/build/auth_kaarne --self-test
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
           (cd /tmp/pb626-kaarne-patch-check && cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 \
