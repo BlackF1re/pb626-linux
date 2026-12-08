@@ -129,3 +129,11 @@ Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job 
 - Cause: the downstream patch intentionally reordered the Panels category list to Status bar / Navigation panel / Application tabs, but the test fixture still clicked the second row, thereby opening Navigation settings and toggling the navigation panel instead of status visibility.
 - Corrected the fixture click to the first row (Status bar) in `patches/kaarne-pb626.patch`; product behavior was not changed. Patch hunk counts remain consistent.
 - Third full pipeline [48070793867](https://github.com/BlackF1re/pb626-linux/actions/runs/48070793867), source SHA `b1e1cc1dda3f6b8d32682c98b9c52aad2c83c1fc`, is running. All completed jobs so far pass; Debian rootfs stage has started. Await final native/X11 audits and installer/qualification gate.
+
+
+### Third rebuild — rootfs gate passed
+
+- Full run [48070793867](https://github.com/BlackF1re/pb626-linux/actions/runs/48070793867), source SHA `b1e1cc1dda3f6b8d32682c98b9c52aad2c83c1fc`.
+- **Debian rootfs/firmware job: PASS.** The `Build Debian firmware` step and `Verify and stamp firmware` completed successfully after the prior Wi-Fi audit and dock fixture corrections. The compiled X11 suite, snapshots, dock integration, installed keyboard settings and app-OSK tests are within that step; its success means the complete sequence passed.
+- Produced `pb626-native-debian13-armhf` (831,970,415 bytes) and `pb626-ui-package-review` (6,330,680 bytes), plus all prerequisite stage artifacts.
+- Current remaining workflow: Windows installer assembly/validation and final Qualification report. Do not yet label the full workflow green.
