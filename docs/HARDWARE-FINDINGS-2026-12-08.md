@@ -179,3 +179,21 @@ New observations after flashing the rebuilt candidate (expected b1e1cc1, run 480
 | R08 | HID touchpad closes immediately after opening. | OPEN |
 
 Operator continues testing; do not infer cause or hardware fix without evidence.
+
+
+### Branch response to R01–R08
+
+Implementation commits: `462bf0c` (lock saver, dock geometry, shutter, status palette, tap/icon handling and test fixtures), `d175234` (HID focus handling and diagnostics), `ee37e96` (common icon preloading, stale focus handling, final shutter width).
+
+| ID | Implementation | Status |
+|---|---|---|
+| R01 | XSecureLock saver draws the sleep glyph only with the actual sleeping marker; cold startup and auth handoff do not draw it. Authentication/grabs retained. | RETEST |
+| R02 | Place status dock first, then horizontal/vertical navigation and tabs; full edge including corners; vertical shutter uses full height. Added two real-WM side-status geometry scenarios and updated export geometry assertion. | RETEST |
+| R03 | Status rendering uses theme foreground (black in normal theme) rather than softer action/muted colors, retaining unfilled Wi-Fi gauge shade and battery edge shading. | RETEST |
+| R04 | Collapsed status seam uses the shutter border color and two-pixel thickness; open joint retains one-pixel quiet seam; attached side borders reach the joint. | RETEST |
+| R05 | Side shutter maximum width 384 px instead of 272; horizontal layout capped at four columns instead of five, with more caption width. Arbitrarily long network names or maximum font may still need truncation. | RETEST |
+| R06 | Named icons previously loaded asynchronously through a shared helper, with blank pending controls. Prequeue 24 common icons, prioritize requested icon batches over routine probes and provide native fallback while loading. Cache remains bounded; assess optical replacement/redraw and actual timing on device. | RETEST; no timing claim |
+| R07 | Defer catalog replacement during pointer capture and ignore stale/transient FocusOut that formerly canceled input. These are concrete cancellation paths, not a proven reproduction of the intermittent defect. | RETEST / root cause unconfirmed |
+| R08 | Ignore stale/transient HID FocusOut; genuine focus loss still exits, with USB lease cleanup/neutral reports retained. Added diagnostic messages for X setup, USB lease, enumeration, disconnect and focus failures. Actual exit cause unknown until hardware retest/log. | RETEST / root cause unconfirmed |
+
+Static checks: regenerated changed unified-diff sections against the pinned upstream source and validated old-side line matching; final patch has 273 hunks, count errors 0. No full firmware rebuild or on-device result yet. Latest CI/Recovery workflow snapshot: Recovery tests 48134767611 (ee37e96): in_progress; CI 48134767501 (ee37e96): in_progress; Recovery tests 48134189971 (d175234): success; CI 48134190972 (d175234): in_progress; Recovery tests 48134068671 (462bf0c): success; CI 48134068667 (462bf0c): success. Continue tests on the currently installed b1e1cc1 candidate; later changes require a new build and flash for hardware verification.
