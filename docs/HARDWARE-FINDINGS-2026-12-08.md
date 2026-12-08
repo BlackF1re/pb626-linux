@@ -84,3 +84,14 @@ Passing CI/Recovery is not proof of hardware behavior. The original candidate's 
 5. Investigate the USB ttyGS0 CPR/DSR login noise separately. Keep A02 excluded unless explicitly reinstated.
 
 Do not count any cleanup-branch fix as hardware PASS until the corresponding check is repeated on the exact newly flashed image.
+
+
+## Full firmware build request — 2026-12-08
+
+- Triggered the repository's dedicated full pipeline via `.github/firmware-build-request` (push event, not the lightweight PR CI).
+- Workflow run: [48066753016](https://github.com/BlackF1re/pb626-linux/actions/runs/48066753016).
+- Immutable build source SHA: `b7ac394a187fbc06916e0f0ea5e7887e567d7056` (cleanup branch at request time; includes fixes through `2cc49d7` plus the build-request marker).
+- Pipeline: `.github/workflows/request-firmware.yml` → reusable `.github/workflows/megi-fel.yml`; includes kernel, Debian base/native, diagnostics, bootloader, recovery, FEL host, Windows host and installer kit, and qualification gate.
+- Experimental kernel-size/compiler audit explicitly disabled.
+- Latest observed status: **in progress**. Completed successfully so far: Debian base integrity (cache hit), PowerShell 5.1, FEL host tools, BT0 hook. Still running at last poll: kernel toolchain/build, diagnostics, Windows host tools, shared DDX, recovery tests, scripts/host tests, and E Ink renderer. Optional compiler-audit matrix skipped as requested.
+- No final installer/full-build report artifact available yet. Do not treat this as build success or hardware qualification until the workflow's final gate completes.
