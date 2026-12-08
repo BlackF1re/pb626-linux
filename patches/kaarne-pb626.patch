@@ -187,7 +187,6 @@ index d99217810f393fd9181febf0c111b5e69cd40b79..4049a50599610d973e199345c0440c86
  supervise kaarne & shell=$!
  wait "$shell"
 diff --git a/data/lock b/data/lock
-index 17d8378ba71aa8c32840d1d7b8236f9143b4d023..65e6bc02268273fa2a010d7c22d7110f5bc27e46 100755
 --- a/data/lock
 +++ b/data/lock
 @@ -1,6 +1,7 @@
@@ -198,7 +197,7 @@ index 17d8378ba71aa8c32840d1d7b8236f9143b4d023..65e6bc02268273fa2a010d7c22d7110f
  # A single locker per X display within this user session. The directory is
  # supplied by the login/session manager, never by a privileged caller.
  runtime=${XDG_RUNTIME_DIR:-}
-@@ -18,47 +19,92 @@ running() {
+@@ -18,47 +19,98 @@
      [ "$(cat "/proc/$pid/comm" 2>/dev/null || :)" = xsecurelock ] && kill -0 "$pid" 2>/dev/null
  }
  case ${1:-} in
@@ -265,6 +264,11 @@ index 17d8378ba71aa8c32840d1d7b8236f9143b4d023..65e6bc02268273fa2a010d7c22d7110f
 +    1) exit 1 ;;
 +    *) echo 'Kaarne: invalid lock configuration.' >&2; exit 1 ;;
 +esac
++usb_policy() {
++    case " ${KAARNE_PLATFORM_OPERATIONS:-} " in
++        *" usb-lock "*) "${KAARNE_PLATFORM:?}" "$1" ;;
++    esac
++}
  if [ -n "$state" ]; then
      exec 9>"$state/guard"
 -    flock -n 9 || exit 1
@@ -283,6 +287,7 @@ index 17d8378ba71aa8c32840d1d7b8236f9143b4d023..65e6bc02268273fa2a010d7c22d7110f
 +    export KAARNE_LOCK_AUTH_READY="$state/auth-ready"
 +    export KAARNE_LOCK_PRESENTING="$state/presenting"
  fi
++usb_policy usb-lock || exit 1
  work=$(mktemp -d "${runtime:-${TMPDIR:-/tmp}}/kaarne-lock.XXXXXX")
  child=
  cleanup() {
@@ -308,7 +313,7 @@ index 17d8378ba71aa8c32840d1d7b8236f9143b4d023..65e6bc02268273fa2a010d7c22d7110f
  fi
  # Preserve upstream XSecureLock composite protections. The hardware X server
  # may omit Composite; XSecureLock still owns all grabs and authentication.
-@@ -66,17 +112,7 @@ export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
+@@ -66,17 +118,7 @@
  export XSECURELOCK_BACKGROUND_COLOR=white
  export XSECURELOCK_BLANK_TIMEOUT=-1
  export KAARNE_LOCK_COLD=$cold
@@ -327,10 +332,13 @@ index 17d8378ba71aa8c32840d1d7b8236f9143b4d023..65e6bc02268273fa2a010d7c22d7110f
  # Only allow a post-lock notification command, not arbitrary locker options.
  if [ "${1:-}" = -- ]; then shift; fi
  xsecurelock -- /usr/libexec/kaarne/lock-wake-parent "$@" &
-@@ -87,5 +123,9 @@ while :; do
+@@ -87,5 +129,12 @@
      wait "$child" || status=$?
      if kill -0 "$child" 2>/dev/null; then continue; fi
      child=
++    if [ "$status" = 0 ]; then
++        usb_policy usb-unlock || echo "Kaarne: USB default restore failed" >&2
++    fi
 +    if [ "$status" = 0 ] && "$auth" --check-clean; then
 +        # Release the E Ink capture barrier after XSecureLock removes its cover.
 +        kaarne --full-refresh --after-unlock || :
@@ -352,10 +360,9 @@ index 060b1372766c57f6aa6b61b88a4b7d18c4937d94..a8ae3ef301c86c6b8564350c84040507
 +fi
  if [ "$#" -gt 0 ]; then exec "$@"; fi
 diff --git a/data/session-event b/data/session-event
-index a67a272b7b42bbbaba534a61eef57266bca6cb16..2117acd0c8fcc169ef26225d82da82f69f39a304 100755
 --- a/data/session-event
 +++ b/data/session-event
-@@ -1,34 +1,35 @@
+@@ -1,34 +1,38 @@
  #!/bin/sh
  # Generic, unprivileged desktop lifecycle hook.
  set -eu
@@ -377,6 +384,9 @@ index a67a272b7b42bbbaba534a61eef57266bca6cb16..2117acd0c8fcc169ef26225d82da82f6
              exec kaarne-lock --cold
 -        fi ;;
 +        fi
++        case " ${KAARNE_PLATFORM_OPERATIONS:-} " in
++            *" usb-unlock "*) "${KAARNE_PLATFORM:?}" usb-unlock || echo "Kaarne: USB default restore failed" >&2 ;;
++        esac
 +        if [ -n "${KAARNE_STARTUP_READY:-}" ]; then : >"$KAARNE_STARTUP_READY"; fi ;;
      power-tap)
          [ "$#" -eq 2 ] || exit 2
@@ -1205,7 +1215,7 @@ diff --git a/src/catalog.c b/src/catalog.c
 +       !settings_write_allowed(s))return 0;
 +    int page=s->extensions->current;
 +    KsPage *p=s->extensions->pages[page];
-+    if(strcmp(p->id,"kaarne.storage")||p->count!=1||!p->loaded||p->refresh)return 0;
++    if(strcmp(p->id,"kaarne.storage")||p->count!=2||!p->loaded||p->refresh)return 0;
 +    KsField *f=&p->fields[0];
 +    if(option<=0||!ks_valid(f,option)||f->options[option].disabled||!f->options[option].storage)return 0;
 +    KsOption *o=&f->options[option];
@@ -1216,16 +1226,23 @@ diff --git a/src/catalog.c b/src/catalog.c
  int extension_command(Shell *s,int kind,int page,int field){
      if(!s->extensions||page<0||page>=s->extensions->count)return 0;
      KsPage *p=s->extensions->pages[page];
-@@ -170,7 +195,7 @@
+@@ -170,12 +195,14 @@
      char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
      char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
      if(kind==KS_WRITE_JOB){
 -        if(s->light_job.fd>=0||s->lifecycle_job.fd>=0||s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9||s->job.kind==KA_WIFI_JOB)return 0;
-+        if(!settings_write_allowed(s)||!strcmp(p->id,"kaarne.storage"))return 0;
++        if(!settings_write_allowed(s))return 0;
++        if(!strcmp(p->id,"kaarne.storage")&&(!ks_changed(p)||p->fields[0].draft!=p->fields[0].actual))return 0;
          if(field>=0){
              if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
              args[n++]=p->fields[field].id;
-@@ -183,13 +208,11 @@
+         }else for(int i=0;i<p->count;i++){
+             KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
++            if((!strcmp(p->id,"pb626.usb")||!strcmp(p->id,"kaarne.storage"))&&f->draft==f->actual)continue;
+             const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
+             if(f->type==KS_SECRET)secret=f->input;
+             args[n++]=f->id;args[n++]=(char *)v;
+@@ -183,13 +210,11 @@
      }else if(kind==KS_READ_JOB){
          if(p->refresh_field&&s->extensions->read_value[0]){
              args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
@@ -1241,7 +1258,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  int extension_file_command(Shell *s,int page,int field,const char *dir){
      KsCatalog *c=s->extensions;
-@@ -222,27 +245,48 @@
+@@ -222,27 +247,48 @@
              if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
          }
      }
@@ -1298,7 +1315,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  static int slot_wait_ms(Job *j){
      if(j->fd<0)return -1;
-@@ -259,23 +303,26 @@
+@@ -259,23 +305,26 @@
      Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};
      for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
          Job *j=jobs[i];if(slot_wait_ms(j)!=0)continue;
@@ -1333,7 +1350,7 @@ diff --git a/src/catalog.c b/src/catalog.c
  }
  int launch_app(Shell *s,int i){
      if(i<0||i>=s->app_count)return 0;
-@@ -313,7 +360,12 @@
+@@ -313,7 +362,12 @@
      }
  }
  static void cancel_slot(Shell *s,Job *j){
@@ -1347,7 +1364,7 @@ diff --git a/src/catalog.c b/src/catalog.c
      if(j->fd>=0)close(j->fd);
      if(j->pid>0)kill(-j->pid,SIGKILL);
      for(int i=0;i<j->count;i++)free(j->ids[i]);
-@@ -342,10 +394,14 @@
+@@ -342,10 +396,14 @@
      char b[8192];ssize_t n=0;
      if(j->fd<0)return;
      while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
@@ -1366,7 +1383,7 @@ diff --git a/src/catalog.c b/src/catalog.c
              char *p=realloc(j->data,cap);if(!p){cancel_slot(s,j);return;}j->data=p;j->cap=cap;
          }
          memcpy(j->data+j->len,b,(size_t)n);j->len+=(size_t)n;j->data[j->len]=0;
-@@ -355,6 +411,15 @@
+@@ -355,6 +413,15 @@
      if(!j->reaped)return;
      int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
      j->pid=0;
@@ -1382,7 +1399,7 @@ diff --git a/src/catalog.c b/src/catalog.c
      if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok?1:(!WIFEXITED(j->status)||WEXITSTATUS(j->status)==3)?-1:0,j->data,j->len);}
      else if(j->kind==KA_BANNER_JOB){
          bool valid=ok&&j->data&&j->len==KA_BANNER_W*KA_BANNER_H;
-@@ -362,20 +427,38 @@
+@@ -362,20 +429,38 @@
          free(s->banner);s->banner=NULL;s->banner_failed=!valid;
          if(valid){s->banner=(unsigned char *)j->data;j->data=NULL;}
      }
@@ -1427,7 +1444,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          bool valid=ok&&j->data&&j->len>0&&j->len<sizeof s->wifi_ssid;
          for(size_t i=0;valid&&i<j->len;i++)
              if((unsigned char)j->data[i]<32||j->data[i]==127)valid=false;
-@@ -387,17 +470,19 @@
+@@ -387,17 +472,19 @@
          }
          cancel_slot(s,j);return;
      }
@@ -1453,7 +1470,7 @@ diff --git a/src/catalog.c b/src/catalog.c
          s->tether_state=-1;
          if(ok&&j->data){
              if(!strcmp(j->data,"on\n"))s->tether_state=1;
-@@ -406,14 +491,14 @@
+@@ -406,14 +493,14 @@
          }
          if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
      }
@@ -3228,7 +3245,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(networks+extra<=max(0,(s->body_h-y)/72))per=max(1,networks+extra);
      int pages=max(1,(networks+extra+per-1)/per);
      s->app_page=clamp(s->app_page,0,pages-1);
-@@ -51,85 +83,238 @@
+@@ -51,85 +83,262 @@
      for(int i=first;i<last&&i<networks+extra;i++,y+=72){
          KuRect r={24,y,w,64};
          if(i<networks){
@@ -3269,7 +3286,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 + * selected row. Compact work areas paginate this same model, never fall
 + * through to an unrelated generic layout. */
 +static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
-+    if(strcmp(p->id,"pb626.usb")||p->count!=9||p->fields[0].option_count!=6)return false;
++    if(strcmp(p->id,"pb626.usb")||p->count!=10||p->fields[0].option_count!=6)return false;
 +    KsField *f=&p->fields[0];bool ready=p->loaded&&!busy;
 +    int w=s->w-48,y=heading(s,p->label,1),rows[16],n=0;
 +    for(int i=0;i<5;i++){
@@ -3280,6 +3297,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +            if(i==4)for(int j=1;j<=5;j++)rows[n++]=100+j;
 +        }
 +    }
++    rows[n++]=109;
 +    if(!ready||f->actual==5){
 +        text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));y+=36;
 +    }
@@ -3297,7 +3315,11 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +            target_enabled(s,item,EXT_DIRECT_OPTION,id,enabled);
 +        }else{
 +            int i=id-100;KsField *d=&p->fields[i];item.x+=32;item.w-=32;
-+            if(d->type==KS_STATUS){
++            if(i==9){
++                item.x-=32;item.w+=32;
++                ku_dropdown(&s->ui,item,p->loaded?d->options[d->draft].label:_("Unknown"),false,ready?flags(s):KU_UNAVAILABLE);
++                target_enabled(s,item,EXT_CHOICE,9,ready);
++            }else if(d->type==KS_STATUS){
 +                text(s,(KuRect){item.x+8,item.y,item.w-16,30},KU_SECONDARY,KU_MUTED,d->label);
 +                text(s,(KuRect){item.x+8,item.y+30,item.w-16,32},KU_META,KU_MUTED,d->status?d->status:_("Unavailable"));
 +            }else extension_button(s,item,d->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,ready&&ks_interactive(p,i)&&!ks_changed(p));
@@ -3350,11 +3372,11 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +/* Only a direct operation, chosen from current mount state. Backend keeps
 + * the original validated device + operation protocol and authorization. */
 +static bool storage_page(Shell *s,KsPage *p,bool busy){
-+    if(strcmp(p->id,"kaarne.storage")||p->count!=1)return false;
++    if(strcmp(p->id,"kaarne.storage")||p->count!=2)return false;
 +    int y=heading(s,p->label,1),w=s->w-48;
 +    if(!p->loaded){text(s,(KuRect){24,y,w,64},KU_BODY,KU_INK,busy?_("Loading…"):_("Unknown"));return true;}
 +    KsField *dev=&p->fields[0];
-+    int total=max(0,dev->option_count-1),per=max(1,(s->body_h-y-PAGE_FOOTER-8)/80);
++    int total=max(0,dev->option_count-1),per=max(1,(s->body_h-y-PAGE_FOOTER-80)/80);
 +    int pages=max(1,(total+per-1)/per);
 +    s->app_page=clamp(s->app_page,0,pages-1);
 +    if(!total)text(s,(KuRect){24,y,w,64},KU_BODY,KU_MUTED,_("No removable storage"));
@@ -3369,6 +3391,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +            target_enabled(s,button,STORAGE_TOGGLE,i,enabled);
 +        }
 +    }
++    if(s->app_page==pages-1)check_enabled(s,(KuRect){24,y,w,64},p->fields[1].label,p->fields[1].draft,EXT_SWITCH,1,!busy);
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 +    return true;
 +}
@@ -3386,6 +3409,24 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    if(!strcmp(p->id,"pb626.macbook")){wifi_book_view(s,p,busy);return;}
 +    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&storage_page(s,p,busy))return;
      if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&wifi_page(s,p,busy))return;
++    if(!strcmp(p->id,"pb626.usb")&&c->choice==9){
++        KsField *f=&p->fields[9];heading(s,f->label,1);
++        int y=BACK_HEADER;KuRect search={24,y,w,64};
++        ku_search_field(&s->ui,search,c->edit_field==-2?c->filter:*c->filter?c->filter:_("Search"),c->edit_field==-2?s->form_edit.cursor:0,c->edit_field==-2?KU_FOCUSED:flags(s));
++        target(s,(KuRect){search.x,search.y,search.w-64,64},EXT_FILTER,0);
++        target(s,(KuRect){search.x+search.w-64,search.y,64,64},EXT_FILTER,-1);y+=72;
++        int ids[5],n=0;for(int i=0;i<f->option_count;i++)if(!*c->filter||contains_fold(f->options[i].label,c->filter)||contains_fold(f->options[i].id,c->filter))ids[n++]=i;
++        int per=max(1,(s->body_h-y-8)/72);
++        if(n>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/72);
++        int pages=max(1,(n+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
++        for(int j=s->app_page*per;j<n&&j<(s->app_page+1)*per&&y+64<=s->body_h;j++,y+=72){
++            int i=ids[j];KuRect item={24,y,w,64};
++            ku_option(&s->ui,item,f->options[i].label,(ready?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
++            target_enabled(s,item,EXT_OPTION,i,ready);
++        }
++        if(pages>1&&y+PAGE_FOOTER<=s->body_h)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
++        return;
++    }
 +    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&pb_usb_view(s,p,busy))return;
      bool gesture=c->gesture_key>=0;
      bool choice=c->choice>=0&&c->choice<p->count&&p->fields[c->choice].type==KS_CHOICE;
@@ -3489,7 +3530,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
              /* Staged forms expose short choices directly if they fit one row.
                 Longer lists retain the dropdown, so the form stays compact. */
              if(!p->autosave&&(cols!=f->option_count||cols>4))cols=0;
-@@ -141,6 +326,13 @@
+@@ -141,6 +350,13 @@
          used+=h;
      }
      starts[pages]=rows;
@@ -3503,7 +3544,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      s->app_page=clamp(s->app_page,0,pages-1);
      int first=starts[s->app_page],last=starts[s->app_page+1];
      for(int row=first;row<last;y+=heights[row++]){
-@@ -157,6 +349,42 @@
+@@ -157,6 +373,42 @@
          int i=bindings?3*keys+row-keys:field_rows[row];
          bool field_ready=ready&&ks_interactive(p,i);
          KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
@@ -3546,7 +3587,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
          if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,f->type==KS_SLIDER?w/2:w,32},KU_SECONDARY,KU_INK,f->label);
          if(f->type==KS_CHOICE&&columns[row]){
              int cols=columns[row],bw=(w-(cols-1)*8)/cols;
-@@ -187,26 +415,53 @@
+@@ -187,26 +439,53 @@
              ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
              target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
          }else if(f->type==KS_SWITCH){
@@ -3607,7 +3648,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(!gesture&&!choice)return;
  
      /* An expanded selector is a transient control on the current form, not
-@@ -220,22 +475,23 @@
+@@ -220,22 +499,23 @@
          if(gesture||!*c->filter||contains_fold(name,c->filter)||contains_fold(field->options[i].id,c->filter))
              indices[visible++]=i;
      }
@@ -3639,7 +3680,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(avail<64)return;
      ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
      const char *label=selected>=0&&selected<count?(gesture?gestures[selected]:field->options[selected].label):_("Unknown");
-@@ -244,9 +500,10 @@
+@@ -244,9 +524,10 @@
      target(s,head,open_action,open_arg);py+=64;
      if(search&&py+64<=s->body_h){
          KuRect filter={24,py,w,64};
@@ -3653,7 +3694,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      }
      for(int j=0;j<shown&&py+64<=s->body_h;j++,py+=64){
          int i=indices[s->app_page*capacity+j];KuRect item={24,py,w,64};
-@@ -254,6 +511,7 @@
+@@ -254,6 +535,7 @@
          ku_option(&s->ui,item,gesture?gestures[i]:field->options[i].label,
              (enabled?flags(s):KU_UNAVAILABLE)|(i==selected?KU_SELECTED:0));
          target_enabled(s,item,gesture?EXT_GESTURE_PICK:EXT_OPTION,i,enabled);
@@ -6397,7 +6438,12 @@ diff --git a/src/shell.c b/src/shell.c
          config_save(s);
      }else if(action==LIGHT&&!light_busy(s)&&s->light_can_set){
          value=clamp(value,s->light_enabled>=0?1:0,100);
-@@ -2551,21 +3410,67 @@
+@@ -2547,25 +3406,71 @@
+ static void extension_save(Shell *s){
+     KsPage *p=extension_page(s);
+     if(!p||!p->autosave||!ks_changed(p)||p->refresh||extension_busy(s))return;
+-    if(*p->confirm){s->extensions->confirm_field=-1;s->confirm=6;}
++    if(*p->confirm&&!( !strcmp(p->id,"pb626.usb")&&p->fields[0].draft==p->fields[0].actual)){s->extensions->confirm_field=-1;s->confirm=6;}
      else extension_submit(s,-1);
  }
  static void action(Shell *s,int a,int arg,KuRect r,int x){
@@ -6455,7 +6501,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        break;}
 +    case STORAGE_TOGGLE:{
 +        KsPage *p=extension_page(s);
-+        if(!p||strcmp(p->id,"kaarne.storage")||p->count!=1||!p->loaded||p->refresh||extension_busy(s))break;
++        if(!p||strcmp(p->id,"kaarne.storage")||p->count!=2||!p->loaded||p->refresh||extension_busy(s))break;
 +        KsField *d=&p->fields[0];
 +        if(arg<=0||!ks_valid(d,arg)||d->options[arg].disabled||!d->options[arg].storage)break;
 +        if(!storage_command(s,arg))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
@@ -7776,7 +7822,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +        "option\tdevice\t/dev/pb626-audit-unmounted\tUnmounted\n"
 +        "storage-meta\tdevice\t/dev/pb626-audit-unmounted\t0\n"
 +        "option\tdevice\t/dev/pb626-audit-disabled\tDisabled\n"
-+        "disabled\tdevice\t/dev/pb626-audit-disabled\nvalue\tdevice\tnone\n";
++        "disabled\tdevice\t/dev/pb626-audit-disabled\nvalue\tdevice\tnone\nvalue\tautomount\t1\n";
 +    char dir[]="/tmp/kaarne-storage-audit.XXXXXX";assert(mkdtemp(dir));
 +    char provider[256],log[256];
 +    snprintf(provider,sizeof provider,"%s/provider",dir);
