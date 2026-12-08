@@ -569,7 +569,7 @@ diff --git a/po/ru.po b/po/ru.po
  msgid "Charge label"
  msgstr "Процент заряда"
  
-@@ -1235,3 +1224,58 @@
+@@ -1235,3 +1224,73 @@
  
  msgid "Some widgets do not fit this grid"
  msgstr "Не все виджеты помещаются в сетку"
@@ -628,6 +628,21 @@ diff --git a/po/ru.po b/po/ru.po
 +#, c-format
 +msgid "Restore default settings for %s?"
 +msgstr "Восстановить исходные настройки раздела «%s»?"
++
++msgid "Lock inactivity"
++msgstr "Бездействие на экране блокировки"
++
++msgid "Dim after (seconds; 0 = off)"
++msgstr "Снизить яркость через (с; 0 — выкл.)"
++
++msgid "Locked brightness (%)"
++msgstr "Яркость при блокировке (%)"
++
++msgid "Sleep after dim (seconds; 0 = off)"
++msgstr "Сон после затемнения (с; 0 — выкл.)"
++
++msgid "Internal storage"
++msgstr "Встроенный накопитель"
 diff --git a/scripts/package.sh b/scripts/package.sh
 index 77618bb448929555c11d4644f08e07773e5b3443..53b7c0cda5cb012ba984fa031254e3c2ea96c997 100755
 --- a/scripts/package.sh
