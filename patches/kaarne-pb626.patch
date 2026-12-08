@@ -7162,7 +7162,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          for(int page=0;page<q.pages;page++){
              quick_page=page;quick_draw(s);
              XWindowAttributes bounds;
-@@ -374,8 +496,227 @@
+@@ -374,8 +496,233 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
