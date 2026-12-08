@@ -154,7 +154,11 @@ start)
     [ ! -d "$mtp" ] || rmdir "$mtp"
     remove_rndis
     acm_config
-    if [ -e "$locked" ]; then : >"$charge_selected"; else bind; fi
+    default=Console
+    if [ -r /var/lib/pb626/usb-default ]; then
+        read -r default </var/lib/pb626/usb-default || default=Charge
+    fi
+    if [ -e "$locked" ] || [ "$default" != Console ]; then : >"$charge_selected"; else bind; fi
     ;;
 charge-only)
     [ -d "$g/functions/acm.usb0" ] && [ ! -d "$fn" ] && [ ! -d "$mtp" ] || exit 1

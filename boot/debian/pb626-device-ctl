@@ -941,8 +941,9 @@ usb-unlock)
     mode=$("$0" usb-default-read) || mode=Console
     rm -f /run/pb626-usb-locked
     if ! "$0" usb-mode "$mode"; then
-        echo "USB default mode unavailable; restoring console" >&2
-        exec "$0" usb-mode Console
+        echo "USB default mode unavailable; retaining charge-only mode" >&2
+        "$0" usb-mode Charge || :
+        exit 1
     fi
     ;;
 usb-mode-status)
