@@ -133,15 +133,19 @@ int main(int argc,char **argv){
     int event,error,major=1,minor=3,rc=1;
     if(!XRRQueryExtension(d,&event,&error)||!XRRQueryVersion(d,&major,&minor)||major<1||(major==1&&minor<2)){XCloseDisplay(d);return 1;}
     XSetErrorHandler(on_error);XGrabServer(d);
-    if(!get_screen(d,root,&state))goto done;
+    if(!get_screen(d,root,&state)){fprintf(stderr,"PB626 rotation: unsupported RandR output/mode layout\n");goto done;}
     int next=!strcmp(argv[1],"next")?1-state.old:!strcmp(argv[1],"landscape");
     XWindowAttributes wa;
     if(next==state.old&&XGetWindowAttributes(d,root,&wa)&&wa.width==(next?1024:760)&&wa.height==(next?760:1024)){rc=0;goto done;}
     Touch touches[MAX_TOUCH];int count=0;Atom prop,floating;
-    if(!collect_touch(d,state.old,next,touches,&count,&prop,&floating))goto done;
-    if(!configure(d,root,&state,next)||!set_touch(d,touches,count,prop,floating,false)){
+    if(!collect_touch(d,state.old,next,touches,&count,&prop,&floating)){fprintf(stderr,"PB626 rotation: unable to collect absolute input matrices\n");goto done;}
+    bool configured=configure(d,root,&state,next);
+    bool transformed=configured&&set_touch(d,touches,count,prop,floating,false);
+    if(!configured||!transformed){
+        fprintf(stderr,"PB626 rotation: %s failed (X error %d); restoring previous configuration\n",configured?"input transformation":"RandR configuration",xerror);
         bool screen_ok=configure(d,root,&state,state.old);
         bool input_ok=set_touch(d,touches,count,prop,floating,true);
+        fprintf(stderr,"PB626 rotation: rollback screen=%d input=%d\n",screen_ok,input_ok);
         rc=screen_ok&&input_ok?1:3;goto done;
     }
     rc=0;
