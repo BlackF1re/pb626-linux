@@ -95,3 +95,12 @@ Do not count any cleanup-branch fix as hardware PASS until the corresponding che
 - Experimental kernel-size/compiler audit explicitly disabled.
 - Latest observed status: **in progress**. Completed successfully so far: Debian base integrity (cache hit), PowerShell 5.1, FEL host tools, BT0 hook. Still running at last poll: kernel toolchain/build, diagnostics, Windows host tools, shared DDX, recovery tests, scripts/host tests, and E Ink renderer. Optional compiler-audit matrix skipped as requested.
 - No final installer/full-build report artifact available yet. Do not treat this as build success or hardware qualification until the workflow's final gate completes.
+
+
+### Full build progress snapshot — run 48066753016
+
+Source SHA is pinned at `b7ac394a187fbc06916e0f0ea5e7887e567d7056`; later branch update `5198750` changes only this progress document. At last poll the full run remained `in_progress`.
+
+Completed successfully and uploaded: kernel stage, Debian base stage (integrity/cache check), bootloader stage, RAM recovery, diagnostics, eMMC tools, FEL host tools, Windows host tools, SPL emulation report, PowerShell 5.1, Recovery tests, shared DDX, E Ink renderer, BT0 hook, and Windows host-tool validation. The kernel was validated from its cache; the stage is stamped for this run. Experimental audit matrices are skipped intentionally.
+
+Still active at last poll: the CI Scripts/host-tests step and Debian rootfs job (installing build tools after downloading/verifying the base). Debian native firmware, Windows installer-kit assembly/check, and final qualification gate have not yet completed. No final `pb626-full-build-report` or `pb626-windows-installer` artifact yet; do not declare overall success until those and the gate finish.
