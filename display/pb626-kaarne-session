@@ -3,7 +3,7 @@
 set -eu
 if [ -d /usr/libexec/pb626/bin ]; then export PATH="/usr/libexec/pb626/bin:$PATH"; fi
 export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
-export KAARNE_POWEROFF_IMAGE=0
+export KAARNE_POWEROFF_IMAGE=1
 if [ -n "${PB626_POINTER_FALLBACK:-}" ]; then export KAARNE_POINTER_FALLBACK=1; fi
 if [ -x /usr/libexec/pb626/kaarne-wm ]; then export KAARNE_WM=/usr/libexec/pb626/kaarne-wm; fi
 if [ -x /etc/pb626/connectivity ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/kaarne/disable-connectivity-check" ]; then

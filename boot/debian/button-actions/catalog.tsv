@@ -50,6 +50,7 @@ operation	usb-mode	1	1
 operation	usb-default-read	0	0
 operation	usb-default-set	1	1
 operation	usb-lock	0	0
+operation	lock-light	1	1
 operation	usb-unlock	0	0
 operation	sd-automount-read	0	0
 operation	sd-automount-set	1	1

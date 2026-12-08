@@ -420,6 +420,16 @@ light-dim)
     fi
     apply_preferred_light
     ;;
+lock-light)
+    [ "$#" -eq 2 ] && valid_percent "$2" || exit 2
+    [ -e /run/pb626-usb-locked ] || exit 1
+    lock_state
+    read_light
+    [ -r "$state/frontlight" ] && [ "$enabled" = 1 ] || exit 0
+    : >/run/pb626-light-dim
+    if [ "$2" = 0 ]; then enabled=0; else level=$2; fi
+    apply_preferred_light
+    ;;
 light-undim)
     [ "$#" -eq 1 ] || exit 2
     lock_state
@@ -1090,7 +1100,18 @@ final-frame)
         [ ! -w "$light/bl_power" ] || printf '4\n' >"$light/bl_power" || :
     done
     apply_led off || :
-    exec /usr/bin/pb626-epd /lib/firmware/pb626/default.wbf reset
+    # Decode user data as reader, never as root. The root-owned temporary
+    # file is passed to the existing strictly sized PGM parser.
+    frame=$(mktemp /run/pb626-final-frame.XXXXXX)
+    trap 'rm -f "$frame"' EXIT
+    if [ -s /home/reader/.config/kaarne/poweroff.png ] &&
+       timeout 5 runuser -u reader -- env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config \
+           /usr/bin/kaarne-poweroff-frame 758 1024 >"$frame" &&
+       [ "$(stat -c %s "$frame")" -eq 776208 ]; then
+        if /usr/bin/pb626-epd /lib/firmware/pb626/default.wbf full "$frame"; then exit 0; fi
+        echo 'PB626: custom final frame failed, restoring white' >&2
+    fi
+    /usr/bin/pb626-epd /lib/firmware/pb626/default.wbf reset
     ;;
 reboot|poweroff)
     [ "$#" -eq 1 ] || exit 2
