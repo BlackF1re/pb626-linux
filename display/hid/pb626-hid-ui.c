@@ -670,7 +670,15 @@ static void events(Hid *h){
                 XMoveResizeWindow(h->d,h->win,0,0,(unsigned)h->w,(unsigned)h->h);layout(h);render(h);
             }
         }else if(e.type==ClientMessage&&e.xclient.message_type==h->physical&&e.xclient.format==32)physical(h,e.xclient.data.l[0],e.xclient.data.l[1]);
-        else if(e.type==FocusOut&&e.xfocus.window==h->win)h->quit=true;
+        else if(e.type==FocusOut&&e.xfocus.window==h->win){
+            /* Transient grabs and queued focus events are not a real loss. */
+            if(e.xfocus.mode==NotifyNormal&&e.xfocus.detail!=NotifyInferior){
+                Window focus;int revert;XGetInputFocus(h->d,&focus,&revert);
+                if(focus!=h->win&&(!h->keyboard.window||focus!=h->keyboard.window)){
+                    fprintf(stderr,"PB626 HID: lost input focus\n");h->quit=true;
+                }
+            }
+        }
         else if(e.type==UnmapNotify&&e.xunmap.window==h->win)h->quit=true;
         else if(e.type==KeyPress){KeySym sym=XLookupKeysym(&e.xkey,0);
             if(sym==XK_Escape||sym==XK_Home||sym==XK_Menu)h->quit=true;
@@ -1026,13 +1034,14 @@ int main(int argc,char **argv){
     else if(!strcmp(profile,"controller"))h.mode=MODE_GAME;else return 2;
     setlocale(LC_ALL,"");signal(SIGTERM,stop_signal);signal(SIGINT,stop_signal);signal(SIGPIPE,SIG_IGN);
     load_prefs(&h);
-    if(!setup(&h)){cleanup(&h);return 1;}
+    if(!setup(&h)){fprintf(stderr,"PB626 HID: X11 setup failed (%s)\n",profile);cleanup(&h);return 1;}
     if(trace_path)setlocale(LC_NUMERIC,"C");
     if(trace_path&&!trace_start(&h,trace_path)){
         fprintf(stderr,"Cannot create HID trace: %s\n",strerror(errno));
         cleanup(&h);return 1;
     }
     if(!lease_start(&h,profile)){
+        fprintf(stderr,"PB626 HID: USB lease setup failed (%s)\n",profile);
         h.failed=true;render(&h);uint64_t until=now()+2500;
         while(!h.quit&&!stopped&&now()<until){events(&h);struct timespec t={0,20000000};nanosleep(&t,NULL);}
         cleanup(&h);return 1;
@@ -1045,11 +1054,14 @@ int main(int argc,char **argv){
         if(now()>=check){
             check=now()+250;
             bool configured=usb_configured(&h);
-            if(h.configured&&!configured)break;
+            if(h.configured&&!configured){fprintf(stderr,"PB626 HID: USB configuration lost\n");break;}
             if(configured&&!h.configured){h.configured=true;neutral(&h);render(&h);}
-            if(!h.configured&&now()>=h.deadline)break;
-            Window focus;int revert;XGetInputFocus(h.d,&focus,&revert);if(focus!=h.win)break;
-            if(waitpid(h.guard,NULL,WNOHANG)==h.guard){h.guard=0;break;}
+            if(!h.configured&&now()>=h.deadline){fprintf(stderr,"PB626 HID: USB enumeration timed out\n");break;}
+            Window focus;int revert;XGetInputFocus(h.d,&focus,&revert);
+            if(focus!=h.win&&(!h.keyboard.window||focus!=h.keyboard.window)){
+                fprintf(stderr,"PB626 HID: focus check failed\n");break;
+            }
+            if(waitpid(h.guard,NULL,WNOHANG)==h.guard){fprintf(stderr,"PB626 HID: USB lease ended\n");h.guard=0;break;}
         }
         for(int i=0;i<2;i++)if(h.t[i].active&&h.t[i].area==AREA_EXIT&&now()-h.t[i].at>=650)h.quit=true;
         if(h.quit||stopped||write_failed)break;
