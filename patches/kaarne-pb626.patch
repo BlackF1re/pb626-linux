@@ -6063,7 +6063,7 @@ diff --git a/src/shell.c b/src/shell.c
      }else{
          KeyCode code=XKeysymToKeycode(s->d,XStringToKeysym(a));
          if(code){XTestFakeKeyEvent(s->d,code,True,CurrentTime);XTestFakeKeyEvent(s->d,code,False,CurrentTime);}
-@@ -3173,12 +3958,38 @@
+@@ -3173,15 +3958,41 @@
          if(f){(void)ka_buttons_load_v2(&physical_keys,f);fclose(f);}
      }
  }
@@ -6105,6 +6105,9 @@ diff --git a/src/shell.c b/src/shell.c
 +    if(s->blank.window){home_recovery=0;if(v==0){idle_blank_close(s);ka_buttons_cancel(&physical_keys);}return;}
      if(pointer_fallback&&k<KA_LEGACY_KEYS){
 +        home_recovery=0;
+         if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
+         XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
+         if(k==2&&v==1){pointer_vertical=!pointer_vertical;physical_pointer(s);}
 @@ -3190,6 +4001,20 @@
      }else{
          bool idle=true;for(int i=0;i<KA_MAX_KEYS;i++)if(physical_keys.keys[i].down||physical_keys.keys[i].pending){idle=false;break;}
