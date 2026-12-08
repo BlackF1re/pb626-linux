@@ -136,7 +136,9 @@ jobs:
             bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
           fi
           make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi build/desktop
-          python3 tests/test-icon-raster-cache.py /tmp/pb626-kaarne-patch-check/build/desktop
+          # Match the target's SVG loader rather than relying on runner packages.
+          bash scripts/install-ubuntu-build-tools.sh librsvg2-common
+          KAARNE_DEBUG_ICONS=1 python3 tests/test-icon-raster-cache.py /tmp/pb626-kaarne-patch-check/build/desktop
           /tmp/pb626-kaarne-patch-check/build/auth_kaarne --self-test
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
           (cd /tmp/pb626-kaarne-patch-check && cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 \
