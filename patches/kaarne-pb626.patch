@@ -8719,7 +8719,7 @@ diff --git a/src/wifi.c b/src/wifi.c
 diff --git a/tests/docks.py b/tests/docks.py
 --- a/tests/docks.py
 +++ b/tests/docks.py
-@@ -1,132 +1,150 @@
+@@ -1,132 +1,159 @@
 -"""Actual dock geometry and fixed settings navigation under a real WM.
 -Run with xvfb-run and the path to openbox or the patched Matchbox binary.
 -"""
@@ -8905,6 +8905,8 @@ diff --git a/tests/docks.py b/tests/docks.py
 +manager=subprocess.Popen([wm]+(["-use_titlebar","no"] if "matchbox" in wm else []),env=env)
 +try:
 +    wait(lambda:"(WINDOW)" in run("xprop","-root","_NET_SUPPORTING_WM_CHECK"),"Window manager")
++    wait(lambda:"(WINDOW)" in run("xprop","-root","_NET_CLIENT_LIST"),"WM client tracking ready")
++    time.sleep(.5)
 +    def scenario(nav,tabs,expected,interaction=False,status=1):
 +        with tempfile.TemporaryDirectory() as tmp:
 +            p=pathlib.Path(tmp);cfg=p/"config/kaarne";cfg.mkdir(parents=True)
@@ -8913,6 +8915,12 @@ diff --git a/tests/docks.py b/tests/docks.py
 +                XDG_DATA_DIRS="/usr/share",KAARNE_PHYSICAL_BUTTONS="1",KAARNE_POWER_KEY_CONTROL="1",
 +                KAARNE_SYSFS_ROOT=str(p/"sys"),KAARNE_EXTERNAL_IDLE="1")
 +            if interaction:
++                # Make the hardware capability explicit, not dependent on the
++                # host's actual radios or a boot-time software marker.
++                rf=p/"sys/class/rfkill/rfkill0";rf.mkdir(parents=True)
++                (rf/"type").write_text("wlan\n")
++                (rf/"soft").write_text("1\n")
++                (rf/"hard").write_text("0\n")
 +                # Test a real built-in page and its actual unprivileged worker.
 +                # A PB626 build includes the additional fixed hardware pages.
 +                specialized=subprocess.run(["/usr/libexec/kaarne/settings-backend","--pb626-self-test"],
@@ -8931,9 +8939,9 @@ diff --git a/tests/docks.py b/tests/docks.py
 +                if interaction:
 +                    wait(lambda:active_name()=="Kaarne","Active desktop")
 +                    x,y,w,h=geom(win)
-+                    # Fake sysfs has no WLAN. Remote access is now a root
-+                    # entry, with the device group ordered remote/USB/display/power.
-+                    groups=[["remote","usb","display","power"] if specialized else ["display","power"],
++                    # Explicit disabled WLAN is still a visible Network item.
++                    # In PB626 the next four rows are Remote access, USB, Display, Power.
++                    groups=[["network","remote","usb","display","power"] if specialized else ["network","display","power"],
 +                            ["appearance","lock","home","panels"],["input","bindings"]]
 +                    def capture(tag):
 +                        dest=os.environ.get("PB626_DOCK_TRACE")
@@ -8948,7 +8956,8 @@ diff --git a/tests/docks.py b/tests/docks.py
 +                        print("Settings target",name,"page",page,"window",x,y,w,h,"click",cx,cy,"groups",groups,flush=True)
 +                        capture(name+"-root")
 +                        for _ in range(page):
-+                            click(x+w-24-NAV_TARGET//2,y+h-PAGE_FOOTER+NAV_TARGET//2);time.sleep(.2)
++                            run("xdotool","key","Page_Down");time.sleep(.2)
++                        capture(name+"-page")
 +                        click(x+cx,y+cy)
 +                        time.sleep(.3);capture(name+"-opened")
 +                    settings_row("panels",enter=True)
