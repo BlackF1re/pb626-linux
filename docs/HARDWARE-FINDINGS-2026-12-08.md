@@ -260,3 +260,10 @@ Operator reports the previously self-closing opened HID device now stays open. R
 - 3d9598b: verify UDC detach readback; guarded detached state permits screen lock even if service cleanup or HID lease is delayed; do not claim protection if UDC detachment itself fails. Test SD automount and pending/completed bypass repaint using adjacent-cell sentinel. All changes need current CI and full ARM build.
 - MTP intentionally does not force reconnection during file transfer; switch Charge → MTP after finishing transfers when a newly mounted card must be exposed. R18 rotation failure, R21 VBUS wake, R07 intermittent launch, B18 rescue, C04 serial CPR and full font/optical/performance measurements require actual device evidence. Polling changes to the secure auth window are deferred until input latency can be checked; no speculative kernel/electrical changes.
 - Deferred feature list (HID tablet, expanded credential policy, RTC and optional hardware experiments) remains outside pre-merge scope per owner. No main merge, no new qualification marker, no hardware PASS inferred from CI.
+
+
+## Hardware follow-up — 2026-12-09, second report
+
+Owner confirms the previous successful image still exhibits R07 (intermittent home app launch) and R18 (rotation with right status bar, bottom navigation and top app tabs). R13: other shutter buttons no longer repaint on a tap on the tested image. This is positive hardware evidence for the tested configuration, not blanket qualification of later changes.
+
+Production candidate ede27a7: [firmware](https://github.com/BlackF1re/pb626-linux/actions/runs/48259123873), [CI](https://github.com/BlackF1re/pb626-linux/actions/runs/48259131943), [Recovery](https://github.com/BlackF1re/pb626-linux/actions/runs/48259131900) all passed, including rootfs, Windows installer and automated qualification. No intervening targeted R07/R18 fix; retain both as OPEN and collect journal and RandR/input/geometry evidence. New shutter features are separate from this qualified build.
