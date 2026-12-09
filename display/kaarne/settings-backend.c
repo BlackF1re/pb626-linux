@@ -703,7 +703,44 @@ static const char *remote_label(const char *en,const char *ru){
     const char *const *langs=g_get_language_names();
     return langs&&langs[0]&&g_str_has_prefix(langs[0],"ru")?ru:en;
 }
+static bool ssh_account_name(const char *s){
+    return s&&*s&&strlen(s)<=64&&strspn(s,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")==strlen(s);
+}
+static bool ssh_keys_read(const char *selected){
+    g_autofree char *out=PB_READ("remote-ssh-keys",selected);if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);
+    option("account","none",remote_label("Select account","Выбрать учётную запись"));
+    option("key","none","—");
+    bool valid=false;int count=0;
+    for(int i=0;lines[i];i++){
+        g_auto(GStrv) p=g_strsplit(lines[i],"\t",3);guint n=g_strv_length(p);
+        if(n==2&&!strcmp(p[0],"account")&&ssh_account_name(p[1]))option("account",p[1],p[1]);
+        else if(n==2&&!strcmp(p[0],"selected")&&ssh_account_name(p[1])){value("account",p[1]);valid=strcmp(p[1],"none")!=0;}
+        else if(n==3&&!strcmp(p[0],"key")&&strlen(p[1])==64&&strspn(p[1],"0123456789abcdef")==64){option("key",p[1],p[2]);count++;}
+    }
+    value("operation","none");value("key","none");value("public","");
+    value("export",remote_label("Internal storage / SSH-exports","Внутреннее хранилище / SSH-exports"));
+    if(!valid)printf("disabled\toperation\tadd\ndisabled\toperation\tgenerate\n");
+    if(!valid||!count)printf("disabled\toperation\tremove\n");
+    return true;
+}
+static bool ssh_extra_read(const char *page){
+    bool users=!strcmp(page,"pb626.ssh-users");
+    g_autofree char *out=users?PB_READ("remote-ssh-users"):PB_READ("remote-ssh-policy-read");if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);
+    if(users)option("entry","none","—");
+    int seen=0;
+    for(int i=0;lines[i];i++){
+        g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);if(g_strv_length(p)!=2)continue;
+        if(users&&ssh_account_name(p[0])&&listed("0 1",p[1])){
+            g_autofree char *id=g_strdup_printf("%c:%s",p[1][0]=='1'?'0':'1',p[0]);option("entry",id,p[0]);
+        }else if(!users&&(((!strcmp(p[0],"root")||!strcmp(p[0],"password"))&&listed("0 1",p[1]))||(!strcmp(p[0],"idle")&&listed("off 15 30 60",p[1])))){value(p[0],p[1]);seen++;}
+    }
+    if(users){value("entry","none");return true;}
+    return seen==3;
+}
 static bool remote_read(const char *page){
+    if(!strcmp(page,"pb626.ssh-security")||!strcmp(page,"pb626.ssh-users"))return ssh_extra_read(page);
     const char *proto=remote_proto(page);if(!proto)return false;
     const char *suffix=page+strlen("pb626.")+strlen(proto);
     const char *verb=!*suffix?"remote-state":!strcmp(suffix,"-networks")?"remote-networks":
@@ -979,6 +1016,12 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
     const char *proto=remote_proto(page);
     if(proto){
         const char *suffix=page+strlen("pb626.")+strlen(proto);
+        if(!invoke&&!strcmp(page,"pb626.ssh-security")&&EXACT("password","root","idle")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("off 15 30 60",v[5])){
+            args[4]="remote-ssh-policy-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.ssh-users")&&EXACT("entry")&&strlen(v[1])>2&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&ssh_account_name(v[1]+2)){
+            args[4]="remote-ssh-user-set";args[5]=v[1]+2;args[6]=v[1][0]=='1'?"1":"0";args[7]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.ssh-keys")&&EXACT("account","operation","key","public","passphrase")&&ssh_account_name(v[1])&&listed("add generate remove",v[3])&&!strcmp(v[9],"-")){
+            args[4]="remote-ssh-key-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=v[7];args[9]=NULL;return true;}
         if(!*suffix&&invoke&&n==1&&listed("start stop",v[0])){args[4]="remote-manual";args[5]=(char *)proto;args[6]=v[0];args[7]=NULL;return true;}
         if(!*suffix&&!invoke&&EXACT("auto","sleep","lock")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("0 1",v[5])){args[4]="remote-policy";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=NULL;return true;}
         if(!invoke&&!strcmp(suffix,"-networks")&&EXACT("entry")&&strlen(v[1])==66&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&strspn(v[1]+2,"0123456789abcdef")==64){args[4]="remote-network-set";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=v[1][0]=='1'?"1":"0";args[8]=NULL;return true;}
@@ -1305,6 +1348,10 @@ static int pb_gesture_settings(const char *verb,int n,char **v){
 }
 static int pb_settings(const char *verb,const char *page,int n,char **v){
     if(!strcmp(page,"pb626.gestures"))return pb_gesture_settings(verb,n,v);
+    if(!strcmp(page,"pb626.ssh-keys")&&!strcmp(verb,"settings-read")){
+        if(n==0)return ssh_keys_read("none")&&fflush(stdout)==0?0:1;
+        return EXACT("account")&&ssh_account_name(v[1])&&ssh_keys_read(v[1])&&fflush(stdout)==0?0:1;
+    }
     if(!strcmp(page,"pb626.wifi-network")){
         if(!strcmp(verb,"settings-read")&&EXACT("network"))return pb_network_read(v[1])&&fflush(stdout)==0?0:1;
         if(!strcmp(verb,"settings-write"))return pb_network_write(n,v)?0:1;

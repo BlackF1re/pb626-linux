@@ -6,6 +6,10 @@ on:
       - '.github/workflows/rdp-gateway.yml'
       - 'tests/test-rdp-gateway.sh'
       - 'tests/test-ssh-sessions.sh'
+      - 'tests/test-ssh-policy.sh'
+      - 'display/pb626-ssh-policy'
+      - 'boot/native/sshd_config'
+      - 'boot/native/pb626-ssh-policy.conf'
       - 'display/pb626-remote'
       - 'display/pb626-ssh-disconnect.c'
       - 'display/pb626-rdp*'
@@ -48,6 +52,9 @@ jobs:
       - name: Exercise real SSH connections without PAM or logind
         shell: bash
         run: bash tests/test-ssh-sessions.sh
+      - name: Validate actual OpenSSH settings and encrypted key export
+        shell: bash
+        run: bash tests/test-ssh-policy.sh
       - name: Exercise real XRDP and FreeRDP with synthetic PINs
         shell: bash
         run: bash tests/test-rdp-gateway.sh /tmp/kaarne/build/auth_kaarne /tmp/pb626-rdp-vnc

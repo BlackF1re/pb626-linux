@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
-    KsCatalog *c=ks_builtin(false);assert(c&&c->count==45);
+    KsCatalog *c=ks_builtin(false);assert(c&&c->count==48);
     const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
     const int fields[]={11,8,2,7,1,13,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}

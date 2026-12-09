@@ -100,6 +100,7 @@ sudo install -D -m 644 display/pb626-rdp-pam.conf "$pkg/usr/libexec/pb626/rdp-pa
 sudo install -D -m 644 display/pb626-rdp-sesman.ini "$pkg/usr/libexec/pb626/rdp-sesman.ini"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
 sudo install -D -m 755 display/pb626-remote "$pkg/usr/libexec/pb626/remote"
+sudo install -D -m 755 display/pb626-ssh-policy "$pkg/usr/libexec/pb626/ssh-policy"
 sudo install -m 644 display/pb626-ssh-disconnect.c "$build/tmp/pb626-ssh-disconnect.c"
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
 sudo install -D -m 755 "$build/tmp/pb626-ssh-disconnect" "$pkg/usr/libexec/pb626/ssh-disconnect"
@@ -357,6 +358,7 @@ in_root locale-gen
 sudo install -m 600 boot/native/doas.conf "$root/etc/doas.conf"
 sudo install -m 644 boot/native/fstab "$root/etc/fstab"
 sudo install -m 600 boot/native/sshd_config "$root/etc/ssh/sshd_config"
+sudo install -m 644 boot/native/pb626-ssh-policy.conf "$root/etc/ssh/pb626-policy.conf"
 sudo install -D -m 644 display/gtkrc "$root/etc/gtk-2.0/gtkrc"
 for v in 3 4; do sudo install -D -m 644 display/gtk-settings.ini "$root/etc/gtk-$v.0/settings.ini"; done
 printf 'pb626\n' | sudo tee "$root/etc/hostname" >/dev/null

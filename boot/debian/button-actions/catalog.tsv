@@ -90,3 +90,9 @@ operation	solar-light-read	0	0
 operation	solar-light-set	4	4
 operation	poweroff-schedule-read	0	0
 operation	poweroff-schedule-set	2	2
+operation	remote-ssh-policy-read	0	0
+operation	remote-ssh-policy-set	3	3
+operation	remote-ssh-users	0	0
+operation	remote-ssh-user-set	2	2
+operation	remote-ssh-keys	1	1
+operation	remote-ssh-key-set	4	4

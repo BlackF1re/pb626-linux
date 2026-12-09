@@ -93,9 +93,11 @@ fi
 # Native SSH is enabled only for normal boot and generates host keys on-device.
 sshconf=boot/native/sshd_config
 sshunit="$unitdir/ssh.service.d/60-pb626.conf"
-for contract in 'PermitRootLogin yes' 'PasswordAuthentication yes' 'PermitEmptyPasswords no' \
+grep -Fxq 'Include /etc/ssh/pb626-policy.conf' "$sshconf"
+grep -Fxq 'PermitEmptyPasswords no' "$sshconf"
+for contract in 'PermitRootLogin yes' 'PasswordAuthentication yes' \
     'AllowUsers *@127.0.0.0/8 *@10.0.0.0/8 *@172.16.0.0/12 *@192.168.0.0/16 *@169.254.0.0/16 *@::1/128 *@fc00::/7 *@fe80::/10'; do
-    grep -Fxq "$contract" "$sshconf"
+    grep -Fxq "$contract" boot/native/pb626-ssh-policy.conf
 done
 for contract in 'Requires=pb626-boot-select.service' 'After=pb626-boot-select.service' \
     'ConditionPathExists=/run/pb626-normal-boot' 'RuntimeDirectory=sshd' \

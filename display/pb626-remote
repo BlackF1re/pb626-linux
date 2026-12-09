@@ -165,6 +165,9 @@ reconcile_one(){
 }
 # States and read-only diagnostic data are emitted as a bounded line protocol.
 case "${1:-}" in
+ssh-policy-read|ssh-policy-set|ssh-users|ssh-user-set|ssh-keys|ssh-key-set)
+    case "$1" in ssh-policy-read) verb=read;;ssh-policy-set) verb=set;;ssh-users) verb=users;;ssh-user-set) verb=user-set;;ssh-keys) verb=keys;;ssh-key-set) verb=key-set;;esac
+    shift;exec /usr/libexec/pb626/ssh-policy "$verb" "$@" ;;
 boot)
     [[ $# == 1 ]] || exit 2
     for p in ssh rdp; do read_pref "$p"; mark "$p" "$auto"; done

@@ -29,7 +29,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
     if(!*suffix&&p->count==13){
         /* Main form: action/status, independent persistent switches, network
            policy, connection commands and the protocol's own subpages. */
-        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL,R_LOCK,R_NETWORK,R_GLOBAL,R_STATUS,R_SETTINGS };
+        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL,R_LOCK,R_NETWORK,R_GLOBAL,R_STATUS,R_SETTINGS,R_SECURITY,R_USERS,R_KEYS };
         struct RemoteRow{int type;char str[KS_VALUE];} rows[24]={0};
         int n=0;
         rows[n++].type=R_GLOBAL;rows[n++].type=R_STATE;rows[n++].type=R_AUTO;rows[n++].type=R_SLEEP;rows[n++].type=R_LOCK;
@@ -54,6 +54,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         rows[n++].type=R_SESSIONS;rows[n++].type=R_LOG;
         rows[n++].type=R_SETTINGS;rows[n++].type=R_NETWORKS;rows[n++].type=R_AUTH;
         if(rdp)rows[n++].type=R_CONTROL;
+        else{rows[n++].type=R_SECURITY;rows[n++].type=R_KEYS;rows[n++].type=R_USERS;}
         rows[n++].type=R_IDENTITY;
         int per=max(1,(s->body_h-y-8)/step);
         if(n>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/step);
@@ -88,7 +89,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
                     text(s,(KuRect){24+w/2,y,w-w/2,h},KU_BODY,KU_INK,pb_remote_text(p,7));
                 }
             }else{
-                const char *tail=type==R_NETWORKS?"-networks":type==R_SESSIONS?"-sessions":type==R_IDENTITY?"-identity":type==R_CONTROL?"-control":"-log";
+                const char *tail=type==R_NETWORKS?"-networks":type==R_SESSIONS?"-sessions":type==R_IDENTITY?"-identity":type==R_CONTROL?"-control":type==R_SECURITY?"-security":type==R_KEYS?"-keys":type==R_USERS?"-users":"-log";
                 char id[64];snprintf(id,sizeof id,"%s%s",p->id,tail);
                 int idx=ks_find(s->extensions,id);
                 if(idx>=0){
@@ -103,7 +104,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
         return true;
     }
-    if(!strcmp(suffix,"-control")){
+    if(!strcmp(suffix,"-control")||!strcmp(suffix,"-security")){
         int per=max(1,(s->body_h-y-8)/step);
         if(p->count>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/step);
         int pages=max(1,(p->count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
@@ -149,10 +150,10 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
         return true;
     }
-    if(!strcmp(suffix,"-networks")||!strcmp(suffix,"-sessions")||!strcmp(suffix,"-log")){
+    if(!strcmp(suffix,"-networks")||!strcmp(suffix,"-users")||!strcmp(suffix,"-sessions")||!strcmp(suffix,"-log")){
         if(p->count!=1)return true;
         KsField *f=&p->fields[0];int n=max(0,f->option_count-1);
-        bool nets=!strcmp(suffix,"-networks"),sessions=!strcmp(suffix,"-sessions");
+        bool nets=!strcmp(suffix,"-networks")||!strcmp(suffix,"-users"),sessions=!strcmp(suffix,"-sessions");
         if(!n){text(s,(KuRect){24,y,w,h},KU_BODY,KU_MUTED,nets?pb_remote_label("No saved networks","Нет сохранённых сетей"):sessions?pb_remote_label("No active connections","Нет активных подключений"):pb_remote_label("No events","Нет событий"));return true;}
         if(!nets&&!sessions){h=max(112,h);step=h+gap;}
         int per=max(1,(s->body_h-y-8)/step);

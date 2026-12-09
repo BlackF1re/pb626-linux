@@ -229,6 +229,33 @@
       .count=1, .fields=(const FieldDef[]){
         { .id="entry", .type=KS_CHOICE, .en="Event", .ru="Событие", .dynamic=true },
       } },
+    { .id="pb626.ssh-security", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Authentication settings", .ru="Настройки авторизации", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=3, .fields=(const FieldDef[]){
+        { .id="password", .type=KS_SWITCH, .en="Password authentication", .ru="Вход по паролю" },
+        { .id="root", .type=KS_SWITCH, .en="Allow root login", .ru="Разрешить вход root" },
+        { .id="idle", .type=KS_CHOICE, .en="Idle timeout (SSH channels)", .ru="Таймаут неактивности SSH", .option_count=4, .options=(const OptionDef[]){
+            {"off","Disabled","Выключен"},{"15","15 minutes","15 минут"},{"30","30 minutes","30 минут"},{"60","1 hour","1 час"},
+          } },
+      } },
+    { .id="pb626.ssh-users", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Allowed users", .ru="Разрешённые пользователи", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Account", .ru="Учётная запись", .dynamic=true },
+      } },
+    { .id="pb626.ssh-keys", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Authorized keys", .ru="Ключи доступа", .confirm_en="Apply key operation?", .confirm_ru="Выполнить операцию с ключом?", .refresh_field=1,
+      .count=6, .fields=(const FieldDef[]){
+        { .id="account", .type=KS_CHOICE, .en="Account", .ru="Учётная запись", .dynamic=true },
+        { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция", .option_count=4, .options=(const OptionDef[]){
+            {"none","No change","Без изменений"},{"add","Import Ed25519 public key","Импорт открытого Ed25519"},{"generate","Generate encrypted key","Создать зашифрованный ключ"},{"remove","Remove managed key","Удалить управляемый ключ"},
+          } },
+        { .id="key", .type=KS_CHOICE, .en="Managed key fingerprint", .ru="Отпечаток ключа", .dynamic=true, .visible_source=2, .visible_value="remove" },
+        { .id="public", .type=KS_TEXT, .en="Public key (ssh-ed25519 ...)", .ru="Открытый ключ (ssh-ed25519 ...)", .visible_source=2, .visible_value="add" },
+        { .id="passphrase", .type=KS_SECRET, .en="Export passphrase (12+ characters)", .ru="Пароль экспорта (от 12 символов)", .visible_source=2, .visible_value="generate" },
+        { .id="export", .type=KS_STATUS, .en="Encrypted private key export", .ru="Экспорт зашифрованного ключа" },
+      } },
+
     { .id="pb626.rdp", .group=0, .slot="-", .parent="pb626.remote-access", .icon="video-display",
       .en="Remote desktop (RDP)", .ru="Удалённый рабочий стол (RDP)", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=13, .fields=(const FieldDef[]){
