@@ -88,9 +88,20 @@ if (( count == 0 )); then
     export PB626_POINTER_FALLBACK=1
     echo 'Touch unavailable. Left/Right move the pointer, Home changes axis, Menu clicks.'
 fi
-touch "$XAUTHORITY"
-cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-xauth add :0 MIT-MAGIC-COOKIE-1 "$cookie"
+create_xauthority() {
+    # Xlib selects FamilyLocal cookies by the current hostname. Hostname
+    # changes must not invalidate new client connections to the live Xorg.
+    # Numeric xauth record: FamilyWild, empty address, display "0",
+    # MIT-MAGIC-COOKIE-1, 16 random bytes. The server still requires the
+    # secret cookie and listens only on local UNIX sockets (-nolisten tcp).
+    local cookie
+    cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    [[ "$cookie" =~ ^[0-9a-f]{32}$ ]] || return 1
+    : >"$XAUTHORITY"
+    printf 'ffff 0000  0001 30 0012 4d49542d4d414749432d434f4f4b49452d31 0010 %s\n' "$cookie" |
+        xauth -q -f "$XAUTHORITY" nmerge -
+}
+create_xauthority
 # The desktop owns all inactivity policy. No renderer-side scheduler.
 unset PB626_SESSION_IDLE PB626_IDLE_OWNER
 client=/usr/bin/pb626-xsession

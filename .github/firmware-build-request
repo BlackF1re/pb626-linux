@@ -6,3 +6,5 @@ No experimental kernel/compiler audit.
 Requested: 2026-12-09
 
 Retry firmware #97 after fixing the idle-shell Makefile prerequisite order (the $< recipe must compile src/shell.c, not a header). Include the idle-shell fixture in host CI so this production-only build failure is detected early. Retain all qualification gates. This is a new source revision, not a rerun of the broken SHA.
+
+Rebuild after fixing local X11 authentication across hostname changes: create a fresh display-0 FamilyWild MIT-MAGIC-COOKIE-1 record without enabling remote X11 or weakening file permissions. Host CI includes real Xvfb authentication regression. Retain all qualification gates.

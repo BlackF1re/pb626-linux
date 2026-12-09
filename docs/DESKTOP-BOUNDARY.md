@@ -62,3 +62,12 @@ No kinetic animation. On-device testing of XI2 ownership, selection,
 rotation, lock, wheel behavior and application compatibility remains required.
 
 The optional touch-off status icon follows actual controller state. Status indicators pack the visible glyph and label bounds; the battery bolt only consumes space while visible. Wi-Fi signal refresh is independent of HTTP reachability. The storage page invokes the existing validated mount/unmount provider directly.
+
+The desktop creates one hostname-independent Xauthority record (FamilyWild,
+empty address, display :0) with a fresh 128-bit MIT-MAGIC-COOKIE-1 at each
+startup. Changing the device hostname does not require restarting the X
+session or updating credentials in running clients. Xorg remains local-only
+(`-nolisten tcp`); the credential is root-owned and readable only by the
+reader group (0640, runtime directory 0750). No access-control bypass is
+introduced. The host Xvfb test exercises a stale hostname record with the
+same cookie, the valid record, missing/incorrect credentials and renewal.
