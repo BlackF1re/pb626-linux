@@ -96,3 +96,7 @@ operation	remote-ssh-users	0	0
 operation	remote-ssh-user-set	2	2
 operation	remote-ssh-keys	1	1
 operation	remote-ssh-key-set	4	4
+operation	remote-ban-read	1	1
+operation	remote-ban-set	4	4
+operation	remote-ban-list	1	1
+operation	remote-ban-unban	2	2

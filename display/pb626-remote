@@ -165,12 +165,15 @@ reconcile_one(){
 }
 # States and read-only diagnostic data are emitted as a bounded line protocol.
 case "${1:-}" in
+ban-read|ban-set|ban-list|ban-unban)
+    verb=${1#ban-};shift;exec /usr/libexec/pb626/fail2ban "$verb" "$@" ;;
 ssh-policy-read|ssh-policy-set|ssh-users|ssh-user-set|ssh-keys|ssh-key-set)
     case "$1" in ssh-policy-read) verb=read;;ssh-policy-set) verb=set;;ssh-users) verb=users;;ssh-user-set) verb=user-set;;ssh-keys) verb=keys;;ssh-key-set) verb=key-set;;esac
     shift;exec /usr/libexec/pb626/ssh-policy "$verb" "$@" ;;
 boot)
     [[ $# == 1 ]] || exit 2
     for p in ssh rdp; do read_pref "$p"; mark "$p" "$auto"; done
+    /usr/libexec/pb626/fail2ban sync || echo "Fail2ban initialization failed" >&2
     timer ;;
 reconcile)
     [[ $# == 1 ]] || exit 2
@@ -211,7 +214,10 @@ state)
         if pin_ready; then auth=pin; else auth=no-pin; fi
         if active rdp; then
             status=active
-            [[ ! -e /run/pb626-rdp/auth/blocked ]] || status=blocked
+            if [[ -e /run/pb626-rdp/auth/blocked ]]; then
+                ban=0; if [[ -r "$state/rdp-ban" ]];then read -r ban _ <"$state/rdp-ban";fi
+                [[ "$ban" == 1 ]] || status=blocked
+            fi
             [[ ! -r /run/pb626-rdp/address ]] || address=$(cat /run/pb626-rdp/address)
             count=$(ss -Htn state established '( sport = :3389 )' | wc -l)
         elif [[ "$req" == 1 ]]; then

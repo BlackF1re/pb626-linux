@@ -25,7 +25,7 @@ runtime=(
   dbus dbus-user-session libpam-systemd opendoas ca-certificates tzdata locales
   iproute2 iw iwd rfkill wireless-regdb firmware-realtek nftables dnsmasq-base umtp-responder
   kmod procps psmisc util-linux util-linux-extra e2fsprogs dosfstools exfatprogs usbutils i2c-tools
-  lm-sensors v4l-utils curl openssh-server xrdp x11vnc openssl xclip nano htop mc evtest iputils-ping
+  lm-sensors v4l-utils curl openssh-server xrdp x11vnc openssl fail2ban python3-systemd xclip nano htop mc evtest iputils-ping
   ncdu less file zip unzip
   libdecor-0-0 libwayland-cursor0 libwayland-egl1
   xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev

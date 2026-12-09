@@ -8,6 +8,7 @@ static bool pb_remote_page(const KsPage *p){
     return p&&(!strcmp(p->id,"pb626.ssh")||!strcmp(p->id,"pb626.rdp")||
         !strncmp(p->id,"pb626.ssh-",10)||!strncmp(p->id,"pb626.rdp-",10));
 }
+static bool pb_remote_banned(const KsPage *p){return p&&(!strcmp(p->id,"pb626.ssh-banned")||!strcmp(p->id,"pb626.rdp-banned"));}
 static const char *pb_remote_text(KsPage *p,int i){
     return p->loaded&&i>=0&&i<p->count&&p->fields[i].status?p->fields[i].status:"—";
 }
@@ -23,13 +24,14 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
     pb_remote_copy_count=0;
     bool rdp=!strncmp(p->id,"pb626.rdp",9),ready=p->loaded&&!busy;
     const char *suffix=p->id+9;
+    if(!strcmp(suffix,"-keys"))return false; /* generic staged form owns its heading */
     int w=s->w-48,y=heading(s,p->label,1);
     int h=max(64,64*s->font_percent/100),gap=max(4,8*s->font_percent/100),step=h+gap;
     if(!p->loaded){text(s,(KuRect){24,y,w,h},KU_BODY,KU_MUTED,busy?_("Loading…"):_("Unknown"));return true;}
     if(!*suffix&&p->count==13){
         /* Main form: action/status, independent persistent switches, network
            policy, connection commands and the protocol's own subpages. */
-        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL,R_LOCK,R_NETWORK,R_GLOBAL,R_STATUS,R_SETTINGS,R_SECURITY,R_USERS,R_KEYS };
+        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL,R_LOCK,R_NETWORK,R_GLOBAL,R_STATUS,R_SETTINGS,R_SECURITY,R_USERS,R_KEYS,R_BAN };
         struct RemoteRow{int type;char str[KS_VALUE];} rows[24]={0};
         int n=0;
         rows[n++].type=R_GLOBAL;rows[n++].type=R_STATE;rows[n++].type=R_AUTO;rows[n++].type=R_SLEEP;rows[n++].type=R_LOCK;
@@ -55,7 +57,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         rows[n++].type=R_SETTINGS;rows[n++].type=R_NETWORKS;rows[n++].type=R_AUTH;
         if(rdp)rows[n++].type=R_CONTROL;
         else{rows[n++].type=R_SECURITY;rows[n++].type=R_KEYS;rows[n++].type=R_USERS;}
-        rows[n++].type=R_IDENTITY;
+        rows[n++].type=R_BAN;rows[n++].type=R_IDENTITY;
         int per=max(1,(s->body_h-y-8)/step);
         if(n>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/step);
         int pages=max(1,(n+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
@@ -89,7 +91,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
                     text(s,(KuRect){24+w/2,y,w-w/2,h},KU_BODY,KU_INK,pb_remote_text(p,7));
                 }
             }else{
-                const char *tail=type==R_NETWORKS?"-networks":type==R_SESSIONS?"-sessions":type==R_IDENTITY?"-identity":type==R_CONTROL?"-control":type==R_SECURITY?"-security":type==R_KEYS?"-keys":type==R_USERS?"-users":"-log";
+                const char *tail=type==R_NETWORKS?"-networks":type==R_SESSIONS?"-sessions":type==R_IDENTITY?"-identity":type==R_CONTROL?"-control":type==R_SECURITY?"-security":type==R_KEYS?"-keys":type==R_USERS?"-users":type==R_BAN?"-ban":"-log";
                 char id[64];snprintf(id,sizeof id,"%s%s",p->id,tail);
                 int idx=ks_find(s->extensions,id);
                 if(idx>=0){
@@ -102,6 +104,62 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
             if(j+1<min(n,(s->app_page+1)*per)&&type!=R_GLOBAL&&type!=R_STATUS&&type!=R_SETTINGS&&rows[j+1].type!=R_GLOBAL&&rows[j+1].type!=R_STATUS&&rows[j+1].type!=R_SETTINGS)list_divider(s,r,gap);
         }
         if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+        return true;
+    }
+    if(!strcmp(suffix,"-ban")){
+        int total=p->count+1,per=max(1,(s->body_h-y-8)/step);
+        if(total>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/step);
+        int pages=max(1,(total+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
+        for(int i=s->app_page*per;i<min(total,(s->app_page+1)*per);i++,y+=step){
+            KuRect r={24,y,w,h};
+            if(i==p->count){
+                int idx=ks_find(s->extensions,rdp?"pb626.rdp-banned":"pb626.ssh-banned");
+                if(idx>=0)provider_row(s,r,idx);
+            }else{
+                KsField *f=&p->fields[i];int left=w*2/5;
+                if(f->type==KS_SWITCH)check_enabled(s,r,f->label,f->draft,EXT_SWITCH,i,ready);
+                else{
+                    text(s,(KuRect){24,y,left-8,h},KU_BODY,KU_INK,f->label);
+                    if(f->type==KS_CHOICE){
+                        KuRect control={24+left,y,w-left,h};
+                        ku_dropdown(&s->ui,control,f->options[f->draft].label,false,ready?flags(s):KU_UNAVAILABLE);
+                        target_enabled(s,control,EXT_CHOICE,i,ready);
+                    }else if(f->type==KS_NUMBER){
+                        KuRect minus={24+left,y,h,h},plus={24+w-h,y,h,h};
+                        bool down=ready&&f->draft>f->min,up=ready&&f->draft<f->max;
+                        ku_icon_button(&s->ui,minus,KU_MINUS,down?flags(s):KU_UNAVAILABLE);
+                        ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
+                        target_enabled(s,minus,EXT_NUMBER,i*2,down);target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
+                        char val[16];snprintf(val,sizeof val,"%d",f->draft);
+                        text(s,(KuRect){minus.x+h+8,y,max(0,plus.x-minus.x-h-16),h},KU_BODY,KU_INK,val);
+                    }else text(s,(KuRect){24+left,y,w-left,h},KU_BODY,KU_INK,pb_remote_text(p,i));
+                }
+            }
+            if(i+1<min(total,(s->app_page+1)*per))list_divider(s,r,gap);
+        }
+        if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+        return true;
+    }
+    if(pb_remote_banned(p)){
+        KsCatalog *c=s->extensions;KsField *f=&p->fields[0];
+        KuRect search={24,y,w,64};
+        if(y+64>s->body_h)return true;
+        ku_search_field(&s->ui,search,c->edit_field==-2?c->filter:*c->filter?c->filter:_("Search"),c->edit_field==-2?s->form_edit.cursor:0,c->edit_field==-2?KU_FOCUSED:flags(s));
+        search.w-=search.h;target(s,search,EXT_FILTER,0);
+        target(s,(KuRect){search.x+search.w,search.y,search.h,search.h},EXT_FILTER,-1);y+=72;
+        int ids[KS_OPTIONS],n=0;
+        for(int i=1;i<f->option_count;i++)if(!*c->filter||contains_fold(f->options[i].label,c->filter))ids[n++]=i;
+        if(!n){text(s,(KuRect){24,y,w,h},KU_BODY,KU_MUTED,pb_remote_label("No banned addresses","Нет заблокированных адресов"));return true;}
+        int per=max(1,(s->body_h-y-8)/step);
+        if(n>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/step);
+        int pages=max(1,(n+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
+        for(int j=s->app_page*per;j<min(n,(s->app_page+1)*per)&&y+h<=s->body_h;j++,y+=step){
+            int i=ids[j];KuRect r={24,y,w,h},close={24+w-h,y,h,h};
+            text(s,(KuRect){24,y,w-h-8,h},KU_BODY,KU_INK,f->options[i].label);
+            extension_button(s,close,"×",KU_SECONDARY_BUTTON,EXT_DIRECT_OPTION,i,ready);
+            if(j+1<min(n,(s->app_page+1)*per))list_divider(s,r,gap);
+        }
+        if(pages>1&&y+PAGE_FOOTER<=s->body_h)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
         return true;
     }
     if(!strcmp(suffix,"-control")||!strcmp(suffix,"-security")){

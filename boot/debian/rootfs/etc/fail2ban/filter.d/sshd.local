@@ -1,0 +1,3 @@
+[Definition]
+_daemon = sshd(?:-session|-auth)?
+journalmatch = _SYSTEMD_UNIT=ssh.service

@@ -207,6 +207,21 @@
         { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
         { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
       } },
+    { .id="pb626.ssh-ban", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Fail2ban", .ru="Fail2ban", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=4, .fields=(const FieldDef[]){
+        { .id="enabled", .type=KS_SWITCH, .en="Enable IP blocking", .ru="Блокировать IP" },
+        { .id="attempts", .type=KS_NUMBER, .en="Failed attempts in 15 min", .ru="Ошибки входа за 15 мин", .min=1,.max=20,.step=1 },
+        { .id="cooldown", .type=KS_CHOICE, .en="Ban duration", .ru="Длительность блокировки", .option_count=7, .options=(const OptionDef[]){
+            {"900","15 minutes","15 минут"},{"1800","30 minutes","30 минут"},{"3600","1 hour","1 час"},{"14400","4 hours","4 часа"},{"86400","1 day","1 день"},{"604800","1 week","1 неделя"},{"-1","Permanent","Бессрочно"},
+          } },
+        { .id="status", .type=KS_STATUS, .en="Status", .ru="Состояние" },
+      } },
+    { .id="pb626.ssh-banned", .group=0, .slot="-", .parent="pb626.ssh-ban", .icon="system-lock-screen",
+      .en="Banned IP addresses", .ru="Заблокированные IP", .confirm_en="Remove this IP from the jail?", .confirm_ru="Разблокировать этот IP?", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="IP address", .ru="IP-адрес", .dynamic=true },
+      } },
     { .id="pb626.ssh-networks", .group=0, .slot="-", .parent="pb626.ssh", .icon="network-wireless",
       .en="Allowed Wi-Fi networks", .ru="Разрешённые сети Wi-Fi", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=1, .fields=(const FieldDef[]){
@@ -272,6 +287,21 @@
         { .id="can-start", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
         { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
         { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
+      } },
+    { .id="pb626.rdp-ban", .group=0, .slot="-", .parent="pb626.rdp", .icon="system-lock-screen",
+      .en="Fail2ban", .ru="Fail2ban", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=4, .fields=(const FieldDef[]){
+        { .id="enabled", .type=KS_SWITCH, .en="Enable IP blocking", .ru="Блокировать IP" },
+        { .id="attempts", .type=KS_NUMBER, .en="Failed attempts in 15 min", .ru="Ошибки входа за 15 мин", .min=1,.max=20,.step=1 },
+        { .id="cooldown", .type=KS_CHOICE, .en="Ban duration", .ru="Длительность блокировки", .option_count=7, .options=(const OptionDef[]){
+            {"900","15 minutes","15 минут"},{"1800","30 minutes","30 минут"},{"3600","1 hour","1 час"},{"14400","4 hours","4 часа"},{"86400","1 day","1 день"},{"604800","1 week","1 неделя"},{"-1","Permanent","Бессрочно"},
+          } },
+        { .id="status", .type=KS_STATUS, .en="Status", .ru="Состояние" },
+      } },
+    { .id="pb626.rdp-banned", .group=0, .slot="-", .parent="pb626.rdp-ban", .icon="system-lock-screen",
+      .en="Banned IP addresses", .ru="Заблокированные IP", .confirm_en="Remove this IP from the jail?", .confirm_ru="Разблокировать этот IP?", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="IP address", .ru="IP-адрес", .dynamic=true },
       } },
     { .id="pb626.rdp-networks", .group=0, .slot="-", .parent="pb626.rdp", .icon="network-wireless",
       .en="Allowed Wi-Fi networks", .ru="Разрешённые сети Wi-Fi", .confirm_en="", .confirm_ru="", .autosave=true,

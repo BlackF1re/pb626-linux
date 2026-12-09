@@ -7,13 +7,21 @@ export LC_ALL=C
 dir=/run/pb626-rdp/auth
 exec 9>"$dir/attempt.lock"
 flock -n 9 || exit 1
-[ ! -e "$dir/blocked" ] || exit 1
+ban=0
+if [ -r /var/lib/pb626/remote-policy/rdp-ban ]; then read -r ban _ </var/lib/pb626/remote-policy/rdp-ban; fi
+[ "$ban" = 0 ] || [ "$ban" = 1 ] || exit 1
+if [ "$ban" = 0 ]; then [ ! -e "$dir/blocked" ] || exit 1; fi
 count=0
 if [ -r "$dir/failures" ]; then read -r count <"$dir/failures" || exit 1; fi
-case "$count" in 0|1|2|3|4) ;; *) exit 1;; esac
+if [ "$ban" = 0 ]; then case "$count" in 0|1|2|3|4) ;; *) exit 1;; esac; fi
 peer=${PAM_RHOST:-unknown}
 case "$peer" in ""|*[!0-9a-fA-F:.]*) peer=unknown;; esac
 [ "${#peer}" -le 45 ] || peer=unknown
+if [ "$ban" = 1 ]; then
+    [ "$peer" != unknown ] || exit 1
+    banned=$(fail2ban-client get pb626-rdp banip) || exit 1
+    if printf '%s\n' "$banned" | tr ' ' '\n' | grep -Fxq -- "$peer"; then exit 1;fi
+fi
 pin=; malformed=0
 # pam_exec writes the token without a trailing newline. Reject a token
 # containing a newline rather than silently accepting its first line.
@@ -29,6 +37,7 @@ if [ "$malformed" = 0 ] && printf 'reader\n%s\n' "$pin" | runuser -u reader -- e
 fi
 unset pin
 logger -t pb626-rdp-auth -- "Rejected reader from $peer" || :
+[ "$ban" = 0 ] || exit 1
 count=$((count+1))
 printf '%s\n' "$count" >"$dir/failures"
 if [ "$count" -ge 5 ]; then : >"$dir/blocked"; fi

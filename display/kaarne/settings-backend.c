@@ -739,10 +739,30 @@ static bool ssh_extra_read(const char *page){
     if(users){value("entry","none");return true;}
     return seen==3;
 }
+static bool remote_ip_literal(const char *s){
+    return s&&*s&&strlen(s)<=45&&strspn(s,"0123456789abcdefABCDEF:.")==strlen(s);
+}
+static bool remote_ban_read(const char *proto,bool list){
+    g_autofree char *out=list?PB_READ("remote-ban-list",proto):PB_READ("remote-ban-read",proto);if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);int seen=0;
+    if(list)option("entry","none","—");
+    for(int i=0;lines[i];i++){
+        if(list){if(remote_ip_literal(lines[i]))option("entry",lines[i],lines[i]);continue;}
+        g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);int n;
+        if(g_strv_length(p)!=2)continue;
+        if((!strcmp(p[0],"enabled")&&listed("0 1",p[1]))||(!strcmp(p[0],"attempts")&&integer(p[1],1,20,&n))||(!strcmp(p[0],"cooldown")&&listed("900 1800 3600 14400 86400 604800 -1",p[1]))){value(p[0],p[1]);seen++;}
+        else if(!strcmp(p[0],"status")&&listed("off active error",p[1])){
+            value("status",!strcmp(p[1],"active")?remote_label("Active","Активна"):!strcmp(p[1],"error")?remote_label("Error","Ошибка"):remote_label("Disabled","Выключена"));seen++;
+        }
+    }
+    if(list){value("entry","none");return true;}
+    return seen==4;
+}
 static bool remote_read(const char *page){
     if(!strcmp(page,"pb626.ssh-security")||!strcmp(page,"pb626.ssh-users"))return ssh_extra_read(page);
     const char *proto=remote_proto(page);if(!proto)return false;
     const char *suffix=page+strlen("pb626.")+strlen(proto);
+    if(!strcmp(suffix,"-ban")||!strcmp(suffix,"-banned"))return remote_ban_read(proto,!strcmp(suffix,"-banned"));
     const char *verb=!*suffix?"remote-state":!strcmp(suffix,"-networks")?"remote-networks":
         !strcmp(suffix,"-identity")?"remote-identity":!strcmp(suffix,"-sessions")?"remote-sessions":
         !strcmp(suffix,"-log")?"remote-log":!strcmp(suffix,"-control")?"remote-control-read":NULL;
@@ -1016,6 +1036,11 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
     const char *proto=remote_proto(page);
     if(proto){
         const char *suffix=page+strlen("pb626.")+strlen(proto);
+        int attempts;
+        if(!invoke&&!strcmp(suffix,"-ban")&&EXACT("enabled","attempts","cooldown")&&listed("0 1",v[1])&&integer(v[3],1,20,&attempts)&&listed("900 1800 3600 14400 86400 604800 -1",v[5])){
+            args[4]="remote-ban-set";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=NULL;return true;}
+        if(!invoke&&!strcmp(suffix,"-banned")&&EXACT("entry")&&remote_ip_literal(v[1])){
+            args[4]="remote-ban-unban";args[5]=(char *)proto;args[6]=v[1];args[7]=NULL;return true;}
         if(!invoke&&!strcmp(page,"pb626.ssh-security")&&EXACT("password","root","idle")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("off 15 30 60",v[5])){
             args[4]="remote-ssh-policy-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=NULL;return true;}
         if(!invoke&&!strcmp(page,"pb626.ssh-users")&&EXACT("entry")&&strlen(v[1])>2&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&ssh_account_name(v[1]+2)){

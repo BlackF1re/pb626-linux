@@ -100,6 +100,7 @@ sudo install -D -m 644 display/pb626-rdp-pam.conf "$pkg/usr/libexec/pb626/rdp-pa
 sudo install -D -m 644 display/pb626-rdp-sesman.ini "$pkg/usr/libexec/pb626/rdp-sesman.ini"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
 sudo install -D -m 755 display/pb626-remote "$pkg/usr/libexec/pb626/remote"
+sudo install -D -m 755 display/pb626-fail2ban "$pkg/usr/libexec/pb626/fail2ban"
 sudo install -D -m 755 display/pb626-ssh-policy "$pkg/usr/libexec/pb626/ssh-policy"
 sudo install -m 644 display/pb626-ssh-disconnect.c "$build/tmp/pb626-ssh-disconnect.c"
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
@@ -183,7 +184,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra, xrdp (>= 0.10.7), x11vnc, libpam-modules, openssl, openssh-server, xclip
+Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra, xrdp (>= 0.10.7), x11vnc, libpam-modules, openssl, openssh-server, fail2ban, python3-systemd, xclip
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.
@@ -403,7 +404,7 @@ for unit in iwd.service ssh.service nftables.service \
   systemd-networkd.socket systemd-networkd-wait-online.service getty@tty1.service; do
   if ctl is-enabled "$unit" >/dev/null 2>&1; then ctl disable "$unit"; fi
 done
-ctl disable xrdp.service xrdp-sesman.service
+ctl disable xrdp.service xrdp-sesman.service fail2ban.service
 ctl mask xrdp.service xrdp-sesman.service
 ctl mask tmp.mount systemd-backlight@.service
 sudo rm -f "$root/etc/resolv.conf"

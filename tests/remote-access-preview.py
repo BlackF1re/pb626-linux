@@ -34,6 +34,8 @@ body=r'''
             {"pb626.rdp-sessions","13-rdp-connections","option\tentry\tnone\t—\noption\tentry\ts:rdp\treader — 192.168.1.20:49821\nvalue\tentry\tnone\n"},
             {"pb626.ssh-log","14-ssh-log","option\tentry\tnone\t—\noption\tentry\tlog-0\t21:15:20  Started OpenBSD Secure Shell server.\ndisabled\tentry\tlog-0\noption\tentry\tlog-1\t21:22:31  Stopped OpenBSD Secure Shell server.\ndisabled\tentry\tlog-1\noption\tentry\tlog-2\t21:25:00  Listening on SSH socket.\ndisabled\tentry\tlog-2\nvalue\tentry\tnone\n"},
             {"pb626.rdp-log","15-rdp-log","option\tentry\tnone\t—\noption\tentry\tlog-0\t21:15:20  Started PocketBook remote desktop.\ndisabled\tentry\tlog-0\noption\tentry\tlog-1\t21:22:31  Stopped PocketBook remote desktop.\ndisabled\tentry\tlog-1\nvalue\tentry\tnone\n"},
+            {"pb626.ssh-ban","23-ssh-ban","value\tenabled\t1\nvalue\tattempts\t5\nvalue\tcooldown\t900\nvalue\tstatus\tАктивна\n"},
+            {"pb626.rdp-banned","24-rdp-banned","option\tentry\tnone\t—\noption\tentry\t192.168.1.20\t192.168.1.20\noption\tentry\t192.168.1.21\t192.168.1.21\nvalue\tentry\tnone\n"},
             {"pb626.ssh-security","20-ssh-security","value\tpassword\t1\nvalue\troot\t1\nvalue\tidle\toff\n"},
             {"pb626.ssh-users","21-ssh-users","option\tentry\tnone\t—\noption\tentry\t0:root\troot\noption\tentry\t0:reader\treader\nvalue\tentry\tnone\n"},
             {"pb626.ssh-keys","22-ssh-keys","option\taccount\tnone\tNone\noption\taccount\troot\troot\noption\tkey\tnone\t—\nvalue\taccount\troot\nvalue\toperation\tnone\nvalue\tkey\tnone\nvalue\tpublic\t\nvalue\texport\tInternal storage / SSH-exports\n"},

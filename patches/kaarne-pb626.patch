@@ -3593,7 +3593,8 @@ index b435c9041b0ee0b509c59f0dd9389e2ccc20d71f..e88c166e93f783a18cba9b802d117cfe
 --- a/src/settings-provider.h
 +++ b/src/settings-provider.h
 @@ -6,7 +6,11 @@
- enum { KS_PAGES=48, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
+-enum { KS_PAGES=48, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
++enum { KS_PAGES=64, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
  enum { KS_READ_JOB=12, KS_WRITE_JOB=13, KS_FILE_JOB=17 };
  typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET, KS_FILE, KS_SLIDER } KsType;
 -typedef struct { char *id,*label; bool disabled,directory; } KsOption;
@@ -7483,7 +7484,8 @@ diff --git a/src/shell.c b/src/shell.c
 @@ -2588,6 +3820,7 @@
          if(!extension_file_command(s,c->current,arg,c->directory)){snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));break;}
          c->choice=arg;c->filter[0]=0;c->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};break;}
-     case EXT_FILTER:if(s->extensions&&s->extensions->choice>=0){
+-    case EXT_FILTER:if(s->extensions&&s->extensions->choice>=0){
++    case EXT_FILTER:if(s->extensions&&(s->extensions->choice>=0||pb_remote_banned(extension_page(s)))){
 +        if(arg==-1){s->extensions->filter[0]=0;s->app_page=0;if(s->extensions->edit_field==-2)ku_edit_init(&s->form_edit,s->extensions->filter,sizeof s->extensions->filter);break;}
          if(s->extensions->edit_field==-2)break;
          if(!ku_edit_init(&s->form_edit,s->extensions->filter,sizeof s->extensions->filter))break;
