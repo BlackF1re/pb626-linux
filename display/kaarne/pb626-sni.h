@@ -7,11 +7,12 @@
 #include <errno.h>
 #include <stdlib.h>
 #include "pb626-tray.h"
+#include "pb626-panel-provider.h"
 #define PS_WATCHER "org.kde.StatusNotifierWatcher"
 #define PS_PATH "/StatusNotifierWatcher"
 #define PS_ITEM "org.kde.StatusNotifierItem"
 typedef struct {
-    PtTray *tray;GDBusConnection *bus;GDBusNodeInfo *node;
+    PtTray *tray;GDBusConnection *bus;GDBusNodeInfo *node;PwHost widgets;
     guint owner,object,names,signals,properties;bool owned,stopping;
 } PsHost;
 typedef struct {PsHost *host;unsigned serial;} PsRequest;
@@ -149,7 +150,7 @@ static void ps_signal(GDBusConnection *c,const gchar *sender,const gchar *path,c
 }
 static void ps_bus(GDBusConnection *c,const gchar *name,gpointer data){
     (void)name;PsHost *h=data;if(h->stopping)return;
-    h->bus=g_object_ref(c);
+    h->bus=g_object_ref(c);pw_start(&h->widgets,h->tray,c);
     h->object=g_dbus_connection_register_object(c,PS_PATH,h->node->interfaces[0],&ps_vtable,h,NULL,NULL);
     h->names=g_dbus_connection_signal_subscribe(c,"org.freedesktop.DBus","org.freedesktop.DBus","NameOwnerChanged","/org/freedesktop/DBus",NULL,0,ps_signal,h,NULL);
     h->signals=g_dbus_connection_signal_subscribe(c,NULL,PS_ITEM,NULL,NULL,NULL,0,ps_signal,h,NULL);
@@ -190,7 +191,7 @@ static inline int ps_poll(PsHost *h,struct pollfd *p,nfds_t n,int timeout){
     g_main_context_release(ctx);errno=saved;return rc;
 }
 static inline void ps_stop(PsHost *h){
-    h->stopping=true;h->owned=false;
+    h->stopping=true;h->owned=false;pw_stop(&h->widgets);
     if(h->owner)g_bus_unown_name(h->owner);
     if(h->bus){
         if(h->names)g_dbus_connection_signal_unsubscribe(h->bus,h->names);

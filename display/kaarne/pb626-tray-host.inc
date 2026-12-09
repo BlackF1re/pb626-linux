@@ -2,11 +2,18 @@
  * SNI entries share identities and the native monochrome renderer. */
 #include "pb626-tray.h"
 #include "pb626-sni.h"
+#include "pb626-dbusmenu.h"
 static PtTray tray;
 static PsHost sni;
+static PmMenu tray_menu;
 static unsigned tray_press_serial,tray_press_button;
 static int tray_press_hit=-1;
 static void tray_paint_icon(Shell *s,PtEntry *e,KuRect r){
+    if(e->kind==PT_WIDGET){
+        if(r.w>=96&&r.h>=64){WidgetData data={.percent=e->percent};snprintf(data.title,sizeof data.title,"%.95s",e->label);snprintf(data.value,sizeof data.value,"%.95s",e->value);snprintf(data.extra,sizeof data.extra,"%.95s",e->detail);widget_tile(s,r,&data,false,false);}
+        else ku_text(&s->ui,r,KU_META,KU_INK,*e->value?e->value:e->label,true);
+        return;
+    }
     int side=min(PT_ICON,min(r.w,r.h)-4);if(side<=0)return;
     if(e->has_pixels&&icon_image){
         for(int y=0;y<side;y++)for(int x=0;x<side;x++){
@@ -40,10 +47,11 @@ static int tray_owner(Shell *s,const PtEntry *e){
             const PanelSpec *p=&s->panel_model.panels[i];
             if(p->enabled&&pn_external_find(p,e->key)>=0&&universal_panel_shown(i))return i;
         }
+        if(e->kind==PT_WIDGET)return -3;
         for(int i=0;i<s->panel_model.count;i++)if(s->panel_model.panels[i].enabled&&
             pn_find(&s->panel_model.panels[i],PN_TRAY)>=0&&universal_panel_shown(i))return i;
     }
-    return -1;
+    return e->kind==PT_WIDGET?-3:-1;
 }
 static int tray_collect(Shell *s,int owner,const char *key,bool unassigned,PtEntry *list[PT_LIMIT]){
     int n=0;
@@ -134,5 +142,33 @@ static void tray_browser(Shell *s){
         ku_text(&s->ui,(KuRect){r.x+4,r.y+60,r.w-8,26},KU_META,KU_INK,e->label,true);
     }
     pt_end(&tray,s->win);
+    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+}
+
+static void tray_invoke(Shell *s,PtEntry *e,unsigned button,int x,int y){
+    if(!e||!e->mapped)return;
+    if(e->kind==PT_WIDGET){if(button==Button1)pw_activate(&sni.widgets,e);return;}
+    if(e->kind!=PT_SNI)return;
+    if((button==Button3||(button==Button1&&e->item_is_menu))&&e->menu[0]=='/'&&strcmp(e->menu,"/NO_DBUSMENU")){
+        action(s,TRAY_MENU_OPEN,(int)e->serial,(KuRect){0},0);return;
+    }
+    ps_activate(&sni,e,button,x,y);
+}
+static void tray_menu_view(Shell *s){
+    PtEntry *e=pm_entry(&tray_menu);
+    int y=heading(s,e?e->label:_("Application menu"),1),w=s->w-48;
+    if(tray_menu.depth){row(s,(KuRect){24,y,w,64},_("Parent menu"),NULL,TRAY_MENU_BACK,0);y+=72;}
+    if(tray_menu.pending){text(s,(KuRect){24,y,w,64},KU_BODY,KU_MUTED,_("Loading…"));return;}
+    if(tray_menu.failed||!e){text(s,(KuRect){24,y,w,64},KU_BODY,KU_MUTED,_("Menu unavailable"));return;}
+    int per=max(1,(s->body_h-y-PAGE_FOOTER)/64),pages=max(1,(tray_menu.count+per-1)/per);
+    s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=s->app_page*per;i<tray_menu.count&&i<(s->app_page+1)*per;i++,y+=64){
+        PmItem *item=&tray_menu.items[i];KuRect rect={24,y,w,60};
+        if(item->separator){ku_surface(&s->ui,(KuRect){24,y+30,w,1},0,KU_LINE,KU_LINE,0);continue;}
+        char label[160];snprintf(label,sizeof label,"%s%.127s%s",item->toggle>=0?(item->toggle?"☑ ":"☐ "):"",item->label,item->submenu?"  ›":"");
+        ku_button(&s->ui,rect,label,KU_QUIET,item->enabled?flags(s):KU_UNAVAILABLE);
+        target_enabled(s,rect,TRAY_MENU_PICK,i,item->enabled);
+    }
+    if(!tray_menu.count)text(s,(KuRect){24,y,w,64},KU_BODY,KU_MUTED,_("No elements"));
     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 }

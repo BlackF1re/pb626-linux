@@ -172,6 +172,8 @@ jobs:
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-test-tray
           gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -I display/kaarne tests/test-tray-sni.c $(pkg-config --cflags --libs gio-2.0 x11) -o /tmp/pb626-test-sni
           dbus-run-session -- /tmp/pb626-test-sni
+          gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -I display/kaarne tests/test-panel-protocols.c $(pkg-config --cflags --libs gio-2.0 x11) -o /tmp/pb626-panel-protocols
+          /tmp/pb626-panel-protocols
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/test-render
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/audit-compiled --audit-panel-damage
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test

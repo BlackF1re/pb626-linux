@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 enum { PT_LIMIT=24, PT_KEY=24, PT_LABEL=96, PT_ICON=32 };
-typedef enum { PT_XEMBED,PT_SNI } PtKind;
+typedef enum { PT_XEMBED,PT_SNI,PT_WIDGET } PtKind;
 typedef struct {
     unsigned serial,revision;PtKind kind;
     char key[PT_KEY],label[PT_LABEL],icon[PT_LABEL];
@@ -20,6 +20,7 @@ typedef struct {
     int x,y,size;bool mapped,shown,seen;
     char service[256],path[256],menu[256],registered[512];
     bool pending,again,item_is_menu;
+    char value[PT_LABEL],detail[PT_LABEL];int percent;bool actionable;
     unsigned char pixels[PT_ICON*PT_ICON];bool has_pixels;
 } PtEntry;
 typedef struct {

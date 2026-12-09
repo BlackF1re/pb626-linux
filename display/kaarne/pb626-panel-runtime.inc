@@ -93,7 +93,7 @@ static void universal_paint(Shell *s,const PanelCell *c,int edge){
     if(c->item==PN_SPACER)return;
     if(c->item>=PN_EXTERNAL_FIRST||c->item==PN_TRAY){
         PtEntry *e=c->arg>0?pt_serial(&tray,(unsigned)c->arg):NULL;
-        if(e&&e->kind==PT_SNI)tray_paint_icon(s,e,r);
+        if(e&&e->kind!=PT_XEMBED)tray_paint_icon(s,e,r);
         else if(!c->client)ku_text(&s->ui,r,KU_META,KU_INK,c->label,true);
         return;
     }
@@ -230,7 +230,7 @@ static void universal_tap(Shell *s,int index,int item,int arg,Window client){
         if(arg>=1){PanelRuntime *v=&universal[index];v->tab_offset=v->tab_offset+arg>=s->window_count?0:v->tab_offset+arg;universal_draw_one(s,index,true);return;}
         action(s,GO,WINDOWS,(KuRect){0},0);return;
     }
-    if(item==PN_TRAY||item>=PN_EXTERNAL_FIRST){if(arg>0){PtEntry *e=pt_serial(&tray,(unsigned)arg);if(e&&e->kind==PT_SNI){action(s,TRAY_ACTIVATE,arg,(KuRect){0},0);return;}}action(s,GO,TRAY_VIEW,(KuRect){0},0);return;}
+    if(item==PN_TRAY||item>=PN_EXTERNAL_FIRST){if(arg>0){PtEntry *e=pt_serial(&tray,(unsigned)arg);if(e&&e->kind!=PT_XEMBED){action(s,TRAY_ACTIVATE,arg,(KuRect){0},0);return;}}action(s,GO,TRAY_VIEW,(KuRect){0},0);return;}
     if(item>=PN_WIDGET_FIRST&&item<PN_EXTERNAL_FIRST){action(s,QUICK_WIDGET,item-PN_WIDGET_FIRST,(KuRect){0},0);return;}
     if(item>=0&&item<3){action(s,GO,item,(KuRect){0},0);return;}
     if(item==PN_KEYBOARD){action(s,KEYBOARD,0,(KuRect){0},0);return;}
@@ -272,7 +272,7 @@ static bool universal_event(Shell *s,XEvent *e){
         if((e->xbutton.button!=Button1&&e->xbutton.button!=Button3&&e->xbutton.button!=Button2)||!v->shown||modal||session_suspending||s->blank.window)return true;
         if(s->quick){universal_cancel();if(e->type==ButtonRelease)quick_close(s,true);return true;}
         int hit=universal_hit(v,e->xbutton.x,e->xbutton.y);
-        if(e->xbutton.button!=Button1){if(e->type==ButtonRelease&&hit>=0){PanelCell *c=&v->cells[hit];if(c->item==PN_TRAY||c->item>=PN_EXTERNAL_FIRST)ps_activate(&sni,pt_serial(&tray,(unsigned)c->arg),e->xbutton.button,e->xbutton.x_root,e->xbutton.y_root);}return true;}
+        if(e->xbutton.button!=Button1){if(e->type==ButtonRelease&&hit>=0){PanelCell *c=&v->cells[hit];if(c->item==PN_TRAY||c->item>=PN_EXTERNAL_FIRST)tray_invoke(s,pt_serial(&tray,(unsigned)c->arg),e->xbutton.button,e->xbutton.x_root,e->xbutton.y_root);}return true;}
         if(e->type==ButtonPress){
             universal_cancel();panel_press.panel=v->win;panel_press.index=hit;panel_press.at=monotonic_ms();
             if(hit>=0){PanelCell *c=&v->cells[hit];panel_press.item=c->item;panel_press.arg=c->arg;panel_press.client=c->item==PN_TABS?c->client:None;panel_press.rect=c->rect;}
