@@ -8160,7 +8160,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          for(int page=0;page<q.pages;page++){
              quick_page=page;quick_draw(s);
              XWindowAttributes bounds;
-@@ -374,8 +504,299 @@
+@@ -374,8 +504,335 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -8210,6 +8210,42 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    ku_target(&s->ui,s->root);XDestroyWindow(s->d,first);XDestroyWindow(s->d,second);XDestroyWindow(s->d,tabs_dock);
 +    tabs_dock=None;tab_layout_valid=false;tab_count=0;tab_active=None;
 +    fprintf(stderr,"UX audit: same-extent tab title repaint preserves adjacent cell OK\n");
++}
++/* Verify that a pending and completed bypass toggle never even clears
++ * the adjacent shutter tile. A sentinel pixel detects redraws that would
++ * otherwise produce identical final pixels. */
++static void audit_bypass_damage(Shell *s){
++    int saved_mask=s->quick_mask,saved_state=bypass_state,saved_quick=s->quick,saved_page=quick_page;
++    int saved_kind=s->job.kind;uint32_t saved_focus=s->input.focus;
++    const char *prior=getenv("KAARNE_PLATFORM_OPERATIONS");char *ops=prior?strdup(prior):NULL;
++    assert(!setenv("KAARNE_PLATFORM_OPERATIONS","bypass-toggle",1));
++    s->quick_mask=(1<<Q_CAFFEINE)|(1<<Q_BYPASS);
++    s->quick=1;quick_page=0;s->input.focus=0;s->job.kind=0;bypass_state=0;
++    quick_geometry(s);XMapRaised(s->d,overlay);quick_draw(s);XSync(s->d,False);
++    KuRect adjacent={0},changed={0};
++    for(int i=0;i<noverlay;i++){
++        if(overlay_targets[i].action==CAFFEINE)adjacent=overlay_targets[i].rect;
++        if(overlay_targets[i].action==BYPASS_TOGGLE)changed=overlay_targets[i].rect;
++    }
++    assert(adjacent.w>4&&adjacent.h>4&&changed.w>4&&changed.h>4);
++    int x=adjacent.x+1,y=adjacent.y+1;
++    XImage *pixel=XGetImage(s->d,overlay,x,y,1,1,AllPlanes,ZPixmap);assert(pixel);
++    unsigned long sentinel=XGetPixel(pixel,0,0)==s->ui.colors[KU_INK].pixel?s->ui.colors[KU_PAPER].pixel:s->ui.colors[KU_INK].pixel;
++    XDestroyImage(pixel);GC gc=XCreateGC(s->d,overlay,0,NULL);assert(gc);
++    XSetForeground(s->d,gc,sentinel);XDrawPoint(s->d,overlay,gc,x,y);XFreeGC(s->d,gc);
++    XImage *before=XGetImage(s->d,overlay,changed.x,changed.y,changed.w,changed.h,AllPlanes,ZPixmap);assert(before);
++    for(int pending=1;pending>=0;pending--){
++        s->job.kind=pending?KA_BYPASS_JOB:0;bypass_state=pending?0:1;
++        quick_update(s);XSync(s->d,False);
++        pixel=XGetImage(s->d,overlay,x,y,1,1,AllPlanes,ZPixmap);assert(pixel&&XGetPixel(pixel,0,0)==sentinel);XDestroyImage(pixel);
++    }
++    XImage *after=XGetImage(s->d,overlay,changed.x,changed.y,changed.w,changed.h,AllPlanes,ZPixmap);assert(after);
++    bool differs=false;for(int yy=0;yy<changed.h;yy++)for(int xx=0;xx<changed.w;xx++)if(XGetPixel(before,xx,yy)!=XGetPixel(after,xx,yy))differs=true;
++    assert(differs);XDestroyImage(before);XDestroyImage(after);
++    XUnmapWindow(s->d,overlay);ku_target(&s->ui,s->win);
++    s->quick_mask=saved_mask;bypass_state=saved_state;s->quick=saved_quick;quick_page=saved_page;s->job.kind=saved_kind;s->input.focus=saved_focus;
++    if(ops){setenv("KAARNE_PLATFORM_OPERATIONS",ops,1);free(ops);}else unsetenv("KAARNE_PLATFORM_OPERATIONS");
++    fprintf(stderr,"UX audit: bypass pending/completed preserves adjacent shutter cell OK\n");
 +}
 +static void audit_list_dividers(Shell *s){
 +    Pixmap scratch=XCreatePixmap(s->d,s->root,160,160,DefaultDepth(s->d,DefaultScreen(s->d)));assert(scratch);
@@ -8460,7 +8496,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      if(argc!=3&&!compiled_only)return 2;
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Shell *s=calloc(1,sizeof *s);assert(s);
-@@ -383,7 +804,52 @@
+@@ -383,7 +840,52 @@
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
@@ -8510,7 +8546,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +        }
 +        XCloseDisplay(s->d);return 0;
 +    }
-+    if(compiled_only){audit_status_bounds(s);audit_status_damage(s);audit_compiled_pages(s);audit_storage_actions(s);audit_list_dividers(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
++    if(compiled_only){audit_status_bounds(s);audit_status_damage(s);audit_compiled_pages(s);audit_storage_actions(s);audit_bypass_damage(s);audit_list_dividers(s);audit_wifi_modals(s);XCloseDisplay(s->d);return 0;}
      trace_open(argv[1],argv[2]);
      render(s,"Рабочий стол",HOME,0);
      s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;

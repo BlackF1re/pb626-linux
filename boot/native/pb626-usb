@@ -46,7 +46,8 @@ bind() {
 }
 unbind() {
     IFS= read -r bound_udc <"$g/UDC" || return 1
-    [ -z "$bound_udc" ] || echo '' >"$g/UDC"
+    [ -z "$bound_udc" ] || echo '' >"$g/UDC" || return 1
+    IFS= read -r bound_udc <"$g/UDC" && [ -z "$bound_udc" ]
 }
 acm_config() {
     echo 0x0525 >"$g/idVendor"

@@ -273,6 +273,18 @@ test "$(cat "$tmp/locale.conf")" = 'LANG=C.UTF-8'
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test ! -e "$tmp/mounted"
+# Persistent automount preference controls only future automatic insertions.
+test "$(admin sd-automount-read)" = 1
+admin sd-automount-set 0
+test "$(admin sd-automount-read)" = 0
+admin sd-automount "$tmp/dev/mmcblk0p1"
+test ! -e "$tmp/mounted"
+admin sd-automount-set 1
+admin sd-automount "$tmp/dev/mmcblk0p1"
+test -e "$tmp/mounted"
+admin sd-unmount
+test ! -e "$tmp/mounted"
+rm -f "$tmp/unmount.log"
 # Public storage aliases must use the same validated, locked transaction.
 if admin storage-mount || admin storage-unmount ||
    admin storage-mount "$tmp/dev/mmcblk2p1" ||

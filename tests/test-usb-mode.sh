@@ -90,8 +90,10 @@ ctl usb-unlock
 test "$(cat "$tmp/mode")" = MTP
 test -e "$tmp/run/pb626-usb-authenticated"
 test ! -e "$tmp/run/pb626-usb-locked"
-ctl usb-lock
+TEST_FAIL_STOP=1 ctl usb-lock
 test ! -e "$tmp/run/pb626-usb-authenticated"
+test -e "$tmp/run/pb626-usb-locked"
+test "$(cat "$tmp/mode")" = Charge
 if TEST_FAIL_START=pb626-usb-mtp.service ctl usb-unlock; then exit 1; fi
 test "$(cat "$tmp/mode")" = Charge
 test ! -e "$tmp/run/pb626-usb-locked"

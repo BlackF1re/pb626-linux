@@ -1000,10 +1000,22 @@ usb-lock)
     [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
     rm -f /run/pb626-usb-authenticated
     usb_guard_detach
-    lock_usb -w 15
-    # A transaction that was already in flight may have completed cleanup.
+    exec 8>/run/lock/pb626-usb-mode.lock
+    if ! flock -x -w 15 8; then
+        # An unbound guarded gadget is safe even if a stale lease has
+        # not finished cleanup. Never prevent screen locking for that.
+        rm -f /run/pb626-usb-authenticated
+        usb_guard_detach || exit 1
+        echo "USB detached; mode cleanup deferred until lease releases" >&2
+        exit 0
+    fi
+    # An older transaction may have completed while the guard was being set.
+    rm -f /run/pb626-usb-authenticated
     usb_guard_detach
-    usb_guard_charge
+    if ! usb_guard_charge; then
+        usb_guard_detach || exit 1
+        echo "USB detached and guarded; charge-mode cleanup incomplete" >&2
+    fi
     ;;
 usb-unlock)
     [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
