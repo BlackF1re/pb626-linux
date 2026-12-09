@@ -1021,6 +1021,8 @@ usb-lock)
     [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
     rm -f /run/pb626-usb-authenticated
     usb_guard_detach
+    # The existing guarded lock marker also gates the optional remote policy.
+    /usr/libexec/pb626/remote reconcile || echo "Remote lock reconciliation failed" >&2
     exec 8>/run/lock/pb626-usb-mode.lock
     if ! flock -x -w 15 8; then
         # An unbound guarded gadget is safe even if a stale lease has
@@ -1046,6 +1048,7 @@ usb-unlock)
     # Hold the lease through default activation and verified fallback.
     : >/run/pb626-usb-authenticated
     rm -f /run/pb626-usb-locked
+    # Requested services resume via the existing reconcile timer.
     if ! usb_mode_apply "$mode"; then
         if usb_guard_detach && usb_guard_charge; then
             rm -f /run/pb626-usb-locked

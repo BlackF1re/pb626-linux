@@ -26,13 +26,15 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
     int w=s->w-48,y=heading(s,p->label,1);
     int h=max(64,64*s->font_percent/100),gap=max(4,8*s->font_percent/100),step=h+gap;
     if(!p->loaded){text(s,(KuRect){24,y,w,h},KU_BODY,KU_MUTED,busy?_("Loading…"):_("Unknown"));return true;}
-    if(!*suffix&&p->count==11){
+    if(!*suffix&&p->count==13){
         /* Main form: action/status, independent persistent switches, network
            policy, connection commands and the protocol's own subpages. */
-        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL };
+        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL,R_LOCK,R_NETWORK,R_GLOBAL,R_STATUS,R_SETTINGS };
         struct RemoteRow{int type;char str[KS_VALUE];} rows[24]={0};
         int n=0;
-        rows[n++].type=R_STATE;rows[n++].type=R_AUTO;rows[n++].type=R_SLEEP;rows[n++].type=R_NETWORKS;
+        rows[n++].type=R_GLOBAL;rows[n++].type=R_STATE;rows[n++].type=R_AUTO;rows[n++].type=R_SLEEP;rows[n++].type=R_LOCK;
+        rows[n++].type=R_STATUS;rows[n++].type=R_NETWORK;
+        int address_start=n;
         const char *addr=pb_remote_text(p,6);
         if(rdp){
             rows[n].type=R_ADDRESS;
@@ -47,24 +49,30 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
                 rows[n].type=R_ADDRESS;
                 snprintf(rows[n].str,KS_VALUE,"ssh -p %.8s %.64s@%.128s",colon,user,host);n++;user=strtok_r(NULL,",",&save);
             }
-            if(n==4){rows[n].type=R_ADDRESS;snprintf(rows[n++].str,KS_VALUE,"%s",addr);}
+            if(n==address_start){rows[n].type=R_ADDRESS;snprintf(rows[n++].str,KS_VALUE,"%s",addr);}
         }
-        rows[n++].type=R_AUTH;rows[n++].type=R_SESSIONS;rows[n++].type=R_IDENTITY;
+        rows[n++].type=R_SESSIONS;rows[n++].type=R_LOG;
+        rows[n++].type=R_SETTINGS;rows[n++].type=R_NETWORKS;rows[n++].type=R_AUTH;
         if(rdp)rows[n++].type=R_CONTROL;
-        rows[n++].type=R_LOG;
+        rows[n++].type=R_IDENTITY;
         int per=max(1,(s->body_h-y-8)/step);
         if(n>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/step);
         int pages=max(1,(n+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
         for(int j=s->app_page*per;j<min(n,(s->app_page+1)*per);j++,y+=step){
             KuRect r={24,y,w,h};int type=rows[j].type;
-            if(type==R_STATE){
+            if(type==R_GLOBAL||type==R_STATUS||type==R_SETTINGS){
+                text(s,r,KU_SECONDARY,KU_MUTED,type==R_GLOBAL?pb_remote_label("Service","Служба"):type==R_STATUS?pb_remote_label("Connection status","Состояние подключения"):pb_remote_label("Settings","Настройки"));
+            }else if(type==R_NETWORK){
+                text(s,(KuRect){24,y,w/2-8,h},KU_BODY,KU_MUTED,p->fields[12].label);
+                text(s,(KuRect){24+w/2,y,w-w/2,h},KU_BODY,KU_INK,pb_remote_text(p,12));
+            }else if(type==R_STATE){
                 bool requested=!strcmp(pb_remote_text(p,1),"1");
                 int bw=min(w/2,max(200,ku_text_width(&s->ui,KU_BODY,p->fields[requested?3:2].label)+24));
                 text(s,(KuRect){24,y,w-bw-8,h/2},KU_META,KU_MUTED,p->fields[0].label);
                 text(s,(KuRect){24,y+h/2,w-bw-8,h-h/2},KU_BODY,KU_INK,pb_remote_text(p,0));
                 extension_button(s,(KuRect){24+w-bw,y,bw,h},p->fields[requested?3:2].label,KU_SECONDARY_BUTTON,EXT_INVOKE,requested?3:2,ready&&(requested||!strcmp(pb_remote_text(p,10),"1")));
-            }else if(type==R_AUTO||type==R_SLEEP){
-                int i=type==R_AUTO?4:5;check_enabled(s,r,p->fields[i].label,p->fields[i].draft,EXT_SWITCH,i,ready);
+            }else if(type==R_AUTO||type==R_SLEEP||type==R_LOCK){
+                int i=type==R_AUTO?4:type==R_SLEEP?5:11;check_enabled(s,r,p->fields[i].label,p->fields[i].draft,EXT_SWITCH,i,ready);
             }else if(type==R_ADDRESS){
                 int bw=min(w/3,max(148,ku_text_width(&s->ui,KU_BODY,pb_remote_label("Copy","Копировать"))+24));
                 text(s,(KuRect){24,y,w-bw-8,h/2},KU_META,KU_MUTED,rdp?pb_remote_label("Connection · reader","Подключение · reader"):p->fields[6].label);
@@ -90,18 +98,13 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
                     }else provider_row(s,r,idx);
                 }
             }
-            if(j+1<min(n,(s->app_page+1)*per))list_divider(s,r,gap);
+            if(j+1<min(n,(s->app_page+1)*per)&&type!=R_GLOBAL&&type!=R_STATUS&&type!=R_SETTINGS&&rows[j+1].type!=R_GLOBAL&&rows[j+1].type!=R_STATUS&&rows[j+1].type!=R_SETTINGS)list_divider(s,r,gap);
         }
         if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
         return true;
     }
-    if(!strcmp(suffix,"-control")){
-        for(int i=0;i<p->count;i++,y+=step){
-            if(y+h>s->body_h)break;
-            check_enabled(s,(KuRect){24,y,w,h},p->fields[i].label,p->fields[i].draft,EXT_SWITCH,i,ready);
-        }
-        return true;
-    }
+    /* Use the standard native settings renderer for mixed choices/switches. */
+    if(!strcmp(suffix,"-control"))return false;
     if(!strcmp(suffix,"-identity")){
         int ih=max(152,152*s->font_percent/100),per=max(1,(s->body_h-y-PAGE_FOOTER-8)/ih);
         int pages=max(1,(p->count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
@@ -142,7 +145,9 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         for(int j=1+s->app_page*per;j<=min(n,(s->app_page+1)*per);j++,y+=step){
             KsOption *o=&f->options[j];KuRect r={24,y,w,h};
             if(nets)check_enabled(s,r,o->label,o->id[0]=='0',EXT_DIRECT_OPTION,j,ready&&!o->disabled);
-            else if(sessions){
+            else if(sessions&&!strcmp(o->id,"s:all")){
+                extension_button(s,r,o->label,KU_SECONDARY_BUTTON,EXT_DIRECT_OPTION,j,ready&&!o->disabled);
+            }else if(sessions){
                 int bw=min(w/2,max(184,ku_text_width(&s->ui,KU_BODY,pb_remote_label("Disconnect","Отключить"))+24));
                 text(s,(KuRect){24,y,w-bw-8,h},KU_BODY,KU_INK,o->label);
                 extension_button(s,(KuRect){24+w-bw,y,bw,h},pb_remote_label("Disconnect","Отключить"),KU_SECONDARY_BUTTON,EXT_DIRECT_OPTION,j,ready&&!o->disabled);

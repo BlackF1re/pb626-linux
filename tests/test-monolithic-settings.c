@@ -5,7 +5,7 @@
 int main(void){
     KsCatalog *c=ks_builtin(false);assert(c&&c->count==45);
     const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={11,8,2,7,1,11,10,3};
+    const int fields[]={11,8,2,7,1,13,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));
@@ -38,8 +38,8 @@ int main(void){
     assert(ks_find(c,"pb626.charging")<ks_find(c,"pb626.battery"));
     p=c->pages[ks_find(c,"pb626.ssh")];assert(!strcmp(p->parent,"pb626.remote-access"));
     assert(!strcmp(c->pages[ks_find(c,"pb626.remote-access")]->parent,"root"));
-    KsPage *rdp=c->pages[ks_find(c,"pb626.rdp")];assert(!strcmp(rdp->parent,"pb626.remote-access")&&rdp->count==11&&rdp->autosave);
-    state="value\tstatus\tActive\nvalue\twanted\t1\nvalue\tauto\t1\nvalue\tsleep\t0\nvalue\taddress\t192.168.1.42:22\nvalue\tauth\tSystem account\nvalue\tcount\t1\nvalue\tusers\troot\nvalue\tcan-start\t1\n";
+    KsPage *rdp=c->pages[ks_find(c,"pb626.rdp")];assert(!strcmp(rdp->parent,"pb626.remote-access")&&rdp->count==13&&rdp->autosave);
+    state="value\tstatus\tActive\nvalue\twanted\t1\nvalue\tauto\t1\nvalue\tsleep\t0\nvalue\taddress\t192.168.1.42:22\nvalue\tauth\tSystem account\nvalue\tcount\t1\nvalue\tusers\troot\nvalue\tcan-start\t1\nvalue\tlock\t0\nvalue\tnetwork\tHome\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[1].type==KS_STATUS);
     p=c->pages[ks_find(c,"pb626.solar-light")];assert(p->count==4);
     state="value\tenabled\t0\nvalue\tlatitude\t55.0\nvalue\tlongitude\t83.0\nvalue\tlevel\t30\n";

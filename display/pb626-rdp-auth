@@ -11,6 +11,9 @@ flock -n 9 || exit 1
 count=0
 if [ -r "$dir/failures" ]; then read -r count <"$dir/failures" || exit 1; fi
 case "$count" in 0|1|2|3|4) ;; *) exit 1;; esac
+peer=${PAM_RHOST:-unknown}
+case "$peer" in ""|*[!0-9a-fA-F:.]*) peer=unknown;; esac
+[ "${#peer}" -le 45 ] || peer=unknown
 pin=; malformed=0
 # pam_exec writes the token without a trailing newline. Reject a token
 # containing a newline rather than silently accepting its first line.
@@ -21,9 +24,11 @@ if [ "$malformed" = 0 ] && printf 'reader\n%s\n' "$pin" | runuser -u reader -- e
     /usr/libexec/kaarne/auth_kaarne --rdp-auth; then
     unset pin
     printf '0\n' >"$dir/failures"
+    logger -t pb626-rdp-auth -- "Accepted reader from $peer" || :
     exit 0
 fi
 unset pin
+logger -t pb626-rdp-auth -- "Rejected reader from $peer" || :
 count=$((count+1))
 printf '%s\n' "$count" >"$dir/failures"
 if [ "$count" -ge 5 ]; then : >"$dir/blocked"; fi

@@ -192,7 +192,7 @@
       .en="Remote access", .ru="Удалённый доступ", .confirm_en="", .confirm_ru="", .section=true },
     { .id="pb626.ssh", .group=0, .slot="-", .parent="pb626.remote-access", .icon="utilities-terminal",
       .en="Terminal (SSH)", .ru="Терминал (SSH)", .confirm_en="", .confirm_ru="", .autosave=true,
-      .count=11, .fields=(const FieldDef[]){
+      .count=13, .fields=(const FieldDef[]){
         { .id="status", .type=KS_STATUS, .en="Service", .ru="Служба" },
         { .id="wanted", .type=KS_STATUS, .en="Requested", .ru="Запрошена" },
         { .id="start", .type=KS_ACTION, .en="Start", .ru="Запустить" },
@@ -204,6 +204,8 @@
         { .id="count", .type=KS_STATUS, .en="Connections", .ru="Подключения" },
         { .id="users", .type=KS_STATUS, .en="Users", .ru="Пользователи" },
         { .id="can-start", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
+        { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
+        { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
       } },
     { .id="pb626.ssh-networks", .group=0, .slot="-", .parent="pb626.ssh", .icon="network-wireless",
       .en="Allowed Wi-Fi networks", .ru="Разрешённые сети Wi-Fi", .confirm_en="", .confirm_ru="", .autosave=true,
@@ -229,7 +231,7 @@
       } },
     { .id="pb626.rdp", .group=0, .slot="-", .parent="pb626.remote-access", .icon="video-display",
       .en="Remote desktop (RDP)", .ru="Удалённый рабочий стол (RDP)", .confirm_en="", .confirm_ru="", .autosave=true,
-      .count=11, .fields=(const FieldDef[]){
+      .count=13, .fields=(const FieldDef[]){
         { .id="status", .type=KS_STATUS, .en="Service", .ru="Служба" },
         { .id="wanted", .type=KS_STATUS, .en="Requested", .ru="Запрошена" },
         { .id="start", .type=KS_ACTION, .en="Start", .ru="Запустить" },
@@ -241,6 +243,8 @@
         { .id="count", .type=KS_STATUS, .en="Connections", .ru="Подключения" },
         { .id="users", .type=KS_STATUS, .en="Users", .ru="Пользователи" },
         { .id="can-start", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
+        { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
+        { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
       } },
     { .id="pb626.rdp-networks", .group=0, .slot="-", .parent="pb626.rdp", .icon="network-wireless",
       .en="Allowed Wi-Fi networks", .ru="Разрешённые сети Wi-Fi", .confirm_en="", .confirm_ru="", .autosave=true,
@@ -265,9 +269,13 @@
       } },
     { .id="pb626.rdp-control", .group=0, .slot="-", .parent="pb626.rdp", .icon="preferences-system",
       .en="Remote control", .ru="Управление", .confirm_en="", .confirm_ru="", .autosave=true,
-      .count=2, .fields=(const FieldDef[]){
+      .count=4, .fields=(const FieldDef[]){
         { .id="view", .type=KS_SWITCH, .en="View only", .ru="Только просмотр" },
         { .id="clipboard", .type=KS_SWITCH, .en="Clipboard", .ru="Буфер обмена" },
+        { .id="quality", .type=KS_CHOICE, .en="Update speed", .ru="Скорость обновления", .option_count=3, .options=(const OptionDef[]){
+            {"eco","Economy (200 ms)","Экономная (200 мс)"},{"balanced","Balanced (100 ms)","Сбалансированная (100 мс)"},{"responsive","Responsive (40 ms)","Быстрая (40 мс)"},
+          } },
+        { .id="cursor", .type=KS_SWITCH, .en="Remote cursor", .ru="Удалённый курсор" },
       } },
 
     { .id="pb626.diagnostics", .group=3, .slot="-", .parent="root", .icon="utilities-system-monitor",
