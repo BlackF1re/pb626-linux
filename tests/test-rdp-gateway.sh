@@ -12,6 +12,10 @@ cleanup(){
     trap - EXIT
     for pid in "${pids[@]}"; do kill -- "-$pid" 2>/dev/null || :; done
     if [[ $rc != 0 ]]; then
+        cat /run/pb626-rdp/vnc/desktop.sock.session >&2 || :
+        ss -Htnp state established '( sport = :3389 )' >&2 || :
+        pid=$(awk '{print $1}' /run/pb626-rdp/vnc/desktop.sock.session 2>/dev/null || :)
+        [[ -z "$pid" ]] || readlink "/proc/$pid/exe" >&2 || :
         for log in "$tmp"/*.log; do echo "--- $(basename "$log")"; tail -n 90 "$log"; done
     fi
     rm -rf "$tmp"
@@ -126,8 +130,13 @@ wait_for attached
 rdp_inventory=$(sed -n '/^rdp_sessions(){/,/^}/p' display/pb626-remote)
 wait_for bash -c "$rdp_inventory; rdp_sessions | grep -E 'rdp[[:space:]]reader[[:space:]]127\\.0\\.0\\.1:[0-9]+'"
 wait_for grep -Fq 'Client Protocol Version 3.3' "$tmp/vnc.log"
+read -r peer_pid started <"$state/vnc/desktop.sock.session"
+bash display/pb626-rdp-audit open "$peer_pid" "$started"
+grep -Eq "^$peer_pid $started 127\\.0\\.0\\.1:[0-9]+$" "$state/audit-session"
 [[ -z $(ss -ltnH 'sport = :5900') ]]
 kill -- "-$correct" 2>/dev/null || :
+bash display/pb626-rdp-audit close "$peer_pid" "$started" client
+test ! -e "$state/audit-session"
 # Count failures across distinct PAM conversations and reject even a
 # correct PIN once the root-owned counter has blocked the service.
 for i in 1 2 3 4 5; do

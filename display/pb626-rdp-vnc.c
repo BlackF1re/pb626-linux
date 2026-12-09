@@ -60,8 +60,24 @@ static int input_activity(void){
     }
     explicit_bzero(line,sizeof line);return 0;
 }
+static long audit_peer;
+static void audit_event(const char *verb,long started,const char *reason){
+    const char *enabled=getenv("PB626_RDP_AUDIT");if(!enabled||strcmp(enabled,"1")||audit_peer<=0)return;
+    char pid[32],at[32];snprintf(pid,sizeof pid,"%ld",audit_peer);snprintf(at,sizeof at,"%ld",started);
+    pid_t child=fork();
+    if(child==0){
+        if(reason)execl("/usr/bin/doas","doas","-n","/usr/libexec/pb626/button-actions/control","operation","remote-rdp-audit",verb,pid,at,reason,(char *)NULL);
+        else execl("/usr/bin/doas","doas","-n","/usr/libexec/pb626/button-actions/control","operation","remote-rdp-audit",verb,pid,at,(char *)NULL);
+        _exit(127);
+    }
+    if(child>0){int status=0;while(waitpid(child,&status,0)<0&&errno==EINTR){}if(!WIFEXITED(status)||WEXITSTATUS(status))fprintf(stderr,"RDP audit event unavailable\n");}
+}
 static void close_session(pid_t *child,const char *session,const char *activity,long started,const char *reason){
-    if(*child>0){fprintf(stderr,"RDP session closed: %s; duration=%lds\n",reason,seconds()-started);}
+    if(*child>0){
+        const char *why=!strcmp(reason,"input idle timeout")?"idle":!strcmp(reason,"geometry change")?"geometry":!strcmp(reason,"client disconnected")?"client":!strcmp(reason,"marker failed")?"marker":"stopped";
+        audit_event("close",started,why);fprintf(stderr,"RDP session closed: %s; duration=%lds\n",reason,seconds()-started);
+    }
+    audit_peer=0;
     unlink(session);unlink(activity);*child=-1;
 }
 static pid_t spawn(char **argv,int client,int listener,int xfd,int sigfd){
@@ -162,7 +178,7 @@ int main(int argc,char **argv){
                 child=spawn(argv+2,client,listener,ConnectionNumber(d),sigfd);
                 if(child>0){
                     if(write_marker(session,(long)peer.pid,started)){stop_child(child);close_session(&child,session,activity,started,"marker failed");}
-                    else fprintf(stderr,"RDP VNC: private gateway transport attached\n");
+                    else {audit_peer=(long)peer.pid;audit_event("open",started,NULL);fprintf(stderr,"RDP VNC: private gateway transport attached\n");}
                 }
             }
             close(client);

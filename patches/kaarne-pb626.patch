@@ -6807,7 +6807,7 @@ diff --git a/src/shell.c b/src/shell.c
  static Window tab_at(int x,int y){
      for(int i=0;i<tab_count;i++)if(ku_contains(tab_rects[i],x,y))return tab_windows[i];
      return None;
-@@ -2056,23 +3022,97 @@
+@@ -2056,23 +3022,98 @@
  static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
  static int margins[4];
  typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enabled;} QuickItem;
@@ -6867,10 +6867,11 @@ diff --git a/src/shell.c b/src/shell.c
 +    return a.map_state==IsViewable;
 +}
 +static int quick_remote_state[2];
-+static void quick_remote_read(void){
++static bool quick_remote_read(void){
 +    int a=0,b=0;char extra;FILE *f=fopen("/run/pb626-remote-quick","re");
 +    if(f){if(fscanf(f,"%d %d %c",&a,&b,&extra)!=2||a<0||a>1||b<0||b>1)a=b=0;fclose(f);}
-+    quick_remote_state[0]=a;quick_remote_state[1]=b;
++    bool changed=quick_remote_state[0]!=a||quick_remote_state[1]!=b;
++    quick_remote_state[0]=a;quick_remote_state[1]=b;return changed;
 +}
 +static int quick_items(Shell *s,QuickItem out[Q_COUNT]){
 +    quick_remote_read();
@@ -8577,7 +8578,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        bool status_tick=!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000;
 +        if(power_event||status_tick){
 +            battery_changed(s);
-+            if(status_tick){touch_refresh();battery_last=monotonic_ms();bool remote_changed=remote_status_read();if(sample_wifi(s)||remote_changed){draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}}
++            if(status_tick){touch_refresh();battery_last=monotonic_ms();bool remote_changed=remote_status_read(),quick_changed=quick_remote_read();if(sample_wifi(s)||remote_changed){draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}else if(quick_changed&&s->quick&&!modal)quick_update(s);}
          }
 +        if(p[8].revents&(POLLHUP|POLLNVAL)){close(link_fd);link_fd=-1;}
 +        if(p[9].revents&(POLLHUP|POLLNVAL)){nl_socket_free(mode_sock);mode_sock=NULL;mode_fd=-1;}

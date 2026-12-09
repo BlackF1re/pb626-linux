@@ -165,7 +165,7 @@ indicator_pref(){
 publish_status(){
     local p on n tmp payload="" quick=""
     for p in ssh rdp;do
-        on=0;active "$p" && on=1
+        on=0; if active "$p" || [[ -f "$run/$p.override" ]];then on=1;fi
         quick+=" $on"
     done
     quick="${quick# }"
@@ -226,7 +226,7 @@ case "${1:-}" in
 quick-toggle)
     [[ $# == 2 ]] && proto_valid "$2" || exit 2
     p=$2
-    if active "$p";then mark "$p" 0;stop_transport "$p"
+    if active "$p" || [[ -f "$run/$p.override" ]];then mark "$p" 0;stop_transport "$p"
     else
         [[ ! -e "$run/sleeping" ]] && ! locked_policy "$p" || exit 1
         [[ "$p" != rdp ]] || { pin_ready && desktop_ready; }
@@ -425,16 +425,6 @@ disconnect)
     fi ;;
 log)
     [[ $# == 2 ]] && proto_valid "$2" || exit 2
-    # Export bounded, recognized service and authentication events only.
-    if [[ "$2" == ssh ]]; then units=(-u ssh.service -u ssh.socket)
-    else units=(-u pb626-rdp.service); fi
-    journalctl --no-pager -n 1600 -o short-iso "${units[@]}" |
-        awk '
-        /systemd\[1\]: (Starting|Started|Stopping|Stopped|Failed|Listening|Closed|Deactivated)/ ||
-        /sshd(-session|-auth)?\[[0-9]+\]: (Accepted (password|publickey) for |Failed (password|publickey) for |Connection closed by |Disconnected from |Received disconnect from )/ ||
-        /pb626-rdp-auth\[[0-9]+\]: (Accepted|Rejected) reader from [0-9a-fA-F:.]+$/ ||
-        /RDP VNC: private gateway transport attached/ || /RDP session closed: [a-z ]+; duration=[0-9]+s$/ {
-            gsub(/[[:cntrl:]]/," ");print substr($0,1,220)
-        }' | tail -n 120 ;;
+    exec /usr/libexec/pb626/remote-log "$2" ;;
 *) exit 2 ;;
 esac

@@ -53,6 +53,7 @@ if [[ ${1:-} == --check-subnet ]]; then
     exit
 fi
 if [[ ${1:-} == cleanup ]]; then
+    /usr/libexec/pb626/rdp-audit cleanup || :
     nft delete table inet pb626_rdp 2>/dev/null || :
     exit 0
 fi
@@ -138,7 +139,7 @@ view_args=()
 clip_args=(-nosel -noclipboard)
 [[ "$clipboard" == 0 || "$view" == 1 ]] || clip_args=()
 # x11vnc receives only an accepted Unix socket, never a TCP listener.
-runuser -u reader -- "${reader_env[@]}" PB626_RDP_IDLE_SECONDS="$idle_seconds" \
+runuser -u reader -- "${reader_env[@]}" PB626_RDP_IDLE_SECONDS="$idle_seconds" PB626_RDP_AUDIT=1 \
     /usr/libexec/pb626/rdp-vnc "$runtime/vnc/desktop.sock" /usr/bin/x11vnc \
     -norc -display :0 -auth /run/pb626-desktop/Xauthority -inetd -once -nopw \
     -rfbversion 3.3 -safer -xrandr newfbsize -noshm -noxrecord "${view_args[@]}" "${clip_args[@]}" "${cursor_args[@]}" "${idle_args[@]}" -wait "$frame_wait" -defer "$frame_defer" &

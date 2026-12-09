@@ -103,6 +103,8 @@ sudo install -D -m 644 display/pb626-rdp-pam.conf "$pkg/usr/libexec/pb626/rdp-pa
 sudo install -D -m 644 display/pb626-rdp-sesman.ini "$pkg/usr/libexec/pb626/rdp-sesman.ini"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
 sudo install -D -m 755 display/pb626-remote "$pkg/usr/libexec/pb626/remote"
+sudo install -D -m 755 display/pb626-rdp-audit "$pkg/usr/libexec/pb626/rdp-audit"
+sudo install -D -m 755 display/pb626-remote-log "$pkg/usr/libexec/pb626/remote-log"
 sudo install -D -m 755 display/pb626-fail2ban "$pkg/usr/libexec/pb626/fail2ban"
 sudo install -D -m 755 display/pb626-ssh-policy "$pkg/usr/libexec/pb626/ssh-policy"
 sudo install -m 644 display/pb626-ssh-disconnect.c "$build/tmp/pb626-ssh-disconnect.c"

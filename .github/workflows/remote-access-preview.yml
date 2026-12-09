@@ -11,6 +11,8 @@ on:
       - 'boot/debian/pb626-device-ctl'
       - 'boot/debian/button-actions/catalog.tsv'
       - 'tests/test-monolithic-settings.c'
+      - 'tests/test-font-settings.sh'
+      - 'tests/test-panel-config.c'
       - 'patches/**'
   workflow_dispatch:
 permissions:
@@ -42,6 +44,7 @@ jobs:
           bash -n display/pb626-remote
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
           /tmp/kaarne-preview/build/settings-backend --pb626-self-test
+          sh tests/test-font-settings.sh /tmp/kaarne-preview/build/settings-backend
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/kaarne-preview/src -I/tmp/kaarne-preview/include tests/test-monolithic-settings.c /tmp/kaarne-preview/src/settings-provider.c -o /tmp/pb626-fixed-pages
           /tmp/pb626-fixed-pages
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/pb626-wifi-profile

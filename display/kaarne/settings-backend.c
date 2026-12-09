@@ -359,7 +359,7 @@ static bool font_alias(const char *family){
     g_autofree char *path=g_build_filename(dir,"99-kaarne-ui.conf",NULL);
     if(!family)return unlink(path)==0||errno==ENOENT;
     g_autofree char *escaped=g_markup_escape_text(family,-1);
-    g_autofree char *xml=g_strdup_printf("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig><alias><family>sans-serif</family><prefer><family>%s</family></prefer></alias></fontconfig>\n",escaped);
+    g_autofree char *xml=g_strdup_printf("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig><match target=\"pattern\"><test name=\"family\" qual=\"any\"><string>sans-serif</string></test><edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>%s</string></edit></match></fontconfig>\n",escaped);
     return g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(path,xml,-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL);
 }
 static bool font_read(void){

@@ -150,12 +150,35 @@ static const char *status_order_name(Shell *s,int id){
     if(id==PSO_RDP)return "RDP";
     return id>=PSO_BASE&&id<PSO_PIN_END?tray_key_name(s->status_pins[id-PSO_BASE]):id>=0&&id<PSO_BASE?names[id]:"";
 }
+static void status_preview_symbol(Shell *s,int id,KuRect r){
+    int side=min(36,min(r.w,r.h)-8);
+    if(side<8)return;
+    KuRect icon={r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
+    if(id==PSO_CLOCK||id==PSO_DATE){
+        time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);
+        char label[32];strftime(label,sizeof label,id==PSO_CLOCK?"%H:%M":"%d/%m",&tm);
+        ku_text(&s->ui,r,KU_META,KU_INK,label,true);return;
+    }
+    if(id==PSO_SPACER)return;
+    if(id==PSO_BATTERY){
+        int h=min(62,min(r.h-4,r.w*62/82)),width=ku_battery_status_width(h,false);
+        if(h>8)ku_battery_power_scaled(&s->ui,(KuRect){r.x+(r.w-width)/2,r.y+(r.h-h)/2,width,h},s->battery,false,false,false,false,"");
+        return;
+    }
+    if(id==PSO_WIFI){ku_wifi_status(&s->ui,icon,wifi_bars(wifi_link_dbm(s)),s->wifi_enabled==0?1:s->wifi_monitor?3:0);return;}
+    if(id>=PSO_BASE&&id<PSO_PIN_END){
+        int live[PT_LIMIT],n=tray_catalog_ids(live);
+        for(int i=0;i<n;i++){PtEntry *entry=&tray.entries[live[i]];if(!strcmp(entry->key,s->status_pins[id-PSO_BASE])&&entry->kind!=PT_XEMBED){tray_paint_icon(s,entry,r);return;}}
+    }
+    const char *tag=id==PSO_LIGHT?"@kaarne-frontlight-on":id==PSO_TOUCH?"@kaarne-touchscreen-off":id==PSO_SSH?"@utilities-terminal":id==PSO_RDP?"@video-display":"@view-grid";
+    themed_icon(s,icon,tag,KU_GRID,KU_PAPER,KU_INK);
+}
 static void status_order_view(Shell *s){
     int y=heading(s,status_order_catalog?_("Add / remove elements"):_("Status bar layout"),1);
     icon_button(s,(KuRect){s->w-104,8,80,80},KU_REFRESH,STATUS_ORDER_RESET,0);
     bool vertical=!status_order_catalog&&quick_edge(s)>=2;
     int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y),w=s->w-48;
-    int per=status_order_catalog||vertical?max(1,available/64):max(1,w/96);
+    int per=status_order_catalog?max(1,available/64):vertical?max(1,(available-48)/48):max(1,w/48);
     int ids[PSO_COUNT],n=0,live[PT_LIMIT],live_count=tray_catalog_ids(live);
     for(int i=0;i<PSO_COUNT;i++){int id=s->status_order[i];if(id<PSO_BASE||id>=PSO_PIN_END||s->status_pins[id-PSO_BASE][0])ids[n++]=i;}
     int count=status_order_catalog?live_count:n,pages=max(1,(count+per-1)/per);
@@ -166,14 +189,16 @@ static void status_order_view(Shell *s){
             PtEntry *e=&tray.entries[live[index]];
             check(s,(KuRect){24,y+i*64,w,60},e->label,pso_pin_find(s->status_pins,e->key)>=0,STATUS_ORDER_PIN,(int)e->serial);
         }else{
-            int slot=ids[index],cw=vertical?min(192,w):(w-(per-1)*4)/per;
-            KuRect rect=vertical?(KuRect){(s->w-cw)/2,y+i*64,cw,60}:(KuRect){24+i*(cw+4),y,cw,min(104,available)};
+            int slot=ids[index],thick=max(24,min(96,64+s->status_extra));
+            int shown=min(per,count-s->app_page*per),cw=vertical?min(thick,w):w/max(1,shown);
+            KuRect rect=vertical?(KuRect){(s->w-cw)/2,y+i*48,cw,48}:(KuRect){24+i*cw,y,i==shown-1?w-i*cw:cw,min(thick,available)};
             bool selected=slot==status_order_selected;
-            ku_surface(&s->ui,rect,8,KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
-            quick_caption(s,(KuRect){rect.x+4,rect.y+8,rect.w-8,40},KU_INK,status_order_name(s,s->status_order[slot]));
+            ku_surface(&s->ui,rect,0,KU_PAPER,selected?KU_INK:KU_CONTROL,selected?2:1);
+            ku_clip(&s->ui,rect);status_preview_symbol(s,s->status_order[slot],rect);ku_unclip(&s->ui);
             target(s,rect,STATUS_ORDER_PICK,slot);
         }
     }
+    if(!status_order_catalog&&status_order_selected>=0)ku_text(&s->ui,(KuRect){24,footer-44,w,40},KU_BODY,KU_INK,status_order_name(s,s->status_order[status_order_selected]),true);
     int half=(w-8)/2;button(s,(KuRect){24,footer,half,52},status_order_catalog?_("Layout"):_("Catalog"),KU_SECONDARY_BUTTON,STATUS_ORDER_CATALOG,0);
     bool remove=!status_order_catalog&&status_order_selected>=0&&s->status_order[status_order_selected]>=PSO_BASE&&s->status_order[status_order_selected]<PSO_PIN_END;
     KuRect rr={32+half,footer,w-half-8,52};
