@@ -40,3 +40,7 @@ Use the exact same-run installer after offline Validate, verified backup and con
 | RA13 | Resource and stability measurements | Compare idle baseline, SSH only, RDP idle, connected static/scrolling screen, disconnect, rotation and sleep; collect PSS, MemAvailable, CMA, zram, PSI and RDP cgroup memory.current/events. No OOM, orphan listener or unresponsive local UI; evaluate provisional memory ceilings from evidence. |
 
 All RA cases remain TODO. These complement the main hardware checklist, including unresolved R07/R18/R21 and C04; they do not replace it. No merge into cleanup or main without owner approval.
+
+## Hardware finding RA04 — 2026-12-09
+
+Operator's firmware #102 fails before either transport starts: iwd assigns IPv4 with `noprefixroute`; its on-link route uses `proto dhcp` and omits `src`. The preflight incorrectly required both `proto kernel` and an explicit matching source. The on-device `bash -x` trace confirms zero matching routes and exit 1. PIN, X11 access and network grant passed, with no OOM. The fix derives the exact subnet from the assigned IPv4 CIDR and requires one matching directly attached route, accepting DHCP without preferred source while rejecting wider, gateway, conflicting-source and ambiguous routes. Firewall interface, subnet, destination, port and saved-network grant checks remain intact. Regression added to the existing RDP profile test; hardware retest pending. No full build requested.

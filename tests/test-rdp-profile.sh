@@ -25,3 +25,32 @@ if bash display/pb626-rdp-profile render 999.1.1.1 good >"$tmp/bad"; then exit 1
 grep -Fq -- '-xrandr newfbsize' display/pb626-rdp
 grep -Fxq 'KillMode=control-group' boot/debian/rootfs/usr/lib/systemd/system/pb626-rdp.service
 echo 'RDP single profile, hostname label, TLS, private transport and shared lifecycle contract: OK'
+
+# Exercise the same subnet selector as the production preflight, without
+# network changes or privileges. Reproduce the iwd DHCP route without src.
+check_subnet() {
+    local cidr=$1 expected=$2 routes=$3 actual
+    actual=$(printf '%s\n' "$routes" | bash display/pb626-rdp --check-subnet "$cidr")
+    test "$actual" = "$expected"
+}
+reject_subnet() {
+    if printf '%s\n' "$2" | bash display/pb626-rdp --check-subnet "$1" >"$tmp/bad"; then
+        echo "Unexpected subnet acceptance: $1 / $2" >&2
+        exit 1
+    fi
+}
+check_subnet 192.168.2.185/24 192.168.2.0/24 '192.168.2.0/24 dev wlan0 proto dhcp scope link metric 302'
+check_subnet 192.168.2.185/24 192.168.2.0/24 '192.168.2.0/24 dev wlan0 proto kernel scope link src 192.168.2.185'
+check_subnet 172.16.7.201/23 172.16.6.0/23 '172.16.6.0/23 dev wlan0 proto dhcp scope link'
+check_subnet 192.168.2.185/25 192.168.2.128/25 $'192.168.2.0/24 dev wlan0 scope link\n192.168.2.128/25 dev wlan0 scope link'
+check_subnet 192.168.2.185/32 192.168.2.185/32 '192.168.2.185 dev wlan0 scope link'
+reject_subnet 192.168.2.185/24 ''
+reject_subnet 192.168.2.185/24 '192.168.0.0/16 dev wlan0 scope link'
+reject_subnet 192.168.2.185/24 '192.168.2.0/24 via 192.168.2.1 dev wlan0 scope link'
+reject_subnet 192.168.2.185/24 '192.168.2.0/24 dev wlan0 scope link src 192.168.2.123'
+reject_subnet 192.168.2.185/24 '192.168.2.0/24 dev wlan0 scope link linkdown'
+reject_subnet 192.168.2.185/24 $'192.168.2.0/24 dev wlan0 scope link metric 1\n192.168.2.0/24 dev wlan0 scope link metric 2'
+reject_subnet 192.168.2.185/0 '0.0.0.0/0 dev wlan0 scope link'
+reject_subnet 192.168.2.999/24 '192.168.2.0/24 dev wlan0 scope link'
+reject_subnet 192.168.2.185/33 '192.168.2.0/24 dev wlan0 scope link'
+echo 'RDP DHCP/static on-link subnet selection and fail-closed route checks: OK'
