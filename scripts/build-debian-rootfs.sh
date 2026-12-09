@@ -96,6 +96,8 @@ sudo install -D -m 755 boot/debian/pb626-usb-tether "$pkg/usr/libexec/pb626-usb-
 sudo install -D -m 755 boot/debian/pb626-usb-mtp "$pkg/usr/libexec/pb626-usb-mtp"
 sudo install -D -m 755 display/pb626-rdp "$pkg/usr/libexec/pb626/rdp"
 sudo install -D -m 755 display/pb626-rdp-auth "$pkg/usr/libexec/pb626/rdp-auth"
+sudo install -D -m 644 display/pb626-rdp-pam.conf "$pkg/usr/libexec/pb626/rdp-pam.conf"
+sudo install -D -m 644 display/pb626-rdp-sesman.ini "$pkg/usr/libexec/pb626/rdp-sesman.ini"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
 sudo install -D -m 755 display/pb626-remote "$pkg/usr/libexec/pb626/remote"
 sudo install -D -m 755 display/pb626-copy "$pkg/usr/libexec/pb626/copy"
@@ -177,7 +179,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra, xrdp (>= 0.10.7), x11vnc, openssl, openssh-server, xclip
+Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra, xrdp (>= 0.10.7), x11vnc, libpam-modules, openssl, openssh-server, xclip
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.

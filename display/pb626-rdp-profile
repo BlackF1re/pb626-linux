@@ -26,6 +26,29 @@ allow_channels=true
 allow_multimon=false
 autorun=pb626-session
 hidelogwindow=true
+ls_title=PocketBook $host
+ls_top_window_bg_color=e0e0e0
+ls_bg_color=f0f0f0
+ls_width=340
+ls_height=190
+ls_logo_transform=scale
+ls_logo_width=1
+ls_logo_height=1
+ls_logo_x_pos=0
+ls_logo_y_pos=0
+ls_label_x_pos=18
+ls_label_width=85
+ls_input_x_pos=110
+ls_input_width=210
+ls_input_y_pos=36
+ls_btn_ok_x_pos=130
+ls_btn_ok_y_pos=140
+ls_btn_ok_width=85
+ls_btn_ok_height=30
+ls_btn_cancel_x_pos=225
+ls_btn_cancel_y_pos=140
+ls_btn_cancel_width=95
+ls_btn_cancel_height=30
 [Logging]
 LogFile=<stdout>
 LogLevel=WARNING
@@ -40,10 +63,11 @@ xrdpvr=false
 [pb626-session]
 name=$host
 lib=libvnc.so
-ip=127.0.0.1
-port=5900
-username=na
-password=na
+port=/run/pb626-rdp/vnc/desktop.sock
+username=reader
+password=ask
+pamusername=same
+pampassword=same
 EOF
 }
 case "${1:-}" in

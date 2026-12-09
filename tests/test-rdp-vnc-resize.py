@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Real Xorg dummy resize and fresh VNC handshakes in an isolated netns.
-No real desktop, no network access beyond test loopback, no production PINs.
-The production PIN verifier has its own separate test.
+"""Real Xorg dummy resize and fresh private inetd VNC handshakes.
+No real desktop, no TCP listeners, no production PINs.
 """
 import ctypes as C
 import os
@@ -50,13 +49,16 @@ def read(s,n):
     return b
 
 def geometry(port):
-    with socket.create_connection(("127.0.0.1",port),timeout=2) as s:
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(2)
+        s.connect(str(port))
         assert read(s,12)==b"RFB 003.003\n"
         s.sendall(b"RFB 003.003\n")
         assert read(s,4)==b"\0\0\0\1"
         s.sendall(b"\1")
         data=read(s,24)
         read(s,struct.unpack("!I",data[20:24])[0])
+        s.shutdown(socket.SHUT_RDWR)
         return struct.unpack("!HH",data[:4])
 
 def await_geometry(port,want,process):
@@ -121,16 +123,21 @@ EndSection
                     if d:X.XCloseDisplay(d);break
                     time.sleep(.1)
                 else:raise RuntimeError("Xorg unavailable")
-                with socket.socket() as t:
-                    t.bind(("127.0.0.1",0));port=t.getsockname()[1]
-                # Test-only uncredentialed loopback endpoint inside an isolated
-                # network namespace. The shipped service never uses -nopw.
-                v=S.Popen([binary,"x11vnc","-norc","-display",display,"-auth",str(auth),
-                    "-localhost","-noipv6","-rfbport",str(port),"-rfbversion","3.3",
-                    "-forever","-nevershared","-dontdisconnect","-xrandr","newfbsize",
-                    "-noshm","-noxrecord","-nosel","-noclipboard","-wait","100","-defer","100","-nopw"],
-                    stdout=vlog,stderr=S.STDOUT,env=env)
+                p.chmod(0o755)
+                private=p/"private";private.mkdir(mode=0o750)
+                port=private/"desktop.sock"
+                v=S.Popen([binary,str(port),"x11vnc","-norc","-display",display,"-auth",str(auth),
+                    "-inetd","-once","-nopw","-safer","-rfbversion","3.3",
+                    "-xrandr","newfbsize","-noshm","-noxrecord","-nosel","-noclipboard",
+                    "-wait","100","-defer","100"],stdout=vlog,stderr=S.STDOUT,env=env)
                 await_geometry(port,(760,1024),v)
+                assert (port.stat().st_mode & 0o777)==0o660
+                assert not S.check_output(["ss","-ltnH"],text=True).strip(),"unexpected TCP listener"
+                S.run(["runuser","-u","nobody","--",sys.executable,"-c",
+                    "import socket,sys; s=socket.socket(socket.AF_UNIX); "
+                    "\ntry: s.connect(sys.argv[1])"
+                    "\nexcept PermissionError: sys.exit(0)"
+                    "\nelse: sys.exit(1)",str(port)],check=True)
                 for want in [(1024,760),(760,1024)]:
                     time.sleep(.3)
                     resize(display,*want)
@@ -138,10 +145,9 @@ EndSection
                     print("VNC fresh handshake:",want,flush=True)
                 stop(v)
                 assert v.returncode==0
-                with socket.socket() as probe:
-                    probe.settimeout(.5)
-                    assert probe.connect_ex(("127.0.0.1",port))!=0
-                print("VNC listener closed after supervisor stop")
+                assert not port.exists()
+                assert not S.check_output(["ss","-ltnH"],text=True).strip()
+                print("Private VNC socket removed; no TCP listeners")
             except BaseException:
                 print((p/"vnc.log").read_text()[-6000:],file=sys.stderr)
                 raise
