@@ -103,8 +103,24 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
         return true;
     }
-    /* Use the standard native settings renderer for mixed choices/switches. */
-    if(!strcmp(suffix,"-control"))return false;
+    if(!strcmp(suffix,"-control")){
+        int per=max(1,(s->body_h-y-8)/step);
+        if(p->count>per)per=max(1,(s->body_h-y-PAGE_FOOTER-8)/step);
+        int pages=max(1,(p->count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
+        for(int i=s->app_page*per;i<min(p->count,(s->app_page+1)*per);i++,y+=step){
+            KsField *f=&p->fields[i];KuRect r={24,y,w,h};
+            if(f->type==KS_SWITCH)check_enabled(s,r,f->label,f->draft,EXT_SWITCH,i,ready);
+            else if(f->type==KS_CHOICE){
+                int left=w*2/5;KuRect choice={24+left,y,w-left,h};
+                text(s,(KuRect){24,y,left-8,h},KU_BODY,KU_INK,f->label);
+                ku_dropdown(&s->ui,choice,f->options[f->draft].label,false,ready?flags(s):KU_UNAVAILABLE);
+                target_enabled(s,choice,EXT_CHOICE,i,ready);
+            }
+            if(i+1<min(p->count,(s->app_page+1)*per))list_divider(s,r,gap);
+        }
+        if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+        return true;
+    }
     if(!strcmp(suffix,"-identity")){
         int ih=max(152,152*s->font_percent/100),per=max(1,(s->body_h-y-PAGE_FOOTER-8)/ih);
         int pages=max(1,(p->count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
