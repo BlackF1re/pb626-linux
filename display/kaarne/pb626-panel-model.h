@@ -4,20 +4,24 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
-enum { PSO_BATTERY, PSO_WIFI, PSO_LIGHT, PSO_TOUCH, PSO_CLOCK, PSO_DATE, PSO_SPACER, PSO_TRAY, PSO_COUNT };
+enum { PSO_BATTERY, PSO_WIFI, PSO_LIGHT, PSO_TOUCH, PSO_CLOCK, PSO_DATE, PSO_SPACER, PSO_TRAY, PSO_BASE, PSO_COUNT=PSO_BASE+8 };
 static inline void pso_defaults(int order[PSO_COUNT]){
     const int defaults[]={PSO_CLOCK,PSO_DATE,PSO_SPACER,PSO_TRAY,PSO_TOUCH,PSO_LIGHT,PSO_WIFI,PSO_BATTERY};
     memcpy(order,defaults,sizeof defaults);
+    for(int i=PSO_BASE;i<PSO_COUNT;i++)order[i]=i;
 }
 static inline bool pso_parse(int order[PSO_COUNT],const char *line){
     int next[PSO_COUNT];unsigned seen=0;char *end;
-    for(int i=0;i<PSO_COUNT;i++){
+    int i=0;
+    for(;i<PSO_COUNT;i++){
+        if(!line[strspn(line," \t\r\n")])break;
         long v=strtol(line,&end,10);
         if(end==line||v<0||v>=PSO_COUNT||(seen&(1u<<v)))return false;
         if(*end&&*end!=' '&&*end!='\t'&&*end!='\n'&&*end!='\r')return false;
         next[i]=(int)v;seen|=1u<<v;line=end;
     }
-    if(line[strspn(line," \t\r\n")])return false;
+    if(line[strspn(line," \t\r\n")]||(i!=PSO_COUNT&&(i!=PSO_BASE||seen!=(1u<<PSO_BASE)-1)))return false;
+    for(;i<PSO_COUNT;i++)next[i]=i;
     memcpy(order,next,sizeof next);return true;
 }
 enum { PN_LIMIT=6, PN_ITEMS=24, PN_NAME=80, PN_EXTERNAL_LIMIT=8, PN_KEY=24 };
@@ -29,12 +33,13 @@ typedef struct {
     char name[PN_NAME];
     int enabled,edge,thick,tap,hold,count;
     int items[PN_ITEMS];
+    unsigned char weights[PN_COUNT]; /* zero = automatic, 1..4 = relative size */
     char external[PN_EXTERNAL_LIMIT][PN_KEY];
 } PanelSpec;
 typedef struct { int count; PanelSpec panels[PN_LIMIT]; } PanelModel;
 static inline bool pn_item_valid(int id){return id>=0&&id<PN_COUNT;}
 static inline bool pn_key_valid(const char *key){
-    if(!key||strlen(key)!=18||(key[0]!='x'&&key[0]!='s')||key[1]!=':')return false;
+    if(!key||strlen(key)!=18||(key[0]!='x'&&key[0]!='s'&&key[0]!='w')||key[1]!=':')return false;
     for(int i=2;i<18;i++)if(!((key[i]>='0'&&key[i]<='9')||(key[i]>='a'&&key[i]<='f')))return false;
     return true;
 }
@@ -42,6 +47,7 @@ static inline bool pn_shape_valid(const PanelSpec *p){
     if(!p->name[0]||!memchr(p->name,0,sizeof p->name)||p->enabled<0||p->enabled>1||
        p->edge<0||p->edge>3||p->thick<24||p->thick>144||p->tap<0||p->tap>=PN_TAP_COUNT||
        p->hold<300||p->hold>5000||p->count<0||p->count>PN_ITEMS)return false;
+    for(int i=0;i<PN_COUNT;i++)if(p->weights[i]>4)return false;
     for(int i=0;i<p->count;i++){
         if(!pn_item_valid(p->items[i]))return false;
         for(int j=0;j<i;j++)if(p->items[i]==p->items[j])return false;
@@ -65,7 +71,7 @@ static inline int pn_find(const PanelSpec *p,int id){
 static inline bool pn_toggle(PanelSpec *p,int id){
     if(!pn_item_valid(id))return false;
     int i=pn_find(p,id);
-    if(i>=0){memmove(p->items+i,p->items+i+1,(size_t)(p->count-i-1)*sizeof p->items[0]);p->count--;if(id>=PN_EXTERNAL_FIRST)memset(p->external[id-PN_EXTERNAL_FIRST],0,PN_KEY);return true;}
+    if(i>=0){memmove(p->items+i,p->items+i+1,(size_t)(p->count-i-1)*sizeof p->items[0]);p->count--;p->weights[id]=0;if(id>=PN_EXTERNAL_FIRST)memset(p->external[id-PN_EXTERNAL_FIRST],0,PN_KEY);return true;}
     if(p->count>=PN_ITEMS)return false;
     p->items[p->count++]=id;return true;
 }
@@ -83,6 +89,9 @@ static inline bool pn_external_toggle(PanelSpec *p,const char *key){
     }
     return false;
 }
+static inline bool pn_weighted(const PanelSpec *p){for(int i=0;i<p->count;i++)if(p->weights[p->items[i]])return true;return false;}
+static inline int pn_weight(const PanelSpec *p,int id){return p->weights[id]?p->weights[id]:(id==PN_TABS||id==PN_TRAY||id==PN_SPACER?3:1);}
+static inline int pso_pin_find(char keys[8][PN_KEY],const char *key){for(int i=0;i<8;i++)if(keys[i][0]&&!strcmp(keys[i],key))return i;return -1;}
 static inline bool pn_swap(PanelSpec *p,int a,int b){
     if(a<0||b<0||a>=p->count||b>=p->count)return false;
     int tmp=p->items[a];p->items[a]=p->items[b];p->items[b]=tmp;return true;

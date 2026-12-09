@@ -34,6 +34,7 @@ static int tray_catalog_ids(int ids[PT_LIMIT]){
 }
 static int tray_owner(Shell *s,const PtEntry *e){
     if(s->view==TRAY_VIEW&&s->visible)return -2;
+    if(s->status_visible&&s->status_order_custom&&pso_pin_find(s->status_pins,e->key)>=0)return -1;
     if(s->panel_model_active){
         for(int i=0;i<s->panel_model.count;i++){
             const PanelSpec *p=&s->panel_model.panels[i];
@@ -49,6 +50,7 @@ static int tray_collect(Shell *s,int owner,const char *key,bool unassigned,PtEnt
     for(int i=0;i<PT_LIMIT;i++){
         PtEntry *e=&tray.entries[i];if(!e->serial||!e->mapped||tray_owner(s,e)!=owner)continue;
         if(key&&strcmp(key,e->key))continue;
+        if(owner==-1&&!key&&s->status_order_custom&&pso_pin_find(s->status_pins,e->key)>=0)continue;
         if(unassigned&&owner>=0&&pn_external_find(&s->panel_model.panels[owner],e->key)>=0)continue;
         list[n++]=e;
     }
@@ -66,6 +68,17 @@ static KuRect tray_status_prior;
 static unsigned tray_status_serial[PT_LIMIT],tray_status_revision[PT_LIMIT];
 static int tray_status_previous_count=-1;
 static bool tray_rect_equal(KuRect a,KuRect b){return a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h;}
+static PtEntry *tray_status_pin(Shell *s,int slot){
+    if(slot<0||slot>=PSO_COUNT-PSO_BASE||!s->status_pins[slot][0])return NULL;
+    PtEntry *list[PT_LIMIT];int n=tray_collect(s,-1,s->status_pins[slot],false,list);
+    return n?list[0]:NULL;
+}
+static void tray_status_place_pin(Shell *s,KuRect r,unsigned serial){
+    PtEntry *e=pt_serial(&tray,serial);if(!e)return;
+    int size=max(1,min(r.w,r.h)-4);
+    if(e->kind==PT_XEMBED)pt_place(&tray,e,s->top,r.x+(r.w-size)/2,r.y+(r.h-size)/2,size);
+    if(tray_status_count<PT_LIMIT+1){tray_status_hits[tray_status_count].rect=r;tray_status_hits[tray_status_count++].serial=serial;}
+}
 static int tray_status_extent(Shell *s,int available,int thick){
     if(!s->status_tray||available<24)return 0;
     PtEntry *list[PT_LIMIT];int n=tray_collect(s,-1,NULL,false,list);
@@ -98,7 +111,6 @@ static void tray_status_draw(Shell *s,KuRect area,bool vertical,bool force){
         tray_status_hits[tray_status_count].rect=r;tray_status_hits[tray_status_count++].serial=0;
     }
     tray_status_prior=area;tray_status_previous_count=n;
-    pt_end(&tray,s->top);
 }
 static int tray_status_hit(int x,int y){
     for(int i=0;i<tray_status_count;i++)if(ku_contains(tray_status_hits[i].rect,x,y))return i;

@@ -35,8 +35,14 @@ static bool panel_editor_action(Shell *s,int a,int arg){
             if(!ok)snprintf(s->message,sizeof s->message,"%s",_("Panel is full"));
         }else if(arg>=0&&arg<p->count){
             if(panel_edit_selected<0)panel_edit_selected=arg;
-            else{pn_swap(p,panel_edit_selected,arg);panel_edit_selected=-1;}
+            else{
+                int from=panel_edit_selected,id=p->items[from];
+                if(from<arg)memmove(p->items+from,p->items+from+1,(size_t)(arg-from)*sizeof p->items[0]);
+                else if(from>arg)memmove(p->items+arg+1,p->items+arg,(size_t)(from-arg)*sizeof p->items[0]);
+                p->items[arg]=id;panel_edit_selected=-1;
+            }
         }break;
+    case PN_SIZE:if(!panel_catalog&&panel_edit_selected>=0&&panel_edit_selected<p->count){int id=p->items[panel_edit_selected];p->weights[id]=(p->weights[id]+1)%5;}break;
     case PN_REMOVE_ITEM:
         if(panel_edit_selected>=0&&panel_edit_selected<p->count){
             pn_toggle(p,p->items[panel_edit_selected]);panel_edit_selected=-1;
@@ -76,18 +82,35 @@ done:
 static void status_order_action(Shell *s,int a,int arg){
     if(s->view!=STATUS_ORDER_VIEW)return;
     int prior[PSO_COUNT];memcpy(prior,s->status_order,sizeof prior);bool custom=s->status_order_custom;
+    char pins[PSO_COUNT-PSO_BASE][PN_KEY];memcpy(pins,s->status_pins,sizeof pins);
     bool changed=false;
-    if(a==STATUS_ORDER_RESET){pso_defaults(s->status_order);s->status_order_custom=false;status_order_selected=-1;changed=true;}
-    else if(arg>=0&&arg<PSO_COUNT){
+    if(a==STATUS_ORDER_CATALOG){status_order_catalog=!status_order_catalog;status_order_selected=-1;s->app_page=0;}
+    else if(a==STATUS_ORDER_RESET){pso_defaults(s->status_order);memset(s->status_pins,0,sizeof s->status_pins);s->status_order_custom=false;status_order_selected=-1;changed=true;}
+    else if(a==STATUS_ORDER_PIN){
+        PtEntry *e=pt_serial(&tray,(unsigned)arg);
+        if(e&&pn_key_valid(e->key)){
+            int i=pso_pin_find(s->status_pins,e->key);
+            if(i>=0){s->status_pins[i][0]=0;changed=true;}
+            else for(i=0;i<PSO_COUNT-PSO_BASE;i++)if(!s->status_pins[i][0]){
+                memcpy(s->status_pins[i],e->key,strlen(e->key)+1);changed=true;break;
+            }
+            if(!changed)snprintf(s->message,sizeof s->message,"%s",_("Panel is full"));
+        }
+    }else if(a==STATUS_ORDER_REMOVE&&status_order_selected>=0){
+        int id=s->status_order[status_order_selected];if(id>=PSO_BASE){s->status_pins[id-PSO_BASE][0]=0;changed=true;}status_order_selected=-1;
+    }else if(a==STATUS_ORDER_PICK&&arg>=0&&arg<PSO_COUNT){
         if(status_order_selected<0)status_order_selected=arg;
         else{
-            int i=status_order_selected;s->status_order[i]=s->status_order[arg];s->status_order[arg]=prior[i];
-            status_order_selected=-1;s->status_order_custom=true;changed=true;
+            int from=status_order_selected,id=s->status_order[from];
+            if(from<arg)memmove(s->status_order+from,s->status_order+from+1,(size_t)(arg-from)*sizeof(int));
+            else if(from>arg)memmove(s->status_order+arg+1,s->status_order+arg,(size_t)(from-arg)*sizeof(int));
+            s->status_order[arg]=id;status_order_selected=-1;changed=true;
         }
     }
     if(changed){
-        if(!config_save(s)){memcpy(s->status_order,prior,sizeof prior);s->status_order_custom=custom;}
-        else{status_valid=false;draw_panels(s,1,0);}
+        if(a!=STATUS_ORDER_RESET)s->status_order_custom=true;
+        if(!config_save(s)){memcpy(s->status_order,prior,sizeof prior);memcpy(s->status_pins,pins,sizeof pins);s->status_order_custom=custom;}
+        else{status_valid=false;draw_panels(s,1,1);}
     }
     s->dirty=1;s->damage=(KuRect){0};
 }

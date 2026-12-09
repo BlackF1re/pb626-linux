@@ -88,7 +88,7 @@ static void panel_constructor(Shell *s){
     if(!panel_draft_active)return;
     PanelSpec *p=&panel_draft;
     int y=heading(s,panel_catalog?_("Add / remove elements"):_("Panel contents"),1),w=s->w-48;
-    int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y);
+    int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y-(!panel_catalog?56:0));
     bool vertical=!panel_catalog&&p->edge>=2;
     int per=panel_catalog||vertical?max(1,available/72):max(1,w/96);
     int live[PT_LIMIT],live_count=tray_catalog_ids(live);
@@ -107,11 +107,19 @@ static void panel_constructor(Shell *s){
             bool selected=panel_edit_selected==index;
             ku_surface(&s->ui,r,12,selected?KU_SURFACE:KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
             quick_caption(s,(KuRect){r.x+4,r.y+8,r.w-8,22},KU_INK,panel_spec_item_name(p,id));
+            char weight[24];snprintf(weight,sizeof weight,"%d×",pn_weight(p,id));
+            quick_caption(s,(KuRect){r.x+4,r.y+r.h-26,r.w-8,22},KU_MUTED,weight);
             target(s,r,PN_ITEM,index);
         }
     }
     int half=(w-8)/2;
     button(s,(KuRect){24,footer,half,52},panel_catalog?_("Layout"):_("Catalog"),KU_SECONDARY_BUTTON,PN_CATALOG,0);
+    if(!panel_catalog&&panel_edit_selected>=0&&panel_edit_selected<p->count){
+        int id=p->items[panel_edit_selected];char size[80];
+        if(!p->weights[id])snprintf(size,sizeof size,"%s",_("Automatic size"));
+        else snprintf(size,sizeof size,_("Relative size: %d"),p->weights[id]);
+        button(s,(KuRect){24,footer-56,w,48},size,KU_SECONDARY_BUTTON,PN_SIZE,0);
+    }
     KuRect remove={32+half,footer,w-half-8,52};
     ku_button(&s->ui,remove,_("Remove"),KU_SECONDARY_BUTTON,!panel_catalog&&panel_edit_selected>=0?flags(s):KU_UNAVAILABLE);
     target_enabled(s,remove,PN_REMOVE_ITEM,0,!panel_catalog&&panel_edit_selected>=0);
@@ -120,24 +128,38 @@ static void panel_constructor(Shell *s){
 
 /* Status bar has its own order and never participates in PanelModel. */
 static int status_order_selected=-1;
-static const char *status_order_name(int id){
+static bool status_order_catalog;
+static const char *status_order_name(Shell *s,int id){
     const char *names[]={_("Battery"),_("Wi-Fi"),_("Frontlight"),_("Touchscreen disabled"),_("Clock"),_("Date"),_("Spacer"),_("System tray")};
-    return id>=0&&id<PSO_COUNT?names[id]:"";
+    return id>=PSO_BASE&&id<PSO_COUNT?tray_key_name(s->status_pins[id-PSO_BASE]):id>=0&&id<PSO_BASE?names[id]:"";
 }
 static void status_order_view(Shell *s){
-    int y=heading(s,_("Status bar layout"),1);
+    int y=heading(s,status_order_catalog?_("Add / remove elements"):_("Status bar layout"),1);
     icon_button(s,(KuRect){s->w-104,8,80,80},KU_REFRESH,STATUS_ORDER_RESET,0);
-    bool vertical=s->status_position>=2;
-    int available=max(1,s->body_h-y-PAGE_FOOTER),w=s->w-48;
-    int per=vertical?max(1,available/64):max(1,w/96),pages=(PSO_COUNT+per-1)/per;
+    bool vertical=!status_order_catalog&&quick_edge(s)>=2;
+    int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y),w=s->w-48;
+    int per=status_order_catalog||vertical?max(1,available/64):max(1,w/96);
+    int ids[PSO_COUNT],n=0,live[PT_LIMIT],live_count=tray_catalog_ids(live);
+    for(int i=0;i<PSO_COUNT;i++){int id=s->status_order[i];if(id<PSO_BASE||s->status_pins[id-PSO_BASE][0])ids[n++]=i;}
+    int count=status_order_catalog?live_count:n,pages=max(1,(count+per-1)/per);
     s->app_page=clamp(s->app_page,0,pages-1);
-    for(int i=0;i<per&&s->app_page*per+i<PSO_COUNT;i++){
-        int index=s->app_page*per+i,cw=vertical?min(192,w):(w-(per-1)*4)/per;
-        KuRect rect=vertical?(KuRect){(s->w-cw)/2,y+i*64,cw,60}:(KuRect){24+i*(cw+4),y,cw,min(104,available)};
-        bool selected=index==status_order_selected;
-        ku_surface(&s->ui,rect,8,KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
-        quick_caption(s,(KuRect){rect.x+4,rect.y+8,rect.w-8,40},KU_INK,status_order_name(s->status_order[index]));
-        target(s,rect,STATUS_ORDER_PICK,index);
+    for(int i=0;i<per&&s->app_page*per+i<count;i++){
+        int index=s->app_page*per+i;
+        if(status_order_catalog){
+            PtEntry *e=&tray.entries[live[index]];
+            check(s,(KuRect){24,y+i*64,w,60},e->label,pso_pin_find(s->status_pins,e->key)>=0,STATUS_ORDER_PIN,(int)e->serial);
+        }else{
+            int slot=ids[index],cw=vertical?min(192,w):(w-(per-1)*4)/per;
+            KuRect rect=vertical?(KuRect){(s->w-cw)/2,y+i*64,cw,60}:(KuRect){24+i*(cw+4),y,cw,min(104,available)};
+            bool selected=slot==status_order_selected;
+            ku_surface(&s->ui,rect,8,KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
+            quick_caption(s,(KuRect){rect.x+4,rect.y+8,rect.w-8,40},KU_INK,status_order_name(s,s->status_order[slot]));
+            target(s,rect,STATUS_ORDER_PICK,slot);
+        }
     }
+    int half=(w-8)/2;button(s,(KuRect){24,footer,half,52},status_order_catalog?_("Layout"):_("Catalog"),KU_SECONDARY_BUTTON,STATUS_ORDER_CATALOG,0);
+    bool remove=!status_order_catalog&&status_order_selected>=0&&s->status_order[status_order_selected]>=PSO_BASE;
+    KuRect rr={32+half,footer,w-half-8,52};
+    ku_button(&s->ui,rr,_("Remove"),KU_SECONDARY_BUTTON,remove?flags(s):KU_UNAVAILABLE);target_enabled(s,rr,STATUS_ORDER_REMOVE,0,remove);
     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 }

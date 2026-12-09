@@ -14,12 +14,14 @@ int main(void){
     s->panel_model_active=true;s->panel_model.count=1;
     PanelSpec *p=&s->panel_model.panels[0];*p=(PanelSpec){.name="Mixed test",.enabled=1,.edge=3,.thick=80,.hold=750};
     assert(pn_toggle(p,PN_HOME)&&pn_toggle(p,PN_TABS)&&pn_external_toggle(p,"x:0123456789abcdef"));
-    assert(pn_spec_valid(p));s->status_order_custom=true;
+    p->weights[PN_HOME]=3;assert(pn_spec_valid(p));s->status_order_custom=true;
+    memcpy(s->status_pins[0],"s:fedcba9876543210",19);
     int first=s->status_order[0];s->status_order[0]=s->status_order[7];s->status_order[7]=first;
     assert(config_save(s));config_load(t);
     assert(t->panel_model_active&&t->panel_model.count==1&&pn_spec_valid(&t->panel_model.panels[0]));
     assert(!strcmp(t->panel_model.panels[0].name,p->name));
     assert(pn_external_find(&t->panel_model.panels[0],"x:0123456789abcdef")>=0);
+    assert(t->panel_model.panels[0].weights[PN_HOME]==3&&!strcmp(t->status_pins[0],"s:fedcba9876543210"));
     assert(t->status_order_custom&&!memcmp(t->status_order,s->status_order,sizeof s->status_order));
     FILE *f=fopen(s->config,"a");assert(f);fputs("panel_external=0 0 x:0123456789abcdef\n",f);assert(!fclose(f));
     config_load(t);assert(!t->panel_model_active);

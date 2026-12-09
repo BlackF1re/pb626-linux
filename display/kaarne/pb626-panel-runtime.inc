@@ -135,11 +135,14 @@ static void universal_draw_one(Shell *s,int index,bool force){
     for(int i=0;i<p->count;i++)if(p->items[i]==PN_TABS||p->items[i]==PN_SPACER||p->items[i]==PN_TRAY)flex++;else normal++;
     int fixed=flex?min(max(64,thick),length/max(1,p->count)):length/max(1,p->count);
     int remaining=max(0,length-fixed*normal),used=0,fi=0;
+    bool weighted=pn_weighted(p);int weight_total=0,weight_used=0;
+    if(weighted)for(int i=0;i<p->count;i++)weight_total+=pn_weight(p,p->items[i]);
     Window active=active_window(s);
     for(int i=0;i<p->count;i++){
         int id=p->items[i];bool grow=id==PN_TABS||id==PN_SPACER||id==PN_TRAY;
         int extent=grow?(remaining*(fi+1)/max(1,flex)-remaining*fi/max(1,flex)):fixed;
         if(grow)fi++;
+        if(weighted){int weight=pn_weight(p,id);extent=length*(weight_used+weight)/max(1,weight_total)-length*weight_used/max(1,weight_total);weight_used+=weight;}
         if(i==p->count-1)extent=length-used;
         KuRect rect=universal_rect(vertical,used,extent,thick);used+=extent;
         if(extent<=0)continue;
