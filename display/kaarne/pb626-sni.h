@@ -138,7 +138,7 @@ static void ps_signal(GDBusConnection *c,const gchar *sender,const gchar *path,c
     (void)c;PsHost *h=data;
     if(!strcmp(signal,"NameOwnerChanged")&&!strcmp(iface,"org.freedesktop.DBus")){
         const char *name,*old,*now;g_variant_get(args,"(&s&s&s)",&name,&old,&now);
-        if(*old&&!*now)for(int i=0;i<PT_LIMIT;i++){PtEntry *e=&h->tray->entries[i];if(e->serial&&e->kind==PT_SNI&&(!strcmp(e->service,name)||(!strncmp(e->registered,name,strlen(name))&&e->registered[strlen(name)]=='/')))ps_remove(h,e);}
+        if(*old&&strcmp(old,now))for(int i=0;i<PT_LIMIT;i++){PtEntry *e=&h->tray->entries[i];if(e->serial&&e->kind==PT_SNI&&(!strcmp(e->service,name)||(!strncmp(e->registered,name,strlen(name))&&e->registered[strlen(name)]=='/')))ps_remove(h,e);}
         return;
     }
     if(!sender||!path)return;

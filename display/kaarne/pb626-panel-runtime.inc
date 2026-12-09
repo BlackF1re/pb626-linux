@@ -1,6 +1,6 @@
 /* Included after the shared dock() implementation. No extra process.
  * Status bar stays outside the universal model and owns its whole edge. */
-enum { PN_CELLS=40 };
+enum { PN_CELLS=PN_ITEMS+PT_LIMIT+12 };
 typedef struct {
     KuRect rect;int item,arg,on,found;Window client;
     char label[128],app[128];WidgetData widget;
@@ -39,6 +39,14 @@ static void universal_legacy_summary(Shell *s){
     /* Keep quick navigation as a fallback unless all three destinations exist. */
     s->panel_visible=(keys&7)==7;s->panel_keys=keys?keys:7;
     if(!s->panel_visible)s->status_visible=1;
+}
+static bool universal_navigation_visible(Shell *s){
+    unsigned keys=0;
+    for(int i=0;i<s->panel_model.count;i++)if(universal[i].shown){
+        const PanelSpec *p=&s->panel_model.panels[i];
+        for(int j=0;j<p->count;j++)if(p->items[j]>=PN_HOME&&p->items[j]<=PN_WINDOWS)keys|=1u<<p->items[j];
+    }
+    return (keys&7u)==7u;
 }
 static void universal_hide(Shell *s){
     for(int i=0;i<PN_LIMIT;i++)if(universal[i].win&&universal[i].shown){

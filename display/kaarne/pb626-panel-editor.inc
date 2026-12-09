@@ -1,7 +1,7 @@
 /* Included after native settings helpers. One draft, independent of the live model. */
 static PanelSpec panel_draft;
 static bool panel_draft_active,panel_catalog;
-static int panel_edit_index=-1,panel_edit_selected=-1;
+static int panel_edit_index=-1,panel_edit_selected=-1,panel_edit_order=-1;
 static const char *panel_item_name(int id){
     const char *names[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Application tabs"),
         _("Settings"),_("Quick settings"),_("Power"),_("Full refresh"),_("Spacer"),_("System tray")};
@@ -45,14 +45,15 @@ static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
     /* Keep the plus separate from the title and use a literal vector cross. */
     panel_plus(s,(KuRect){s->w-88,12,64,64});
-    int count=model.count+1,per=max(1,(s->body_h-y-PAGE_FOOTER-4)/72),pages=max(1,(count+per-1)/per);
+    int count=model.count+2,per=max(1,(s->body_h-y-PAGE_FOOTER-4)/72),pages=max(1,(count+per-1)/per);
     s->app_page=clamp(s->app_page,0,pages-1);
     for(int i=s->app_page*per;i<count&&i<(s->app_page+1)*per;i++,y+=72){
         KuRect r={24,y,s->w-48,64};
         if(!i)settings_row(s,r,_("Status bar"),"@view-top-panel",KU_WINDOWS,GO,STATUS_LABEL_SETTINGS);
+        else if(i==1)settings_row(s,r,_("System tray"),"@view-grid",KU_GRID,GO,TRAY_VIEW);
         else{
-            PanelSpec *p=&model.panels[i-1];
-            row(s,r,p->name,p->enabled?edge_name(p->edge):_("Disabled"),PN_OPEN,i-1);
+            PanelSpec *p=&model.panels[i-2];
+            row(s,r,p->name,p->enabled?edge_name(p->edge):_("Disabled"),PN_OPEN,i-2);
         }
         if(i+1<count&&i+1<(s->app_page+1)*per)list_divider(s,r,8);
     }
@@ -74,8 +75,8 @@ static void panel_detail(Shell *s){
         case 4:row(s,r,_("Panel tap action"),panel_tap_name(p->tap),PN_TAP,0);break;
         case 5:snprintf(val,sizeof val,_("Close on hold: %d ms"),p->hold);row(s,r,val,NULL,PN_HOLD,0);break;
         case 6:row(s,r,_("Panel contents"),NULL,PN_EDIT_ITEMS,0);break;
-        case 7:row(s,r,_("Move panel earlier"),NULL,PN_ORDER,-1);break;
-        case 8:row(s,r,_("Move panel later"),NULL,PN_ORDER,1);break;
+        case 7:snprintf(val,sizeof val,"%d",panel_edit_order+1);row(s,r,_("Move panel earlier"),val,PN_ORDER,-1);break;
+        case 8:snprintf(val,sizeof val,"%d",panel_edit_order+1);row(s,r,_("Move panel later"),val,PN_ORDER,1);break;
         }
     }
     int half=(w-8)/2;

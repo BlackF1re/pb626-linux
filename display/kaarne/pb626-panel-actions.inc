@@ -12,7 +12,7 @@ static bool panel_editor_action(Shell *s,int a,int arg){
             if(arg<0||arg>=model.count)return true;
             panel_edit_index=arg;panel_draft=model.panels[arg];
         }
-        panel_draft_active=true;panel_catalog=false;panel_edit_selected=-1;
+        panel_edit_order=panel_edit_index;panel_draft_active=true;panel_catalog=false;panel_edit_selected=-1;
         go(s,PANEL_DETAIL);s->app_page=0;goto done;
     }
     if(!panel_draft_active||(s->view!=PANEL_DETAIL&&s->view!=PANEL_CONSTRUCTOR))return true;
@@ -41,7 +41,8 @@ static bool panel_editor_action(Shell *s,int a,int arg){
         if(panel_edit_selected>=0&&panel_edit_selected<p->count){
             pn_toggle(p,p->items[panel_edit_selected]);panel_edit_selected=-1;
         }break;
-    case PN_ORDER:case PN_SAVE:case PN_DELETE:{
+    case PN_ORDER:{PanelModel m;panel_migrate(s,&m);int count=m.count+(panel_edit_index==m.count);panel_edit_order=clamp(panel_edit_order+arg,0,count-1);break;}
+    case PN_SAVE:case PN_DELETE:{
         PanelModel next;panel_migrate(s,&next);
         if(panel_edit_index<0||panel_edit_index>next.count||!pn_spec_valid(p))break;
         int index=panel_edit_index;
@@ -51,21 +52,20 @@ static bool panel_editor_action(Shell *s,int a,int arg){
         }else{
             if(index==next.count){if(next.count>=PN_LIMIT)break;next.count++;}
             next.panels[index]=*p;
-            if(a==PN_ORDER){
-                int to=index+arg;
-                if(to<0||to>=next.count)break;
-                PanelSpec tmp=next.panels[to];next.panels[to]=next.panels[index];next.panels[index]=tmp;index=to;
-            }
+            int to=clamp(panel_edit_order,0,next.count-1);
+            PanelSpec moved=next.panels[index];
+            if(to<index)memmove(next.panels+to+1,next.panels+to,(size_t)(index-to)*sizeof moved);
+            else if(to>index)memmove(next.panels+index,next.panels+index+1,(size_t)(to-index)*sizeof moved);
+            next.panels[to]=moved;
         }
-        PanelModel prior=s->panel_model;bool active=s->panel_model_active;int status=s->status_visible;
+        PanelModel prior=s->panel_model;bool active=s->panel_model_active;int status=s->status_visible,nav=s->panel_visible,keys=s->panel_keys,pos=s->panel_position;
         s->panel_model=next;s->panel_model_active=true;
         /* Never leave a device without the status escape path when no
          * complete navigation cluster is visible. */
         universal_legacy_summary(s);
-        if(!config_save(s)){s->panel_model=prior;s->panel_model_active=active;s->status_visible=status;break;}
+        if(!config_save(s)){s->panel_model=prior;s->panel_model_active=active;s->status_visible=status;s->panel_visible=nav;s->panel_keys=keys;s->panel_position=pos;break;}
         geometry(s);panels(s);
-        if(a==PN_ORDER){panel_edit_index=index;panel_draft=*(&s->panel_model.panels[index]);}
-        else{panel_draft_active=false;back_to(s,PANELS);}
+        panel_draft_active=false;back_to(s,PANELS);
         break;}
     default:break;
     }
