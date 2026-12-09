@@ -64,10 +64,12 @@ int main(void){
     assert(p->fields[1].options[1].disabled);
     state="option\tentry\tlist\tMAC addresses\noption\tentry\tnew\tAdd address\noption\tentry\t02:aa:bb:cc:dd:01\tHome\nvalue\tentry\tlist\nvalue\toperation\tsave\ndisabled\toperation\tdelete\nvalue\taddress\t\nvalue\tname\t\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[0].draft==0);
-    p=c->pages[ks_find(c,"kaarne.profiles")];assert(p->count==8);
-    state="option\tprofile\tnone\tNone\nvalue\tprofile\tnone\nvalue\toperation\tconfigure\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac-mode\tstable\nvalue\tmac\tnone\n";
+    p=c->pages[ks_find(c,"kaarne.profiles")];assert(p->count==11);
+    state="option\tprofile\tnone\tNone\nvalue\tprofile\tnone\nvalue\toperation\tconfigure\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\nvalue\tmac-mode\tstable\nvalue\tmac\tnone\nvalue\tssh\t1\nvalue\trdp\t0\nvalue\trdp-eligible\t1\n";
     assert(ks_state(p,state,strlen(state))&&!ks_visible(p,7));
     p->fields[6].draft=3;assert(ks_visible(p,7)&&ks_interactive(p,7));
+    p->fields[1].draft=5;assert(ks_visible(p,8)&&ks_visible(p,9)&&ks_interactive(p,9)&&!ks_visible(p,10));
+    p->fields[10].status[0]='0';assert(!ks_interactive(p,9));
     p=c->pages[ks_find(c,"pb626.wifi-settings")];
     state="option\tadapter\twlan0\twlan0\nvalue\tadapter\twlan0\nvalue\tstatus\tConnected\nvalue\tmonitor\t0\nvalue\tfrequency\t2412 MHz\nvalue\tinterval\t15\nvalue\tthreshold\t-90\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[5].draft==-90&&ks_interactive(p,2));
