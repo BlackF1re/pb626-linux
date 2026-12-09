@@ -39,7 +39,7 @@ Use the exact same-run installer after offline Validate, verified backup and con
 | RA12 | Change hostname while RDP active | New connection label changes, TLS identity remains; verify no stale X11 authorization and record active-client behavior. |
 | RA13 | Resource and stability measurements | Compare idle baseline, SSH only, RDP idle, connected static/scrolling screen, disconnect, rotation and sleep; collect PSS, MemAvailable, CMA, zram, PSI and RDP cgroup memory.current/events. No OOM, orphan listener or unresponsive local UI; evaluate provisional memory ceilings from evidence. |
 
-All RA cases remain TODO. These complement the main hardware checklist, including unresolved R07/R18/R21 and C04; they do not replace it. No merge into cleanup or main without owner approval.
+RA04 positive login and visible active connection are operator-confirmed on the hotfixed #102 device (see below); its remaining subchecks and all other RA cases remain TODO. These complement the main hardware checklist, including unresolved R07/R18/R21 and C04; they do not replace it. No merge into cleanup or main without owner approval.
 
 ## Hardware finding RA04 — 2026-12-09
 
@@ -50,3 +50,9 @@ Follow-up: the first regression passed on the host with literal route lines, but
 ## Hardware finding RA04 — second stage
 
 After the DHCP fix, Windows mstsc reached the XRDP profile and x11vnc prompt. x11vnc received unsupported Cyrillic keysyms and attempted an empty username; the Kaarne PIN verifier was never invoked (empty rate-limit directory). Replace the two-stage path with XRDP's built-in PAM gateway, fixed reader username, one Password field, compact neutral login layout, and no VNC password prompt. The event-driven supervisor accepts a protected Unix socket and starts a fresh inetd x11vnc only when needed. No VNC TCP port or additional X server; vendor service units stay masked. The additional local-only sesman process and per-login helper are candidate resource costs; 64 MiB cap unchanged pending measurements. Test correct and wrong full PIN, local socket permissions, new session denial, rotation, input, clipboard and actual Windows behavior before acceptance. No hardware pass claimed.
+
+## Hardware follow-up — working Windows login and appearance
+
+Operator confirms a successful Windows mstsc login and that Active connections is now populated after applying the [armhf hotfix](https://github.com/BlackF1re/pb626-linux/actions/runs/48383677320) built from `4ed4719a0f5b23c05a2cf4024265c4d076b8c582` on firmware #102. The single XRDP login window is visible in the supplied screenshot. This is a positive-path RA04 observation, not a full RA04 pass: certificate verification, wrong-PIN behavior on hardware, independent local locking, view-only, clipboard, rotation, sleep and resource measurements are not newly confirmed. Host integration and armhf compilation passed in the linked run.
+
+The screenshot shows a default blue XRDP title and large vertical whitespace. Use a fixed light Kaarne-derived grayscale palette from pinned upstream `src/canvas.c` (paper white, surface #eeeeee, control #777777, action #222222, ink black), including XRDP's legacy blue/dark_blue title and selection colors. Compact the form and use equal-width aligned buttons. The stock XRDP renderer still owns the title bar, beveled rectangular controls, session combo and Password label; it cannot render Kaarne's rounded controls or inherit its active theme via configuration. This is appearance only, not a new authentication implementation, and requires visual retest in mstsc. No additional binaries, assets, processes or full firmware rebuild are needed for this profile change.

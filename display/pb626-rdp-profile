@@ -27,10 +27,22 @@ allow_multimon=false
 autorun=pb626-session
 hidelogwindow=true
 ls_title=PocketBook $host
-ls_top_window_bg_color=e0e0e0
-ls_bg_color=f0f0f0
+# Kaarne light palette (canvas.c): paper=ffffff, surface=eeeeee,
+# line=cccccc, control=777777, action=222222, ink=000000.
+# XRDP uses legacy color names even for title and selection rendering.
+black=000000
+white=ffffff
+grey=eeeeee
+dark_grey=777777
+blue=222222
+dark_blue=000000
+red=000000
+green=222222
+background=eeeeee
+ls_top_window_bg_color=eeeeee
+ls_bg_color=ffffff
 ls_width=340
-ls_height=190
+ls_height=160
 ls_logo_transform=scale
 ls_logo_width=1
 ls_logo_height=1
@@ -40,14 +52,14 @@ ls_label_x_pos=18
 ls_label_width=85
 ls_input_x_pos=110
 ls_input_width=210
-ls_input_y_pos=36
-ls_btn_ok_x_pos=130
-ls_btn_ok_y_pos=140
-ls_btn_ok_width=85
+ls_input_y_pos=32
+ls_btn_ok_x_pos=110
+ls_btn_ok_y_pos=112
+ls_btn_ok_width=100
 ls_btn_ok_height=30
-ls_btn_cancel_x_pos=225
-ls_btn_cancel_y_pos=140
-ls_btn_cancel_width=95
+ls_btn_cancel_x_pos=220
+ls_btn_cancel_y_pos=112
+ls_btn_cancel_width=100
 ls_btn_cancel_height=30
 [Logging]
 LogFile=<stdout>

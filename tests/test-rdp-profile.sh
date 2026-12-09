@@ -18,6 +18,15 @@ for file in "$tmp/first" "$tmp/second"; do
     grep -Fxq 'pampassword=same' "$file"
     if grep -Eq '^(port=5900|password=na|ip=127\.0\.0\.1)$' "$file"; then exit 1; fi
     grep -Fxq 'drdynvc=true' "$file"
+    # The login palette is the fixed Kaarne light palette. XRDP's
+    # legacy blue slot controls the active title and selection.
+    for setting in black=000000 white=ffffff grey=eeeeee dark_grey=777777 \
+        blue=222222 dark_blue=000000 red=000000 green=222222 \
+        ls_top_window_bg_color=eeeeee ls_bg_color=ffffff \
+        ls_width=340 ls_height=160 ls_logo_width=1 ls_logo_height=1 \
+        ls_input_y_pos=32 ls_btn_ok_y_pos=112 ls_btn_cancel_y_pos=112; do
+        grep -Fxq "$setting" "$file"
+    done
 done
 grep -Fxq 'name=ink-subdvice' "$tmp/first"
 grep -Fxq 'name=reader-book' "$tmp/second"
