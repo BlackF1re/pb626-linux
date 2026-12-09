@@ -8746,9 +8746,9 @@ diff --git a/tests/docks.py b/tests/docks.py
                      wait(lambda:active_name()=="Kaarne","Active desktop")
                      x,y,w,h=geom(win)
 -                    groups=[["network","power","display","usb"] if specialized else ["power","display"],
-+                    # The fake sysfs has no WLAN; the PB626 Wi-Fi mode and SSH
-+                    # pages live under kaarne.wifi, so Network is absent.
-+                    groups=[["power","display","usb"] if specialized else ["power","display"],
++                    # Fake sysfs has no WLAN. Remote access is now a root
++                    # entry, with the device group ordered remote/USB/display/power.
++                    groups=[["remote","usb","display","power"] if specialized else ["display","power"],
                              ["appearance","lock","home","panels"],["input","bindings"]]
                      def settings_row(name,enter=False):
                          if enter:run("xdotool","key","Menu")

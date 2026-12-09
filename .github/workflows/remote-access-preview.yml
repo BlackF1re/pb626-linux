@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install UI build dependencies
         run: |
-          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales xserver-xorg-core xserver-xorg-video-dummy x11vnc nftables
+          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales xserver-xorg-core xserver-xorg-video-dummy x11vnc nftables openbox
           sudo locale-gen ru_RU.UTF-8
       - name: Prepare and build downstream Kaarne
         run: |
@@ -43,6 +43,9 @@ jobs:
           sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
           sudo unshare --net -- sh -ec 'ip link set lo up; python3 tests/test-rdp-vnc-resize.py /tmp/pb626-rdp-vnc'
+      - name: Exercise installed settings navigation and dock persistence
+        run: |
+          sudo unshare --net -- sh tests/run-x11-test.sh python3 /tmp/kaarne-preview/tests/docks.py /usr/bin/openbox
       - name: Render new settings with real Kaarne controls
         run: |
           python3 tests/remote-access-preview.py /tmp/kaarne-preview
