@@ -6,7 +6,7 @@ are assembled by [prepare-kaarne.sh](../scripts/prepare-kaarne.sh).
 
 ## Navigation and design
 
-- Home: app/folder grid, named pages, shortcuts and optional widgets (two horizontal cells).
+- Home: app/folder grid, named pages, shortcuts and optional widgets (two horizontal cells). The enabled widget set is shared, but positions are page-specific; legacy global positions are inherited until edited. Edit cancel restores the grid and a failed save leaves the editor open.
 - Shutter: tap the status bar; long press opens Settings. Configure visible controls and their order in Personalization.
 - Navigation, status and application-tab panels: configure size, edge and visibility independently. The navigation bar uses equal touch targets and a content-edge active marker.
 - Appearance: light/dark/monochrome, font, icon theme and text scale. Explicitly selected icon packs supply semantic UI tags as well as app icons; the standard KaarneUI symbolic assets remain the default and fallback.

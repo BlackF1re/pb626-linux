@@ -47,7 +47,7 @@ Pinned rtl8xxxu lacks USB suspend/resume/autosuspend callbacks and does
 not advertise mac80211 PS. USB core may unbind/rebind during sleep.
 Do not force radio autosuspend or fake callbacks. Keep MUSB's native PM
 policy. USB gadget enumeration after sleep may require reconnect;
-verify on the actual host. USB tethering holds a sleep inhibitor.
+verify on the actual host. USB tethering and MTP hold sleep inhibitors. With a configured graphical lock, normal-boot USB data is detached before the lock is presented; the configured default is restored after authentication. The independent lock idle timer requests s2idle (including on external power; system inhibitors still apply), retries rejected requests after five seconds and retries an accepted request after the board timeout if the authentication prompt survives. It preserves the live frontlight preference on first use and never increases brightness during dimming. USB VBUS wake is not yet physically qualified in either sleep mode.
 Power-key wake uses AXP20x PEK; PCF8563 has no proven IRQ wiring, so
 RTC alarm wake is not supported. Use systemd-inhibit for long work.
 

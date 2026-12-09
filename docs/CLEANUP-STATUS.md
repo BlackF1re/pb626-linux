@@ -1,8 +1,7 @@
 # Очистка PB626 Linux
 
 Ветка: [PR #37](https://github.com/BlackF1re/pb626-linux/pull/37), baseline `91e1eb3`.
-Последняя полная успешная сборка runtime: [78ff189](https://github.com/BlackF1re/pb626-linux/actions/runs/48017084817); [CI](https://github.com/BlackF1re/pb626-linux/actions/runs/48017092152) и [Recovery](https://github.com/BlackF1re/pb626-linux/actions/runs/48017092380) — PASS.
-Документационные коммиты после этой ревизии не являются новой прошивкой.
+Последняя подтверждённая полная успешная сборка до текущих исправлений: [02c6a5c](https://github.com/BlackF1re/pb626-linux/actions/runs/48168440741); [CI](https://github.com/BlackF1re/pb626-linux/actions/runs/48168449673) и [Recovery](https://github.com/BlackF1re/pb626-linux/actions/runs/48168449864) — PASS. Новые изменения требуют новой сборки и аппаратной приёмки.
 Практический следующий этап: [пошаговый аппаратный чек-лист (68 сценариев)](HARDWARE-CHECKLIST-RU.md).
 
 ## Программная очистка

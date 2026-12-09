@@ -18,12 +18,12 @@ int main(void){
     assert(storage->fields[0].options[2].disabled&&!storage->fields[0].options[2].storage);
     assert(!ks_changed(storage)&&storage->fields[0].draft==0);
     KsPage *u=c->pages[ks_find(c,"pb626.usb")];
-    const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\n";
+    const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\nvalue\ttether-parameters\t—\n";
     assert(ks_state(u,hid,strlen(hid))&&ks_visible(u,1)&&ks_visible(u,5));
-    const char *charge="value\tmode\tCharge\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\n";
+    const char *charge="value\tmode\tCharge\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\nvalue\ttether-parameters\t—\n";
     assert(ks_state(u,charge,strlen(charge))&&!ks_visible(u,1)&&!ks_visible(u,5)&&!ks_visible(u,10));
     u->fields[0].draft=3;ks_apply_conditions(u);assert(ks_visible(u,10)&&!ks_visible(u,1));
-    const char *unknown="value\tmode\tUnknown\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\ndisabled\tmode\tUnknown\n";
+    const char *unknown="value\tmode\tUnknown\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\nvalue\ttether-parameters\t—\ndisabled\tmode\tUnknown\n";
     assert(ks_state(u,unknown,strlen(unknown))&&!ks_visible(u,1));
     assert(u->fields[0].actual==5&&u->fields[0].options[5].disabled&&ks_valid(&u->fields[0],1));
     KsPage *p=c->pages[ks_find(c,"pb626.eink")];assert(p->autosave&&p->restart_field==7&&!ks_visible(p,6));
