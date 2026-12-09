@@ -10,6 +10,8 @@ Type=oneshot
 RemainAfterExit=yes
 TimeoutStartSec=125
 TimeoutStopSec=115
+ExecStartPre=/usr/libexec/pb626/remote before-sleep
 ExecStart=/usr/bin/pb626-x11-epd --sleep-prepare
 # Kernel device PM synchronously parks E Ink and powers off the rails.
 ExecStopPost=/usr/bin/pb626-x11-epd --sleep-resume
+ExecStopPost=/usr/libexec/pb626/remote after-sleep

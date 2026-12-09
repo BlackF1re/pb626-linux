@@ -1,0 +1,258 @@
+#!/bin/bash
+# Single fixed-operation policy interface; root-only, no evaluation of user data.
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+[[ $(id -u) == 0 ]] || exit 2
+[[ -e /run/pb626-normal-boot ]] || exit 1
+run=/run/pb626-remote
+state=/var/lib/pb626/remote-policy
+wifi=/usr/libexec/pb626/wifi-profile
+install -d -m 0700 "$run" "$state"
+exec 9>/run/lock/pb626-remote.lock
+flock 9
+proto_valid(){ [[ "$1" == ssh || "$1" == rdp ]]; }
+bit(){ [[ "$1" == 0 || "$1" == 1 ]]; }
+read_pref(){
+    auto=0; until_sleep=1
+    [[ "$1" != ssh ]] || { auto=1; until_sleep=0; }
+    local a b extra
+    if [[ -f "$state/$1" ]]; then
+        read -r a b extra <"$state/$1" || return 1
+        bit "$a" && bit "$b" && [[ -z "$extra" ]] || return 1
+        auto=$a; until_sleep=$b
+    fi
+}
+save_pref(){
+    local tmp
+    tmp=$(mktemp "$state/.policy.XXXXXX")
+    printf '%s %s\n' "$2" "$3" >"$tmp"
+    mv -f "$tmp" "$state/$1"
+}
+wanted(){ [[ -f "$run/$1.wanted" ]]; }
+mark(){ if [[ "$2" == 1 ]]; then : >"$run/$1.wanted"; else rm -f "$run/$1.wanted" "$run/$1.network"; fi; }
+active(){
+    if [[ "$1" == ssh ]]; then
+        systemctl is-active --quiet ssh.socket || systemctl is-active --quiet ssh.service
+    else systemctl is-active --quiet pb626-rdp.service; fi
+}
+ssh_sessions(){
+    local id service remote host name
+    while read -r id _; do
+        [[ "$id" =~ ^[a-zA-Z0-9]+$ ]] || continue
+        service=$(loginctl show-session "$id" -p Service --value 2>/dev/null) || continue
+        remote=$(loginctl show-session "$id" -p Remote --value 2>/dev/null) || continue
+        [[ "$service" == sshd && "$remote" == yes ]] || continue
+        name=$(loginctl show-session "$id" -p Name --value 2>/dev/null) || continue
+        host=$(loginctl show-session "$id" -p RemoteHost --value 2>/dev/null) || continue
+        printf '%s\t%s\t%s\n' "$id" "$name" "$host"
+    done < <(loginctl list-sessions --no-legend --no-pager 2>/dev/null)
+}
+stop_transport(){
+    if [[ "$1" == ssh ]]; then
+        systemctl stop ssh.socket ssh.service
+        while IFS=$'\t' read -r id _; do
+            [[ -n "$id" ]] && loginctl terminate-session "$id" 2>/dev/null || :
+        done < <(ssh_sessions)
+    else systemctl stop pb626-rdp.service; fi
+}
+start_transport(){
+    if [[ "$1" == ssh ]]; then systemctl --no-block start ssh.socket
+    else systemctl --no-block start pb626-rdp.service; fi
+}
+pin_ready(){
+    runuser -u reader -- env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config \
+        /usr/libexec/kaarne/auth_kaarne --rdp-check
+}
+desktop_ready(){
+    systemctl is-active --quiet pb626-desktop.service &&
+    runuser -u reader -- env DISPLAY=:0 XAUTHORITY=/run/pb626-desktop/Xauthority xset q >/dev/null 2>&1
+}
+# Resolve the policy on actual saved/connected network identities rather
+# than on an SSID from a scan. RDP also binds to one concrete IPv4 address.
+network(){
+    local proto=$1 rows iface id address
+    rows=$("$wifi" --remote-current "$proto" 2>/dev/null) || return 1
+    [[ -n "$rows" ]] || return 1
+    if [[ "$proto" == ssh ]]; then printf '%s\n' "$rows" | sort; return; fi
+    [[ "$rows" =~ ^([a-zA-Z0-9_.-]+)\ ([0-9a-f]{64})$ ]] || return 1
+    iface=${BASH_REMATCH[1]}; id=${BASH_REMATCH[2]}
+    address=$(ip -4 -o addr show dev "$iface" scope global | awk '{print $4}')
+    [[ "$address" =~ ^[0-9.]+/[0-9]+$ ]] || return 1
+    printf '%s %s %s\n' "$iface" "$id" "$address"
+}
+timer(){
+    if wanted ssh || wanted rdp; then systemctl --no-block start pb626-remote-reconcile.timer
+    else systemctl --no-block stop pb626-remote-reconcile.timer; fi
+}
+reconcile_one(){
+    local proto=$1 current old=""
+    if ! wanted "$proto" || [[ -e "$run/sleeping" ]]; then
+        if active "$proto" || [[ -e "$run/$proto.network" ]]; then stop_transport "$proto"; fi
+        rm -f "$run/$proto.network"
+        return
+    fi
+    if ! current=$(network "$proto"); then
+        if active "$proto" || [[ -e "$run/$proto.network" ]]; then stop_transport "$proto"; fi
+        rm -f "$run/$proto.network"
+        return
+    fi
+    [[ ! -f "$run/$proto.network" ]] || old=$(cat "$run/$proto.network")
+    if [[ "$old" != "$current" ]]; then
+        if active "$proto" || [[ -n "$old" ]]; then stop_transport "$proto"; fi
+        rm -f "$run/$proto.network"
+    fi
+    if [[ "$proto" == rdp ]] && { ! pin_ready || ! desktop_ready; }; then
+        if active rdp; then stop_transport rdp; fi
+        rm -f "$run/rdp.network"
+        return
+    fi
+    if ! active "$proto" && [[ ! -e "$run/$proto.network" ]]; then
+        printf '%s\n' "$current" >"$run/$proto.network"
+        start_transport "$proto" || { rm -f "$run/$proto.network"; return 1; }
+    fi
+}
+# States and read-only diagnostic data are emitted as a bounded line protocol.
+case "${1:-}" in
+boot)
+    [[ $# == 1 ]] || exit 2
+    for p in ssh rdp; do read_pref "$p"; mark "$p" "$auto"; done
+    timer ;;
+reconcile)
+    [[ $# == 1 ]] || exit 2
+    reconcile_one ssh
+    reconcile_one rdp
+    timer ;;
+before-sleep)
+    [[ $# == 1 ]] || exit 2
+    : >"$run/sleeping"
+    for p in ssh rdp; do
+        read_pref "$p"
+        if [[ "$until_sleep" == 1 ]]; then mark "$p" 0; fi
+        # RDP has Conflicts=sleep.target; enqueue its stop without waiting
+        # for the sleep transaction. SSH is stopped synchronously.
+        if [[ "$p" == rdp ]]; then systemctl --no-block stop pb626-rdp.service
+        else stop_transport ssh; fi
+        rm -f "$run/$p.network"
+    done
+    timer ;;
+after-sleep)
+    [[ $# == 1 ]] || exit 2
+    rm -f "$run/sleeping"
+    timer ;;
+revoke)
+    [[ $# == 2 && "$2" == rdp ]] || exit 2
+    mark rdp 0
+    systemctl --no-block stop pb626-rdp.service
+    timer ;;
+state)
+    [[ $# == 2 ]] && proto_valid "$2" || exit 2
+    p=$2; read_pref "$p"
+    printf 'auto\t%s\nsleep\t%s\n' "$auto" "$until_sleep"
+    req=0; wanted "$p" && req=1
+    printf 'wanted\t%s\n' "$req"
+    status=off; auth=none; address=; count=0
+    if [[ "$p" == rdp ]]; then
+        if pin_ready; then auth=pin; else auth=no-pin; fi
+        if active rdp; then
+            status=active
+            [[ ! -e /run/pb626-rdp/auth/blocked ]] || status=blocked
+            [[ ! -r /run/pb626-rdp/address ]] || address=$(cat /run/pb626-rdp/address)
+            count=$(ss -Htn state established '( sport = :3389 )' | wc -l)
+        elif [[ "$req" == 1 ]]; then
+            if [[ "$auth" != pin ]]; then status=no-pin
+            elif ! network rdp >/dev/null; then status=waiting
+            elif systemctl is-failed --quiet pb626-rdp.service; then status=failed
+            else status=starting; fi
+        fi
+    else
+        auth=system
+        if active ssh; then
+            status=active
+            rows=$(network ssh || :)
+            if [[ -n "$rows" ]]; then
+                while read -r iface _; do
+                    address=$(ip -4 -o addr show dev "$iface" scope global | awk 'NR==1{split($4,a,"/");print a[1]":22"}')
+                    [[ -z "$address" ]] || break
+                done <<<"$rows"
+            fi
+            count=$(ssh_sessions | wc -l)
+        elif [[ "$req" == 1 ]]; then
+            if ! network ssh >/dev/null; then status=waiting
+            elif systemctl is-failed --quiet ssh.service || systemctl is-failed --quiet ssh.socket; then status=failed
+            else status=starting; fi
+        fi
+    fi
+    printf 'status\t%s\nauth\t%s\naddress\t%s\ncount\t%s\n' "$status" "$auth" "$address" "$count" ;;
+policy)
+    [[ $# == 4 ]] && proto_valid "$2" && bit "$3" && bit "$4" || exit 2
+    save_pref "$2" "$3" "$4" ;;
+manual)
+    [[ $# == 3 ]] && proto_valid "$2" && [[ "$3" == start || "$3" == stop ]] || exit 2
+    if [[ "$3" == start ]]; then
+        [[ "$2" != rdp ]] || pin_ready
+        mark "$2" 1
+        rm -f "$run/$2.network"
+        if active "$2"; then stop_transport "$2"; fi
+        reconcile_one "$2"
+    else mark "$2" 0; stop_transport "$2"; fi
+    timer ;;
+networks)
+    [[ $# == 2 ]] && proto_valid "$2" || exit 2
+    "$wifi" --remote-list "$2" ;;
+network-set)
+    [[ $# == 4 ]] && proto_valid "$2" && bit "$4" || exit 2
+    "$wifi" --remote-set "$2" "$3" "$4"
+    # Revoke sessions before returning from a policy mutation; the kernel
+    # ingress lease also expires even if the monitor is stalled.
+    if [[ "$4" == 0 ]] && active "$2" && ! network "$2" >/dev/null; then
+        stop_transport "$2"; rm -f "$run/$2.network"
+    fi
+    if wanted "$2"; then reconcile_one "$2"; fi
+    timer ;;
+identity)
+    [[ $# == 2 ]] && proto_valid "$2" || exit 2
+    if [[ "$2" == ssh ]]; then
+        for kind in ed25519 ecdsa rsa; do
+            key=/etc/ssh/ssh_host_${kind}_key.pub
+            if [[ -r "$key" ]]; then
+                fp=$(ssh-keygen -lf "$key" -E sha256 | awk 'NR==1{print $2}')
+                printf '%s\t%s\n' "$kind" "$fp"
+            fi
+        done
+    else
+        cert=/var/lib/pb626-rdp/cert.pem
+        if [[ -r "$cert" ]]; then
+            fp=$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2)
+            expiry=$(openssl x509 -in "$cert" -noout -enddate | cut -d= -f2)
+            printf 'fingerprint\t%s\nexpiry\t%s\n' "$fp" "$expiry"
+        fi
+    fi ;;
+sessions)
+    [[ $# == 2 ]] && proto_valid "$2" || exit 2
+    if [[ "$2" == ssh ]]; then ssh_sessions
+    elif active rdp; then
+        ss -Htn state established '( sport = :3389 )' | awk '{print "rdp\treader\t"$NF}'
+    fi ;;
+disconnect)
+    [[ $# == 3 ]] && proto_valid "$2" || exit 2
+    if [[ "$2" == ssh ]]; then
+        [[ "$3" =~ ^[a-zA-Z0-9]+$ ]] || exit 2
+        ssh_sessions | awk -F '\t' -v id="$3" '$1==id{ok=1} END{exit !ok}' || exit 1
+        loginctl terminate-session "$3"
+    else
+        [[ "$3" == rdp ]] && active rdp || exit 1
+        stop_transport rdp
+        rm -f "$run/rdp.network"
+        reconcile_one rdp
+    fi ;;
+log)
+    [[ $# == 2 ]] && proto_valid "$2" || exit 2
+    # Export only bounded service-state events, not arbitrary journal content,
+    # credentials, command lines or other privileged logs.
+    if [[ "$2" == ssh ]]; then units=(-u ssh.service -u ssh.socket)
+    else units=(-u pb626-rdp.service); fi
+    journalctl -b --no-pager -n 80 -o short-iso "${units[@]}" |
+        awk '/systemd\[1\]: (Starting|Started|Stopping|Stopped|Failed|Listening|Closed|Deactivated)/{print substr($0,1,220)}' | tail -n 12 ;;
+*) exit 2 ;;
+esac

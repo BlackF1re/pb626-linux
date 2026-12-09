@@ -1,0 +1,9 @@
+[Unit]
+Description=Reconcile requested remote access with network permissions
+After=pb626-boot-select.service
+ConditionPathExists=/run/pb626-normal-boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pb626/remote reconcile
+TimeoutStartSec=25s

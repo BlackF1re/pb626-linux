@@ -1,9 +1,10 @@
 [Unit]
 Description=On-demand PocketBook remote desktop
 Requisite=pb626-desktop.service iwd.service
-BindsTo=pb626-desktop.service iwd.service
+Requires=pb626-ssh-guard.service
+BindsTo=pb626-desktop.service iwd.service pb626-ssh-guard.service
 Wants=pb626-rdp-revoke.path pb626-rdp-hostname.path
-After=pb626-desktop.service iwd.service pb626-rdp-revoke.path pb626-rdp-hostname.path
+After=pb626-desktop.service iwd.service pb626-rdp-revoke.path pb626-rdp-hostname.path pb626-ssh-guard.service
 Conflicts=sleep.target
 Before=sleep.target
 ConditionPathExists=/run/pb626-normal-boot
@@ -19,7 +20,6 @@ KillMode=control-group
 Restart=no
 TimeoutStartSec=45s
 TimeoutStopSec=5s
-RuntimeMaxSec=30min
 MemoryAccounting=yes
 MemoryHigh=32M
 MemoryMax=64M

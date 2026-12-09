@@ -1,0 +1,9 @@
+[Unit]
+Description=Reconcile requested remote access only while requested
+ConditionPathExists=/run/pb626-normal-boot
+
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=5s
+AccuracySec=1s
+Unit=pb626-remote-reconcile.service

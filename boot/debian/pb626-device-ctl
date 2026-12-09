@@ -1076,6 +1076,11 @@ wifi-off)
     done
     : > /run/pb626-wifi-disabled
     ;;
+remote-state|remote-policy|remote-manual|remote-networks|remote-network-set|remote-identity|remote-sessions|remote-disconnect|remote-log)
+    [ -e /run/pb626-normal-boot ] || exit 1
+    verb=${1#remote-}; shift
+    exec /usr/libexec/pb626/remote "$verb" "$@"
+    ;;
 rdp-access)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in

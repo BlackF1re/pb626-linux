@@ -3,4 +3,4 @@ Description=Stop the remote desktop after a screen credential change
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/systemctl --no-block stop pb626-rdp.service
+ExecStart=/usr/libexec/pb626/remote revoke rdp

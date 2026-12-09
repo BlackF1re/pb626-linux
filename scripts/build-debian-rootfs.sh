@@ -97,6 +97,7 @@ sudo install -D -m 755 boot/debian/pb626-usb-mtp "$pkg/usr/libexec/pb626-usb-mtp
 sudo install -D -m 755 display/pb626-rdp "$pkg/usr/libexec/pb626/rdp"
 sudo install -D -m 755 display/pb626-rdp-auth "$pkg/usr/libexec/pb626/rdp-auth"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
+sudo install -D -m 755 display/pb626-remote "$pkg/usr/libexec/pb626/remote"
 sudo install -m 644 display/pb626-rdp-vnc.c "$build/tmp/pb626-rdp-vnc.c"
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
 sudo install -D -m 755 "$build/tmp/pb626-rdp-vnc" "$pkg/usr/libexec/pb626/rdp-vnc"
@@ -385,7 +386,7 @@ ctl disable ssh.socket pb626-battery.timer
 # The local ssh.socket replaces the vendor's explicit early ordering.
 test -f "$root/etc/systemd/system/ssh.socket"
 ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-final-frame.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
-  systemd-resolved.service systemd-timesyncd.service ssh.socket
+  systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service
 # iwd starts on demand; user can enable it persistently from Settings.
 # D-Bus activation is permitted for the normal iwd clients.
 for unit in iwd.service ssh.service nftables.service \
@@ -521,7 +522,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service pb626-rdp-hostname.path pb626-rdp-hostname.service \
+    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service pb626-rdp-hostname.path pb626-rdp-hostname.service pb626-remote-boot.service pb626-remote-reconcile.service pb626-remote-reconcile.timer \
     >"$graph_log" 2>&1 || graph_rc=$?
   cat "$graph_log"
   if [ "$graph_rc" -ne 0 ] ||
@@ -536,17 +537,17 @@ in_root /bin/bash -euo pipefail -c '
   command -v fsck.exfat
 '
 test "$(ctl get-default)" = pb626-boot.target
-for unit in pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service ssh.socket; do
+for unit in pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service pb626-remote-boot.service; do
   test "$(ctl is-enabled "$unit")" = enabled
 done
-for unit in ssh.socket pb626-battery.timer; do
+for unit in pb626-battery.timer; do
   test -L "$root/etc/systemd/system/multi-user.target.wants/$unit"
   for dir in etc usr/lib; do
     test ! -L "$root/$dir/systemd/system/sockets.target.wants/$unit"
     test ! -L "$root/$dir/systemd/system/timers.target.wants/$unit"
   done
 done
-for unit in iwd.service ssh.service man-db.timer e2scrub_all.timer e2scrub_reap.service; do
+for unit in iwd.service ssh.service ssh.socket man-db.timer e2scrub_all.timer e2scrub_reap.service; do
   test "$(ctl is-enabled "$unit" || :)" = disabled
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked

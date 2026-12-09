@@ -30,6 +30,10 @@ for dev in /sys/class/net/*; do
     subnet=${routes[0]}
 done
 [[ -n "$iface" && "$ip" =~ ^[0-9.]+$ && "$subnet" =~ ^[0-9.]+/[0-9]+$ ]]
+# The existing iwd guard grants short-lived ingress only to explicitly
+# permitted saved networks. Bind exclusively to that same WLAN.
+grant=$(/usr/libexec/pb626/wifi-profile --remote-current rdp)
+[[ "$grant" =~ ^([a-zA-Z0-9_.-]+)\ ([0-9a-f]{64})$ && "${BASH_REMATCH[1]}" == "$iface" ]]
 # Refuse an existing listener instead of confusing it with our own.
 [[ -z "$(ss -ltnH 'sport = :5900 or sport = :3389')" ]]
 # Restrict ingress before binding; independent of SSH and existing rules.
