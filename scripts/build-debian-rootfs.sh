@@ -255,10 +255,10 @@ PB626_TEST_SCREEN=1024x760 in_x11_test /usr/libexec/pb626/hid-ui --layout-test
 # or build dependencies are installed into the reader rootfs.
 in_build /bin/bash -euc 'cd /tmp/kaarne
   cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 -DKAARNE_HELPER=\"/usr/libexec/kaarne/desktop\" -DKAARNE_WIFI_HELPER=\"/usr/libexec/kaarne/wifi\" -DLOCALEDIR=\"/usr/share/locale\" \
-    $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0) \
+    $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) \
     tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c \
     src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c \
-    $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0) -o build/audit-compiled
+    $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) -o build/audit-compiled
   /usr/libexec/kaarne/desktop banner-gray /usr/share/kaarne/banner.svg > build/banner-test
   test "$(wc -c < build/banner-test)" -eq 46080'
 in_build timeout 15 /tmp/kaarne/build/audit-compiled --audit-jobs

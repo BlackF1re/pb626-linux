@@ -1,7 +1,23 @@
 /* Shared registry and presentation; XEmbed clients retain their own sockets.
- * SNI entries will use the same serials and native renderer. */
+ * SNI entries share identities and the native monochrome renderer. */
 #include "pb626-tray.h"
+#include "pb626-sni.h"
 static PtTray tray;
+static PsHost sni;
+static unsigned tray_press_serial,tray_press_button;
+static int tray_press_hit=-1;
+static void tray_paint_icon(Shell *s,PtEntry *e,KuRect r){
+    int side=min(PT_ICON,min(r.w,r.h)-4);if(side<=0)return;
+    if(e->has_pixels&&icon_image){
+        for(int y=0;y<side;y++)for(int x=0;x<side;x++){
+            unsigned v=e->pixels[(y*PT_ICON/side)*PT_ICON+x*PT_ICON/side],alpha=v>>4,n=v&15u,bg=15;
+            if(s->theme==1){n=15-n;bg=0;}else if(s->theme==2)n=n>=8?15:0;
+            n=(n*alpha+bg*(15-alpha)+7)/15;XPutPixel(icon_image,x,y,gray[n]);
+        }
+        XPutImage(s->d,s->ui.drawable,s->ui.gc,icon_image,0,0,r.x+(r.w-side)/2,r.y+(r.h-side)/2,(unsigned)side,(unsigned)side);
+    }else if(e->icon[0])themed_icon(s,r,e->icon,KU_GRID,KU_PAPER,KU_INK);
+    else ku_icon(&s->ui,(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side},KU_GRID,KU_INK);
+}
 enum { PT_CATALOG_BASE=1000 };
 static const char *tray_key_name(const char *key){
     for(int i=0;i<PT_LIMIT;i++)if(tray.entries[i].serial&&!strcmp(tray.entries[i].key,key))return tray.entries[i].label;
@@ -47,7 +63,7 @@ static void tray_status_clear(Shell *s){
 static struct {KuRect rect;unsigned serial;} tray_status_hits[PT_LIMIT+1];
 static int tray_status_count;
 static KuRect tray_status_prior;
-static unsigned tray_status_serial[PT_LIMIT];
+static unsigned tray_status_serial[PT_LIMIT],tray_status_revision[PT_LIMIT];
 static int tray_status_previous_count=-1;
 static bool tray_rect_equal(KuRect a,KuRect b){return a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h;}
 static int tray_status_extent(Shell *s,int available,int thick){
@@ -70,7 +86,9 @@ static void tray_status_draw(Shell *s,KuRect area,bool vertical,bool force){
     for(int i=0;i<visible;i++){
         KuRect r=vertical?(KuRect){area.x,area.y+i*cell,thick,cell}:(KuRect){area.x+i*cell,area.y,cell,thick};
         int size=max(1,min(r.w,r.h)-4);
-        pt_place(&tray,list[i],s->top,r.x+(r.w-size)/2,r.y+(r.h-size)/2,size);
+        if(list[i]->kind==PT_XEMBED)pt_place(&tray,list[i],s->top,r.x+(r.w-size)/2,r.y+(r.h-size)/2,size);
+        else if(reset||tray_status_revision[i]!=list[i]->revision){ku_clear(&s->ui,r);tray_paint_icon(s,list[i],r);}
+        tray_status_revision[i]=list[i]->revision;
         tray_status_hits[tray_status_count].rect=r;tray_status_hits[tray_status_count++].serial=list[i]->serial;
         tray_status_serial[i]=list[i]->serial;
     }
@@ -99,7 +117,8 @@ static void tray_browser(Shell *s){
         KuRect r={24+(i%cols)*(cell+8),y+(i/cols)*100,cell,92};
         ku_surface(&s->ui,r,12,KU_PAPER,KU_CONTROL,1);
         int size=min(52,r.w-8);
-        pt_place(&tray,e,s->win,r.x+(r.w-size)/2,r.y+4,size);
+        if(e->kind==PT_XEMBED)pt_place(&tray,e,s->win,r.x+(r.w-size)/2,r.y+4,size);
+        else{tray_paint_icon(s,e,(KuRect){r.x,r.y,r.w,56});target(s,r,TRAY_ACTIVATE,(int)e->serial);}
         ku_text(&s->ui,(KuRect){r.x+4,r.y+60,r.w-8,26},KU_META,KU_INK,e->label,true);
     }
     pt_end(&tray,s->win);
