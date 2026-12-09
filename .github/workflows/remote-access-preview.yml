@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/remote-access-preview.yml'
       - 'tests/remote-access-preview.py'
+      - 'tests/test-rdp-**'
       - 'display/**'
       - 'patches/**'
   workflow_dispatch:
