@@ -10,6 +10,7 @@ test -f "$dest/src/keyboard.c"
 test ! -e "$dest/src/hid-keyboard.c"
 
 git -C "$dest" apply --whitespace=error "$repo/patches/kaarne-pb626.patch"
+git -C "$dest" apply --whitespace=error "$repo/patches/kaarne-rdp-auth.patch"
 for name in settings-pages.inc settings-backend.c pb626-wifi-network.inc \
     pb626-gesture.h pb626-gesture-x11.h pb626-page-gestures.inc \
     pb626-picker-gestures.inc pb626-touch-gestures.inc pb626-runtime-policy.h pb626-battery-sample.h \

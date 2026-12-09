@@ -94,6 +94,8 @@ sudo install -D -m 755 boot/native/pb626-usb "$pkg/usr/libexec/pb626-usb"
 sudo install -D -m 755 boot/native/pb626-usb-sleep "$pkg/usr/lib/systemd/system-sleep/pb626-usb"
 sudo install -D -m 755 boot/debian/pb626-usb-tether "$pkg/usr/libexec/pb626-usb-tether"
 sudo install -D -m 755 boot/debian/pb626-usb-mtp "$pkg/usr/libexec/pb626-usb-mtp"
+sudo install -D -m 755 display/pb626-rdp "$pkg/usr/libexec/pb626/rdp"
+sudo install -D -m 755 display/pb626-rdp-auth "$pkg/usr/libexec/pb626/rdp-auth"
 sudo install -d "$pkg/etc/systemd/system"
 sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
@@ -388,6 +390,8 @@ for unit in iwd.service ssh.service nftables.service \
   systemd-networkd.socket systemd-networkd-wait-online.service getty@tty1.service; do
   if ctl is-enabled "$unit" >/dev/null 2>&1; then ctl disable "$unit"; fi
 done
+ctl disable xrdp.service xrdp-sesman.service
+ctl mask xrdp.service xrdp-sesman.service
 ctl mask tmp.mount systemd-backlight@.service
 sudo rm -f "$root/etc/resolv.conf"
 sudo ln -s /run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
@@ -513,7 +517,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket \
+    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket pb626-rdp.service \
     >"$graph_log" 2>&1 || graph_rc=$?
   cat "$graph_log"
   if [ "$graph_rc" -ne 0 ] ||
@@ -542,6 +546,8 @@ for unit in iwd.service ssh.service man-db.timer e2scrub_all.timer e2scrub_reap.
   test "$(ctl is-enabled "$unit" || :)" = disabled
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked
+for unit in xrdp.service xrdp-sesman.service; do test "$(ctl is-enabled "$unit" || :)" = masked; done
+test "$(ctl is-enabled pb626-rdp.service || :)" = static
 test ! -e "$root/usr/bin/qemu-arm-static"
 in_root test ! -e /usr/libexec/pb626/settings-provider
 in_root test ! -e /usr/share/pb626/kaarne-settings.tsv

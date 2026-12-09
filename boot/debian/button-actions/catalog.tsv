@@ -68,6 +68,7 @@ operation	restart-desktop	0	0
 operation	led	1	1
 operation	led-status	0	0
 operation	ssh-access	1	1
+operation	rdp-access	1	1
 operation	charge-policy-read	0	0
 operation	charge-policy-set	3	3
 operation	bypass-toggle	0	0

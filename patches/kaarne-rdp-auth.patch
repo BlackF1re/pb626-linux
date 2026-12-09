@@ -1,0 +1,30 @@
+diff --git a/src/lock.c b/src/lock.c
+--- a/src/lock.c
++++ b/src/lock.c
+@@ -596,6 +596,26 @@
+     if(argc==2&&!strcmp(argv[1],"--check-config"))return loaded==1?0:loaded==0?1:2;
+     if(argc==2&&!strcmp(argv[1],"--check-enabled"))return loaded<0?2:loaded&&l.cfg.enabled?0:1;
+     if(argc==2&&!strcmp(argv[1],"--check-clean"))return loaded==1&&l.cfg.clean?0:1;
++    /* RDP uses the actual lock loader and verifier. Never export the hash,
++       store a second password, connect to X or unlock the local screen. */
++    if(argc==2&&(!strcmp(argv[1],"--rdp-check")||!strcmp(argv[1],"--rdp-auth"))){
++        bool allowed=loaded==1&&l.cfg.enabled&&!l.cfg.pattern;
++        if(!strcmp(argv[1],"--rdp-check"))return allowed?0:1;
++        char user[32]={0},pin[PIN_MAX+3]={0},secret[PIN_MAX+3]={0};
++        bool ok=false;
++        if(allowed&&fgets(user,sizeof user,stdin)&&!strcmp(user,"reader\n")&&fgets(pin,sizeof pin,stdin)){
++            size_t n=strlen(pin);
++            if(n&&pin[n-1]=='\n'){
++                pin[--n]=0;
++                if(n>=PIN_MIN&&n<=PIN_MAX&&(!l.cfg.pin_length||n==(size_t)l.cfg.pin_length)&&strspn(pin,"0123456789")==n){
++                    secret[0]='P';secret[1]=':';memcpy(secret+2,pin,n+1);
++                    ok=verify(secret,l.cfg.hash);
++                }
++            }
++        }
++        explicit_bzero(pin,sizeof pin);explicit_bzero(secret,sizeof secret);
++        return ok?0:1;
++    }
+     if(!l.setup&&!parent){fprintf(stderr,"Kaarne: missing XSCREENSAVER_WINDOW\n");return 1;}
+     if(loaded<0||(!l.setup&&!loaded)){fprintf(stderr,"Kaarne: invalid lock configuration\n");return 1;}
+     const char *sleeping=l.setup?NULL:getenv("KAARNE_LOCK_SLEEPING");

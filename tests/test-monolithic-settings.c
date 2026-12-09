@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <string.h>
 int main(void){
-    KsCatalog *c=ks_builtin(false);assert(c&&c->count==34);
+    KsCatalog *c=ks_builtin(false);assert(c&&c->count==36);
     const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
     const int fields[]={11,9,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
@@ -36,7 +36,9 @@ int main(void){
     state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\n";
     assert(ks_state(p,state,strlen(state))&&ks_visible(p,1));
     assert(ks_find(c,"pb626.charging")<ks_find(c,"pb626.battery"));
-    p=c->pages[ks_find(c,"pb626.ssh")];assert(!strcmp(p->parent,"pb626.wifi-settings"));
+    p=c->pages[ks_find(c,"pb626.ssh")];assert(!strcmp(p->parent,"pb626.remote-access"));
+    assert(!strcmp(c->pages[ks_find(c,"pb626.remote-access")]->parent,"network"));
+    KsPage *rdp=c->pages[ks_find(c,"pb626.rdp")];assert(!strcmp(rdp->parent,"pb626.remote-access")&&rdp->count==6&&rdp->autosave);
     state="value\tenabled\t1\nvalue\tstatus\tFailed\n";
     assert(ks_state(p,state,strlen(state))&&p->fields[1].type==KS_STATUS);
     p=c->pages[ks_find(c,"pb626.solar-light")];assert(p->count==4);

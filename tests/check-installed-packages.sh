@@ -2,7 +2,7 @@
 # Build-only installed Debian package verification. A quiet failure from a
 # package tool is not a successful check with empty output.
 set -eu
-for package in pb626-runtime pb626-settings pb626-x11-clients kaarne koreader hicolor-icon-theme ncdu less file zip unzip; do
+for package in pb626-runtime pb626-settings pb626-x11-clients kaarne koreader hicolor-icon-theme ncdu less file zip unzip xrdp x11vnc openssl; do
     status=$(dpkg-query -W -f='${Status}' "$package") || exit 1
     [ "$status" = 'install ok installed' ] || { echo "Not installed: $package ($status)" >&2; exit 1; }
     verify=$(dpkg --verify "$package") || { echo "Cannot verify $package" >&2; exit 1; }

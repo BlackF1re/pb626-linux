@@ -694,6 +694,22 @@ static bool pb_led_read(void){
     if(!mode)return false;
     value("mode",mode);return true;
 }
+static bool pb_rdp_read(void){
+    g_autofree char *state=RUN("/usr/bin/systemctl","show","-p","ActiveState","--value","pb626-rdp.service");
+    if(!state)return false;
+    g_strstrip(state);
+    bool active=!strcmp(state,"active");
+    value("enabled",active?"1":"0");
+    value("status",active?"Active / Активен":!strcmp(state,"failed")?"Failed / Ошибка":
+        !strcmp(state,"inactive")?"Inactive / Неактивен":"Pending / Переход");
+    g_autofree char *address=active?file("/run/pb626-rdp/address"):NULL;
+    value("address",address&&*address?address:"—");
+    value("login","reader");
+    bool pin=DO("/usr/libexec/kaarne/auth_kaarne","--rdp-check");
+    value("auth",pin?"Screen lock PIN / PIN блокировки":"Set a lock PIN / Настрой PIN");
+    value("duration","30 min / 30 мин");
+    return true;
+}
 static bool pb_ssh_read(void){
     /* is-enabled prints disabled/masked with a nonzero exit status. */
     const char *units[]={"ssh.service","ssh.socket"};
@@ -940,6 +956,7 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         args[4]="poweroff-schedule-set";args[5]=v[1];args[6]=v[3];args[7]=NULL;
     }
     else if(!strcmp(page,"pb626.led")&&EXACT("mode")&&listed("heartbeat on off",v[1])){args[4]="led";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.rdp")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="rdp-access";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.ssh")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="ssh-access";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.applications")&&EXACT("package")&&*v[1]&&strcmp(v[1],"none")){
         args[2]=PB_PACKAGES;args[3]="remove";args[4]=v[1];args[5]=NULL;
@@ -1241,6 +1258,7 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
     else if(!strcmp(page,"pb626.eink"))ok=pb_eink_read();
     else if(!strcmp(page,"pb626.led"))ok=pb_led_read();
     else if(!strcmp(page,"pb626.ssh"))ok=pb_ssh_read();
+    else if(!strcmp(page,"pb626.rdp"))ok=pb_rdp_read();
     else if(!strcmp(page,"pb626.diagnostics"))ok=pb_diagnostics_read();
     else if(!strcmp(page,"pb626.applications")){
         char *args[]={PB_PACKAGES,"inventory",NULL};execv(args[0],args);return 1;
@@ -1301,6 +1319,7 @@ static int pb_self_test(void){
     if(!pb_write_args("pb626.battery",4,battery,false,args)||strcmp(args[4],"battery-settings")||strcmp(args[6],"5"))return 1;
     if(!pb_write_args("pb626.eink",12,eink,false,args)||strcmp(args[4],"desktop-display")||strcmp(args[10],"0")||strcmp(args[11],"1")||args[12])return 1;
     if(!pb_write_args("pb626.ssh",2,ssh,false,args)||strcmp(args[4],"ssh-access"))return 1;
+    if(!pb_write_args("pb626.rdp",2,ssh,false,args)||strcmp(args[4],"rdp-access"))return 1;
     if(!pb_write_args("pb626.applications",2,package,false,args)||strcmp(args[2],PB_PACKAGES)||strcmp(args[3],"remove"))return 1;
     if(!pb_write_args("pb626.eink",1,restart,true,args)||strcmp(args[4],"restart-desktop")||args[5])return 1;
     touch[1]="unknown";battery[3]="20";wifi[1]="../wlan0";eink[11]="unknown";usb[1]="invalid";

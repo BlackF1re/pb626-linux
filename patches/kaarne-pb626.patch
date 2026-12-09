@@ -4060,7 +4060,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +            }else if(f->type==KS_SWITCH)check_enabled(s,line,f->label,f->draft,EXT_SWITCH,i,field_ready);
 +            else if(f->type==KS_STATUS){text(s,(KuRect){24,y,left-8,64},KU_BODY,KU_MUTED,f->label);text(s,control,KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));}
 +            else if(f->type==KS_ACTION){
-+                const char *id=!strcmp(f->id,"macbook")?"pb626.macbook":!strcmp(f->id,"saved-networks")?"kaarne.profiles":"pb626.ssh";
++                const char *id=!strcmp(f->id,"macbook")?"pb626.macbook":!strcmp(f->id,"saved-networks")?"kaarne.profiles":"pb626.remote-access";
 +                int page=ks_find(c,id);bool enabled=field_ready&&page>=0&&!ks_changed(p);
 +                ku_row(&s->ui,line,f->label,"",enabled?flags(s):KU_UNAVAILABLE);
 +                ku_icon(&s->ui,(KuRect){line.x+line.w-40,y+20,24,24},KU_RIGHT,KU_MUTED);
@@ -5089,7 +5089,7 @@ diff --git a/src/shell.c b/src/shell.c
  #include "settings-view.h"
 +static bool wifi_form_page(Shell *s){
 +    KsPage *p=s->view==EXT_SETTINGS_VIEW?extension_page(s):NULL;
-+    return p&&(!strcmp(p->id,"pb626.wifi-network")||!strcmp(p->id,"pb626.wifi-settings")||!strcmp(p->id,"pb626.macbook")||!strcmp(p->id,"pb626.ssh")||!strcmp(p->id,"kaarne.profiles"));
++    return p&&(!strcmp(p->id,"pb626.wifi-network")||!strcmp(p->id,"pb626.wifi-settings")||!strcmp(p->id,"pb626.macbook")||!strcmp(p->id,"kaarne.profiles"));
 +}
  static bool page_available(Shell *s,const KsPage *p){
      if(!native_settings_available())return false;

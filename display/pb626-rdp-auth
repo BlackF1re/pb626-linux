@@ -1,0 +1,20 @@
+#!/bin/sh
+# x11vnc supplies username and PIN over stdin, never as argv or env.
+set -eu
+umask 077
+dir=/run/pb626-rdp/auth
+exec 9>"$dir/attempt.lock"
+flock -n 9 || exit 1
+[ ! -e "$dir/blocked" ] || exit 1
+count=0
+if [ -r "$dir/failures" ]; then read -r count <"$dir/failures" || exit 1; fi
+case "$count" in 0|1|2|3|4) ;; *) exit 1;; esac
+sleep 2
+if /usr/libexec/kaarne/auth_kaarne --rdp-auth; then
+    printf '0\n' >"$dir/failures"
+    exit 0
+fi
+count=$((count+1))
+printf '%s\n' "$count" >"$dir/failures"
+if [ "$count" -ge 5 ]; then : >"$dir/blocked"; fi
+exit 1

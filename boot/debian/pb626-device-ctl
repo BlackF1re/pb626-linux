@@ -1071,6 +1071,14 @@ wifi-off)
     done
     : > /run/pb626-wifi-disabled
     ;;
+rdp-access)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in
+        1) [ -e /run/pb626-normal-boot ] || exit 1; exec systemctl start pb626-rdp.service ;;
+        0) exec systemctl stop pb626-rdp.service ;;
+        *) exit 2 ;;
+    esac
+    ;;
 ssh-access)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in

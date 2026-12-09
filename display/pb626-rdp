@@ -1,0 +1,125 @@
+#!/bin/bash
+# Root only configures the interface, firewall, identity and lifecycle.
+# Neither network-facing daemon runs as root.
+set -euo pipefail
+umask 077
+runtime=/run/pb626-rdp
+identity=/var/lib/pb626-rdp
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+if [[ ${1:-} == cleanup ]]; then
+    nft delete table inet pb626_rdp 2>/dev/null || :
+    exit 0
+fi
+[[ $# == 0 ]]
+reader_env=(env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config DISPLAY=:0 XAUTHORITY=/run/pb626-desktop/Xauthority XDG_RUNTIME_DIR=/run/pb626-desktop/session)
+runuser -u reader -- "${reader_env[@]}" /usr/libexec/kaarne/auth_kaarne --rdp-check
+runuser -u reader -- "${reader_env[@]}" xset q >/dev/null
+# Select exactly one connected WLAN with a global IPv4 address.
+iface= ip= subnet=
+for dev in /sys/class/net/*; do
+    [[ -e "$dev/phy80211" ]] || continue
+    name=${dev##*/}
+    [[ "$name" =~ ^[a-zA-Z0-9_.-]+$ ]] || continue
+    iw dev "$name" link | grep -q '^Connected to ' || continue
+    mapfile -t addresses < <(ip -4 -o addr show dev "$name" scope global | awk '{print $4}')
+    [[ ${#addresses[@]} == 1 && -z "$iface" ]] || exit 1
+    iface=$name
+    ip=${addresses[0]%/*}
+    mapfile -t routes < <(ip -4 route show dev "$iface" proto kernel scope link | awk -v ip="$ip" '{for(i=1;i<NF;i++)if($i=="src"&&$(i+1)==ip)print $1}')
+    [[ ${#routes[@]} == 1 ]] || exit 1
+    subnet=${routes[0]}
+done
+[[ -n "$iface" && "$ip" =~ ^[0-9.]+$ && "$subnet" =~ ^[0-9.]+/[0-9]+$ ]]
+# Refuse an existing listener instead of confusing it with our own.
+[[ -z "$(ss -ltnH 'sport = :5900 or sport = :3389')" ]]
+# Restrict ingress before binding; independent of SSH and existing rules.
+nft delete table inet pb626_rdp 2>/dev/null || :
+nft -f - <<EOF
+table inet pb626_rdp {
+ chain input {
+  type filter hook input priority -10; policy accept;
+  iifname "$iface" ip saddr $subnet ip daddr $ip tcp dport 3389 accept
+  tcp dport 3389 drop
+ }
+}
+EOF
+install -d -m 0755 "$runtime"
+install -d -o reader -g reader -m 0700 "$runtime/auth"
+install -d -o root -g xrdp -m 0750 "$identity"
+if [[ ! -s "$identity/cert.pem" || ! -s "$identity/key.pem" ]]; then
+    tmp=$(mktemp -d "$identity/.new.XXXXXX")
+    openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -subj '/CN=PocketBook RDP' -keyout "$tmp/key.pem" -out "$tmp/cert.pem"
+    chown root:xrdp "$tmp/key.pem" "$tmp/cert.pem"
+    chmod 0640 "$tmp/key.pem"
+    chmod 0644 "$tmp/cert.pem"
+    mv -f "$tmp/key.pem" "$identity/key.pem"
+    mv -f "$tmp/cert.pem" "$identity/cert.pem"
+    rmdir "$tmp"
+fi
+cat >"$runtime/xrdp.ini" <<EOF
+[Globals]
+ini_version=1
+fork=true
+port=tcp://$ip:3389
+security_layer=tls
+ssl_protocols=TLSv1.2,TLSv1.3
+certificate=$identity/cert.pem
+key_file=$identity/key.pem
+max_bpp=16
+channel_code=false
+allow_channels=false
+autorun=PocketBook
+hidelogwindow=true
+[Logging]
+LogFile=<stdout>
+LogLevel=WARNING
+EnableSyslog=false
+[Channels]
+rdpdr=false
+rdpsnd=false
+drdynvc=false
+cliprdr=false
+rail=false
+xrdpvr=false
+[PocketBook]
+name=PocketBook
+lib=libvnc.so
+ip=127.0.0.1
+port=5900
+username=na
+password=na
+EOF
+chown root:xrdp "$runtime/xrdp.ini"
+chmod 0640 "$runtime/xrdp.ini"
+# TLS protects the outer hop. Retain x11vnc's enforced localhost binding
+# and in-band login; the full PIN is not a VNC DES password.
+runuser -u reader -- "${reader_env[@]}" env UNIXPW_DISABLE_SSL=1 \
+    /usr/bin/x11vnc -norc -display :0 -auth /run/pb626-desktop/Xauthority \
+    -localhost -noipv6 -rfbport 5900 -rfbversion 3.3 -forever -nevershared -dontdisconnect \
+    -safer -unixpw reader -unixpw_cmd /usr/libexec/pb626/rdp-auth \
+    -noxrecord -nosel -noclipboard -wait 100 -defer 100 &
+vnc=$!
+ready=0
+for ((i=0;i<40;i++)); do
+    kill -0 "$vnc"
+    if ss -ltnH 'sport = :5900' | grep -q '127.0.0.1:5900'; then ready=1; break; fi
+    sleep .1
+done
+[[ "$ready" == 1 ]]
+install -d -o xrdp -g xrdp -m 0755 /run/xrdp
+runuser -u xrdp -- /usr/sbin/xrdp --nodaemon --config "$runtime/xrdp.ini" &
+rdp=$!
+ready=0
+for ((i=0;i<40;i++)); do
+    kill -0 "$rdp"
+    if ss -ltnH 'sport = :3389' | grep -Fq "$ip:3389"; then ready=1; break; fi
+    sleep .1
+done
+[[ "$ready" == 1 ]]
+printf '%s:3389\n' "$ip" >"$runtime/address"
+chmod 0644 "$runtime/address"
+openssl x509 -in "$identity/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : >"$runtime/fingerprint"
+chmod 0644 "$runtime/fingerprint"
+systemd-notify --ready
+wait -n "$rdp" "$vnc"
+exit 1
