@@ -2,8 +2,8 @@
 Description=On-demand PocketBook remote desktop
 Requisite=pb626-desktop.service iwd.service
 BindsTo=pb626-desktop.service iwd.service
-Wants=pb626-rdp-revoke.path
-After=pb626-desktop.service iwd.service pb626-rdp-revoke.path
+Wants=pb626-rdp-revoke.path pb626-rdp-hostname.path
+After=pb626-desktop.service iwd.service pb626-rdp-revoke.path pb626-rdp-hostname.path
 Conflicts=sleep.target
 Before=sleep.target
 ConditionPathExists=/run/pb626-normal-boot

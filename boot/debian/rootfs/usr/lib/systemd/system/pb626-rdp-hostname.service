@@ -1,0 +1,6 @@
+[Unit]
+Description=Refresh the live RDP profile label
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pb626/rdp-profile refresh

@@ -1,0 +1,77 @@
+#!/bin/bash
+# Root-owned runtime config, never append to Debian's sample xrdp.ini.
+set -euo pipefail
+umask 077
+runtime=/run/pb626-rdp
+render() {
+    local ip=$1 host=$2 octet
+    [[ "$host" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || return 2
+    [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 2
+    local -a parts
+    IFS=. read -r -a parts <<<"$ip"
+    for octet in "${parts[@]}"; do (( 10#$octet <= 255 )) || return 2; done
+    cat <<EOF
+[Globals]
+ini_version=1
+fork=true
+port=tcp://$ip:3389
+security_layer=tls
+ssl_protocols=TLSv1.2,TLSv1.3
+certificate=/var/lib/pb626-rdp/cert.pem
+key_file=/var/lib/pb626-rdp/key.pem
+max_bpp=16
+allow_channels=true
+allow_multimon=false
+autorun=pb626-session
+hidelogwindow=true
+[Logging]
+LogFile=<stdout>
+LogLevel=WARNING
+EnableSyslog=false
+[Channels]
+rdpdr=false
+rdpsnd=false
+drdynvc=true
+cliprdr=false
+rail=false
+xrdpvr=false
+[pb626-session]
+name=$host
+lib=libvnc.so
+ip=127.0.0.1
+port=5900
+username=na
+password=na
+EOF
+}
+case "${1:-}" in
+render)
+    [[ $# == 3 ]] || exit 2
+    render "$2" "$3"
+    ;;
+init|refresh)
+    [[ $(id -u) == 0 ]] || exit 2
+    if [[ $1 == init ]]; then
+        [[ $# == 2 && -d "$runtime" ]] || exit 2
+    else
+        [[ $# == 1 ]] || exit 2
+        [[ -f "$runtime/bind-address" ]] || exit 0
+    fi
+    exec 9>"$runtime/profile.lock"
+    flock 9
+    if [[ $1 == init ]]; then
+        ip=$2
+    else
+        [[ -f "$runtime/bind-address" ]] || exit 0
+        read -r ip <"$runtime/bind-address"
+    fi
+    tmp=$(mktemp "$runtime/.xrdp.ini.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    render "$ip" "$(hostname)" >"$tmp"
+    chown root:xrdp "$tmp"
+    chmod 0640 "$tmp"
+    mv -f "$tmp" "$runtime/xrdp.ini"
+    if [[ $1 == init ]]; then printf '%s\n' "$ip" >"$runtime/bind-address"; fi
+    ;;
+*) exit 2 ;;
+esac

@@ -682,7 +682,12 @@ hostname)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in ''|-*|*-|*[!a-zA-Z0-9-]*) exit 2 ;; esac
     [ "${#2}" -le 63 ] || exit 2
-    exec hostnamectl hostname "$2"
+    hostnamectl hostname "$2"
+    # Read the live kernel hostname after the change has completed. The
+    # runtime profile is optional and can disappear during service stop.
+    if [ -x /usr/libexec/pb626/rdp-profile ]; then
+        /usr/libexec/pb626/rdp-profile refresh || logger -t pb626 "RDP profile refresh failed"
+    fi
     ;;
 governor)
     [ "$#" -eq 2 ] && valid_governor "$2" || exit 2

@@ -169,6 +169,7 @@ jobs:
           sudo unshare --net -- bash tests/test-x11-authority.sh
           bash -n display/pb626-rdp
           sh -n display/pb626-rdp-auth
+          bash tests/test-rdp-profile.sh
           bash tests/test-rdp-auth.sh /tmp/pb626-kaarne-patch-check/build/auth_kaarne
           gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-touch-gestures.c -lX11 -o /tmp/pb626-touch-gestures-test
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-touch-gestures-test

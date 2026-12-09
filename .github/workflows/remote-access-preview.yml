@@ -32,6 +32,8 @@ jobs:
           bash tests/test-rdp-auth.sh /tmp/kaarne-preview/build/auth_kaarne
           bash -n display/pb626-rdp
           sh -n display/pb626-rdp-auth
+          bash -n display/pb626-rdp-profile
+          bash tests/test-rdp-profile.sh
       - name: Render new settings with real Kaarne controls
         run: |
           python3 tests/remote-access-preview.py /tmp/kaarne-preview
