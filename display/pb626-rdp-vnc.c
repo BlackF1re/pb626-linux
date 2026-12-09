@@ -2,6 +2,9 @@
 #define _GNU_SOURCE
 #include <X11/Xlib.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdint.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -22,6 +25,45 @@
  * Geometry changes close the active transport; a fresh client receives
  * current geometry. The socket is accessible to the desktop owner,
  * trusted xrdp group and root only. */
+static long seconds(void){
+    struct timespec ts;if(clock_gettime(CLOCK_BOOTTIME,&ts))return 0;return ts.tv_sec;
+}
+static int write_marker(const char *path,long first,long second){
+    char tmp[PATH_MAX];int n=snprintf(tmp,sizeof tmp,"%s.%ld.tmp",path,(long)getpid());
+    if(n<0||(size_t)n>=sizeof tmp)return -1;
+    int fd=open(tmp,O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC|O_NOFOLLOW,0600);if(fd<0)return -1;
+    char buf[80];n=snprintf(buf,sizeof buf,"%ld %ld\n",first,second);
+    int rc=write(fd,buf,(size_t)n)==n?0:-1;
+    if(close(fd))rc=-1;
+    if(!rc&&rename(tmp,path))rc=-1;
+    if(rc)unlink(tmp);
+    return rc;
+}
+static long activity_seconds(const char *path,long fallback){
+    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);if(fd<0)return fallback;
+    char buf[80]={0};ssize_t n=read(fd,buf,sizeof buf-1);close(fd);
+    long value=0,unused;char extra;
+    if(n>0&&sscanf(buf,"%ld %ld %c",&value,&unused,&extra)==2&&value>=fallback&&value<=seconds())return value;
+    return fallback;
+}
+/* x11vnc tee forwards events normally. Discard their contents immediately;
+ * only a monotonic timestamp is recorded, never keycodes or pointer data. */
+static int input_activity(void){
+    const char *path=getenv("PB626_RDP_ACTIVITY");if(!path||path[0]!='/')return 2;
+    char line[512];long last=-1;
+    while(fgets(line,sizeof line,stdin)){
+        if(!strchr(line,'\n')){int c;while((c=fgetc(stdin))!=EOF&&c!='\n'){}continue;}
+        if(strncmp(line,"Keysym ",7)&&strncmp(line,"Pointer ",8))continue;
+        long now=seconds();
+        if(now!=last){if(write_marker(path,now,0))return 1;last=now;}
+        explicit_bzero(line,sizeof line);
+    }
+    explicit_bzero(line,sizeof line);return 0;
+}
+static void close_session(pid_t *child,const char *session,const char *activity,long started,const char *reason){
+    if(*child>0){fprintf(stderr,"RDP session closed: %s; duration=%lds\n",reason,seconds()-started);}
+    unlink(session);unlink(activity);*child=-1;
+}
 static pid_t spawn(char **argv,int client,int listener,int xfd,int sigfd){
     pid_t pid=fork();
     if(pid==0){
@@ -56,7 +98,14 @@ static int listen_private(const char *path){
     return fd;
 }
 int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"--input-activity"))return input_activity();
     if(argc<3)return 2;
+    const char *setting=getenv("PB626_RDP_IDLE_SECONDS");long idle=0;
+    if(setting&&*setting){char *end;idle=strtol(setting,&end,10);if(*end||idle<0||idle>86400)return 2;}
+    char session[PATH_MAX],activity[PATH_MAX];
+    if(snprintf(session,sizeof session,"%s.session",argv[1])>=(int)sizeof session||
+       snprintf(activity,sizeof activity,"%s.activity",argv[1])>=(int)sizeof activity)return 2;
+    if(setenv("PB626_RDP_ACTIVITY",activity,1))return 1;
     sigset_t mask;sigemptyset(&mask);sigaddset(&mask,SIGCHLD);sigaddset(&mask,SIGTERM);sigaddset(&mask,SIGINT);
     if(sigprocmask(SIG_BLOCK,&mask,NULL)<0)return 1;
     int sigfd=signalfd(-1,&mask,SFD_CLOEXEC|SFD_NONBLOCK);if(sigfd<0)return 1;
@@ -67,7 +116,7 @@ int main(int argc,char **argv){
     int listener=listen_private(argv[1]);
     if(listener<0){perror("RDP private VNC socket");XCloseDisplay(d);close(sigfd);return 1;}
     int w=a.width,h=a.height,rc=1;
-    pid_t child=-1;
+    pid_t child=-1;long started=0;
     for(;;){
         int changed=0;
         while(XPending(d)){
@@ -79,11 +128,17 @@ int main(int argc,char **argv){
             if(w!=a.width||h!=a.height){
                 w=a.width;h=a.height;
                 fprintf(stderr,"RDP VNC: framebuffer changed to %dx%d; closing active transport\n",w,h);
-                stop_child(child);child=-1;
+                stop_child(child);close_session(&child,session,activity,started,"geometry change");
             }
         }
         struct pollfd fds[]={{ConnectionNumber(d),POLLIN,0},{sigfd,POLLIN,0},{listener,POLLIN,0}};
-        int result=poll(fds,3,-1);
+        int timeout=-1;
+        if(child>0&&idle){
+            long elapsed=seconds()-activity_seconds(activity,started);
+            if(elapsed>=idle){stop_child(child);close_session(&child,session,activity,started,"input idle timeout");continue;}
+            timeout=1000;
+        }
+        int result=poll(fds,3,timeout);
         if(result<0){if(errno==EINTR)continue;break;}
         if((fds[0].revents|fds[1].revents|fds[2].revents)&(POLLERR|POLLHUP|POLLNVAL))break;
         if(fds[1].revents&POLLIN){
@@ -92,22 +147,28 @@ int main(int argc,char **argv){
                 if(info.ssi_signo==SIGTERM||info.ssi_signo==SIGINT){rc=0;goto done;}
                 if(info.ssi_signo==SIGCHLD&&child>0){
                     pid_t dead=waitpid(child,NULL,WNOHANG);
-                    if(dead==child)child=-1;
+                    if(dead==child)close_session(&child,session,activity,started,"client disconnected");
                 }
             }
         }
         if(fds[2].revents&POLLIN){
             int client=accept4(listener,NULL,NULL,SOCK_CLOEXEC);
             if(client<0){if(errno==EINTR||errno==EAGAIN)continue;break;}
-            if(child>0&&waitpid(child,NULL,WNOHANG)==child)child=-1;
+            if(child>0&&waitpid(child,NULL,WNOHANG)==child)close_session(&child,session,activity,started,"client disconnected");
             if(child<=0){
+                struct ucred peer={0};socklen_t size=sizeof peer;
+                if(getsockopt(client,SOL_SOCKET,SO_PEERCRED,&peer,&size)||peer.pid<=0){close(client);continue;}
+                started=seconds();unlink(activity);
                 child=spawn(argv+2,client,listener,ConnectionNumber(d),sigfd);
-                if(child>0)fprintf(stderr,"RDP VNC: private gateway transport attached\n");
+                if(child>0){
+                    if(write_marker(session,(long)peer.pid,started)){stop_child(child);close_session(&child,session,activity,started,"marker failed");}
+                    else fprintf(stderr,"RDP VNC: private gateway transport attached\n");
+                }
             }
             close(client);
             if(child<0)break;
         }
     }
 done:
-    stop_child(child);close(listener);unlink(argv[1]);XCloseDisplay(d);close(sigfd);return rc;
+    stop_child(child);close_session(&child,session,activity,started,"service stopped");close(listener);unlink(argv[1]);XCloseDisplay(d);close(sigfd);return rc;
 }

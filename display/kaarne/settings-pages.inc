@@ -338,13 +338,16 @@
       } },
     { .id="pb626.rdp-control", .group=0, .slot="-", .parent="pb626.rdp", .icon="preferences-system",
       .en="Remote control", .ru="Управление", .confirm_en="", .confirm_ru="", .autosave=true,
-      .count=4, .fields=(const FieldDef[]){
+      .count=5, .fields=(const FieldDef[]){
         { .id="view", .type=KS_SWITCH, .en="View only", .ru="Только просмотр" },
         { .id="clipboard", .type=KS_SWITCH, .en="Clipboard", .ru="Буфер обмена" },
         { .id="quality", .type=KS_CHOICE, .en="Update speed", .ru="Скорость обновления", .option_count=3, .options=(const OptionDef[]){
             {"eco","Economy (200 ms)","Экономная (200 мс)"},{"balanced","Balanced (100 ms)","Сбалансированная (100 мс)"},{"responsive","Responsive (40 ms)","Быстрая (40 мс)"},
           } },
         { .id="cursor", .type=KS_SWITCH, .en="Remote cursor", .ru="Удалённый курсор" },
+        { .id="idle", .type=KS_CHOICE, .en="Input idle timeout", .ru="Таймаут удалённого ввода", .option_count=4, .options=(const OptionDef[]){
+            {"off","Disabled","Выключен"},{"15","15 minutes","15 минут"},{"30","30 minutes","30 минут"},{"60","1 hour","1 час"},
+          } },
       } },
 
     { .id="pb626.diagnostics", .group=3, .slot="-", .parent="root", .icon="utilities-system-monitor",

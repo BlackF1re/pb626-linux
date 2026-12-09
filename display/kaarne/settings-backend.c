@@ -861,8 +861,9 @@ static bool remote_read(const char *page){
             if(g_strv_length(p)!=2)continue;
             if((!strcmp(p[0],"view")||!strcmp(p[0],"clipboard")||!strcmp(p[0],"cursor"))&&(!strcmp(p[1],"0")||!strcmp(p[1],"1"))){value(p[0],p[1]);seen++;}
             else if(!strcmp(p[0],"quality")&&(!strcmp(p[1],"eco")||!strcmp(p[1],"balanced")||!strcmp(p[1],"responsive"))){value(p[0],p[1]);seen++;}
+            else if(!strcmp(p[0],"idle")&&listed("off 15 30 60",p[1])){value(p[0],p[1]);seen++;}
         }
-        return seen==4;
+        return seen==5;
     }
     option("entry","none","—");
     int count=0;
@@ -1098,7 +1099,7 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         if(!*suffix&&!invoke&&EXACT("auto","sleep","lock","indicator","count-label")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("0 1",v[5])&&listed("0 1",v[7])&&listed("0 1",v[9])){args[4]="remote-policy";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=v[7];args[10]=v[9];args[11]=NULL;return true;}
         if(!invoke&&!strcmp(suffix,"-networks")&&EXACT("entry")&&strlen(v[1])==66&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&strspn(v[1]+2,"0123456789abcdef")==64){args[4]="remote-network-set";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=v[1][0]=='1'?"1":"0";args[8]=NULL;return true;}
         if(!invoke&&!strcmp(suffix,"-sessions")&&EXACT("entry")&&g_str_has_prefix(v[1],"s:")&&strlen(v[1])>2&&strlen(v[1])<=66&&strspn(v[1]+2,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")==strlen(v[1]+2)){args[4]="remote-disconnect";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=NULL;return true;}
-        if(!invoke&&!strcmp(page,"pb626.rdp-control")&&EXACT("view","clipboard","quality","cursor")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("eco balanced responsive",v[5])&&listed("0 1",v[7])){args[4]="remote-control-set";args[5]="rdp";args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=v[7];args[10]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.rdp-control")&&EXACT("view","clipboard","quality","cursor","idle")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("eco balanced responsive",v[5])&&listed("0 1",v[7])&&listed("off 15 30 60",v[9])){args[4]="remote-control-set";args[5]="rdp";args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=v[7];args[10]=v[9];args[11]=NULL;return true;}
         return false;
     }
     if(invoke){

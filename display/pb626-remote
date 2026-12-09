@@ -49,12 +49,12 @@ current_wifi(){
     done | paste -sd ', ' -
 }
 read_control(){
-    view=0; clipboard=0; quality=balanced; cursor=1
+    view=0; clipboard=0; quality=balanced; cursor=1; idle=off
     if [[ -f "$state/rdp-control" ]]; then
-        read -r view clipboard quality cursor <"$state/rdp-control" || return 1
-        quality=${quality:-balanced};cursor=${cursor:-1}
+        read -r view clipboard quality cursor idle <"$state/rdp-control" || return 1
+        quality=${quality:-balanced};cursor=${cursor:-1};idle=${idle:-off}
     fi
-    bit "$view" && bit "$clipboard" && bit "$cursor" && [[ "$quality" =~ ^(eco|balanced|responsive)$ ]]
+    bit "$view" && bit "$clipboard" && bit "$cursor" && [[ "$quality" =~ ^(eco|balanced|responsive)$ && "$idle" =~ ^(off|15|30|60)$ ]]
 }
 wanted(){ [[ -f "$run/$1.wanted" ]]; }
 mark(){ if [[ "$2" == 1 ]]; then : >"$run/$1.wanted"; else rm -f "$run/$1.wanted" "$run/$1.network" "$run/$1.override"; fi; }
@@ -91,6 +91,22 @@ ssh_sessions(){
         [[ -n "$chosen" ]] && printf '%s\t%s\t%s\n' "$chosen" "$label" "$peer"
     done < <(ss -Htnp state established '( sport = :22 )' 2>/dev/null)
     return 0
+}
+# Private VNC attachment is created only after the XRDP PAM gateway
+# succeeds. Verify its peer PID against the actual TCP socket; login
+# dialogs and rejected connections do not contribute to session counts.
+rdp_sessions(){
+    local pid started extra peer now row
+    row=$(timeout 1 runuser -u reader -- head -c 80 /run/pb626-rdp/vnc/desktop.sock.session 2>/dev/null) || return 0
+    read -r pid started extra <<<"$row"
+    [[ "$pid" =~ ^[0-9]{1,10}$ && "$started" =~ ^[0-9]{1,12}$ && -z "$extra" ]] || return 0
+    [[ "$(readlink "/proc/$pid/exe" 2>/dev/null)" == /usr/sbin/xrdp ]] || return 0
+    peer=$(ss -Htnp state established '( sport = :3389 )' | awk -v p="$pid" 'index($0,"pid="p","){print $4;exit}')
+    [[ -n "$peer" ]] || return 0
+    read -r now _ </proc/uptime;now=${now%.*}
+    [[ "$now" =~ ^[0-9]+$ ]] || return 0
+    local duration=$((now-started));((duration>=0)) || duration=0
+    printf 'rdp\treader\t%s · %02d:%02d:%02d\n' "$peer" "$((duration/3600))" "$((duration%3600/60))" "$((duration%60))"
 }
 ssh_disconnect(){
     local id=$1
@@ -155,7 +171,7 @@ publish_status(){
         if [[ "$show" == 1 && ! -e "$run/sleeping" ]] && active "$p";then
             on=1
             if [[ "$label" == 1 ]];then
-                if [[ "$p" == ssh ]];then n=$(ssh_sessions | wc -l);else n=$(ss -Htn state established '( sport = :3389 )' | wc -l);fi
+                if [[ "$p" == ssh ]];then n=$(ssh_sessions | wc -l);else n=$(rdp_sessions | wc -l);fi
             else n=-1;fi
         fi
         payload+=" $on $n"
@@ -281,7 +297,7 @@ state)
                 [[ "$ban" == 1 ]] || status=blocked
             fi
             [[ ! -r /run/pb626-rdp/address ]] || address=$(cat /run/pb626-rdp/address)
-            count=$(ss -Htn state established '( sport = :3389 )' | wc -l)
+            count=$(rdp_sessions | wc -l)
         elif [[ "$req" == 1 ]]; then
             if [[ "$auth" == no-pin ]]; then status=no-pin
             elif ! network rdp >/dev/null; then status=waiting
@@ -354,12 +370,12 @@ network-set)
 control-read)
     [[ $# == 2 && "$2" == rdp ]] || exit 2
     read_control
-    printf 'view\t%s\nclipboard\t%s\nquality\t%s\ncursor\t%s\n' "$view" "$clipboard" "$quality" "$cursor" ;;
+    printf 'view\t%s\nclipboard\t%s\nquality\t%s\ncursor\t%s\nidle\t%s\n' "$view" "$clipboard" "$quality" "$cursor" "$idle" ;;
 control-set)
-    [[ $# == 6 && "$2" == rdp ]] && bit "$3" && bit "$4" && [[ "$5" =~ ^(eco|balanced|responsive)$ ]] && bit "$6" || exit 2
+    [[ $# == 7 && "$2" == rdp ]] && bit "$3" && bit "$4" && [[ "$5" =~ ^(eco|balanced|responsive)$ && "$7" =~ ^(off|15|30|60)$ ]] && bit "$6" || exit 2
     clip=$4; [[ "$3" == 0 ]] || clip=0
     tmp=$(mktemp "$state/.control.XXXXXX")
-    printf '%s %s %s %s\n' "$3" "$clip" "$5" "$6" >"$tmp"
+    printf '%s %s %s %s %s\n' "$3" "$clip" "$5" "$6" "$7" >"$tmp"
     mv -f "$tmp" "$state/rdp-control"
     if active rdp; then stop_transport rdp; rm -f "$run/rdp.network"; reconcile_one rdp; fi ;;
 identity)
@@ -384,7 +400,7 @@ sessions)
     [[ $# == 2 ]] && proto_valid "$2" || exit 2
     if [[ "$2" == ssh ]]; then ssh_sessions
     elif active rdp; then
-        ss -Htn state established '( sport = :3389 )' | awk '{print "rdp\treader\t"$NF}'
+        rdp_sessions
     fi ;;
 disconnect)
     [[ $# == 3 ]] && proto_valid "$2" || exit 2
@@ -404,12 +420,12 @@ log)
     # Export bounded, recognized service and authentication events only.
     if [[ "$2" == ssh ]]; then units=(-u ssh.service -u ssh.socket)
     else units=(-u pb626-rdp.service); fi
-    journalctl -b --no-pager -n 800 -o short-iso "${units[@]}" |
+    journalctl --no-pager -n 1600 -o short-iso "${units[@]}" |
         awk '
         /systemd\[1\]: (Starting|Started|Stopping|Stopped|Failed|Listening|Closed|Deactivated)/ ||
         /sshd(-session|-auth)?\[[0-9]+\]: (Accepted (password|publickey) for |Failed (password|publickey) for |Connection closed by |Disconnected from |Received disconnect from )/ ||
         /pb626-rdp-auth\[[0-9]+\]: (Accepted|Rejected) reader from [0-9a-fA-F:.]+$/ ||
-        /RDP VNC: private gateway transport attached/ {
+        /RDP VNC: private gateway transport attached/ || /RDP session closed: [a-z ]+; duration=[0-9]+s$/ {
             gsub(/[[:cntrl:]]/," ");print substr($0,1,220)
         }' | tail -n 120 ;;
 *) exit 2 ;;

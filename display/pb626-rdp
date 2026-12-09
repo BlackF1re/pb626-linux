@@ -115,9 +115,15 @@ if [[ ! -s "$identity/cert.pem" || ! -s "$identity/key.pem" ]]; then
     rmdir "$tmp"
 fi
 /usr/libexec/pb626/rdp-profile init "$ip"
-view=0; clipboard=0; quality=balanced; cursor=1
-if [[ -r /var/lib/pb626/remote-policy/rdp-control ]]; then read -r view clipboard quality cursor </var/lib/pb626/remote-policy/rdp-control; fi
-quality=${quality:-balanced};cursor=${cursor:-1}
+view=0; clipboard=0; quality=balanced; cursor=1; idle=off
+if [[ -r /var/lib/pb626/remote-policy/rdp-control ]]; then read -r view clipboard quality cursor idle </var/lib/pb626/remote-policy/rdp-control; fi
+quality=${quality:-balanced};cursor=${cursor:-1};idle=${idle:-off}
+idle_args=();idle_seconds=0
+case "$idle" in
+    off) ;;
+    15|30|60) idle_seconds=$((idle*60));idle_args=(-allowedcmds pipeinput -pipeinput "tee:/usr/libexec/pb626/rdp-vnc --input-activity") ;;
+    *) exit 1 ;;
+esac
 [[ "$view" =~ ^[01]$ && "$clipboard" =~ ^[01]$ && "$cursor" =~ ^[01]$ ]]
 case "$quality" in
     eco) frame_wait=200; frame_defer=200 ;;
@@ -132,10 +138,10 @@ view_args=()
 clip_args=(-nosel -noclipboard)
 [[ "$clipboard" == 0 || "$view" == 1 ]] || clip_args=()
 # x11vnc receives only an accepted Unix socket, never a TCP listener.
-runuser -u reader -- "${reader_env[@]}" \
+runuser -u reader -- "${reader_env[@]}" PB626_RDP_IDLE_SECONDS="$idle_seconds" \
     /usr/libexec/pb626/rdp-vnc "$runtime/vnc/desktop.sock" /usr/bin/x11vnc \
     -norc -display :0 -auth /run/pb626-desktop/Xauthority -inetd -once -nopw \
-    -rfbversion 3.3 -safer -xrandr newfbsize -noshm -noxrecord "${view_args[@]}" "${clip_args[@]}" "${cursor_args[@]}" -wait "$frame_wait" -defer "$frame_defer" &
+    -rfbversion 3.3 -safer -xrandr newfbsize -noshm -noxrecord "${view_args[@]}" "${clip_args[@]}" "${cursor_args[@]}" "${idle_args[@]}" -wait "$frame_wait" -defer "$frame_defer" &
 vnc=$!
 ready=0
 for ((i=0;i<50;i++)); do
