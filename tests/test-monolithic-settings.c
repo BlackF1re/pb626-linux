@@ -5,7 +5,7 @@
 int main(void){
     KsCatalog *c=ks_builtin(false);assert(c&&c->count==36);
     const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={11,9,2,7,1,2,10,3};
+    const int fields[]={11,8,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));

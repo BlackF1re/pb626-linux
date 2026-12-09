@@ -517,7 +517,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket pb626-rdp.service \
+    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service \
     >"$graph_log" 2>&1 || graph_rc=$?
   cat "$graph_log"
   if [ "$graph_rc" -ne 0 ] ||
@@ -547,7 +547,7 @@ for unit in iwd.service ssh.service man-db.timer e2scrub_all.timer e2scrub_reap.
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked
 for unit in xrdp.service xrdp-sesman.service; do test "$(ctl is-enabled "$unit" || :)" = masked; done
-test "$(ctl is-enabled pb626-rdp.service || :)" = static
+for unit in pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service; do test "$(ctl is-enabled "$unit" || :)" = static; done
 test ! -e "$root/usr/bin/qemu-arm-static"
 in_root test ! -e /usr/libexec/pb626/settings-provider
 in_root test ! -e /usr/share/pb626/kaarne-settings.tsv

@@ -1,0 +1,63 @@
+name: Remote access preview
+on:
+  push:
+    branches: [feature/remote-access]
+    paths:
+      - '.github/workflows/remote-access-preview.yml'
+      - 'tests/remote-access-preview.py'
+      - 'display/**'
+      - 'patches/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install UI build dependencies
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales
+          sudo locale-gen ru_RU.UTF-8
+      - name: Prepare and build downstream Kaarne
+        run: |
+          git init -q /tmp/kaarne-preview
+          git -C /tmp/kaarne-preview fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne-preview checkout -q --detach FETCH_HEAD
+          test "$(git -C /tmp/kaarne-preview rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
+          sh scripts/prepare-kaarne.sh /tmp/kaarne-preview
+          make -C /tmp/kaarne-preview -j2 all
+          sudo make -C /tmp/kaarne-preview install
+          bash tests/test-rdp-auth.sh /tmp/kaarne-preview/build/auth_kaarne
+          bash -n display/pb626-rdp
+          sh -n display/pb626-rdp-auth
+      - name: Render new settings with real Kaarne controls
+        run: |
+          python3 tests/remote-access-preview.py /tmp/kaarne-preview
+          mkdir -p "$PWD/remote-review/portrait" "$PWD/remote-review/landscape"
+          export OUT="$PWD/remote-review"
+          cd /tmp/kaarne-preview
+          cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 -DKAARNE_HELPER='"/usr/libexec/kaarne/desktop"' -DKAARNE_WIFI_HELPER='"/usr/libexec/kaarne/wifi"' -DLOCALEDIR='"/usr/share/locale"' \
+            $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) \
+            tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c \
+            src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c \
+            $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) -o build/preview
+          export LC_ALL=ru_RU.UTF-8
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/preview --snapshots "$OUT/portrait"
+          xvfb-run -a -s "-screen 0 1024x758x16 -extension Composite -nolisten tcp" build/preview --snapshots "$OUT/landscape"
+      - name: Convert lossless PGM to PNG
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          for p in Path("remote-review").rglob("*.pgm"):
+              Image.open(p).save(p.with_suffix(".png"))
+              p.unlink()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-remote-access-preview
+          path: remote-review
+          if-no-files-found: error

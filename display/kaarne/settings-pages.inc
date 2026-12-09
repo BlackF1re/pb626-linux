@@ -54,7 +54,7 @@
 
     { .id="pb626.wifi-settings", .group=0, .slot="-", .parent="kaarne.wifi", .icon="preferences-system",
       .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .refresh_field=1, .autosave=true,
-      .count=9, .fields=(const FieldDef[]){
+      .count=8, .fields=(const FieldDef[]){
         { .id="adapter", .type=KS_CHOICE, .en="Adapter", .ru="Имя адаптера", .dynamic=true },
         { .id="status", .type=KS_STATUS, .en="Status", .ru="Статус" },
         { .id="monitor", .type=KS_SWITCH, .en="Monitoring", .ru="Мониторинг" },
@@ -65,7 +65,6 @@
         { .id="threshold", .type=KS_NUMBER, .en="Hide at or below (dBm)", .ru="Фильтр (dBm)", .min=-100, .max=-20, .step=1 },
         { .id="macbook", .type=KS_ACTION, .en="MAC addresses", .ru="MAC-адреса" },
         { .id="saved-networks", .type=KS_ACTION, .en="Saved networks", .ru="Сохранённые сети" },
-        { .id="remote-access", .type=KS_ACTION, .en="Remote access", .ru="Удалённый доступ" },
       } },
     { .id="pb626.macbook", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="MAC addresses", .ru="MAC-адреса", .refresh_field=1,
@@ -191,8 +190,14 @@
 
     { .id="pb626.remote-access", .group=0, .slot="-", .parent="network", .icon="network-wireless",
       .en="Remote access", .ru="Удалённый доступ", .confirm_en="", .confirm_ru="", .section=true },
+    { .id="pb626.ssh", .group=0, .slot="-", .parent="pb626.remote-access", .icon="network-wireless",
+      .en="SSH access", .ru="Доступ по SSH", .confirm_en="Change SSH service availability?", .confirm_ru="Изменить доступность службы SSH?", .autosave=true,
+      .count=2, .fields=(const FieldDef[]){
+        { .id="enabled", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH", },
+        { .id="status", .type=KS_STATUS, .en="Current service state", .ru="Текущее состояние службы", },
+      } },
     { .id="pb626.rdp", .group=0, .slot="-", .parent="pb626.remote-access", .icon="video-display",
-      .en="Remote desktop (RDP)", .ru="Удалённый рабочий стол (RDP)", .confirm_en="Change remote desktop availability? Enable only on a trusted network.", .confirm_ru="Изменить доступность рабочего стола? Включай только в доверенной сети.", .autosave=true, .refresh_field=2,
+      .en="Remote desktop (RDP)", .ru="Удалённый рабочий стол (RDP)", .confirm_en="Change remote desktop availability? Enable only on a trusted network.", .confirm_ru="Изменить доступность рабочего стола? Включай только в доверенной сети.", .autosave=true,
       .count=6, .fields=(const FieldDef[]){
         { .id="enabled", .type=KS_SWITCH, .en="Allow RDP now", .ru="Разрешить RDP" },
         { .id="status", .type=KS_STATUS, .en="Service", .ru="Состояние службы" },
@@ -200,12 +205,6 @@
         { .id="login", .type=KS_STATUS, .en="Login", .ru="Имя пользователя" },
         { .id="auth", .type=KS_STATUS, .en="Authentication", .ru="Авторизация" },
         { .id="duration", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
-      } },
-    { .id="pb626.ssh", .group=0, .slot="-", .parent="pb626.remote-access", .icon="network-wireless",
-      .en="SSH access", .ru="Доступ по SSH", .confirm_en="Change SSH service availability?", .confirm_ru="Изменить доступность службы SSH?", .autosave=true,
-      .count=2, .fields=(const FieldDef[]){
-        { .id="enabled", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH", },
-        { .id="status", .type=KS_STATUS, .en="Current service state", .ru="Текущее состояние службы", },
       } },
 
     { .id="pb626.diagnostics", .group=3, .slot="-", .parent="root", .icon="utilities-system-monitor",

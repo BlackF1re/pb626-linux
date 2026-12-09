@@ -3905,7 +3905,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      int w=s->w-48;
 -    bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
 +    bool wifi_detail=!strcmp(p->id,"pb626.wifi-network")&&p->count==20;
-+    bool wifi_adapter=!strcmp(p->id,"pb626.wifi-settings")&&p->count==9;
++    bool wifi_adapter=!strcmp(p->id,"pb626.wifi-settings")&&p->count==8;
 +    bool wifi_known=wifi_detail&&p->loaded&&(!strcmp(p->fields[2].status,"connected")||!strcmp(p->fields[2].status,"saved"));
 +    bool wifi_connected=wifi_known&&!strcmp(p->fields[2].status,"connected");
 +    bool busy=(extension_busy(s)&&!s->settings_poll)||p->refresh,ready=p->loaded&&!busy;
@@ -4060,7 +4060,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +            }else if(f->type==KS_SWITCH)check_enabled(s,line,f->label,f->draft,EXT_SWITCH,i,field_ready);
 +            else if(f->type==KS_STATUS){text(s,(KuRect){24,y,left-8,64},KU_BODY,KU_MUTED,f->label);text(s,control,KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));}
 +            else if(f->type==KS_ACTION){
-+                const char *id=!strcmp(f->id,"macbook")?"pb626.macbook":!strcmp(f->id,"saved-networks")?"kaarne.profiles":"pb626.remote-access";
++                const char *id=!strcmp(f->id,"macbook")?"pb626.macbook":!strcmp(f->id,"saved-networks")?"kaarne.profiles":"";
 +                int page=ks_find(c,id);bool enabled=field_ready&&page>=0&&!ks_changed(p);
 +                ku_row(&s->ui,line,f->label,"",enabled?flags(s):KU_UNAVAILABLE);
 +                ku_icon(&s->ui,(KuRect){line.x+line.w-40,y+20,24,24},KU_RIGHT,KU_MUTED);

@@ -700,14 +700,16 @@ static bool pb_rdp_read(void){
     g_strstrip(state);
     bool active=!strcmp(state,"active");
     value("enabled",active?"1":"0");
-    value("status",active?"Active / Активен":!strcmp(state,"failed")?"Failed / Ошибка":
-        !strcmp(state,"inactive")?"Inactive / Неактивен":"Pending / Переход");
+    const char *lang=g_getenv("LANGUAGE");if(!lang||!*lang)lang=g_getenv("LANG");bool ru=lang&&!strncmp(lang,"ru",2);
+    bool blocked=active&&access("/run/pb626-rdp/auth/blocked",F_OK)==0;
+    value("status",blocked?(ru?"Вход заблокирован":"Login blocked"):active?(ru?"Активен":"Active"):!strcmp(state,"failed")?(ru?"Ошибка":"Failed"):
+        !strcmp(state,"inactive")?(ru?"Выключен":"Inactive"):(ru?"Переход":"Pending"));
     g_autofree char *address=active?file("/run/pb626-rdp/address"):NULL;
     value("address",address&&*address?address:"—");
     value("login","reader");
     bool pin=DO("/usr/libexec/kaarne/auth_kaarne","--rdp-check");
-    value("auth",pin?"Screen lock PIN / PIN блокировки":"Set a lock PIN / Настрой PIN");
-    value("duration","30 min / 30 мин");
+    value("auth",pin?(ru?"PIN блокировки":"Screen lock PIN"):(ru?"Настрой PIN блокировки":"Set a lock PIN"));
+    value("duration",ru?"30 мин или до сна":"30 min or until sleep");
     return true;
 }
 static bool pb_ssh_read(void){
