@@ -457,15 +457,17 @@
 
     { .id="kaarne.font", .group=1, .slot="font", .parent="personalization", .icon="preferences-desktop-font",
       .en="Font", .ru="Шрифт", .confirm_en="", .confirm_ru="",
-      .count=3, .fields=(const FieldDef[]){
+      .count=4, .fields=(const FieldDef[]){
         { .id="current", .type=KS_STATUS, .en="Interface font", .ru="Шрифт интерфейса", },
         { .id="path", .type=KS_FILE, .en="Font file (TTF or OTF)", .ru="Файл шрифта (TTF или OTF)", .suffixes="ttf,otf", .visible_source=3, .visible_value="import", },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
-          .option_count=3, .options=(const OptionDef[]){
+          .option_count=4, .options=(const OptionDef[]){
             {"none","No change","Без изменений"},
+            {"select","Installed font","Установленный шрифт"},
             {"import","Import font","Импортировать шрифт"},
             {"reset","System default","Системный шрифт"},
           }, },
+        { .id="family", .type=KS_CHOICE, .en="Font family", .ru="Гарнитура", .dynamic=true, .visible_source=3, .visible_value="select" },
       } },
 
     { .id="kaarne.about", .group=3, .slot="about", .parent="root", .icon="dialog-information",

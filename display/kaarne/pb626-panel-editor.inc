@@ -84,17 +84,33 @@ static void panel_detail(Shell *s){
     button(s,(KuRect){32+half,footer,w-half-8,52},_("Save panel"),KU_PRIMARY,PN_SAVE,0);
     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 }
+/* The preview uses the real themed symbols and the runtime slot widths.
+ * XEmbed children stay in their live dock; only a neutral tray symbol is shown. */
+static void panel_preview_item(Shell *s,const PanelSpec *p,int id,KuRect r){
+    if(id==PN_SPACER)return;
+    if(id>=PN_WIDGET_FIRST&&id<PN_EXTERNAL_FIRST){WidgetData d=widget_data(s,id-PN_WIDGET_FIRST,true);widget_tile(s,r,&d,false,false);return;}
+    if(id>=PN_EXTERNAL_FIRST){
+        int live[PT_LIMIT],n=tray_catalog_ids(live);PtEntry *entry=NULL;
+        for(int i=0;i<n;i++)if(!strcmp(tray.entries[live[i]].key,p->external[id-PN_EXTERNAL_FIRST])){entry=&tray.entries[live[i]];break;}
+        if(entry&&entry->kind!=PT_XEMBED){tray_paint_icon(s,entry,r);return;}
+    }
+    const char *tags[]={"@go-home","@view-app-grid","@preferences-system-windows","@input-keyboard","@preferences-system-windows","@preferences-system","@view-top-panel","@system-shutdown","@view-refresh","","@view-grid"};
+    int side=min(36,min(r.w,r.h)-8);
+    if(side>0)themed_icon(s,(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side},id<PN_WIDGET_FIRST?tags[id]:"@view-grid",KU_GRID,KU_PAPER,KU_INK);
+}
 static void panel_constructor(Shell *s){
     if(!panel_draft_active)return;
     PanelSpec *p=&panel_draft;
     int y=heading(s,panel_catalog?_("Add / remove elements"):_("Panel contents"),1),w=s->w-48;
     int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y-(!panel_catalog?56:0));
     bool vertical=!panel_catalog&&p->edge>=2;
-    int per=panel_catalog||vertical?max(1,available/72):max(1,w/96);
+    int per=panel_catalog?max(1,available/72):max(1,p->count);
     int live[PT_LIMIT],live_count=tray_catalog_ids(live);
     int count=panel_catalog?PN_EXTERNAL_FIRST+live_count:p->count,pages=max(1,(count+per-1)/per);
     s->app_page=clamp(s->app_page,0,pages-1);
     if(!count)text(s,(KuRect){24,y,w,min(64,available)},KU_BODY,KU_MUTED,_("No elements"));
+    int thick=min(p->thick,vertical?w:available),length=vertical?available:w,extents[PN_ITEMS]={0},used=0;
+    if(!panel_catalog){pn_extents(p,length,thick,extents);ku_surface(&s->ui,vertical?(KuRect){(s->w-thick)/2,y,thick,length}:(KuRect){24,y,w,thick},0,KU_PAPER,KU_CONTROL,1);}
     for(int i=0;i<per&&s->app_page*per+i<count;i++){
         int index=s->app_page*per+i,id=panel_catalog?index:p->items[index];
         if(panel_catalog){
@@ -102,13 +118,12 @@ static void panel_constructor(Shell *s){
                 check(s,(KuRect){24,y+i*72,w,64},e->label,pn_external_find(p,e->key)>=0,PN_ITEM,PT_CATALOG_BASE+(int)e->serial);
             }else check(s,(KuRect){24,y+i*72,w,64},panel_item_name(id),pn_find(p,id)>=0,PN_ITEM,id);
         }else{
-            int cw=vertical?min(w,max(96,p->thick*2)):(w-(per-1)*4)/per;
-            KuRect r=vertical?(KuRect){(s->w-cw)/2,y+i*72,cw,64}:(KuRect){24+i*(cw+4),y,cw,min(104,available)};
+            int extent=extents[index];
+            KuRect r=vertical?(KuRect){(s->w-thick)/2,y+used,thick,extent}:(KuRect){24+used,y,extent,thick};
+            used+=extent;if(extent<=0)continue;
             bool selected=panel_edit_selected==index;
-            ku_surface(&s->ui,r,12,selected?KU_SURFACE:KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
-            quick_caption(s,(KuRect){r.x+4,r.y+8,r.w-8,22},KU_INK,panel_spec_item_name(p,id));
-            char weight[24];snprintf(weight,sizeof weight,"%d×",pn_weight(p,id));
-            quick_caption(s,(KuRect){r.x+4,r.y+r.h-26,r.w-8,22},KU_MUTED,weight);
+            ku_surface(&s->ui,r,0,KU_PAPER,selected?KU_INK:KU_CONTROL,selected?2:1);
+            ku_clip(&s->ui,r);panel_preview_item(s,p,id,r);ku_unclip(&s->ui);
             target(s,r,PN_ITEM,index);
         }
     }
@@ -116,7 +131,7 @@ static void panel_constructor(Shell *s){
     button(s,(KuRect){24,footer,half,52},panel_catalog?_("Layout"):_("Catalog"),KU_SECONDARY_BUTTON,PN_CATALOG,0);
     if(!panel_catalog&&panel_edit_selected>=0&&panel_edit_selected<p->count){
         int id=p->items[panel_edit_selected];char size[80];
-        if(!p->weights[id])snprintf(size,sizeof size,"%s",_("Automatic size"));
+        if(!p->weights[id])snprintf(size,sizeof size,"%.38s · %s",panel_spec_item_name(p,id),_("Automatic size"));
         else snprintf(size,sizeof size,_("Relative size: %d"),p->weights[id]);
         button(s,(KuRect){24,footer-56,w,48},size,KU_SECONDARY_BUTTON,PN_SIZE,0);
     }

@@ -337,8 +337,48 @@ static bool icon_write(const char *name){
     if(!ok)return false;
     g_autofree char *v=g_strdup_printf("%s\n",!strcmp(name,"default")?"":name);return save("icon-theme",v);
 }
-static bool font_write(const char *path,const char *op){
-    if(!strcmp(op,"reset"))return clear_pref("ui-font");
+static GHashTable *font_families(void){
+    GHashTable *families=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+    FcPattern *pat=FcPatternCreate();
+    FcObjectSet *os=FcObjectSetBuild(FC_FAMILY,FC_FILE,NULL);
+    FcFontSet *set=pat&&os?FcFontList(NULL,pat,os):NULL;
+    if(set)for(int i=0;i<set->nfont;i++){
+        FcChar8 *f=NULL,*path=NULL;
+        if(FcPatternGetString(set->fonts[i],FC_FAMILY,0,&f)==FcResultMatch&&
+           FcPatternGetString(set->fonts[i],FC_FILE,0,&path)==FcResultMatch&&
+           plain((char *)f)&&strlen((char *)f)<128&&!g_hash_table_contains(families,f))
+            g_hash_table_insert(families,g_strdup((char *)f),g_strdup((char *)path));
+    }
+    if(set)FcFontSetDestroy(set);
+    if(os)FcObjectSetDestroy(os);
+    if(pat)FcPatternDestroy(pat);
+    return families;
+}
+static bool font_alias(const char *family){
+    g_autofree char *dir=g_build_filename(g_get_user_config_dir(),"fontconfig","conf.d",NULL);
+    g_autofree char *path=g_build_filename(dir,"99-kaarne-ui.conf",NULL);
+    if(!family)return unlink(path)==0||errno==ENOENT;
+    g_autofree char *escaped=g_markup_escape_text(family,-1);
+    g_autofree char *xml=g_strdup_printf("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig><alias><family>sans-serif</family><prefer><family>%s</family></prefer></alias></fontconfig>\n",escaped);
+    return g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(path,xml,-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL);
+}
+static bool font_read(void){
+    GHashTable *t=font_families();
+    GList *keys=g_hash_table_get_keys(t);keys=g_list_sort(keys,(GCompareFunc)g_strcmp0);
+    g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;
+    option("family","none","—");
+    for(GList *l=keys;l;l=l->next)option("family",l->data,l->data);
+    value("family",g_hash_table_contains(t,p)?p:"none");
+    value("current",*p?p:"System default");value("path","");value("operation","none");
+    g_list_free(keys);g_hash_table_unref(t);return true;
+}
+static bool font_write(const char *path,const char *op,const char *selected){
+    if(!strcmp(op,"reset"))return font_alias(NULL)&&clear_pref("ui-font");
+    if(!strcmp(op,"select")){
+        GHashTable *t=font_families();const char *f=g_hash_table_lookup(t,selected);
+        bool ok=false;if(f){g_autofree char *conf=g_strdup_printf("%s\n%s\n",selected,f);ok=font_alias(selected)&&save("ui-font",conf);}
+        g_hash_table_unref(t);return ok;
+    }
     if(strcmp(op,"import")||path[0]!='/'||(!g_str_has_suffix(path,".ttf")&&!g_str_has_suffix(path,".otf")))return false;
     struct stat st;if(stat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<=0||st.st_size>16*1024*1024)return false;
     int count=0;FcPattern *pattern=FcFreeTypeQuery((const FcChar8 *)path,0,NULL,&count);if(!pattern)return false;
@@ -351,7 +391,7 @@ static bool font_write(const char *path,const char *op){
             g_autofree char *name=g_strconcat(digest,g_str_has_suffix(path,".ttf")?".ttf":".otf",NULL);
             g_autofree char *target=g_build_filename(dir,name,NULL);
             g_autofree char *conf=g_strdup_printf("%s\n%s\n",(char *)family,target);
-            ok=g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(target,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)&&save("ui-font",conf);
+            ok=g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(target,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)&&font_alias((char *)family)&&save("ui-font",conf);
         }
     }
     FcPatternDestroy(pattern);return ok;
@@ -1521,7 +1561,7 @@ int main(int argc,char **argv){
             ok=true;
         }
         else if(!strcmp(page,"kaarne.icons"))ok=icon_read();
-        else if(!strcmp(page,"kaarne.font")){g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;value("current",*p?p:"System default");value("path","");value("operation","none");ok=true;}
+        else if(!strcmp(page,"kaarne.font"))ok=font_read();
         else if(!strcmp(page,"kaarne.about"))ok=about();
         else if(!strcmp(page,"kaarne.actions")){option("action","none","No action");system_options("action",true);value("action","none");ok=true;}
         else if(!strcmp(page,"kaarne.wifi"))ok=pb_wifi_read(NULL,false);
@@ -1550,7 +1590,7 @@ int main(int argc,char **argv){
             }
         }
         else if(!strcmp(page,"kaarne.icons")&&EXACT("theme"))ok=icon_write(v[1]);
-        else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation"))ok=font_write(v[1],v[3]);
+        else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation","family"))ok=font_write(v[1],v[3],v[5]);
         else if(!strcmp(page,"kaarne.actions")&&EXACT("action")&&platform()&&allowed_system(v[1],true))ok=DO(platform(),"button-action",v[1]);
         else if(!strcmp(page,"kaarne.wifi"))ok=wifi_write(n,v);
         else if(!strcmp(page,"kaarne.profiles"))ok=pb_profiles_write(n,v);

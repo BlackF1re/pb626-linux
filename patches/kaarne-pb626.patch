@@ -4563,27 +4563,27 @@ diff --git a/src/shell.c b/src/shell.c
  static void row(Shell *s,KuRect r,const char *name,const char *detail,int action,int arg){
      ku_row(&s->ui,r,name,detail,flags(s));target(s,r,action,arg);
  }
-@@ -510,9 +665,10 @@
+@@ -510,9 +665,9 @@
      return true;
  }
  static void themed_icon(Shell *s,KuRect r,const char *name,KuIcon fallback,KuColor bg,KuColor ink){
 -    (void)bg;(void)fallback;
 -    /* Never flash a legacy drawing while the real symbolic asset is loading. */
 -    (void)themed_render(s,r,name,ink);
-+    (void)bg;
-+    /* Draw a usable symbol immediately; a missing asset must not leave an
-+     * empty control. The cache replaces it with the themed icon when ready. */
-+    if(!themed_render(s,r,name,ink))ku_icon_native(&s->ui,r,fallback,ink);
++    (void)bg;(void)fallback;
++    /* A tagged symbol belongs solely to the active icon pack. */
++    if(name&&*name)(void)themed_render(s,r,name,ink);
  }
  static bool themed_control(void *ctx,KuRect r,KuIcon icon,KuColor ink){
      static const char *const names[]={
-@@ -525,8 +681,7 @@
+@@ -525,8 +681,8 @@
          [KU_WIFI_OFF]="@network-wireless-offline"
      };
      if((unsigned)icon>=sizeof names/sizeof names[0]||!names[icon])return false;
 -    (void)themed_render(ctx,r,names[icon],ink);
 -    return true; /* Mapped symbols belong exclusively to the icon pack. */
-+    return themed_render(ctx,r,names[icon],ink);
++    (void)themed_render(ctx,r,names[icon],ink);
++    return true;
  }
  /* Prefer the live EWMH icon. Bound the property read, validate every
   * record and reuse the existing 48px XImage; no new resident icon cache. */
@@ -7946,9 +7946,21 @@ diff --git a/src/shell.c b/src/shell.c
              }
          }
          if(!press)pressed_window=None;
-@@ -3010,10 +4391,15 @@
+@@ -3010,10 +4391,27 @@
      if(!modal&&s->quick&&which!=3){if(!press)show_quick(s);return;}
      if(e->button!=Button1&&e->button!=Button3)return;
++    /* A slot drag moves the item in the draft, not a detached tile.
++       A tap still selects it for relative size or removal. */
++    if(!press&&e->button==Button1&&pressed_window==e->window&&e->window==s->win&&
++       ((s->view==PANEL_CONSTRUCTOR&&!panel_catalog&&pressed_target.action==PN_ITEM)||
++        (s->view==STATUS_ORDER_VIEW&&!status_order_catalog&&pressed_target.action==STATUS_ORDER_PICK))){
++        for(int i=0;i<n;i++)if(t[i].action==pressed_target.action&&t[i].arg!=pressed_target.arg&&ku_contains(t[i].rect,e->x,e->y)){
++            if(s->view==PANEL_CONSTRUCTOR)panel_edit_selected=pressed_target.arg;
++            else status_order_selected=pressed_target.arg;
++            int a=t[i].action,arg=t[i].arg;KuRect r=t[i].rect;
++            pressed_window=None;ku_cancel(&s->input);action(s,a,arg,r,e->x);return;
++        }
++    }
      if(press){
 +        /* A catalog replacement invalidates the captured app ID. Defer it
 +         * while a pointer gesture is in progress, not halfway through a tap. */

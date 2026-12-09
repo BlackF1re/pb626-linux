@@ -96,4 +96,24 @@ static inline bool pn_swap(PanelSpec *p,int a,int b){
     if(a<0||b<0||a>=p->count||b>=p->count)return false;
     int tmp=p->items[a];p->items[a]=p->items[b];p->items[b]=tmp;return true;
 }
+/* Same slot geometry in the live dock and its editable preview. */
+static inline void pn_extents(const PanelSpec *p,int length,int thick,int out[PN_ITEMS]){
+    int flex=0,normal=0,used=0,fi=0,weights=0,prior=0;
+    bool weighted=pn_weighted(p);
+    for(int i=0;i<p->count;i++){
+        int id=p->items[i];
+        if(id==PN_TABS||id==PN_SPACER||id==PN_TRAY)flex++;else normal++;
+        if(weighted)weights+=pn_weight(p,id);
+    }
+    int fixed=length/(p->count?p->count:1);
+    if(flex&&fixed>(thick>64?thick:64))fixed=thick>64?thick:64;
+    int remaining=length-fixed*normal;
+    for(int i=0;i<p->count;i++){
+        int id=p->items[i],extent=fixed;
+        if(id==PN_TABS||id==PN_SPACER||id==PN_TRAY){extent=remaining*(fi+1)/flex-remaining*fi/flex;fi++;}
+        if(weighted){int w=pn_weight(p,id);extent=length*(prior+w)/weights-length*prior/weights;prior+=w;}
+        if(i==p->count-1)extent=length-used;
+        out[i]=extent;used+=extent;
+    }
+}
 #endif
