@@ -1,6 +1,6 @@
 # Native Kaarne widgets and shutter layouts
 
-The top/bottom and left/right shutter profiles independently store enabled items, order, columns and rows. The grid editor marks the selected item; tap a destination to exchange positions, show/hide the selected item, and Save to apply both profiles. Back cancels. Older configuration is inherited by both profiles, with their own default grid geometry. Actual dimensions clamp to the usable screen; excess items paginate.
+The top/bottom and left/right shutter profiles independently store enabled items, order, columns and rows. The editor shows enabled tiles (frontlight is a fixed row). Open Catalog to select and show/hide any item, including widgets and the frontlight row. In Layout mode select an enabled tile and tap another to exchange positions. Custom widgets have data previews. Save applies both profiles. Back cancels. Older configuration is inherited by both profiles, with their own default grid geometry. Actual dimensions clamp to the usable screen; excess items paginate.
 
 Frontlight is one shared row: an 80 px power control and slider. Auto-hide after accepted switches defaults off; the slider and page navigation do not auto-hide. A separate frontlight tile is not drawn.
 
