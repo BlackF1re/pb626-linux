@@ -2,7 +2,7 @@
 # Disposable Debian integration container, real OpenSSH without PAM/logind.
 set -euo pipefail
 [[ -f /.dockerenv && $(id -u) == 0 ]] || exit 2
-tmp=$(mktemp -d)
+tmp=$(mktemp -d /root/pb626-ssh-test.XXXXXX)
 server= a= b=
 cleanup(){
     rc=$?;trap - EXIT
@@ -45,7 +45,7 @@ wait_for(){
 }
 list(){ bash display/pb626-remote sessions ssh; }
 count(){ [[ $(list | wc -l) = "$1" ]]; }
-listening(){ ss -Hln 'sport = :22' | grep -q '127.0.0.1:22'; }
+listening(){ ss -Hltn 'sport = :22' | grep -q '127.0.0.1:22'; }
 wait_for listening
 count 0
 opts=(-F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$tmp/client" root@127.0.0.1)
