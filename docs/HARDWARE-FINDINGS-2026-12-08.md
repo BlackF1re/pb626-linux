@@ -267,3 +267,10 @@ Operator reports the previously self-closing opened HID device now stays open. R
 Owner confirms the previous successful image still exhibits R07 (intermittent home app launch) and R18 (rotation with right status bar, bottom navigation and top app tabs). R13: other shutter buttons no longer repaint on a tap on the tested image. This is positive hardware evidence for the tested configuration, not blanket qualification of later changes.
 
 Production candidate ede27a7: [firmware](https://github.com/BlackF1re/pb626-linux/actions/runs/48259123873), [CI](https://github.com/BlackF1re/pb626-linux/actions/runs/48259131943), [Recovery](https://github.com/BlackF1re/pb626-linux/actions/runs/48259131900) all passed, including rootfs, Windows installer and automated qualification. No intervening targeted R07/R18 fix; retain both as OPEN and collect journal and RandR/input/geometry evidence. New shutter features are separate from this qualified build.
+
+### New shutter/widget candidate — separate from the verified ede27a7 image
+
+- 444de5c: opt-in shutter auto-hide, shared 80 px frontlight control; CI 48264551045 and Recovery 48264550824 PASS.
+- 0a5c06c: separate top/bottom and left/right draft layout, dimensions, order, enable mask and save/cancel; CI 48265159736 and Recovery 48265159717 PASS.
+- be08910: shared ten-source widget catalog, four native configurable instances, desktop/shutter integration; CI 48266108237 and Recovery 48266108222 PASS.
+- 646035c: active layout versus catalog, preview and compact-editor pages; current CI and full firmware build pending. Verify selection, swapping across pages, enable/disable, save/cancel, migration, portrait/landscape, both shutter placements, auto-hide on/off, slider drag, local repaint, widget values and resource use. No arbitrary code execution; the first widget implementation has four instances/two fields, not an unlimited widget editor. R07/R18 remain open and must be tested independently on ede27a7 and the next candidate; R08 and R13 confirmed on the previously tested image only.

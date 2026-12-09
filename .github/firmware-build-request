@@ -1,6 +1,6 @@
 Full production firmware rebuild requested for feature/repository-cleanup.
-Source branch HEAD before request: 910d48ee2ff11b0b291266e9a0a8929023fe81f9
-Scope: cleanup audit fixes, guarded USB default restoration, lock idle retry and first-use frontlight, SD/MTP synchronization, USB modem details and scaled rows, per-page widget anchors, bypass local repaint and final-frame host regression tests.
-Hardware-only findings remain open; R08 spontaneous HID closure resolved according to owner observation. Experimental features deferred until after merge; no experimental kernel/compiler matrix.
-Run complete CI, Recovery tests, Debian firmware, Windows installer kit and qualification gate. Do not mark hardware-qualified without device tests.
+Source branch HEAD before request: 646035c311e807fc90448196f0af5189402e3e18
+Scope: follow-up shutter UX and shared widget catalog; opt-in auto-hide, unified frontlight toggle and slider, independent top/bottom and left/right profiles, transactional grid editor, catalog and four configurable native widget instances.
+Prior full candidate ede27a7: production build/CI/Recovery PASS. be08910 CI/Recovery PASS; latest source revision requires full verification. R07 home launch and R18 rotation remain OPEN; R08/R13 positive on owner's previous image. No hardware qualification claim.
+Run complete CI, Recovery tests, Debian firmware, Windows installer kit and qualification gate. No experimental kernel/compiler audit.
 Requested: 2026-12-09

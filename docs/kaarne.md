@@ -51,3 +51,5 @@ Native fields signal ownership; other text-entry widgets use AT-SPI focus/caret 
 Host and installed ARM tests cover settings geometry, both orientations, constrained work areas, dock/overlay interactions, keyboard focus and gestures. See [hardware acceptance](HARDWARE-QUALIFICATION.md) for physical E Ink and touch.
 
 The upstream [design system](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/design-system.md) and [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/kaarne.penpot) describe the earlier generic design; compiled code is authoritative.
+
+[Native widgets and independent shutter layouts](kaarne-widgets.md).
