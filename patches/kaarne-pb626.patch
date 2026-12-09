@@ -8719,7 +8719,7 @@ diff --git a/src/wifi.c b/src/wifi.c
 diff --git a/tests/docks.py b/tests/docks.py
 --- a/tests/docks.py
 +++ b/tests/docks.py
-@@ -1,132 +1,159 @@
+@@ -1,132 +1,214 @@
 -"""Actual dock geometry and fixed settings navigation under a real WM.
 -Run with xvfb-run and the path to openbox or the patched Matchbox binary.
 -"""
@@ -8860,6 +8860,7 @@ diff --git a/tests/docks.py b/tests/docks.py
 +import re
 +import shutil
 +import subprocess
++import struct
 +import sys
 +import tempfile
 +import time
@@ -8892,6 +8893,33 @@ diff --git a/tests/docks.py b/tests/docks.py
 +    info=run("xwininfo","-id",win)
 +    return tuple(int(re.search(r"^\s*"+key+r":\s*(-?\d+)",info,re.M).group(1))
 +                 for key in ("Absolute upper-left X","Absolute upper-left Y","Width","Height"))
++def pixels(win, region=None):
++    # xwd reads the actual drawable, with a synchronous X request. Compare
++    # the pixels, not the XWD header or colour-table metadata.
++    raw=subprocess.check_output(["xwd","-silent","-id",win],env=env,stderr=subprocess.DEVNULL,timeout=10)
++    h=struct.unpack(">25I",raw[:100])
++    w,hh,bpp,stride=h[4],h[5],h[11]//8,h[12]
++    assert bpp in (2,3,4) and w>0 and hh>0
++    start=h[0]+12*h[19]
++    assert len(raw)>=start+stride*hh
++    x,y,rw,rh=region or (0,0,w,hh)
++    x=max(0,min(x,w));y=max(0,min(y,hh));rw=max(0,min(rw,w-x));rh=max(0,min(rh,hh-y))
++    data=b"".join(raw[start+j*stride+x*bpp:start+j*stride+(x+rw)*bpp] for j in range(y,y+rh))
++    return bpp,data
++def painted(frame):
++    bpp,data=frame
++    return bool(data) and data!=data[:bpp]*(len(data)//bpp)
++def title(win):
++    # Exclude the back/search controls and their asynchronous icon cache.
++    return pixels(win,(120,8,300,80))
++def footer(win):
++    _,_,w,h=geom(win)
++    return pixels(win,(w//2-56,h-PAGE_FOOTER,112,NAV_TARGET))
++def changed(read, before, label):
++    def check():
++        now=read()
++        return now if painted(now) and now!=before else None
++    return wait(check,label,seconds=30)
 +def active_name():
 +    return run("xdotool","getwindowname",run("xdotool","getactivewindow"))
 +def click(x,y):
@@ -8938,6 +8966,10 @@ diff --git a/tests/docks.py b/tests/docks.py
 +                        assert min(a[0]+a[2],b[0]+b[2])<=max(a[0],b[0]) or min(a[1]+a[3],b[1]+b[3])<=max(a[1],b[1])
 +                if interaction:
 +                    wait(lambda:active_name()=="Kaarne","Active desktop")
++                    # Windows can be mapped/managed before the first body and
++                    # panel draw. Do not inject clicks into an unpainted shell.
++                    wait(lambda:painted(pixels(ids[0])) and painted(pixels(ids[1])),
++                         "First status/navigation frame painted",seconds=45)
 +                    x,y,w,h=geom(win)
 +                    # Explicit disabled WLAN is still a visible Network item.
 +                    # In PB626 the next four rows are Remote access, USB, Display, Power.
@@ -8948,26 +8980,48 @@ diff --git a/tests/docks.py b/tests/docks.py
 +                        if dest:
 +                            pathlib.Path(dest).mkdir(parents=True,exist_ok=True)
 +                            subprocess.run(["xwd","-silent","-root","-out",str(pathlib.Path(dest)/(tag+".xwd"))],env=env,check=True,timeout=10)
++                    root_title=None
 +                    def settings_row(name,enter=False):
-+                        if enter:run("xdotool","key","Menu")
-+                        run("xdotool","key","Page_Up","Page_Up");time.sleep(.3)
++                        nonlocal root_title
++                        if enter:
++                            before=title(win)
++                            run("xdotool","key","Menu")
++                            if root_title is None:
++                                root_title=changed(lambda:title(win),before,"Settings heading painted")
++                            else:
++                                wait(lambda:title(win)==root_title,"Settings heading restored",seconds=30)
++                        else:
++                            wait(lambda:title(win)==root_title,"Settings heading restored",seconds=30)
++                        # Return to the first root page with actual page
++                        # transitions. The previous arrow is disabled at 0;
++                        # the current test starts each root traversal at page
++                        # zero or at the prior page retained on Back.
++                        run("xdotool","key","Page_Up","Page_Up","Page_Up")
++                        time.sleep(.4)
 +                        x,y,w,h=geom(win)
 +                        page,cx,cy=settings_location(groups,w,h,name)
 +                        print("Settings target",name,"page",page,"window",x,y,w,h,"click",cx,cy,"groups",groups,flush=True)
 +                        capture(name+"-root")
-+                        for _ in range(page):
-+                            run("xdotool","key","Page_Down");time.sleep(.2)
++                        for step in range(page):
++                            before=footer(win)
++                            run("xdotool","key","Page_Down")
++                            changed(lambda:footer(win),before,"Settings page "+str(step+2)+" painted")
 +                        capture(name+"-page")
++                        before=title(win)
 +                        click(x+cx,y+cy)
-+                        time.sleep(.3);capture(name+"-opened")
++                        changed(lambda:title(win),before,name+" heading painted")
++                        capture(name+"-opened")
 +                    settings_row("panels",enter=True)
-+                    time.sleep(.2);x,y,w,h=geom(win)
-+                    click(x+w//2,y+BACK_HEADER+32);time.sleep(.3);capture("status-opened")
-+                    click(x+56,y+BACK_HEADER+32);time.sleep(.3);capture("status-toggled")
++                    x,y,w,h=geom(win);before=title(win)
++                    click(x+w//2,y+BACK_HEADER+32)
++                    changed(lambda:title(win),before,"Status bar heading painted")
++                    capture("status-opened")
++                    click(x+56,y+BACK_HEADER+32)
 +                    wait(lambda:"status_visible=0\n" in (cfg/"desktop.conf").read_text(),"Status off persisted")
 +                    def hidden(n):
 +                        return subprocess.run(["xdotool","search","--onlyvisible","--name","^"+re.escape(n)+"$"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0
 +                    wait(lambda:hidden(names[0]),"Status hidden")
++                    capture("status-toggled")
 +                    wait(lambda:geom(win)[1]==0,"Desktop expands after status is hidden")
 +                    x,y,w,h=geom(win);click(x+56,y+BACK_HEADER+32)
 +                    wait(lambda:"status_visible=1\n" in (cfg/"desktop.conf").read_text(),"Status restored")
@@ -8976,10 +9030,11 @@ diff --git a/tests/docks.py b/tests/docks.py
 +                    # verify persistence and readback using the installed worker.
 +                    def open_keyboard():
 +                        settings_row("input",enter=True)
-+                        time.sleep(.3);x,y,w,h=geom(win)
++                        x,y,w,h=geom(win);before=title(win)
 +                        # Locale summary comes first; PB626 then adds Touch
 +                        # gestures before Keyboard (provider declaration order).
 +                        click(x+w//2,y+BACK_HEADER+72*(2 if specialized else 1)+32)
++                        changed(lambda:title(win),before,"Keyboard heading painted")
 +                        time.sleep(.7)
 +                    run("xdotool","key","Escape");time.sleep(.3)
 +                    open_keyboard()
