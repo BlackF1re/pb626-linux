@@ -80,7 +80,10 @@ jobs:
           install -m 644 display/pb626-rdp-pam.conf hotfix/rdp-pam.conf
           install -m 644 display/pb626-rdp-sesman.ini hotfix/rdp-sesman.ini
           install -m 644 boot/debian/rootfs/usr/lib/systemd/system/pb626-rdp.service hotfix/pb626-rdp.service
-          git rev-parse HEAD >hotfix/BUILD-COMMIT
+          # Scope the safe-directory exception to this checkout and command.
+          source_commit=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)
+          test "$source_commit" = "$GITHUB_SHA"
+          printf '%s\n' "$source_commit" >hotfix/BUILD-COMMIT
           (cd hotfix; sha256sum rdp rdp-auth rdp-profile rdp-pam.conf rdp-sesman.ini rdp-vnc pb626-rdp.service BUILD-COMMIT >SHA256SUMS)
           tar -C hotfix -czf pb626-rdp-armhf-hotfix.tar.gz .
           sha256sum pb626-rdp-armhf-hotfix.tar.gz
