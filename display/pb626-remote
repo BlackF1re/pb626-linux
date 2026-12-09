@@ -66,7 +66,7 @@ active(){
 # OpenSSH can run without PAM/logind; enumerate actual accepted TCP
 # transports instead. Never include the listening sshd or unrelated sockets.
 ssh_sessions(){
-    local recv send localaddr peer owners pid name token stat tail start exe title id label chosen
+    local recv send localaddr peer owners pid name token stat tail start exe title id label chosen now hz ticks duration
     local -a fields
     while read -r recv send localaddr peer owners; do
         [[ "$localaddr" == *:22 && -n "$peer" ]] || continue
@@ -88,7 +88,15 @@ ssh_sessions(){
                 [[ -n "$chosen" ]] || chosen="p${pid}t${start}"
             fi
         done
-        [[ -n "$chosen" ]] && printf '%s\t%s\t%s\n' "$chosen" "$label" "$peer"
+        if [[ -n "$chosen" ]];then
+            if [[ "$label" != SSH ]];then
+                read -r now _ </proc/uptime;now=${now%.*}
+                hz=$(getconf CLK_TCK);ticks=${chosen##*t}
+                duration=$((now-ticks/hz));((duration>=0)) || duration=0
+                peer="$peer · $(printf '%02d:%02d:%02d' "$((duration/3600))" "$((duration%3600/60))" "$((duration%60))")"
+            fi
+            printf '%s\t%s\t%s\n' "$chosen" "$label" "$peer"
+        fi
     done < <(ss -Htnp state established '( sport = :22 )' 2>/dev/null)
     return 0
 }

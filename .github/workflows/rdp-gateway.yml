@@ -8,6 +8,7 @@ on:
       - 'tests/test-ssh-sessions.sh'
       - 'tests/test-ssh-policy.sh'
       - 'tests/test-remote-bans.sh'
+      - 'tests/test-fail2ban-nft.sh'
       - 'display/pb626-fail2ban'
       - 'boot/debian/rootfs/etc/fail2ban/**'
       - 'display/pb626-ssh-policy'
@@ -36,7 +37,7 @@ jobs:
           chmod 755 /usr/sbin/policy-rc.d
           echo 'deb http://deb.debian.org/debian trixie-backports main' >/etc/apt/sources.list.d/backports.list
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev gettext xvfb xauth x11-utils x11-xserver-utils x11vnc iproute2 openssl freerdp3-x11 python3 util-linux libpam-modules pamtester openssh-server openssh-client fail2ban python3-systemd
+          apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev gettext xvfb xauth x11-utils x11-xserver-utils x11vnc iproute2 openssl freerdp3-x11 python3 util-linux libpam-modules pamtester openssh-server openssh-client fail2ban python3-systemd nftables
           apt-get install -y --no-install-recommends -t trixie-backports xrdp
           dpkg-query -W xrdp x11vnc
           dpkg --compare-versions "$(dpkg-query -W -f='${Version}' xrdp)" ge 0.10.7
@@ -64,6 +65,27 @@ jobs:
       - name: Exercise real XRDP and FreeRDP with synthetic PINs
         shell: bash
         run: bash tests/test-rdp-gateway.sh /tmp/kaarne/build/auth_kaarne /tmp/pb626-rdp-vnc
+
+  ban-nft:
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:13
+      options: --cap-add=NET_ADMIN
+    timeout-minutes: 10
+    steps:
+      - name: Install disposable Debian firewall test dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates fail2ban python3-systemd nftables iproute2
+      - uses: actions/checkout@v4
+      - name: Test packet enforcement inside the disposable container network
+        shell: bash
+        run: |
+          cp -a boot/debian/rootfs/etc/fail2ban/. /etc/fail2ban/
+          bash tests/test-fail2ban-nft.sh
 
   armhf-hotfix:
     needs: gateway

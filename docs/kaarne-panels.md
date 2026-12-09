@@ -23,3 +23,7 @@ On touchscreens, holding a native SNI indicator for 750 ms and releasing opens i
 ## Qualification candidate
 
 CI #990 and Recovery #454 passed on `de04dfe`. Host tests included real independent session-bus connections: owner authentication, publish/update/duplicate suppression, unicast activation, automatic cleanup, and asynchronous DBusMenu submenu/leaf calls. Final touch-menu change `44052dc` requires fresh CI. Full production candidate includes universal X11 layout tests in portrait and landscape; actual PocketBook tests and memory measurements remain outstanding.
+
+## Editable slot preview
+
+The panel contents editor now renders a continuous panel preview with the real tagged icons and widgets. Slot widths share the same allocation function as live universal panels (fixed/flexible/weighted slots). Drag from one slot to another to reorder the draft; taps still select a slot for size or removal. The preview uses the available editor span rather than extending outside it; external XEmbed windows are represented by a neutral symbol and are never reparented into the editor. The status order editor also accepts slot drag. Saved panel geometry and the desktop escape path remain bounded by the original model.

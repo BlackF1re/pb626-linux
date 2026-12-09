@@ -122,6 +122,9 @@ client correct 12345678
 correct=$last
 wait_for counter 0
 wait_for attached
+# Actual authenticated TCP peer must be resolved from the private VNC attachment.
+rdp_inventory=$(sed -n '/^rdp_sessions(){/,/^}/p' display/pb626-remote)
+wait_for bash -c "$rdp_inventory; rdp_sessions | grep -E 'rdp[[:space:]]reader[[:space:]]127\\.0\\.0\\.1:[0-9]+'"
 wait_for grep -Fq 'Client Protocol Version 3.3' "$tmp/vnc.log"
 [[ -z $(ss -ltnH 'sport = :5900') ]]
 kill -- "-$correct" 2>/dev/null || :
