@@ -19,7 +19,7 @@ static bool panel_editor_action(Shell *s,int a,int arg){
     PanelSpec *p=&panel_draft;
     switch(a){
     case PN_NAME_EDIT:
-        rename_kind=3;snprintf(s->form_name,sizeof s->form_name,"%s",p->name);go(s,RENAME);break;
+        rename_kind=3;snprintf(s->form_name,sizeof s->form_name,"%.*s",PN_NAME-1,p->name);go(s,RENAME);break;
     case PN_ENABLED:p->enabled=!p->enabled;break;
     case PN_EDGE:p->edge=(p->edge+1)%4;break;
     case PN_THICK:p->thick=p->thick>=144?24:min(144,p->thick+8);break;
