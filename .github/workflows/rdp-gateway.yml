@@ -45,3 +45,47 @@ jobs:
       - name: Exercise real XRDP and FreeRDP with synthetic PINs
         shell: bash
         run: bash tests/test-rdp-gateway.sh /tmp/kaarne/build/auth_kaarne /tmp/pb626-rdp-vnc
+
+  armhf-hotfix:
+    needs: gateway
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 15
+    steps:
+      - name: Install Debian armhf cross toolchain
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          dpkg --add-architecture armhf
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf libx11-dev:armhf qemu-user
+      - uses: actions/checkout@v4
+      - name: Compile and verify Cortex-A8 transport
+        shell: bash
+        run: |
+          mkdir -p hotfix
+          arm-linux-gnueabihf-gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -mcpu=cortex-a8 -mfpu=vfpv3-d16 -mfloat-abi=hard display/pb626-rdp-vnc.c -L/usr/lib/arm-linux-gnueabihf -lX11 -o hotfix/rdp-vnc
+          arm-linux-gnueabihf-strip hotfix/rdp-vnc
+          arm-linux-gnueabihf-readelf -h -A hotfix/rdp-vnc | tee /tmp/elf-info
+          grep -Fq 'Tag_ABI_VFP_args: VFP registers' /tmp/elf-info
+          grep -Fq 'Tag_CPU_arch: v7' /tmp/elf-info
+          rc=0
+          qemu-arm -L / hotfix/rdp-vnc || rc=$?
+          test "$rc" = 2
+          bash -n display/pb626-rdp
+          bash -n display/pb626-rdp-profile
+          sh -n display/pb626-rdp-auth
+          install -m 755 display/pb626-rdp hotfix/rdp
+          install -m 755 display/pb626-rdp-auth hotfix/rdp-auth
+          install -m 755 display/pb626-rdp-profile hotfix/rdp-profile
+          install -m 644 display/pb626-rdp-pam.conf hotfix/rdp-pam.conf
+          install -m 644 display/pb626-rdp-sesman.ini hotfix/rdp-sesman.ini
+          install -m 644 boot/debian/rootfs/usr/lib/systemd/system/pb626-rdp.service hotfix/pb626-rdp.service
+          git rev-parse HEAD >hotfix/BUILD-COMMIT
+          (cd hotfix; sha256sum rdp rdp-auth rdp-profile rdp-pam.conf rdp-sesman.ini rdp-vnc pb626-rdp.service BUILD-COMMIT >SHA256SUMS)
+          tar -C hotfix -czf pb626-rdp-armhf-hotfix.tar.gz .
+          sha256sum pb626-rdp-armhf-hotfix.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-rdp-armhf-hotfix
+          path: pb626-rdp-armhf-hotfix.tar.gz
+          if-no-files-found: error
