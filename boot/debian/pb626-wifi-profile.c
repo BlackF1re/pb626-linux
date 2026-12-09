@@ -112,6 +112,80 @@ static void ssh_permission(GKeyFile *key,bool allowed){
     if(allowed)g_key_file_set_boolean(key,"PB626","AllowSSH",TRUE);
     else g_key_file_remove_key(key,"PB626","AllowSSH",NULL);
 }
+/* Independent root-owned grants. A change of network credentials creates
+ * a different grant key; never expose credential-derived keys to the UI.
+ * Existing SSH grants in iwd profiles remain the migration fallback. */
+static char *remote_id(const char *base){
+    return g_compute_checksum_for_string(G_CHECKSUM_SHA256,base,-1);
+}
+static bool remote_protocol(const char *p){return !strcmp(p,"ssh")||!strcmp(p,"rdp");}
+static char *grant_path(const char *base,GKeyFile *key,const char *proto){
+    g_autofree char *security=g_key_file_get_string(key,"Security","PreSharedKey",NULL);
+    g_autofree char *pass=g_key_file_get_string(key,"Security","Passphrase",NULL);
+    /* No credential data leaves this root-only helper. */
+    g_autofree char *identity=g_strdup_printf("%s\n%s\n%s",base,security?security:"",pass?pass:"");
+    g_autofree char *digest=g_compute_checksum_for_string(G_CHECKSUM_SHA256,identity,-1);
+    g_autofree char *filename=g_strdup_printf("%s-%s",proto,digest);
+    return g_build_filename("/var/lib/pb626/remote-wifi",filename,NULL);
+}
+static bool remote_allowed(const char *base,GKeyFile *key,const char *proto){
+    g_autofree char *path=grant_path(base,key,proto);
+    gsize len=0;g_autofree char *data=read_profile(path,&len);
+    if(data)return len==2&&data[0]=='1'&&data[1]=='\n';
+    /* Missing or malformed grant is fail closed, except old SSH profiles. */
+    if(g_file_test(path,G_FILE_TEST_EXISTS))return false;
+    return !strcmp(proto,"ssh")&&ssh_allowed(key);
+}
+static char *remote_name(const char *base){
+    const char *dot=strrchr(base,'.');
+    if(!dot||(!g_str_equal(dot,".psk")&&!g_str_equal(dot,".open")&&!g_str_equal(dot,".8021x")))return NULL;
+    size_t n=(size_t)(dot-base);
+    if(!n)return NULL;
+    char name[33]={0};
+    if(base[0]=='='){
+        if(n<3||n>65||!(n&1))return NULL;
+        for(size_t i=1;i<n;i+=2){
+            int hi=g_ascii_xdigit_value(base[i]),lo=g_ascii_xdigit_value(base[i+1]);
+            if(hi<0||lo<0||!(hi*16+lo))return NULL;
+            name[(i-1)/2]=(char)(hi*16+lo);
+        }
+    }else{
+        if(n>32)return NULL;
+        memcpy(name,base,n);
+    }
+    g_autofree char *canonical=basename_for(name,dot+1);
+    if(!canonical||strcmp(canonical,base))return NULL;
+    char *label=g_utf8_make_valid(name,-1);
+    for(char *p=label;*p;p++)if((unsigned char)*p<32||*p==127)*p=' ';
+    return label;
+}
+static int remote_networks(const char *proto,const char *id,const char *allow){
+    if(geteuid()!=0||!remote_protocol(proto))return 2;
+    if(id&&(strlen(id)!=64||strspn(id,"0123456789abcdef")!=64||
+       (strcmp(allow,"0")&&strcmp(allow,"1"))))return 2;
+    g_autoptr(GDir) dir=g_dir_open("/var/lib/iwd",0,NULL);
+    if(!dir)return id?1:0;
+    const char *base;
+    while((base=g_dir_read_name(dir))){
+        g_autofree char *name=remote_name(base);if(!name)continue;
+        g_autofree char *token=remote_id(base);
+        if(id&&strcmp(token,id))continue;
+        g_autofree char *path=g_build_filename("/var/lib/iwd",base,NULL);
+        gsize len=0;g_autofree char *data=read_profile(path,&len);
+        g_autoptr(GKeyFile) key=g_key_file_new();
+        if(!data||!g_key_file_load_from_data(key,data,len,G_KEY_FILE_NONE,NULL))continue;
+        if(id){
+            /* RDP with the screen PIN is not offered on unauthenticated WLANs. */
+            if(!strcmp(proto,"rdp")&&g_str_has_suffix(base,".open")&&!strcmp(allow,"1"))return 2;
+            if(g_mkdir_with_parents("/var/lib/pb626/remote-wifi",0700))return 1;
+            g_autofree char *grant=grant_path(base,key,proto);
+            return save(grant,!strcmp(allow,"1")?"1\n":"0\n",2)?0:1;
+        }
+        printf("%s\t%d\t%d\t%s\n",token,remote_allowed(base,key,proto),
+            !strcmp(proto,"rdp")&&g_str_has_suffix(base,".open"),name);
+    }
+    return id?1:(fflush(stdout)==0?0:1);
+}
 static char *description(GKeyFile *key){
     g_autofree char *addr=g_key_file_get_string(key,"IPv4","Address",NULL),
         *mask=g_key_file_get_string(key,"IPv4","Netmask",NULL),
@@ -362,10 +436,13 @@ static const char ssh_guard_rules[]=
     "delete table inet pb626_ssh\n"
     "table inet pb626_ssh {\n"
     " set allowed { type ifname; flags timeout; timeout 3s; }\n"
+    " set allowed_rdp { type ifname; flags timeout; timeout 3s; }\n"
     " chain input { type filter hook input priority -10; policy accept;\n"
     "  iifname \"lo\" accept\n"
     "  iifname @allowed tcp dport 22 accept\n"
     "  tcp dport 22 drop\n"
+    "  iifname @allowed_rdp tcp dport 3389 accept\n"
+    "  tcp dport 3389 drop\n"
     " }\n"
     "}\n";
 static GVariant *snapshot_props(GVariant *objects,const char *path,const char *iface){
@@ -377,22 +454,22 @@ static GVariant *snapshot_props(GVariant *objects,const char *path,const char *i
     }
     return NULL;
 }
-static bool snapshot_allowed(GVariant *objects,const char *network,const char *station){
+static char *snapshot_grant(GVariant *objects,const char *network,const char *station,const char *proto){
     g_autoptr(GVariant) net=snapshot_props(objects,network,IWD ".Network");
     const char *known=NULL,*device=NULL;gboolean connected=FALSE;
     if(!net||!g_variant_lookup(net,"KnownNetwork","&o",&known)||
        !g_variant_lookup(net,"Device","&o",&device)||strcmp(station,device)||
-       !g_variant_lookup(net,"Connected","b",&connected)||!connected)return false;
+       !g_variant_lookup(net,"Connected","b",&connected)||!connected)return NULL;
     g_autoptr(GVariant) k=snapshot_props(objects,known,KNOWN);
     const char *name=NULL,*type=NULL;
-    if(!k||!g_variant_lookup(k,"Name","&s",&name)||!g_variant_lookup(k,"Type","&s",&type))return false;
-    g_autofree char *base=basename_for(name,type);if(!base)return false;
+    if(!k||!g_variant_lookup(k,"Name","&s",&name)||!g_variant_lookup(k,"Type","&s",&type))return NULL;
+    g_autofree char *base=basename_for(name,type);if(!base)return NULL;
     g_autofree char *path=g_build_filename("/var/lib/iwd",base,NULL);
     gsize len=0;g_autofree char *data=read_profile(path,&len);
     g_autoptr(GKeyFile) key=g_key_file_new();
-    return data&&g_key_file_load_from_data(key,data,len,G_KEY_FILE_NONE,NULL)&&ssh_allowed(key);
+    return data&&g_key_file_load_from_data(key,data,len,G_KEY_FILE_NONE,NULL)&&remote_allowed(base,key,proto)?remote_id(base):NULL;
 }
-static char *ssh_elements(GVariant *objects){
+static char *remote_elements(GVariant *objects,const char *proto,bool current){
     GString *rules=g_string_new("");
     if(objects){
         GVariantIter iter;g_variant_iter_init(&iter,objects);
@@ -405,11 +482,24 @@ static char *ssh_elements(GVariant *objects){
             if(!station||!dev||!g_variant_lookup(station,"State","&s",&state)||strcmp(state,"connected")||
                !g_variant_lookup(station,"ConnectedNetwork","&o",&network)||
                !g_variant_lookup(dev,"Name","&s",&iface)||!interface_name(iface)||!strcmp(iface,"lo")||
-               !if_nametoindex(iface)||!snapshot_allowed(objects,network,path))continue;
-            g_string_append_printf(rules,"add element inet pb626_ssh allowed { \"%s\" }\n",iface);
+               !if_nametoindex(iface))continue;
+            g_autofree char *id=snapshot_grant(objects,network,path,proto);if(!id)continue;
+            if(current)g_string_append_printf(rules,"%s %s\n",iface,id);
+            else g_string_append_printf(rules,"add element inet pb626_ssh %s { \"%s\" }\n",!strcmp(proto,"rdp")?"allowed_rdp":"allowed",iface);
         }
     }
     return g_string_free(rules,FALSE);
+}
+static char *ssh_elements(GVariant *objects){return remote_elements(objects,"ssh",false);}
+static int remote_current(const char *proto){
+    if(geteuid()!=0||!remote_protocol(proto))return 2;
+    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);if(!bus)return 1;
+    g_autoptr(GVariant) reply=g_dbus_connection_call_sync(bus,IWD,"/","org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,
+        G_VARIANT_TYPE("(a{oa{sa{sv}}})"),G_DBUS_CALL_FLAGS_NO_AUTO_START,1000,NULL,NULL);
+    g_autoptr(GVariant) objects=reply?g_variant_get_child_value(reply,0):NULL;
+    g_autofree char *rows=remote_elements(objects,proto,true);
+    if(!*rows)return 1;
+    fputs(rows,stdout);return fflush(stdout)==0?0:1;
 }
 typedef struct {GDBusConnection *bus;GMainLoop *loop;bool had_allow;guint pending;} SshMonitor;
 static gboolean ssh_refresh(gpointer data){
@@ -418,12 +508,13 @@ static gboolean ssh_refresh(gpointer data){
         G_VARIANT_TYPE("(a{oa{sa{sv}}})"),G_DBUS_CALL_FLAGS_NO_AUTO_START,1000,NULL,NULL);
     g_autoptr(GVariant) objects=reply?g_variant_get_child_value(reply,0):NULL;
     g_autofree char *elements=ssh_elements(objects);
-    if(*elements||m->had_allow){
-        g_autofree char *rules=g_strconcat("flush set inet pb626_ssh allowed\n",elements,NULL);
+    g_autofree char *rdp=remote_elements(objects,"rdp",false);
+    if(*elements||*rdp||m->had_allow){
+        g_autofree char *rules=g_strconcat("flush set inet pb626_ssh allowed\nflush set inet pb626_ssh allowed_rdp\n",elements,rdp,NULL);
         if(!nft_batch(rules)){
             g_main_loop_quit(m->loop);return G_SOURCE_REMOVE;
         }
-        m->had_allow=*elements!=0;
+        m->had_allow=*elements!=0||*rdp!=0;
     }
     return G_SOURCE_CONTINUE;
 }
@@ -489,6 +580,9 @@ int main(int argc,char **argv){
     if(argc>=2&&!strcmp(argv[1],"--update-visible"))return update_visible(argc,argv);
     if(argc==2&&!strcmp(argv[1],"--ssh-guard"))return geteuid()==0&&nft_batch(ssh_guard_rules)?0:1;
     if(argc==2&&!strcmp(argv[1],"--ssh-monitor"))return ssh_monitor();
+    if(argc==3&&!strcmp(argv[1],"--remote-list"))return remote_networks(argv[2],NULL,NULL);
+    if(argc==5&&!strcmp(argv[1],"--remote-set"))return remote_networks(argv[2],argv[3],argv[4]);
+    if(argc==3&&!strcmp(argv[1],"--remote-current"))return remote_current(argv[2]);
     if(argc==3&&(!strcmp(argv[1],"--read")||!strcmp(argv[1],"--read-network"))&&geteuid()==0){
         g_autofree char *path=profile(argv[2]);if(!path)return 1;
         gsize size=0;g_autofree char *data=read_profile(path,&size);
