@@ -35,4 +35,39 @@ body=r'''
         XCloseDisplay(s->d);return 0;
 '''
 s=s.replace(anchor,"{\n"+body+"\n}\n"+anchor)
+
+# kv_capture is deliberately a blurred privacy backdrop for the lock screen.
+# For design review capture the exact X11 framebuffer, without its filter.
+capture=r'''
+static unsigned preview_channel(unsigned long pixel,unsigned long mask){
+    if(!mask)return 0;
+    while(!(mask&1)){mask>>=1;pixel>>=1;}
+    return (unsigned)(((pixel&mask)*255ul+mask/2)/mask);
+}
+static int preview_capture(const char *path){
+    Display *d=XOpenDisplay(NULL);if(!d)return 1;
+    Window root=DefaultRootWindow(d);XWindowAttributes a;
+    if(!XGetWindowAttributes(d,root,&a)){XCloseDisplay(d);return 1;}
+    XImage *im=XGetImage(d,root,0,0,(unsigned)a.width,(unsigned)a.height,AllPlanes,ZPixmap);
+    if(!im){XCloseDisplay(d);return 1;}
+    FILE *out=fopen(path,"wb");
+    int ok=out!=NULL;
+    if(out){
+        ok=fprintf(out,"P5\n%d %d\n255\n",a.width,a.height)>0;
+        for(int y=0;ok&&y<a.height;y++)for(int x=0;x<a.width;x++){
+            unsigned long v=XGetPixel(im,x,y);
+            unsigned r=preview_channel(v,im->red_mask),g=preview_channel(v,im->green_mask),b=preview_channel(v,im->blue_mask);
+            if(fputc((77*r+150*g+29*b+128)>>8,out)==EOF){ok=0;break;}
+        }
+        if(fclose(out))ok=0;
+    }
+    XDestroyImage(im);XCloseDisplay(d);return !ok;
+}
+'''
+anchor_capture="static void review_snapshot(Shell *s,const char *name,int page){"
+assert s.count(anchor_capture)==1
+s=s.replace(anchor_capture,capture+"\n"+anchor_capture)
+assert s.count("assert(kv_capture(path)==0)")==1
+s=s.replace("assert(kv_capture(path)==0)","assert(preview_capture(path)==0)")
+
 p.write_text(s)
