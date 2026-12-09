@@ -161,10 +161,10 @@ EndSection
                     time.sleep(.1)
                 with socket.socket(socket.AF_UNIX) as client:
                     client.settimeout(5);client.connect(str(port))
-                    assert read(client,12)==b"RFB 003.003\\n"
-                    client.sendall(b"RFB 003.003\\n")
-                    assert read(client,4)==b"\\0\\0\\0\\1"
-                    client.sendall(b"\\1")
+                    assert read(client,12)==b"RFB 003.003\n"
+                    client.sendall(b"RFB 003.003\n")
+                    assert read(client,4)==b"\0\0\0\1"
+                    client.sendall(b"\1")
                     data=read(client,24);read(client,struct.unpack("!I",data[20:24])[0])
                     marker=Path(str(port)+".activity");session=Path(str(port)+".session")
                     assert session.exists()
