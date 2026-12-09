@@ -100,6 +100,9 @@ sudo install -D -m 644 display/pb626-rdp-pam.conf "$pkg/usr/libexec/pb626/rdp-pa
 sudo install -D -m 644 display/pb626-rdp-sesman.ini "$pkg/usr/libexec/pb626/rdp-sesman.ini"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
 sudo install -D -m 755 display/pb626-remote "$pkg/usr/libexec/pb626/remote"
+sudo install -m 644 display/pb626-ssh-disconnect.c "$build/tmp/pb626-ssh-disconnect.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
+sudo install -D -m 755 "$build/tmp/pb626-ssh-disconnect" "$pkg/usr/libexec/pb626/ssh-disconnect"
 sudo install -D -m 755 display/pb626-copy "$pkg/usr/libexec/pb626/copy"
 sudo install -m 644 display/pb626-rdp-vnc.c "$build/tmp/pb626-rdp-vnc.c"
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc

@@ -36,23 +36,47 @@ active(){
         systemctl is-active --quiet ssh.socket || systemctl is-active --quiet ssh.service
     else systemctl is-active --quiet pb626-rdp.service; fi
 }
+# OpenSSH can run without PAM/logind; enumerate actual accepted TCP
+# transports instead. Never include the listening sshd or unrelated sockets.
 ssh_sessions(){
-    local id service remote host name
-    while read -r id _; do
-        [[ "$id" =~ ^[a-zA-Z0-9]+$ ]] || continue
-        service=$(loginctl show-session "$id" -p Service --value 2>/dev/null) || continue
-        remote=$(loginctl show-session "$id" -p Remote --value 2>/dev/null) || continue
-        [[ "$service" == sshd && "$remote" == yes ]] || continue
-        name=$(loginctl show-session "$id" -p Name --value 2>/dev/null) || continue
-        host=$(loginctl show-session "$id" -p RemoteHost --value 2>/dev/null) || continue
-        printf '%s\t%s\t%s\n' "$id" "$name" "$host"
-    done < <(loginctl list-sessions --no-legend --no-pager 2>/dev/null)
+    local recv send localaddr peer owners pid name token stat tail start exe title id label chosen
+    local -a fields
+    while read -r recv send localaddr peer owners; do
+        [[ "$localaddr" == *:22 && -n "$peer" ]] || continue
+        chosen= label=SSH
+        while [[ "$owners" =~ \"(sshd-session|sshd-auth|sshd)\",pid=([0-9]+),fd=[0-9]+ ]]; do
+            token="${BASH_REMATCH[0]}";pid="${BASH_REMATCH[2]}";owners="${owners#*"$token"}"
+            exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+            case "$exe" in /usr/lib/openssh/sshd-session|/usr/lib/openssh/sshd-auth|/usr/sbin/sshd) ;; *) continue;; esac
+            IFS= read -r stat <"/proc/$pid/stat" 2>/dev/null || continue
+            tail="${stat##*) }";read -r -a fields <<<"$tail"
+            start="${fields[19]:-}";[[ "$start" =~ ^[0-9]+$ ]] || continue
+            IFS= read -r -d '' title <"/proc/$pid/cmdline" 2>/dev/null || continue
+            # Listener never has a per-client process title. Prefer the
+            # authenticated connection process over the monitor/preauth.
+            if [[ "$title" =~ ^sshd(-session)?:\ ([a-zA-Z0-9_.-]+)@ ]]; then
+                chosen="p${pid}t${start}";label="${BASH_REMATCH[2]}"
+                break
+            elif [[ "$title" =~ ^sshd(-session|-auth)?:\ .+\ \[(priv|net|preauth)\]$ ]]; then
+                [[ -n "$chosen" ]] || chosen="p${pid}t${start}"
+            fi
+        done
+        [[ -n "$chosen" ]] && printf '%s\t%s\t%s\n' "$chosen" "$label" "$peer"
+    done < <(ss -Htnp state established '( sport = :22 )' 2>/dev/null)
+    return 0
+}
+ssh_disconnect(){
+    local id=$1
+    [[ "$id" =~ ^p([0-9]+)t([0-9]+)$ ]] || return 2
+    local pid="${BASH_REMATCH[1]}" start="${BASH_REMATCH[2]}"
+    ssh_sessions | awk -F '\t' -v id="$id" '$1==id{ok=1} END{exit !ok}' || return 1
+    /usr/libexec/pb626/ssh-disconnect "$pid" "$start"
 }
 stop_transport(){
     if [[ "$1" == ssh ]]; then
         systemctl stop ssh.socket ssh.service
         while IFS=$'\t' read -r id _; do
-            [[ -n "$id" ]] && loginctl terminate-session "$id" 2>/dev/null || :
+            [[ -n "$id" ]] && ssh_disconnect "$id" 2>/dev/null || :
         done < <(ssh_sessions)
     else systemctl stop pb626-rdp.service; fi
 }
@@ -215,7 +239,7 @@ networks)
     "$wifi" --remote-list "$2" ;;
 network-set)
     [[ $# == 4 ]] && proto_valid "$2" && bit "$4" || exit 2
-    "$wifi" --remote-set "$2" "$3" "$4"
+    flock -x -w 5 /var/lib/pb626/wifi.lock "$wifi" --remote-set "$2" "$3" "$4"
     # Revoke sessions before returning from a policy mutation; the kernel
     # ingress lease also expires even if the monitor is stalled.
     if [[ "$4" == 0 ]] && active "$2" && ! network "$2" >/dev/null; then
@@ -262,8 +286,7 @@ disconnect)
     [[ $# == 3 ]] && proto_valid "$2" || exit 2
     if [[ "$2" == ssh ]]; then
         [[ "$3" =~ ^[a-zA-Z0-9]+$ ]] || exit 2
-        ssh_sessions | awk -F '\t' -v id="$3" '$1==id{ok=1} END{exit !ok}' || exit 1
-        loginctl terminate-session "$3"
+        ssh_disconnect "$3"
     else
         [[ "$3" == rdp ]] && active rdp || exit 1
         stop_transport rdp

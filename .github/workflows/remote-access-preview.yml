@@ -7,6 +7,10 @@ on:
       - 'tests/remote-access-preview.py'
       - 'tests/test-rdp-**'
       - 'display/**'
+      - 'boot/debian/pb626-wifi-profile.c'
+      - 'boot/debian/pb626-device-ctl'
+      - 'boot/debian/button-actions/catalog.tsv'
+      - 'tests/test-monolithic-settings.c'
       - 'patches/**'
   workflow_dispatch:
 permissions:
@@ -36,6 +40,7 @@ jobs:
           bash -n display/pb626-rdp-profile
           sudo unshare --net -- bash tests/test-rdp-profile.sh --netns
           bash -n display/pb626-remote
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
           /tmp/kaarne-preview/build/settings-backend --pb626-self-test
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/kaarne-preview/src -I/tmp/kaarne-preview/include tests/test-monolithic-settings.c /tmp/kaarne-preview/src/settings-provider.c -o /tmp/pb626-fixed-pages
           /tmp/pb626-fixed-pages

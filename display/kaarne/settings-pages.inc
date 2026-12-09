@@ -424,7 +424,7 @@
 
     { .id="pb626.wifi-network", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Wi-Fi network", .ru="Сеть Wi-Fi", .confirm_en="Forget this network and remove its saved credentials?", .confirm_ru="Забыть сеть и удалить сохранённые данные подключения?", .refresh_field=1,
-      .count=20, .fields=(const FieldDef[]){
+      .count=22, .fields=(const FieldDef[]){
         { .id="network", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true },
         { .id="title", .type=KS_STATUS, .en="Name", .ru="Название" },
         { .id="state", .type=KS_STATUS, .en="State", .ru="Состояние" },
@@ -452,20 +452,23 @@
             {"disconnect","Disconnect","Отключить"},{"forget","Forget","Забыть"},
           } },
         { .id="editable", .type=KS_STATUS, .en="Editable", .ru="Доступность настройки" },
-        { .id="ssh", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH", .visible_source=3, .visible_value="remote-policy-only" },
+        { .id="ssh", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH" },
+        { .id="rdp", .type=KS_SWITCH, .en="Allow RDP", .ru="Разрешить RDP" },
+        { .id="rdp-eligible", .type=KS_STATUS, .en="RDP availability", .ru="Доступность RDP" },
       } },
 
     { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="Saved networks", .ru="Сохранённые сети", .confirm_en="Apply this profile operation? Address changes apply on reconnect.", .confirm_ru="Выполнить операцию с профилем? Адреса изменятся после переподключения.", .refresh_field=1,
-      .count=8, .fields=(const FieldDef[]){
+      .count=11, .fields=(const FieldDef[]){
         { .id="profile", .type=KS_CHOICE, .en="Saved network", .ru="Сохранённая сеть", .dynamic=true, },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
-          .option_count=5, .options=(const OptionDef[]){
+          .option_count=6, .options=(const OptionDef[]){
             {"none","No change","Без изменений"},
             {"auto-on","Enable automatic connection","Включить автоподключение"},
             {"auto-off","Disable automatic connection","Отключить автоподключение"},
             {"forget","Forget network","Забыть сеть"},
             {"configure","Configure IPv4 / MAC","Настроить IPv4 / MAC"},
+            {"remote","Remote access","Удалённый доступ"},
           }, },
         { .id="method", .type=KS_CHOICE, .en="IPv4 method", .ru="Метод IPv4", .visible_source=2, .visible_value="configure",
           .option_count=2, .options=(const OptionDef[]){
@@ -484,6 +487,9 @@
           } },
         { .id="mac", .type=KS_CHOICE, .en="Saved MAC address", .ru="MAC из справочника", .dynamic=true,
           .visible_source=7, .visible_value="saved", .enabled_source=2, .enabled_value="configure" },
+        { .id="ssh", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH", .visible_source=2, .visible_value="remote" },
+        { .id="rdp", .type=KS_SWITCH, .en="Allow RDP", .ru="Разрешить RDP", .visible_source=2, .visible_value="remote" },
+        { .id="rdp-eligible", .type=KS_STATUS, .en="RDP availability", .ru="Доступность RDP" },
       } },
 
     { .id="kaarne.poweroff", .group=1, .slot="poweroff", .parent="personalization", .icon="video-display",

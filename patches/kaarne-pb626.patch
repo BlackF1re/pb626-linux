@@ -3530,14 +3530,14 @@ index 3920fb1f18e78335472495dd405f9e6b24a144eb..6d2a30f062c54f676393dec7b08bcac0
  bool ks_visible(const KsPage *p,int i){
 -    return p&&i>=0&&i<p->count&&p->restart_field!=i+1&&condition_matches(p,&p->fields[i].visible_if);
 +    if(!p||i<0||i>=p->count)return false;
-+    if(!strcmp(p->id,"pb626.wifi-network")&&p->count==20){
++    if(!strcmp(p->id,"pb626.wifi-network")&&p->count==22){
 +        /* IDs 0/1/2/17/18 are internal model data, never user controls. */
 +        if(!p->loaded||i<=2||i==17||i==18)return false;
 +        const char *state=p->fields[2].status;
 +        bool connected=!strcmp(state,"connected"),known=connected||!strcmp(state,"saved");
 +        bool editable=!strcmp(p->fields[18].status,"1");
 +        if(i==3||i==6||i==7)return known;
-+        if(i==19)return editable;
++        if(i==19||i==20)return editable;
 +        if(i==4||i==5)return connected;
 +        if(i==8)return !known&&!strcmp(state,"new-psk");
 +        if(i==15||i==16)return known&&editable;
@@ -3550,12 +3550,13 @@ index 3920fb1f18e78335472495dd405f9e6b24a144eb..6d2a30f062c54f676393dec7b08bcac0
 +        }
 +        return false;
 +    }
-+    return p->restart_field!=i+1&&condition_matches(p,&p->fields[i].visible_if);
++    return !(p->count==11&&!strcmp(p->id,"kaarne.profiles")&&i==10)&&p->restart_field!=i+1&&condition_matches(p,&p->fields[i].visible_if);
  }
  bool ks_interactive(const KsPage *p,int i){
 +    if(p&&p->loaded&&!strcmp(p->id,"pb626.wifi-settings")&&i==2&&
 +       !strcmp(p->fields[0].options[p->fields[0].draft].id,"none"))return false;
-     return ks_visible(p,i)&&condition_matches(p,&p->fields[i].enabled_if);
+-    return ks_visible(p,i)&&condition_matches(p,&p->fields[i].enabled_if);
++    return ks_visible(p,i)&&condition_matches(p,&p->fields[i].enabled_if)&&!(p->loaded&&!strcmp(p->id,"pb626.wifi-network")&&p->count==22&&i==20&&strcmp(p->fields[21].status,"1"))&&!(p->loaded&&!strcmp(p->id,"kaarne.profiles")&&p->count==11&&i==9&&strcmp(p->fields[10].status,"1"));
  }
  void ks_apply_conditions(KsPage *p){
 @@ -264,6 +287,7 @@ bool ks_changed(const KsPage *p){
@@ -3904,7 +3905,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(p->section){provider_section(s,p);return;}
      int w=s->w-48;
 -    bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
-+    bool wifi_detail=!strcmp(p->id,"pb626.wifi-network")&&p->count==20;
++    bool wifi_detail=!strcmp(p->id,"pb626.wifi-network")&&p->count==22;
 +    bool wifi_adapter=!strcmp(p->id,"pb626.wifi-settings")&&p->count==8;
 +    bool wifi_known=wifi_detail&&p->loaded&&(!strcmp(p->fields[2].status,"connected")||!strcmp(p->fields[2].status,"saved"));
 +    bool wifi_connected=wifi_known&&!strcmp(p->fields[2].status,"connected");
@@ -7428,7 +7429,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        KsPage *p=extension_page(s);
 +        if(!p||strcmp(p->id,"pb626.wifi-network")||navigation_busy(s))break;
 +        if(arg==0){back_to(s,HOME);break;}
-+        if(!p->loaded||p->refresh||extension_busy(s)||p->count!=20||arg<1||arg>4)break;
++        if(!p->loaded||p->refresh||extension_busy(s)||p->count!=22||arg<1||arg>4)break;
 +        if(arg==2&&!ks_changed(p)){back_to(s,HOME);break;}
 +        wifi_password_visible=false;
 +        p->fields[17].draft=arg;ks_apply_conditions(p);
@@ -8225,9 +8226,9 @@ diff --git a/src/shell.c b/src/shell.c
 +}
 +static bool wifi_poll_ready(Shell *s){
 +    if(!s->visible||s->view!=EXT_SETTINGS_VIEW||s->blank.window||session_suspending||s->settings_job.fd>=0||
-+       s->input.capture||s->quick||s->confirm||*s->message||s->wifi_enabled==0||s->wifi_monitor)return false;
++       s->input.capture||s->quick||s->confirm||*s->message)return false;
 +    KsPage *p=extension_page(s);KsCatalog *c=s->extensions;
-+    return p&&!p->section&&!p->refresh&&!strcmp(p->id,"kaarne.wifi")&&
++    return p&&!p->section&&!p->refresh&&(pb_remote_page(p)||(!strcmp(p->id,"kaarne.wifi")&&s->wifi_enabled!=0&&!s->wifi_monitor))&&
 +        c->choice<0&&c->edit_field==-1&&c->gesture_key<0&&!ks_changed(p);
 +}
 +static void pb_deadline(int *timeout,unsigned long due){
@@ -8345,14 +8346,14 @@ diff --git a/src/shell.c b/src/shell.c
 +            KsCatalog *c=s->extensions;
 +            if(p&&!p->section&&c->choice<0&&c->edit_field==-1&&c->gesture_key<0&&!ks_changed(p)){
 +                bool wifi=!strcmp(p->id,"kaarne.wifi");
-+                bool live=wifi||!strcmp(p->id,"pb626.usb")||!strcmp(p->id,"kaarne.storage");
++                bool remote=pb_remote_page(p),live=remote||wifi||!strcmp(p->id,"pb626.usb")||!strcmp(p->id,"kaarne.storage");
 +                for(int i=0;i<p->count;i++)if(p->fields[i].type==KS_STATUS)live=true;
 +                int interval=15;
 +                if(wifi&&p->loaded&&p->count==5&&p->fields[4].status)interval=clamp(atoi(p->fields[4].status),0,60);
 +                bool station=wifi&&p->loaded&&*c->read_value&&strcmp(c->read_value,"none");
 +                bool auto_scan=station&&interval>0&&s->wifi_enabled>0&&!s->wifi_monitor&&now>=s->wifi_scan_due;
 +                if(wifi)live=s->wifi_enabled!=0&&!s->wifi_monitor;
-+                unsigned long delay=wifi?(!station||auto_scan?3000ul:5000ul):15000ul;
++                unsigned long delay=remote?3000ul:wifi?(!station||auto_scan?3000ul:5000ul):15000ul;
 +                s->settings_poll_at=now+delay;
 +                if(live&&strcmp(p->id,"kaarne.about")&&!p->refresh&&extension_command(s,KS_READ_JOB,c->current,auto_scan?-2:-1)){
 +                    s->settings_poll=p->loaded;
@@ -9392,7 +9393,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    KsPage *p=c->pages[c->current];assert(ks_state(p,adapter_state,strlen(adapter_state)));
 +    modal_open(s);assert(modal);audit_wifi_modal_pages(s);modal_close(s);
 +    ks_unload(p);
-+    const char *network_state="option\tnetwork\t/net/connman/iwd/test\tTest\nvalue\tnetwork\t/net/connman/iwd/test\nvalue\ttitle\tTest\nvalue\tstate\tnew-psk\nvalue\tstatus\tNot connected\nvalue\trate\t-\nvalue\tfrequency\t-\nvalue\tsecurity\tWPA-Personal\nvalue\tsignal\t-70 dBm\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\nvalue\tmac-mode\tstable\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\noption\tmac\t02:aa:bb:cc:dd:02\tOffice — 02:aa:bb:cc:dd:02\nvalue\tmac\tnone\nvalue\tautoconnect\t1\nvalue\tadvanced\t0\nvalue\toperation\tnone\nvalue\teditable\t1\nvalue\tssh\t0\n";
++    const char *network_state="option\tnetwork\t/net/connman/iwd/test\tTest\nvalue\tnetwork\t/net/connman/iwd/test\nvalue\ttitle\tTest\nvalue\tstate\tnew-psk\nvalue\tstatus\tNot connected\nvalue\trate\t-\nvalue\tfrequency\t-\nvalue\tsecurity\tWPA-Personal\nvalue\tsignal\t-70 dBm\nvalue\tmethod\tauto\nvalue\taddress\t\nvalue\tgateway\t\nvalue\tdns\t\nvalue\tmac-mode\tstable\noption\tmac\tnone\tNone\noption\tmac\t02:aa:bb:cc:dd:01\tHome — 02:aa:bb:cc:dd:01\noption\tmac\t02:aa:bb:cc:dd:02\tOffice — 02:aa:bb:cc:dd:02\nvalue\tmac\tnone\nvalue\tautoconnect\t1\nvalue\tadvanced\t0\nvalue\toperation\tnone\nvalue\teditable\t1\nvalue\tssh\t0\nvalue\trdp\t0\nvalue\trdp-eligible\t1\n";
 +    c->current=ks_find(c,"pb626.wifi-network");assert(c->current>=0);p=c->pages[c->current];
 +    assert(ks_state(p,network_state,strlen(network_state)));
 +    s->app_page=0;modal_open(s);assert(modal);audit_wifi_modal_pages(s);

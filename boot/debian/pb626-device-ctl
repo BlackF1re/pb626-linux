@@ -897,11 +897,27 @@ idle-poweroff)
     exec systemctl --no-block --check-inhibitors=yes poweroff
     ;;
 wifi-update|wifi-connect)
-    [ "$#" -eq 9 ] || exit 2
+    [ "$#" -eq 10 ] || exit 2
     if [ "$1" = wifi-connect ]; then verb=--connect; else verb=--update-visible; fi
     lock_state wifi
     shift
-    exec /usr/libexec/pb626/wifi-profile "$verb" "$@"
+    rc=0
+    /usr/libexec/pb626/wifi-profile "$verb" "$@" || rc=$?
+    # Release the Wi-Fi transaction before the remote controller acquires
+    # its own lock and re-reads the committed grants. Reconcile even on a
+    # partial failure, since one permission might have been revoked.
+    exec 9>&-
+    /usr/libexec/pb626/remote reconcile || { [ "$rc" -ne 0 ] || rc=1; }
+    exit "$rc"
+    ;;
+wifi-known-remote)
+    [ "$#" -eq 4 ] || exit 2
+    lock_state wifi
+    rc=0
+    /usr/libexec/pb626/wifi-profile --known-remote "$2" "$3" "$4" || rc=$?
+    exec 9>&-
+    /usr/libexec/pb626/remote reconcile || { [ "$rc" -ne 0 ] || rc=1; }
+    exit "$rc"
     ;;
 wifi-network-read)
     [ "$#" -eq 2 ] || exit 2

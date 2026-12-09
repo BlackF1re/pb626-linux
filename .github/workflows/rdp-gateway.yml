@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/rdp-gateway.yml'
       - 'tests/test-rdp-gateway.sh'
+      - 'tests/test-ssh-sessions.sh'
+      - 'display/pb626-remote'
+      - 'display/pb626-ssh-disconnect.c'
       - 'display/pb626-rdp*'
       - 'patches/kaarne-rdp-auth.patch'
       - 'patches/kaarne-pb626.patch'
@@ -26,7 +29,7 @@ jobs:
           chmod 755 /usr/sbin/policy-rc.d
           echo 'deb http://deb.debian.org/debian trixie-backports main' >/etc/apt/sources.list.d/backports.list
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev gettext xvfb xauth x11-utils x11-xserver-utils x11vnc iproute2 openssl freerdp3-x11 python3 util-linux libpam-modules pamtester
+          apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev gettext xvfb xauth x11-utils x11-xserver-utils x11vnc iproute2 openssl freerdp3-x11 python3 util-linux libpam-modules pamtester openssh-server openssh-client
           apt-get install -y --no-install-recommends -t trixie-backports xrdp
           dpkg-query -W xrdp x11vnc
           dpkg --compare-versions "$(dpkg-query -W -f='${Version}' xrdp)" ge 0.10.7
@@ -42,6 +45,9 @@ jobs:
           make -C /tmp/kaarne -j2 build/auth_kaarne
           bash tests/test-rdp-auth.sh /tmp/kaarne/build/auth_kaarne
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
+      - name: Exercise real SSH connections without PAM or logind
+        shell: bash
+        run: bash tests/test-ssh-sessions.sh
       - name: Exercise real XRDP and FreeRDP with synthetic PINs
         shell: bash
         run: bash tests/test-rdp-gateway.sh /tmp/kaarne/build/auth_kaarne /tmp/pb626-rdp-vnc

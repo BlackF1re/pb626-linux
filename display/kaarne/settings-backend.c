@@ -1133,8 +1133,21 @@ bool pb_mac_profile_options(const char *hardware){
     value("mac",key);
     return true;
 }
+static bool pb_profiles_read(const char *requested){
+    if(!profiles_read(requested))return false;
+    g_autofree char *out=requested&&g_str_has_prefix(requested,"iwd:")?PB_READ("wifi-network-read",requested+4):NULL;
+    g_auto(GStrv) parts=out?g_strsplit(out,"\n",-1):NULL;
+    bool valid=parts&&g_strv_length(parts)>=8&&listed("0 1",parts[5])&&listed("0 1",parts[6])&&listed("0 1",parts[7]);
+    if(!valid)printf("disabled\toperation\tremote\n");
+    value("ssh",valid?parts[5]:"0");value("rdp",valid?parts[6]:"0");value("rdp-eligible",valid?parts[7]:"0");
+    return true;
+}
 static bool pb_profiles_write(int n,char **v){
-    if(!EXACT("profile","operation","method","address","gateway","dns","mac-mode","mac"))return false;
+    if(!EXACT("profile","operation","method","address","gateway","dns","mac-mode","mac","ssh","rdp"))return false;
+    if(!strcmp(v[3],"remote")){
+        if(!g_str_has_prefix(v[1],"iwd:")||!listed("0 1",v[17])||!listed("0 1",v[19]))return false;
+        return DO(PB_DOAS,"-n",PB_CONTROL,"operation","wifi-known-remote",v[1]+4,v[17],v[19]);
+    }
     const char *mode=v[13],*address=v[15],*hardware=mode;
     if(!strcmp(mode,"saved")){
         if(!pb_mac_address(address)){
@@ -1429,13 +1442,13 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.about"))ok=about();
         else if(!strcmp(page,"kaarne.actions")){option("action","none","No action");system_options("action",true);value("action","none");ok=true;}
         else if(!strcmp(page,"kaarne.wifi"))ok=pb_wifi_read(NULL,false);
-        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_read(NULL);
+        else if(!strcmp(page,"kaarne.profiles"))ok=pb_profiles_read(NULL);
         else if(!strcmp(page,"kaarne.buttons"))ok=buttons_read(false);
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_read(true);
         else if(!strcmp(page,"kaarne.poweroff")){value("path","");value("rotation","0");number("zoom",100);number("x",50);number("y",50);value("operation","none");ok=true;}
     }else if(read&&n==2){
         if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=pb_wifi_read(v[1],false);
-        else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=profiles_read(v[1]);
+        else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=pb_profiles_read(v[1]);
     }else if(read&&!strcmp(page,"kaarne.wifi")&&EXACT("station","scan")&&!strcmp(v[3],"1")){
         ok=pb_wifi_read(v[1],true);
     }else if(write){

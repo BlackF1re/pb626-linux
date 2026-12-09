@@ -28,9 +28,10 @@ operation	light-off	0	0
 operation	light-dim	1	1
 operation	light-undim	0	0
 operation	touch-toggle	0	0
-operation	wifi-connect	8	8
-operation	wifi-update	8	8
+operation	wifi-connect	9	9
+operation	wifi-update	9	9
 operation	wifi-network-read	1	1
+operation	wifi-known-remote	3	3
 operation	wifi-profile-read	1	1
 operation	wifi-profile	6	6
 operation	wifi-mode	2	2
