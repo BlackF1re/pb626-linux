@@ -9001,7 +9001,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          for(int page=0;page<q.pages;page++){
              quick_page=page;quick_draw(s);
              XWindowAttributes bounds;
-@@ -374,8 +504,380 @@
+@@ -374,8 +504,401 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -9282,6 +9282,27 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    free(s->slots);free(loaded->slots);free(s);free(loaded);
 +    fprintf(stderr,"UX audit: independent widget anchors, cancellation, persistence and page reorder OK\n");
 +}
++static void audit_universal_runtime(Shell *s){
++    bool old_active=s->panel_model_active;PanelModel old=s->panel_model;
++    int status=s->status_visible,status_edge=s->status_position,nav=s->panel_visible,nav_edge=s->panel_position,keys=s->panel_keys;
++    s->status_visible=1;s->status_position=3;s->panel_model_active=true;s->panel_model=(PanelModel){.count=2};
++    PanelSpec *a=&s->panel_model.panels[0],*b=&s->panel_model.panels[1];
++    *a=(PanelSpec){.name="Mixed test",.enabled=1,.edge=0,.thick=72,.hold=750,.count=4,.items={PN_HOME,PN_APPS,PN_WINDOWS,PN_WIDGET_FIRST+W_CLOCK}};
++    a->weights[PN_HOME]=2;
++    *b=(PanelSpec){.name="Side test",.enabled=1,.edge=2,.thick=64,.hold=750,.count=2,.items={PN_SETTINGS,PN_SPACER}};
++    geometry(s);XSync(s->d,False);universal_draw(s,true);XSync(s->d,False);
++    assert(universal[0].shown&&universal[1].shown&&universal[0].valid&&universal[1].valid);
++    assert(universal[0].count==4&&universal[0].cells[0].rect.w>universal[0].cells[1].rect.w);
++    assert(universal[1].count==2&&universal[1].cells[0].rect.y<universal[1].cells[1].rect.y);
++    XWindowAttributes top,first,side;
++    assert(XGetWindowAttributes(s->d,s->top,&top)&&XGetWindowAttributes(s->d,universal[0].win,&first)&&XGetWindowAttributes(s->d,universal[1].win,&side));
++    assert(top.height==root_h&&first.x+first.width<=top.x&&side.y+side.height<=first.y);
++    a->edge=1;b->edge=0;geometry(s);XSync(s->d,False);universal_draw(s,true);
++    assert(universal[0].shown&&universal[1].shown);
++    s->panel_model=old;s->panel_model_active=old_active;s->status_visible=status;s->status_position=status_edge;s->panel_visible=nav;s->panel_position=nav_edge;s->panel_keys=keys;
++    geometry(s);XSync(s->d,False);panels(s);
++    fprintf(stderr,"UX audit: mixed universal panel geometry, ordered cells and weights OK\n");
++}
 +static void audit_universal_panel_model(void){
 +    PanelSpec p={.name="Mixed",.enabled=1,.edge=3,.thick=80,.hold=750,.tap=PN_TAP_QUICK};
 +    assert(pn_toggle(&p,PN_HOME)&&pn_toggle(&p,PN_TABS)&&pn_toggle(&p,PN_WIDGET_FIRST));
@@ -9382,12 +9403,12 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
      if(argc!=3&&!compiled_only)return 2;
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Shell *s=calloc(1,sizeof *s);assert(s);
-@@ -383,7 +885,52 @@
+@@ -383,7 +906,52 @@
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
 -    if(compiled_only){audit_compiled_pages(s);XCloseDisplay(s->d);return 0;}
-+    audit_new_controls(s);audit_widget_moves();audit_light_row(s);audit_widget_composition(s);audit_universal_panel_model();
++    audit_new_controls(s);audit_widget_moves();audit_light_row(s);audit_widget_composition(s);audit_universal_panel_model();audit_universal_runtime(s);
 +    if(snapshot_dir){
 +        const int views[]={HOME,APPS,WINDOWS,SETTINGS,DESKTOP,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,POWER,POWER_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,QUICK_EDITOR};
 +        const char *names[]={"home","applications","windows","settings","desktop","appearance","panels","navigation","tabs","status-panel","input","power","battery","display","network","quick-editor"};
