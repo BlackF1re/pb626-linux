@@ -78,3 +78,11 @@ classifying it as the shell. Actual touch/keyboard behavior still needs
 physical acceptance. The manual root-console scope remains available
 when using an installed package outside the opt-in image. Never use the
 manual scope and managed service simultaneously.
+
+The existing Firmware workflow now accepts an optional browser_revision
+input. It fetches exactly that reviewed public Kaarne Web commit, builds
+its Cortex-A8 package against Debian trixie, verifies checksums and passes
+the immutable package to the normal image builder. The ordinary image
+cache is bypassed for this input; the package/revision remain in final
+SHA256SUMS. Empty input keeps normal firmware behavior. This is a software
+candidate build, not permission to flash or qualify it as hardware-ready.

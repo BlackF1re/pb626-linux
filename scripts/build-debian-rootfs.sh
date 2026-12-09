@@ -336,6 +336,10 @@ if [ -n "$browser_deb" ]; then
     sudo install -D -m 644 display/pb626-browser.desktop "$root/usr/local/share/applications/kaarne-web.desktop"
     in_root /usr/bin/kaarne-web --self-test
     in_root /usr/bin/kaarne-web --version
+    test "$(in_root dpkg-query -W -f='${Architecture}' kaarne-web)" = armhf
+    test -z "$(in_root dpkg --verify kaarne-web)"
+    in_root test -x /usr/libexec/pb626/browser-start
+    in_root test -x /usr/libexec/pb626/browser-launch
 fi
 
 # Upstream Debian/X11 armhf package. Its Debian dependencies are in the base.

@@ -19,7 +19,16 @@ on:
       - 'docs/FLASH-KIT.md'
       - 'LICENSE'
   workflow_dispatch:
+    inputs:
+      browser_revision:
+        description: 'Optional reviewed Kaarne Web commit (40 hex characters); empty = normal firmware'
+        type: string
+        default: ''
   workflow_call:
+    inputs:
+      browser_revision:
+        type: string
+        default: ''
 
 concurrency:
   group: megi-fel-${{ github.ref }}-${{ github.sha }}
@@ -332,6 +341,7 @@ jobs:
           BASE_SHA: ${{ needs.debian-base.outputs.manifest }}
         run: test "${#BASE_SHA}" = 64
       - name: Restore native cache
+        if: inputs.browser_revision == ''
         id: native-content
         uses: actions/cache@v4
         with:
@@ -366,6 +376,38 @@ jobs:
         with:
           path: debian-compiled-cache
           key: pb626-debian-compiled-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/compile-debian-native.sh', 'display/pb626-epd.c', 'display/pb626-epd.h', 'display/pb626-x11-epd.c', 'display/pb626-rotation.h', 'display/pb626-ddx-fb.h', 'display/test-pb626-epd.c', 'display/test-pb626-x11-epd.c', 'display/prepare-matchbox-wm.py', 'display/test-matchbox-wm.c', 'tests/run-x11-test.sh', 'display/xorg-dummy-pb626-shared.patch', 'display/xorg-dummy-pb626-rotation.patch', 'boot/debian/pb626-charge.c') }}
+      - name: Build opt-in browser package from pinned source
+        if: inputs.browser_revision != ''
+        env:
+          BROWSER_REV: ${{ inputs.browser_revision }}
+        run: |
+          set -euo pipefail
+          [[ "$BROWSER_REV" =~ ^[0-9a-f]{40}$ ]]
+          git init browser-source
+          git -C browser-source remote add origin https://github.com/BlackF1re/kaarne-web.git
+          git -C browser-source fetch --depth=1 origin "$BROWSER_REV"
+          git -C browser-source checkout --detach FETCH_HEAD
+          test "$(git -C browser-source rev-parse HEAD)" = "$BROWSER_REV"
+          mkdir -p browser-package
+          docker run --rm --platform linux/arm/v7 \
+            -v "$PWD/browser-source:/src:ro" -v "$PWD/browser-package:/out" \
+            debian:trixie sh -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-1-dev desktop-file-utils
+              desktop-file-validate /src/data/kaarne-web.desktop
+              sh /src/packaging/build-deb.sh /out cortex-a8
+              cd /out
+              sha256sum *.deb BUILDINFO > SHA256SUMS
+            '
+          (cd browser-package && sha256sum -c SHA256SUMS)
+          packages=(browser-package/*_armhf.deb)
+          test "${#packages[@]}" = 1
+          deb=$(realpath "${packages[0]}")
+          {
+            printf 'PB626_BROWSER_DEB=%s\n' "$deb"
+            printf 'PB626_BROWSER_SHA256=%s\n' "$(sha256sum "$deb" | cut -d' ' -f1)"
+            printf 'PB626_BROWSER_REVISION=%s\n' "$BROWSER_REV"
+          } >> "$GITHUB_ENV"
       - name: Build Debian firmware
         if: steps.native-content.outputs.cache-hit != 'true'
         run: bash scripts/build-debian-rootfs.sh kernel-stage debian-dist debian-base debian-compiled-cache
@@ -381,6 +423,12 @@ jobs:
           cmp scripts/kaarne-revision debian-dist/KAARNE-REVISION
           git rev-parse HEAD > debian-dist/BUILD-COMMIT
           (cd debian-dist && sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)
+          if [ -n "${PB626_BROWSER_REVISION:-}" ]; then
+            test "$(cat debian-dist/KAARNE-WEB-REVISION)" = "$PB626_BROWSER_REVISION"
+            test "$(dpkg-deb -f debian-dist/kaarne-web_armhf.deb Architecture)" = armhf
+            (cd debian-dist && sha256sum kaarne-web_armhf.deb KAARNE-WEB-REVISION >> SHA256SUMS)
+          fi
+          (cd debian-dist && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-native-debian13-armhf

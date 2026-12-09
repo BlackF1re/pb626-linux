@@ -57,6 +57,7 @@ jobs:
           for f in boot/pb626-native-desktop boot/native/pb626-usb display/pb626-{desktop,xsession,session-event,kaarne-session,kaarne-session-event}; do sh -n "$f"; done
           bash -n scripts/build-debian-rootfs.sh
           bash -n scripts/build-debian-base.sh
+          for f in scripts/qualify-browser.sh display/pb626-browser-start display/pb626-browser-launch; do sh -n "$f"; done
           # Retired build/install entry points must not reappear or be referenced.
           if git grep -nE 'build-alpine-rootfs[.]sh|build-native-rootfs[.]sh|build-desktop-base[.]sh|build-megi-desktop[.]sh|assemble-megi-ram[.]sh|Start-PB626(Desktop)?[.]ps1|prepare-install[.]sh|build-native-image[.]py|boot/init-megi|boot/native/init[.]d/|scripts/installer/PB626[.](ps1|cmd)|pb626-native-alpine-openrc' -- scripts boot display tests .github/workflows ':!.github/workflows/ci.yml'; then exit 1; fi
           test -z "$(git ls-files boot/native/init.d boot/init-megi scripts/installer/PB626.ps1 scripts/installer/PB626.cmd scripts/Start-PB626.ps1 scripts/Start-PB626Desktop.ps1)"
