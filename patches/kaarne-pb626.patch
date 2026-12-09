@@ -32,7 +32,7 @@ diff --git a/Makefile b/Makefile
  # Isolated shell fixture, never used by all/install/package.
 -$(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h src/settings-view.h src/settings-provider.h include/kaarne/ui.h | $(BUILD)
 +$(BUILD)/test-idle-shell.o: CPPFLAGS += $(WIFI_FLAGS)
-+$(BUILD)/test-idle-shell.o: src/pb626-panel-model.h src/pb626-panel-editor.inc src/pb626-panel-runtime.inc src/pb626-panel-actions.inc src/pb626-tray.h src/pb626-tray-host.inc src/pb626-sni.h src/pb626-panel-provider.h src/pb626-dbusmenu.h src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h src/settings-view.h src/settings-provider.h include/kaarne/ui.h | $(BUILD)
++$(BUILD)/test-idle-shell.o: src/shell.c src/pb626-panel-model.h src/pb626-panel-editor.inc src/pb626-panel-runtime.inc src/pb626-panel-actions.inc src/pb626-tray.h src/pb626-tray-host.inc src/pb626-sni.h src/pb626-panel-provider.h src/pb626-dbusmenu.h src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h src/settings-view.h src/settings-provider.h include/kaarne/ui.h | $(BUILD)
  	$(CC) $(CPPFLAGS) $(CFLAGS) -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\" -DKAARNE_TEST_FAST_IDLE -c $< -o $@
  
  $(BUILD)/test-idle-shell: $(BUILD)/test-idle-shell.o $(filter-out $(BUILD)/shell.o,$(SHELL_OBJS)) $(BUILD)/libkaarne-ui.a

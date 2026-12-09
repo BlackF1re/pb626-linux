@@ -135,7 +135,7 @@ jobs:
           if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0; then
             bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi build/desktop
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi build/desktop build/test-idle-shell
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections -I/tmp/pb626-kaarne-patch-check/src -I/tmp/pb626-kaarne-patch-check/include $(pkg-config --cflags x11 xft fontconfig xext) tests/test-panel-config.c /tmp/pb626-kaarne-patch-check/src/config.c -o /tmp/pb626-panel-config
           /tmp/pb626-panel-config
           # Match the target's SVG loader rather than relying on runner packages.

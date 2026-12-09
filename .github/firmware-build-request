@@ -4,3 +4,5 @@ Scope: universal panels, independent status bar layout and pinned external eleme
 Prior source de04dfe: CI #990 and Recovery #454 passed, including configuration persistence, real session-bus provider lifecycle and DBusMenu request tests, and X11 lifecycle and local damage tests. Latest touch-menu change requires fresh validation. Full firmware must run production rootfs and both orientation UI audit fixtures, installer and qualification. R07 and R18 remain OPEN; no hardware qualification claim.
 No experimental kernel/compiler audit.
 Requested: 2026-12-09
+
+Retry firmware #97 after fixing the idle-shell Makefile prerequisite order (the $< recipe must compile src/shell.c, not a header). Include the idle-shell fixture in host CI so this production-only build failure is detected early. Retain all qualification gates. This is a new source revision, not a rerun of the broken SHA.
