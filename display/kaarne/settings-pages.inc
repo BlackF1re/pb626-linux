@@ -324,6 +324,14 @@
       .count=1, .fields=(const FieldDef[]){
         { .id="entry", .type=KS_CHOICE, .en="Event", .ru="Событие", .dynamic=true },
       } },
+    { .id="pb626.rdp-password", .group=0, .slot="-", .parent="pb626.rdp", .icon="system-lock-screen",
+      .en="Remote desktop password", .ru="Пароль удалённого рабочего стола", .confirm_en="Change RDP authentication and disconnect existing clients?", .confirm_ru="Изменить авторизацию RDP и отключить текущих клиентов?",
+      .count=2, .fields=(const FieldDef[]){
+        { .id="mode", .type=KS_CHOICE, .en="Authentication", .ru="Авторизация", .option_count=2, .options=(const OptionDef[]){
+            {"pin","Screen lock PIN","PIN блокировки"},{"custom","Separate password","Отдельный пароль"},
+          } },
+        { .id="password", .type=KS_SECRET, .en="New password (8+ characters)", .ru="Новый пароль (от 8 символов)", .visible_source=1,.visible_value="custom" },
+      } },
     { .id="pb626.rdp-control", .group=0, .slot="-", .parent="pb626.rdp", .icon="preferences-system",
       .en="Remote control", .ru="Управление", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=4, .fields=(const FieldDef[]){

@@ -58,7 +58,11 @@ if [[ ${1:-} == cleanup ]]; then
 fi
 [[ $# == 0 ]]
 reader_env=(env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config DISPLAY=:0 XAUTHORITY=/run/pb626-desktop/Xauthority XDG_RUNTIME_DIR=/run/pb626-desktop/session)
-runuser -u reader -- "${reader_env[@]}" /usr/libexec/kaarne/auth_kaarne --rdp-check
+if [[ -e /var/lib/pb626/remote-policy/rdp-password ]]; then
+    /usr/libexec/pb626/rdp-password ready
+else
+    runuser -u reader -- "${reader_env[@]}" /usr/libexec/kaarne/auth_kaarne --rdp-check
+fi
 runuser -u reader -- "${reader_env[@]}" xset q >/dev/null
 # Select exactly one connected WLAN with a global IPv4 address.
 iface= ip= subnet=

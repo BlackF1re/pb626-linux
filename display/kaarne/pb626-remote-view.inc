@@ -24,14 +24,14 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
     pb_remote_copy_count=0;
     bool rdp=!strncmp(p->id,"pb626.rdp",9),ready=p->loaded&&!busy;
     const char *suffix=p->id+9;
-    if(!strcmp(suffix,"-keys"))return false; /* generic staged form owns its heading */
+    if(!strcmp(suffix,"-keys")||!strcmp(suffix,"-password"))return false; /* generic staged form owns its heading */
     int w=s->w-48,y=heading(s,p->label,1);
     int h=max(64,64*s->font_percent/100),gap=max(4,8*s->font_percent/100),step=h+gap;
     if(!p->loaded){text(s,(KuRect){24,y,w,h},KU_BODY,KU_MUTED,busy?_("Loading…"):_("Unknown"));return true;}
     if(!*suffix&&p->count==13){
         /* Main form: action/status, independent persistent switches, network
            policy, connection commands and the protocol's own subpages. */
-        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL,R_LOCK,R_NETWORK,R_GLOBAL,R_STATUS,R_SETTINGS,R_SECURITY,R_USERS,R_KEYS,R_BAN };
+        enum { R_STATE,R_AUTO,R_SLEEP,R_NETWORKS,R_ADDRESS,R_AUTH,R_SESSIONS,R_IDENTITY,R_LOG,R_CONTROL,R_LOCK,R_NETWORK,R_GLOBAL,R_STATUS,R_SETTINGS,R_SECURITY,R_USERS,R_KEYS,R_BAN,R_PASSWORD };
         struct RemoteRow{int type;char str[KS_VALUE];} rows[24]={0};
         int n=0;
         rows[n++].type=R_GLOBAL;rows[n++].type=R_STATE;rows[n++].type=R_AUTO;rows[n++].type=R_SLEEP;rows[n++].type=R_LOCK;
@@ -55,7 +55,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         }
         rows[n++].type=R_SESSIONS;rows[n++].type=R_LOG;
         rows[n++].type=R_SETTINGS;rows[n++].type=R_NETWORKS;rows[n++].type=R_AUTH;
-        if(rdp)rows[n++].type=R_CONTROL;
+        if(rdp){rows[n++].type=R_PASSWORD;rows[n++].type=R_CONTROL;}
         else{rows[n++].type=R_SECURITY;rows[n++].type=R_KEYS;rows[n++].type=R_USERS;}
         rows[n++].type=R_BAN;rows[n++].type=R_IDENTITY;
         int per=max(1,(s->body_h-y-8)/step);
@@ -91,7 +91,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
                     text(s,(KuRect){24+w/2,y,w-w/2,h},KU_BODY,KU_INK,pb_remote_text(p,7));
                 }
             }else{
-                const char *tail=type==R_NETWORKS?"-networks":type==R_SESSIONS?"-sessions":type==R_IDENTITY?"-identity":type==R_CONTROL?"-control":type==R_SECURITY?"-security":type==R_KEYS?"-keys":type==R_USERS?"-users":type==R_BAN?"-ban":"-log";
+                const char *tail=type==R_NETWORKS?"-networks":type==R_SESSIONS?"-sessions":type==R_IDENTITY?"-identity":type==R_CONTROL?"-control":type==R_SECURITY?"-security":type==R_KEYS?"-keys":type==R_USERS?"-users":type==R_BAN?"-ban":type==R_PASSWORD?"-password":"-log";
                 char id[64];snprintf(id,sizeof id,"%s%s",p->id,tail);
                 int idx=ks_find(s->extensions,id);
                 if(idx>=0){

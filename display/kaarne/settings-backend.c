@@ -759,6 +759,11 @@ static bool remote_ban_read(const char *proto,bool list){
     return seen==4;
 }
 static bool remote_read(const char *page){
+    if(!strcmp(page,"pb626.rdp-password")){
+        g_autofree char *out=PB_READ("remote-rdp-password-read");
+        if(!out||!listed("pin custom",g_strstrip(out)))return false;
+        value("mode",out);return true;
+    }
     if(!strcmp(page,"pb626.ssh-security")||!strcmp(page,"pb626.ssh-users"))return ssh_extra_read(page);
     const char *proto=remote_proto(page);if(!proto)return false;
     const char *suffix=page+strlen("pb626.")+strlen(proto);
@@ -787,9 +792,9 @@ static bool remote_read(const char *page){
                     !strcmp(v,"failed")?remote_label("Error","Ошибка"):remote_label("Starting","Запуск");
                 value(k,label);seen++;
             }else if(!strcmp(k,"auth")){
-                bool pin=!strcmp(v,"pin"),system=!strcmp(v,"system");
-                value("auth",pin?remote_label("Screen lock PIN","PIN блокировки"):system?remote_label("System account","Системная учётная запись"):remote_label("Set a lock PIN","Настроить PIN блокировки"));
-                value("can-start",pin||system?"1":"0");seen++;
+                bool pin=!strcmp(v,"pin"),system=!strcmp(v,"system"),password=!strcmp(v,"password");
+                value("auth",pin?remote_label("Screen lock PIN","PIN блокировки"):password?remote_label("Separate password","Отдельный пароль"):system?remote_label("System account","Системная учётная запись"):remote_label("Set a lock PIN","Настроить PIN блокировки"));
+                value("can-start",pin||system||password?"1":"0");seen++;
             }else if(!strcmp(k,"count")||!strcmp(k,"address")||!strcmp(k,"users")||!strcmp(k,"network")){
                 value(k,*v?v:"—");seen++;
             }
@@ -1037,6 +1042,8 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
     if(proto){
         const char *suffix=page+strlen("pb626.")+strlen(proto);
         int attempts;
+        if(!invoke&&!strcmp(page,"pb626.rdp-password")&&EXACT("mode","password")&&listed("pin custom",v[1])&&!strcmp(v[3],"-")){
+            args[4]="remote-rdp-password-set";args[5]=v[1];args[6]=NULL;return true;}
         if(!invoke&&!strcmp(suffix,"-ban")&&EXACT("enabled","attempts","cooldown")&&listed("0 1",v[1])&&integer(v[3],1,20,&attempts)&&listed("900 1800 3600 14400 86400 604800 -1",v[5])){
             args[4]="remote-ban-set";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=NULL;return true;}
         if(!invoke&&!strcmp(suffix,"-banned")&&EXACT("entry")&&remote_ip_literal(v[1])){

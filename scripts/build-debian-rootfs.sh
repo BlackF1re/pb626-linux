@@ -96,6 +96,9 @@ sudo install -D -m 755 boot/debian/pb626-usb-tether "$pkg/usr/libexec/pb626-usb-
 sudo install -D -m 755 boot/debian/pb626-usb-mtp "$pkg/usr/libexec/pb626-usb-mtp"
 sudo install -D -m 755 display/pb626-rdp "$pkg/usr/libexec/pb626/rdp"
 sudo install -D -m 755 display/pb626-rdp-auth "$pkg/usr/libexec/pb626/rdp-auth"
+sudo install -m 644 display/pb626-rdp-password.c "$build/tmp/pb626-rdp-password.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rdp-password.c -lcrypt -o /tmp/pb626-rdp-password
+sudo install -D -m 755 "$build/tmp/pb626-rdp-password" "$pkg/usr/libexec/pb626/rdp-password"
 sudo install -D -m 644 display/pb626-rdp-pam.conf "$pkg/usr/libexec/pb626/rdp-pam.conf"
 sudo install -D -m 644 display/pb626-rdp-sesman.ini "$pkg/usr/libexec/pb626/rdp-sesman.ini"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"

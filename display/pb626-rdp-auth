@@ -27,9 +27,16 @@ pin=; malformed=0
 # containing a newline rather than silently accepting its first line.
 if IFS= read -r pin; then malformed=1; fi
 sleep 2
-if [ "$malformed" = 0 ] && printf 'reader\n%s\n' "$pin" | runuser -u reader -- env -i \
-    PATH=/usr/bin:/bin HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config \
-    /usr/libexec/kaarne/auth_kaarne --rdp-auth; then
+verify_secret(){
+    if [ -e /var/lib/pb626/remote-policy/rdp-password ]; then
+        printf '%s\n' "$pin" | /usr/libexec/pb626/rdp-password verify
+    else
+        printf 'reader\n%s\n' "$pin" | runuser -u reader -- env -i \
+            PATH=/usr/bin:/bin HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config \
+            /usr/libexec/kaarne/auth_kaarne --rdp-auth
+    fi
+}
+if [ "$malformed" = 0 ] && verify_secret; then
     unset pin
     printf '0\n' >"$dir/failures"
     logger -t pb626-rdp-auth -- "Accepted reader from $peer" || :

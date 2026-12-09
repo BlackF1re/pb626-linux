@@ -135,3 +135,16 @@ test -f "$state/auth/blocked"
 if printf '12345678\n' | pamtester xrdp-sesman reader authenticate; then exit 1;fi
 test "$(grep -Fc 'RDP VNC: private gateway transport attached' "$tmp/vnc.log")" = 1
 echo 'XRDP TLS gateway: real wrong PIN denied, correct PIN reaches private RFB, session creation denied, five-attempt block, no VNC TCP listener: OK'
+# Independent credential mode uses the same production PAM stack.
+install -d -m 0700 /var/lib/pb626/remote-policy
+gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-password.c -lcrypt -o /usr/libexec/pb626/rdp-password
+printf '%s\n' 'SyntheticRdpPassword123' | /usr/libexec/pb626/rdp-password set
+test "$(stat -c %a /var/lib/pb626/remote-policy/rdp-password)" = 600
+grep -q '^\$y\$' /var/lib/pb626/remote-policy/rdp-password
+if grep -q 'SyntheticRdpPassword123' /var/lib/pb626/remote-policy/rdp-password;then exit 1;fi
+rm -f "$state/auth/blocked" "$state/auth/failures"
+printf '%s\n' 'SyntheticRdpPassword123' | pamtester xrdp-sesman reader authenticate acct_mgmt
+if printf '12345678\n' | pamtester xrdp-sesman reader authenticate;then exit 1;fi
+/usr/libexec/pb626/rdp-password clear
+printf '12345678\n' | pamtester xrdp-sesman reader authenticate acct_mgmt
+echo 'RDP separate yescrypt password and screen-PIN fallback: OK'

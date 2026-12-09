@@ -112,6 +112,7 @@ start_transport(){
     else systemctl --no-block start pb626-rdp.service; fi
 }
 pin_ready(){
+    if [[ -e "$state/rdp-password" ]]; then /usr/libexec/pb626/rdp-password ready;return;fi
     runuser -u reader -- env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config \
         /usr/libexec/kaarne/auth_kaarne --rdp-check
 }
@@ -165,6 +166,14 @@ reconcile_one(){
 }
 # States and read-only diagnostic data are emitted as a bounded line protocol.
 case "${1:-}" in
+rdp-password-read)
+    [[ $# == 1 ]] || exit 2
+    if [[ -e "$state/rdp-password" ]];then echo custom;else echo pin;fi ;;
+rdp-password-set)
+    [[ $# == 2 ]] || exit 2
+    case "$2" in custom) /usr/libexec/pb626/rdp-password set;;pin) /usr/libexec/pb626/rdp-password clear;;*) exit 2;;esac
+    if active rdp;then stop_transport rdp;fi
+    rm -f "$run/rdp.network";reconcile_one rdp;timer ;;
 ban-read|ban-set|ban-list|ban-unban)
     verb=${1#ban-};shift;exec /usr/libexec/pb626/fail2ban "$verb" "$@" ;;
 ssh-policy-read|ssh-policy-set|ssh-users|ssh-user-set|ssh-keys|ssh-key-set)
@@ -211,7 +220,9 @@ state)
     printf 'wanted\t%s\n' "$req"
     status=off; auth=none; address=; count=0
     if [[ "$p" == rdp ]]; then
-        if pin_ready; then auth=pin; else auth=no-pin; fi
+        if pin_ready; then
+            if [[ -e "$state/rdp-password" ]];then auth=password;else auth=pin;fi
+        else auth=no-pin;fi
         if active rdp; then
             status=active
             if [[ -e /run/pb626-rdp/auth/blocked ]]; then
@@ -221,7 +232,7 @@ state)
             [[ ! -r /run/pb626-rdp/address ]] || address=$(cat /run/pb626-rdp/address)
             count=$(ss -Htn state established '( sport = :3389 )' | wc -l)
         elif [[ "$req" == 1 ]]; then
-            if [[ "$auth" != pin ]]; then status=no-pin
+            if [[ "$auth" == no-pin ]]; then status=no-pin
             elif ! network rdp >/dev/null; then status=waiting
             elif systemctl is-failed --quiet pb626-rdp.service; then status=failed
             else status=starting; fi
