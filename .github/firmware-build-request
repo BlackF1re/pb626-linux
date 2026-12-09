@@ -10,3 +10,5 @@ Retry firmware #97 after fixing the idle-shell Makefile prerequisite order (the 
 Rebuild after fixing local X11 authentication across hostname changes: create a fresh display-0 FamilyWild MIT-MAGIC-COOKIE-1 record without enabling remote X11 or weakening file permissions. Host CI includes real Xvfb authentication regression. Retain all qualification gates.
 
 Full candidate build for approved Remote access interface and SSH/RDP policy. Source 1f4b04a: host preview, PIN, profile, nftables leases and Xorg/VNC resize checks passed (run 48348303000). Verify ARM packages, service graph, production settings fixtures and installer. No physical-device or end-to-end Windows RDP qualification claim; do not merge into cleanup automatically.
+
+Retry #100 after updating stale boot-policy and package-verification host fixtures to match the new remote-access initializer and the minimal XRDP package set. Keep every build and qualification gate enabled.

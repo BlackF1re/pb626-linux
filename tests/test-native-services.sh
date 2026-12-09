@@ -102,7 +102,13 @@ for contract in 'Requires=pb626-boot-select.service' 'After=pb626-boot-select.se
     'ExecStartPre=' 'ExecStartPre=/usr/bin/ssh-keygen -A' 'ExecStartPre=/usr/sbin/sshd -t'; do
     grep -Fxq "$contract" "$sshunit"
 done
-grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.socket' scripts/build-debian-rootfs.sh
+grep -Fxq '  systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service' scripts/build-debian-rootfs.sh
+# Only the policy initializer is enabled; socket/listeners remain on-demand.
+grep -Fxq 'ExecStart=/usr/libexec/pb626/remote boot' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'ConditionPathExists=/run/pb626-normal-boot' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'WantedBy=multi-user.target' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'ExecStart=/usr/libexec/pb626/remote reconcile' "$unitdir/pb626-remote-reconcile.service"
+grep -Fq 'for unit in iwd.service ssh.service ssh.socket man-db.timer' scripts/build-debian-rootfs.sh
 grep -Fq 'for unit in iwd.service ssh.service nftables.service' scripts/build-debian-rootfs.sh
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
 for unit in pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer; do

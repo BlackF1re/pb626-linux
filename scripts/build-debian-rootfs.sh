@@ -553,7 +553,7 @@ for unit in iwd.service ssh.service ssh.socket man-db.timer e2scrub_all.timer e2
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked
 for unit in xrdp.service xrdp-sesman.service; do test "$(ctl is-enabled "$unit" || :)" = masked; done
-for unit in pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service pb626-rdp-hostname.path pb626-rdp-hostname.service; do test "$(ctl is-enabled "$unit" || :)" = static; done
+for unit in pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service pb626-rdp-hostname.path pb626-rdp-hostname.service pb626-remote-reconcile.service pb626-remote-reconcile.timer; do test "$(ctl is-enabled "$unit" || :)" = static; done
 test ! -e "$root/usr/bin/qemu-arm-static"
 in_root test ! -e /usr/libexec/pb626/settings-provider
 in_root test ! -e /usr/share/pb626/kaarne-settings.tsv
