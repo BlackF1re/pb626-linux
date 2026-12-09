@@ -97,6 +97,9 @@ sudo install -D -m 755 boot/debian/pb626-usb-mtp "$pkg/usr/libexec/pb626-usb-mtp
 sudo install -D -m 755 display/pb626-rdp "$pkg/usr/libexec/pb626/rdp"
 sudo install -D -m 755 display/pb626-rdp-auth "$pkg/usr/libexec/pb626/rdp-auth"
 sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
+sudo install -m 644 display/pb626-rdp-vnc.c "$build/tmp/pb626-rdp-vnc.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
+sudo install -D -m 755 "$build/tmp/pb626-rdp-vnc" "$pkg/usr/libexec/pb626/rdp-vnc"
 sudo install -d "$pkg/etc/systemd/system"
 sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"

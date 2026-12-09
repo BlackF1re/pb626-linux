@@ -60,7 +60,7 @@ fi
 # TLS protects the outer hop. Retain x11vnc's enforced localhost binding
 # and in-band login; the full PIN is not a VNC DES password.
 runuser -u reader -- "${reader_env[@]}" env UNIXPW_DISABLE_SSL=1 \
-    /usr/bin/x11vnc -norc -display :0 -auth /run/pb626-desktop/Xauthority \
+    /usr/libexec/pb626/rdp-vnc /usr/bin/x11vnc -norc -display :0 -auth /run/pb626-desktop/Xauthority \
     -localhost -noipv6 -rfbport 5900 -rfbversion 3.3 -forever -nevershared -dontdisconnect \
     -safer -unixpw reader -unixpw_cmd /usr/libexec/pb626/rdp-auth \
     -xrandr newfbsize -noshm -noxrecord -nosel -noclipboard -wait 100 -defer 100 &
@@ -87,7 +87,8 @@ chmod 0644 "$runtime/address"
 openssl x509 -in "$identity/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : >"$runtime/fingerprint"
 chmod 0644 "$runtime/fingerprint"
 systemd-notify --ready
-# A single systemd cgroup owns both listeners and their children. If either
-# exits, fail the service so systemd tears down the remaining transport.
+# A single systemd cgroup owns the two listeners and the event-driven
+# VNC supervisor. Geometry changes only replace its VNC child. Unexpected
+# exit of either supervised transport tears down the entire service.
 wait -n "$rdp" "$vnc" || :
 exit 1
