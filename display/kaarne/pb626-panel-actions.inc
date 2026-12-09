@@ -29,7 +29,10 @@ static bool panel_editor_action(Shell *s,int a,int arg){
     case PN_CATALOG:panel_catalog=!panel_catalog;panel_edit_selected=-1;s->app_page=0;break;
     case PN_ITEM:
         if(panel_catalog){
-            if(!pn_toggle(p,arg))snprintf(s->message,sizeof s->message,"%s",_("Panel is full"));
+            bool ok=false;
+            if(arg>=PT_CATALOG_BASE){PtEntry *e=pt_serial(&tray,(unsigned)(arg-PT_CATALOG_BASE));if(e)ok=pn_external_toggle(p,e->key);else break;}
+            else if(arg>=0&&arg<PN_EXTERNAL_FIRST)ok=pn_toggle(p,arg);
+            if(!ok)snprintf(s->message,sizeof s->message,"%s",_("Panel is full"));
         }else if(arg>=0&&arg<p->count){
             if(panel_edit_selected<0)panel_edit_selected=arg;
             else{pn_swap(p,panel_edit_selected,arg);panel_edit_selected=-1;}

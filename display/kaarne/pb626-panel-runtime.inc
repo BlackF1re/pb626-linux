@@ -17,12 +17,13 @@ static int universal_index(Window w){
     return -1;
 }
 static bool universal_owns(Window w){return universal_index(w)>=0;}
+static bool universal_panel_shown(int i){return i>=0&&i<PN_LIMIT&&universal[i].shown;}
 static unsigned universal_widget_mask(Shell *s){
     unsigned mask=0;
     if(!s->panel_model_active||panel_mode||fullscreen_active)return 0;
     for(int i=0;i<s->panel_model.count;i++)if(universal[i].shown){
         PanelSpec *p=&s->panel_model.panels[i];
-        for(int j=0;j<p->count;j++)if(p->items[j]>=PN_WIDGET_FIRST)mask|=1u<<(p->items[j]-PN_WIDGET_FIRST);
+        for(int j=0;j<p->count;j++)if(p->items[j]>=PN_WIDGET_FIRST&&p->items[j]<PN_EXTERNAL_FIRST)mask|=1u<<(p->items[j]-PN_WIDGET_FIRST);
     }
     return mask;
 }
@@ -49,12 +50,14 @@ static void universal_geometry(Shell *s){
         PanelRuntime *v=&universal[i];v->valid=false;
         PanelSpec *p=i<s->panel_model.count?&s->panel_model.panels[i]:NULL;
         if(!p||!p->enabled||panel_mode){
+            if(v->win){pt_begin(&tray,v->win);pt_end(&tray,v->win);}
             if(v->win)dock(s,v->win,v->edge,24,0);
             v->shown=false;continue;
         }
         int available=p->edge<2?root_h-margins[0]-margins[1]:root_w-margins[2]-margins[3];
         int thickness=min(p->thick,available-240);
         if(thickness<24){
+            if(v->win){pt_begin(&tray,v->win);pt_end(&tray,v->win);}
             if(v->win)dock(s,v->win,v->edge,24,0);
             v->shown=false;continue;
         }
@@ -80,6 +83,10 @@ static bool universal_same(const PanelCell *a,const PanelCell *b){
 static void universal_paint(Shell *s,const PanelCell *c,int edge){
     KuRect r=c->rect;bool vertical=edge>=2;
     if(c->item==PN_SPACER)return;
+    if(c->item>=PN_EXTERNAL_FIRST||c->item==PN_TRAY){
+        if(!c->client)ku_text(&s->ui,r,KU_META,KU_INK,c->label,true);
+        return;
+    }
     if(c->item>=PN_WIDGET_FIRST){
         widget_tile(s,r,&c->widget,false,false);return;
     }
@@ -115,12 +122,12 @@ static void universal_draw_one(Shell *s,int index,bool force){
     bool vertical=p->edge>=2;int length=vertical?a.height:a.width,thick=vertical?a.width:a.height;
     if(length<=0||thick<=0)return;
     PanelCell next[PN_CELLS]={0};int count=0,flex=0,normal=0;
-    for(int i=0;i<p->count;i++)if(p->items[i]==PN_TABS||p->items[i]==PN_SPACER)flex++;else normal++;
+    for(int i=0;i<p->count;i++)if(p->items[i]==PN_TABS||p->items[i]==PN_SPACER||p->items[i]==PN_TRAY)flex++;else normal++;
     int fixed=flex?min(max(64,thick),length/max(1,p->count)):length/max(1,p->count);
     int remaining=max(0,length-fixed*normal),used=0,fi=0;
     Window active=active_window(s);
     for(int i=0;i<p->count;i++){
-        int id=p->items[i];bool grow=id==PN_TABS||id==PN_SPACER;
+        int id=p->items[i];bool grow=id==PN_TABS||id==PN_SPACER||id==PN_TRAY;
         int extent=grow?(remaining*(fi+1)/max(1,flex)-remaining*fi/max(1,flex)):fixed;
         if(grow)fi++;
         if(i==p->count-1)extent=length-used;
@@ -145,11 +152,24 @@ static void universal_draw_one(Shell *s,int index,bool force){
                 }else{c.arg=visible;snprintf(c.label,sizeof c.label,"…");}
                 universal_append(next,&count,c);
             }
+        }else if(id==PN_TRAY||id>=PN_EXTERNAL_FIRST){
+            PtEntry *list[PT_LIMIT];const char *key=id>=PN_EXTERNAL_FIRST?p->external[id-PN_EXTERNAL_FIRST]:NULL;
+            int n=tray_collect(s,index,key,id==PN_TRAY,list),cap=max(1,extent/max(24,min(thick,48)));
+            int shown=min(n,cap);bool more=n>cap;if(more)shown--;
+            int cells=max(1,shown+(more?1:0)),start=used-extent;
+            for(int j=0;j<cells;j++){
+                int l=extent*j/cells,r=extent*(j+1)/cells;
+                PanelCell c={.rect=universal_rect(vertical,start+l,r-l,thick),.item=id,.arg=0};
+                if(j<shown){c.client=list[j]->client;c.arg=(int)list[j]->serial;}
+                else if(more)snprintf(c.label,sizeof c.label,"+%d",n-shown);
+                else snprintf(c.label,sizeof c.label,"%.95s",key?tray_key_name(key):_("System tray"));
+                universal_append(next,&count,c);
+            }
         }else{
             PanelCell c={.rect=rect,.item=id,.arg=0};
             snprintf(c.label,sizeof c.label,"%s",panel_item_name(id));
             c.on=id<3&&s->visible&&s->view==id;
-            if(id>=PN_WIDGET_FIRST)c.widget=widget_data(s,id-PN_WIDGET_FIRST,true);
+            if(id>=PN_WIDGET_FIRST&&id<PN_EXTERNAL_FIRST)c.widget=widget_data(s,id-PN_WIDGET_FIRST,true);
             universal_append(next,&count,c);
         }
     }
@@ -168,6 +188,12 @@ static void universal_draw_one(Shell *s,int index,bool force){
             p->edge==2?(KuRect){a.width-2,0,2,a.height}:(KuRect){0,0,2,a.height};
             ku_surface(&s->ui,seam,0,KU_LINE,KU_LINE,0);}
     }
+    pt_begin(&tray,v->win);
+    for(int i=0;i<count;i++)if((next[i].item==PN_TRAY||next[i].item>=PN_EXTERNAL_FIRST)&&next[i].arg>0){
+        PtEntry *e=pt_serial(&tray,(unsigned)next[i].arg);KuRect r=next[i].rect;int size=max(1,min(48,min(r.w,r.h)-4));
+        if(e)pt_place(&tray,e,v->win,r.x+(r.w-size)/2,r.y+(r.h-size)/2,size);
+    }
+    pt_end(&tray,v->win);
     memcpy(v->cells,next,sizeof next);v->count=count;v->valid=true;v->width=a.width;v->height=a.height;
     v->theme=s->theme;v->font=s->font_percent;v->edge=p->edge;
     ku_font_scale(&s->ui,s->font_percent);
@@ -189,14 +215,14 @@ static void universal_tap(Shell *s,int index,int item,int arg,Window client){
         if(arg>=1){PanelRuntime *v=&universal[index];v->tab_offset=v->tab_offset+arg>=s->window_count?0:v->tab_offset+arg;universal_draw_one(s,index,true);return;}
         action(s,GO,WINDOWS,(KuRect){0},0);return;
     }
-    if(item>=PN_WIDGET_FIRST&&item<PN_COUNT){action(s,QUICK_WIDGET,item-PN_WIDGET_FIRST,(KuRect){0},0);return;}
+    if(item==PN_TRAY||item>=PN_EXTERNAL_FIRST){action(s,GO,TRAY_VIEW,(KuRect){0},0);return;}
+    if(item>=PN_WIDGET_FIRST&&item<PN_EXTERNAL_FIRST){action(s,QUICK_WIDGET,item-PN_WIDGET_FIRST,(KuRect){0},0);return;}
     if(item>=0&&item<3){action(s,GO,item,(KuRect){0},0);return;}
     if(item==PN_KEYBOARD){action(s,KEYBOARD,0,(KuRect){0},0);return;}
     if(item==PN_SETTINGS){action(s,GO,SETTINGS,(KuRect){0},0);return;}
     if(item==PN_QUICK){action(s,QUICK_OPEN,0,(KuRect){0},0);return;}
     if(item==PN_POWER){action(s,GO,POWER,(KuRect){0},0);return;}
     if(item==PN_REFRESH){action(s,REFRESH,0,(KuRect){0},0);return;}
-    if(item==PN_TRAY)return; /* adapter follows in the next change */
     if(p->tap==PN_TAP_QUICK)action(s,QUICK_OPEN,0,(KuRect){0},0);
     else if(p->tap>=PN_TAP_HOME&&p->tap<=PN_TAP_SETTINGS)action(s,GO,p->tap-PN_TAP_HOME,(KuRect){0},0);
 }
@@ -231,11 +257,11 @@ static bool universal_event(Shell *s,XEvent *e){
         int hit=universal_hit(v,e->xbutton.x,e->xbutton.y);
         if(e->type==ButtonPress){
             universal_cancel();panel_press.panel=v->win;panel_press.index=hit;panel_press.at=monotonic_ms();
-            if(hit>=0){PanelCell *c=&v->cells[hit];panel_press.item=c->item;panel_press.arg=c->arg;panel_press.client=c->client;panel_press.rect=c->rect;}
+            if(hit>=0){PanelCell *c=&v->cells[hit];panel_press.item=c->item;panel_press.arg=c->arg;panel_press.client=c->item==PN_TABS?c->client:None;panel_press.rect=c->rect;}
             else{panel_press.item=-1;panel_press.rect=(KuRect){0,0,v->width,v->height};}
         }else{
             bool same=panel_press.panel==v->win&&panel_press.index==hit&&ku_contains(panel_press.rect,e->xbutton.x,e->xbutton.y);
-            if(same&&hit>=0){PanelCell *c=&v->cells[hit];same=c->item==panel_press.item&&c->arg==panel_press.arg&&c->client==panel_press.client;}
+            if(same&&hit>=0){PanelCell *c=&v->cells[hit];same=c->item==panel_press.item&&c->arg==panel_press.arg&&(c->item!=PN_TABS||c->client==panel_press.client);}
             int id=panel_press.item,arg=panel_press.arg;Window client=panel_press.client;
             universal_cancel();if(same)universal_tap(s,index,id,arg,client);
         }

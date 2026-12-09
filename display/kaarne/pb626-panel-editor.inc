@@ -5,8 +5,11 @@ static int panel_edit_index=-1,panel_edit_selected=-1;
 static const char *panel_item_name(int id){
     const char *names[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Application tabs"),
         _("Settings"),_("Quick settings"),_("Power"),_("Full refresh"),_("Spacer"),_("System tray")};
-    return id>=PN_WIDGET_FIRST&&id<PN_COUNT?widget_name(id-PN_WIDGET_FIRST):
+    return id>=PN_WIDGET_FIRST&&id<PN_EXTERNAL_FIRST?widget_name(id-PN_WIDGET_FIRST):
         id>=0&&id<PN_WIDGET_FIRST?names[id]:_("Unknown");
+}
+static const char *panel_spec_item_name(const PanelSpec *p,int id){
+    return id>=PN_EXTERNAL_FIRST&&id<PN_COUNT?tray_key_name(p->external[id-PN_EXTERNAL_FIRST]):panel_item_name(id);
 }
 static const char *panel_tap_name(int tap){
     const char *names[]={_("None"),_("Quick settings"),_("Home"),_("Applications"),_("Windows"),_("Settings")};
@@ -87,19 +90,22 @@ static void panel_constructor(Shell *s){
     int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y);
     bool vertical=!panel_catalog&&p->edge>=2;
     int per=panel_catalog||vertical?max(1,available/72):max(1,w/96);
-    int count=panel_catalog?PN_COUNT:p->count,pages=max(1,(count+per-1)/per);
+    int live[PT_LIMIT],live_count=tray_catalog_ids(live);
+    int count=panel_catalog?PN_EXTERNAL_FIRST+live_count:p->count,pages=max(1,(count+per-1)/per);
     s->app_page=clamp(s->app_page,0,pages-1);
     if(!count)text(s,(KuRect){24,y,w,min(64,available)},KU_BODY,KU_MUTED,_("No elements"));
     for(int i=0;i<per&&s->app_page*per+i<count;i++){
         int index=s->app_page*per+i,id=panel_catalog?index:p->items[index];
         if(panel_catalog){
-            check(s,(KuRect){24,y+i*72,w,64},panel_item_name(id),pn_find(p,id)>=0,PN_ITEM,id);
+            if(id>=PN_EXTERNAL_FIRST){PtEntry *e=&tray.entries[live[id-PN_EXTERNAL_FIRST]];
+                check(s,(KuRect){24,y+i*72,w,64},e->label,pn_external_find(p,e->key)>=0,PN_ITEM,PT_CATALOG_BASE+(int)e->serial);
+            }else check(s,(KuRect){24,y+i*72,w,64},panel_item_name(id),pn_find(p,id)>=0,PN_ITEM,id);
         }else{
             int cw=vertical?min(w,max(96,p->thick*2)):(w-(per-1)*4)/per;
             KuRect r=vertical?(KuRect){(s->w-cw)/2,y+i*72,cw,64}:(KuRect){24+i*(cw+4),y,cw,min(104,available)};
             bool selected=panel_edit_selected==index;
             ku_surface(&s->ui,r,12,selected?KU_SURFACE:KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
-            quick_caption(s,(KuRect){r.x+4,r.y+8,r.w-8,22},KU_INK,panel_item_name(id));
+            quick_caption(s,(KuRect){r.x+4,r.y+8,r.w-8,22},KU_INK,panel_spec_item_name(p,id));
             target(s,r,PN_ITEM,index);
         }
     }
