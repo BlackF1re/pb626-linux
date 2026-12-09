@@ -84,5 +84,6 @@ static inline bool pm_pick(PmMenu *m,int index,unsigned timestamp){
         g_variant_new("(isvu)",item->id,"clicked",g_variant_new_int32(0),timestamp),NULL,G_DBUS_CALL_FLAGS_NO_AUTO_START,1500,NULL,NULL,NULL);
     return true;
 }
+static inline bool pm_pick_id(PmMenu *m,int id,unsigned timestamp){for(int i=0;i<m->count;i++)if(m->items[i].id==id)return pm_pick(m,i,timestamp);return false;}
 static inline bool pm_back(PmMenu *m){if(!m->depth)return false;pm_request(m,m->parents[--m->depth]);return true;}
 #endif

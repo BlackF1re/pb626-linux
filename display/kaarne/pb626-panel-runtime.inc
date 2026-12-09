@@ -281,7 +281,12 @@ static bool universal_event(Shell *s,XEvent *e){
             bool same=panel_press.panel==v->win&&panel_press.index==hit&&ku_contains(panel_press.rect,e->xbutton.x,e->xbutton.y);
             if(same&&hit>=0){PanelCell *c=&v->cells[hit];same=c->item==panel_press.item&&c->arg==panel_press.arg&&(c->item!=PN_TABS||c->client==panel_press.client);}
             int id=panel_press.item,arg=panel_press.arg;Window client=panel_press.client;
-            universal_cancel();if(same)universal_tap(s,index,id,arg,client);
+            bool held=monotonic_ms()-panel_press.at>=750;
+            universal_cancel();if(same){
+                PtEntry *entry=(id==PN_TRAY||id>=PN_EXTERNAL_FIRST)&&arg>0?pt_serial(&tray,(unsigned)arg):NULL;
+                if(held&&entry&&entry->kind==PT_SNI)tray_invoke(s,entry,Button3,e->xbutton.x_root,e->xbutton.y_root);
+                else universal_tap(s,index,id,arg,client);
+            }
         }
     }
     return true;

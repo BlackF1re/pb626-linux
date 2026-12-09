@@ -7375,7 +7375,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    }
 +    if(a==TRAY_MENU_PICK||a==TRAY_MENU_BACK){
 +        if(s->view==TRAY_MENU_VIEW){
-+            if(a==TRAY_MENU_PICK&&pm_pick(&tray_menu,arg,(unsigned)monotonic_ms())){action(s,BACK,0,(KuRect){0},0);return;}
++            if(a==TRAY_MENU_PICK&&pm_pick_id(&tray_menu,arg,(unsigned)monotonic_ms())){action(s,BACK,0,(KuRect){0},0);return;}
 +            if(a==TRAY_MENU_BACK&&!pm_back(&tray_menu)){action(s,BACK,0,(KuRect){0},0);return;}
 +            if(tray_menu.pending)s->app_page=0;
 +            s->dirty=1;s->damage=(KuRect){0};
@@ -7896,10 +7896,10 @@ diff --git a/src/shell.c b/src/shell.c
      else if(e->window==s->top){
 +        int tray_hit=tray_status_hit(e->x,e->y);
 +        if(tray_hit>=0){
-+            if(press){pressed_window=None;ku_cancel(&s->input);tray_press_serial=tray_status_hits[tray_hit].serial;tray_press_button=e->button;tray_press_hit=tray_hit;}
++            if(press){pressed_window=None;ku_cancel(&s->input);tray_press_serial=tray_status_hits[tray_hit].serial;tray_press_button=e->button;tray_press_hit=tray_hit;tray_press_at=monotonic_ms();}
 +            else if(tray_press_hit==tray_hit&&tray_press_serial==tray_status_hits[tray_hit].serial&&tray_press_button==e->button){
 +                PtEntry *item=pt_serial(&tray,tray_press_serial);
-+                if(item&&item->kind!=PT_XEMBED)tray_invoke(s,item,e->button,e->x_root,e->y_root);
++                if(item&&item->kind!=PT_XEMBED){unsigned button=e->button;if(button==Button1&&item->kind==PT_SNI&&monotonic_ms()-tray_press_at>=750)button=Button3;tray_invoke(s,item,button,e->x_root,e->y_root);}
 +                else if(e->button==Button1)go(s,TRAY_VIEW);
 +                tray_press_hit=-1;
 +            }

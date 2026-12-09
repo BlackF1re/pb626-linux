@@ -7,6 +7,7 @@ static PtTray tray;
 static PsHost sni;
 static PmMenu tray_menu;
 static unsigned tray_press_serial,tray_press_button;
+static unsigned long tray_press_at;
 static int tray_press_hit=-1;
 static void tray_paint_icon(Shell *s,PtEntry *e,KuRect r){
     if(e->kind==PT_WIDGET){
@@ -138,7 +139,13 @@ static void tray_browser(Shell *s){
         ku_surface(&s->ui,r,12,KU_PAPER,KU_CONTROL,1);
         int size=min(52,r.w-8);
         if(e->kind==PT_XEMBED)pt_place(&tray,e,s->win,r.x+(r.w-size)/2,r.y+4,size);
-        else{tray_paint_icon(s,e,(KuRect){r.x,r.y,r.w,56});target(s,r,TRAY_ACTIVATE,(int)e->serial);}
+        else{
+            tray_paint_icon(s,e,(KuRect){r.x,r.y,r.w,56});
+            if(e->kind==PT_SNI&&e->menu[0]=='/'&&strcmp(e->menu,"/NO_DBUSMENU")){
+                target(s,(KuRect){r.x,r.y,r.w,56},TRAY_ACTIVATE,(int)e->serial);
+                target(s,(KuRect){r.x,r.y+56,r.w,36},TRAY_MENU_OPEN,(int)e->serial);
+            }else target(s,r,TRAY_ACTIVATE,(int)e->serial);
+        }
         ku_text(&s->ui,(KuRect){r.x+4,r.y+60,r.w-8,26},KU_META,KU_INK,e->label,true);
     }
     pt_end(&tray,s->win);
@@ -167,7 +174,7 @@ static void tray_menu_view(Shell *s){
         if(item->separator){ku_surface(&s->ui,(KuRect){24,y+30,w,1},0,KU_LINE,KU_LINE,0);continue;}
         char label[160];snprintf(label,sizeof label,"%s%.127s%s",item->toggle>=0?(item->toggle?"☑ ":"☐ "):"",item->label,item->submenu?"  ›":"");
         ku_button(&s->ui,rect,label,KU_QUIET,item->enabled?flags(s):KU_UNAVAILABLE);
-        target_enabled(s,rect,TRAY_MENU_PICK,i,item->enabled);
+        target_enabled(s,rect,TRAY_MENU_PICK,item->id,item->enabled);
     }
     if(!tray_menu.count)text(s,(KuRect){24,y,w,64},KU_BODY,KU_MUTED,_("No elements"));
     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
