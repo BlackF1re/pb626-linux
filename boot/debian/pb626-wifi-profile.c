@@ -95,7 +95,7 @@ static bool service(const char *op,const char *name){
 static char *read_profile(const char *path,gsize *len){
     int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);if(fd<0)return NULL;
     struct stat st;
-    if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_uid||st.st_nlink!=1||st.st_size<0||st.st_size>65536){close(fd);return NULL;}
+    if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_uid!=geteuid()||st.st_nlink!=1||st.st_size<0||st.st_size>65536){close(fd);return NULL;}
     GString *s=g_string_new("");char buf[4096];ssize_t n;
     while((n=read(fd,buf,sizeof buf))>0&&s->len+(size_t)n<=65536)g_string_append_len(s,buf,n);
     close(fd);if(n!=0||memchr(s->str,0,s->len)){g_string_free(s,TRUE);return NULL;}
