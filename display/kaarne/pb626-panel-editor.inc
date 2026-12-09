@@ -131,7 +131,9 @@ static int status_order_selected=-1;
 static bool status_order_catalog;
 static const char *status_order_name(Shell *s,int id){
     const char *names[]={_("Battery"),_("Wi-Fi"),_("Frontlight"),_("Touchscreen disabled"),_("Clock"),_("Date"),_("Spacer"),_("System tray")};
-    return id>=PSO_BASE&&id<PSO_COUNT?tray_key_name(s->status_pins[id-PSO_BASE]):id>=0&&id<PSO_BASE?names[id]:"";
+    if(id==PSO_SSH)return "SSH";
+    if(id==PSO_RDP)return "RDP";
+    return id>=PSO_BASE&&id<PSO_PIN_END?tray_key_name(s->status_pins[id-PSO_BASE]):id>=0&&id<PSO_BASE?names[id]:"";
 }
 static void status_order_view(Shell *s){
     int y=heading(s,status_order_catalog?_("Add / remove elements"):_("Status bar layout"),1);
@@ -140,7 +142,7 @@ static void status_order_view(Shell *s){
     int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y),w=s->w-48;
     int per=status_order_catalog||vertical?max(1,available/64):max(1,w/96);
     int ids[PSO_COUNT],n=0,live[PT_LIMIT],live_count=tray_catalog_ids(live);
-    for(int i=0;i<PSO_COUNT;i++){int id=s->status_order[i];if(id<PSO_BASE||s->status_pins[id-PSO_BASE][0])ids[n++]=i;}
+    for(int i=0;i<PSO_COUNT;i++){int id=s->status_order[i];if(id<PSO_BASE||id>=PSO_PIN_END||s->status_pins[id-PSO_BASE][0])ids[n++]=i;}
     int count=status_order_catalog?live_count:n,pages=max(1,(count+per-1)/per);
     s->app_page=clamp(s->app_page,0,pages-1);
     for(int i=0;i<per&&s->app_page*per+i<count;i++){
@@ -158,7 +160,7 @@ static void status_order_view(Shell *s){
         }
     }
     int half=(w-8)/2;button(s,(KuRect){24,footer,half,52},status_order_catalog?_("Layout"):_("Catalog"),KU_SECONDARY_BUTTON,STATUS_ORDER_CATALOG,0);
-    bool remove=!status_order_catalog&&status_order_selected>=0&&s->status_order[status_order_selected]>=PSO_BASE;
+    bool remove=!status_order_catalog&&status_order_selected>=0&&s->status_order[status_order_selected]>=PSO_BASE&&s->status_order[status_order_selected]<PSO_PIN_END;
     KuRect rr={32+half,footer,w-half-8,52};
     ku_button(&s->ui,rr,_("Remove"),KU_SECONDARY_BUTTON,remove?flags(s):KU_UNAVAILABLE);target_enabled(s,rr,STATUS_ORDER_REMOVE,0,remove);
     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);

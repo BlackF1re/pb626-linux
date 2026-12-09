@@ -1769,7 +1769,7 @@ diff --git a/src/config.c b/src/config.c
 +            else if(!strncmp(line,"status_order=",13))s->status_order_custom=pso_parse(s->status_order,line+13);
 +            else if(!strncmp(line,"status_pin=",11)){
 +                int slot;char key[PN_KEY],junk;
-+                if(sscanf(line+11,"%d %23s %c",&slot,key,&junk)==2&&slot>=0&&slot<PSO_COUNT-PSO_BASE&&pn_key_valid(key)&&pso_pin_find(s->status_pins,key)<0&&!s->status_pins[slot][0])
++                if(sscanf(line+11,"%d %23s %c",&slot,key,&junk)==2&&slot>=0&&slot<PSO_PIN_END-PSO_BASE&&pn_key_valid(key)&&pso_pin_find(s->status_pins,key)<0&&!s->status_pins[slot][0])
 +                    memcpy(s->status_pins[slot],key,strlen(key)+1);
 +            }
 +            else if(!strncmp(line,"panel_weight=",13)){
@@ -1854,7 +1854,7 @@ diff --git a/src/config.c b/src/config.c
      fprintf(f,"status_mask=%d\nstatus_position=%d\nstatus_visible=%d\nstatus_extra=%d\n",s->status_mask,s->status_position,s->status_visible,s->status_extra);
 +    fprintf(f,"status_tray=%d\n",s->status_tray);
 +    if(s->status_order_custom){fprintf(f,"status_order=");for(int i=0;i<PSO_COUNT;i++)fprintf(f,"%s%d",i?" ":"",s->status_order[i]);fputc('\n',f);}
-+    for(int i=0;i<PSO_COUNT-PSO_BASE;i++)if(s->status_pins[i][0])fprintf(f,"status_pin=%d %s\n",i,s->status_pins[i]);
++    for(int i=0;i<PSO_PIN_END-PSO_BASE;i++)if(s->status_pins[i][0])fprintf(f,"status_pin=%d %s\n",i,s->status_pins[i]);
 +    if(s->panel_model_active){
 +        fprintf(f,"panel_model=%d\n",s->panel_model.count);
 +        for(int i=0;i<s->panel_model.count;i++){
@@ -6193,7 +6193,7 @@ diff --git a/src/shell.c b/src/shell.c
      Window old=modal;modal=None;
      ku_target(&s->ui,s->win);
      XDestroyWindow(s->d,old); /* also releases the backdrop */
-@@ -1789,159 +2526,329 @@
+@@ -1789,159 +2526,358 @@
  static int quick_edge(Shell *s);
  static void draw_status_separator(Shell *s,KuRect r,int offset,bool vertical){
      (void)offset;
@@ -6256,7 +6256,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    return vertical?(KuRect){(thick-b.w)/2-b.x,pos-b.y,side,side}:
 +        (KuRect){pos-b.x,(thick-b.h)/2-b.y,side,side};
 +}
-+enum StatusPart {ST_BATTERY,ST_WIFI,ST_LIGHT,ST_TOUCH,ST_CLOCK,ST_DATE,ST_EMPTY,ST_TRAY,ST_PIN_FIRST,ST_COUNT=ST_PIN_FIRST+(PSO_COUNT-PSO_BASE)};
++enum StatusPart {ST_BATTERY,ST_WIFI,ST_LIGHT,ST_TOUCH,ST_CLOCK,ST_DATE,ST_EMPTY,ST_TRAY,ST_PIN_FIRST,ST_PIN_END=ST_PIN_FIRST+(PSO_PIN_END-PSO_BASE),ST_SSH=ST_PIN_END,ST_RDP,ST_COUNT};
 +typedef struct {KuRect area,draw,caption;int value,mode;char label[128];} StatusItem;
 +static StatusItem status_previous[ST_COUNT];
 +static bool status_rect_equal(KuRect a,KuRect b){
@@ -6283,6 +6283,10 @@ diff --git a/src/shell.c b/src/shell.c
 +        themed_icon(s,p->draw,"@kaarne-frontlight-on",KU_SUN,KU_PAPER,KU_ACTION);break;
 +    case ST_TOUCH:
 +        themed_icon(s,p->draw,"@kaarne-touchscreen-off",KU_SETTINGS,KU_PAPER,KU_INK);break;
++    case ST_SSH:case ST_RDP:
++        themed_icon(s,p->draw,part==ST_SSH?"@utilities-terminal":"@video-display",part==ST_SSH?KU_SETTINGS:KU_HOME,KU_PAPER,KU_INK);
++        if(p->caption.h>0)ku_text(c,p->caption,KU_META,KU_INK,p->label,true);
++        break;
 +    case ST_CLOCK:
 +        ku_text(c,p->draw,vertical?KU_META:KU_BODY,KU_INK,p->label,vertical);break;
 +    case ST_DATE:
@@ -6290,7 +6294,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    case ST_EMPTY:
 +        ku_text(c,p->draw,KU_SECONDARY,KU_INK,p->label,false);break;
 +    case ST_TRAY:break;
-+    default:if(part>=ST_PIN_FIRST&&part<ST_COUNT){PtEntry *e=pt_serial(&tray,(unsigned)p->value);if(e&&e->kind!=PT_XEMBED)tray_paint_icon(s,e,p->area);}break;
++    default:if(part>=ST_PIN_FIRST&&part<ST_PIN_END){PtEntry *e=pt_serial(&tray,(unsigned)p->value);if(e&&e->kind!=PT_XEMBED)tray_paint_icon(s,e,p->area);}break;
 +    }
 +    c->colors[KU_ACTION]=action;
 +}
@@ -6342,7 +6346,21 @@ diff --git a/src/shell.c b/src/shell.c
 +        pos+=length;
 +    }
 +}
++static int remote_status[4];
++static bool remote_status_read(void){
++    int values[4]={0};char extra;
++    FILE *f=fopen("/run/pb626-remote-status","re");
++    if(f){
++        if(fscanf(f,"%d %d %d %d %c",&values[0],&values[1],&values[2],&values[3],&extra)!=4||
++           values[0]<0||values[0]>1||values[2]<0||values[2]>1||values[1]<-1||values[1]>999||values[3]<-1||values[3]>999)
++            memset(values,0,sizeof values);
++        fclose(f);
++    }
++    bool changed=memcmp(values,remote_status,sizeof values)!=0;
++    memcpy(remote_status,values,sizeof values);return changed;
++}
 +static void draw_status(Shell *s){
++    remote_status_read();
 +    XWindowAttributes a;
 +    if(!XGetWindowAttributes(s->d,s->top,&a))return;
 +    int edge=quick_edge(s);bool vertical=edge>=2;
@@ -6409,8 +6427,19 @@ diff --git a/src/shell.c b/src/shell.c
 +            p->draw=status_icon_rect(vertical,pos,thick,icon,b);p->value=cached?cached->found:-1;
 +        }
 +    }
++    for(int i=0;i<2;i++)if(remote_status[i*2]){
++        int count=remote_status[i*2+1],h=count>=0?max(8,22*scale/64):0,pos;
++        int side=max(10,min(icon,thick-h-4));char label[16]="";
++        if(count>=0)snprintf(label,sizeof label,"%d",count);
++        int extent=vertical?side+h:max(side,ku_text_width(&s->ui,KU_META,label));
++        if(pb_status_take(&cursor,extent,s->status_gap,16,&pos)){
++            StatusItem *p=&next[ST_SSH+i];KuRect r=p->area=vertical?(KuRect){0,pos,thick,extent}:(KuRect){pos,0,extent,thick};
++            int y=r.y+(r.h-side-h)/2;p->draw=(KuRect){r.x+(r.w-side)/2,y,side,side};
++            p->value=count;if(h){p->caption=(KuRect){r.x,y+side,r.w,h};snprintf(p->label,sizeof p->label,"%s",label);}
++        }
++    }
 +    int pin_cell=max(24,min(48,thick-4));
-+    if(s->status_order_custom)for(int i=0;i<PSO_COUNT-PSO_BASE;i++){
++    if(s->status_order_custom)for(int i=0;i<PSO_PIN_END-PSO_BASE;i++){
 +        PtEntry *e=tray_status_pin(s,i);
 +        int pos;
 +        if(e&&pb_status_take(&cursor,pin_cell,s->status_gap,16+((s->status_mask&(STATUS_CLOCK|STATUS_DATE))?120:0),&pos)){
@@ -6445,7 +6474,7 @@ diff --git a/src/shell.c b/src/shell.c
 +    for(int i=0;i<ST_COUNT;i++)next[i].area=ku_intersect(next[i].area,content);
 +    status_render_items(s,next,full,vertical,reset);
 +    tray_status_draw(s,next[ST_TRAY].area,vertical,reset);
-+    for(int i=ST_PIN_FIRST;i<ST_COUNT;i++)if(next[i].area.w>0&&next[i].area.h>0)tray_status_place_pin(s,next[i].area,(unsigned)next[i].value);
++    for(int i=ST_PIN_FIRST;i<ST_PIN_END;i++)if(next[i].area.w>0&&next[i].area.h>0)tray_status_place_pin(s,next[i].area,(unsigned)next[i].value);
 +    pt_end(&tray,s->top);
 +    if(gauge.w>0&&gauge.h>0)refresh_battery_style(s,false,gauge);
 +    if(reset){
@@ -8519,7 +8548,7 @@ diff --git a/src/shell.c b/src/shell.c
 +        bool status_tick=!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000;
 +        if(power_event||status_tick){
 +            battery_changed(s);
-+            if(status_tick){touch_refresh();battery_last=monotonic_ms();if(sample_wifi(s)){draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}}
++            if(status_tick){touch_refresh();battery_last=monotonic_ms();bool remote_changed=remote_status_read();if(sample_wifi(s)||remote_changed){draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);}}
          }
 +        if(p[8].revents&(POLLHUP|POLLNVAL)){close(link_fd);link_fd=-1;}
 +        if(p[9].revents&(POLLHUP|POLLNVAL)){nl_socket_free(mode_sock);mode_sock=NULL;mode_fd=-1;}
@@ -8612,7 +8641,7 @@ diff --git a/src/shell.h b/src/shell.h
      int tabs_visible,tabs_position,tabs_height,tabs_hold;
 +    bool panel_model_active,status_tray,status_order_custom;
 +    int status_order[PSO_COUNT];
-+    char status_pins[PSO_COUNT-PSO_BASE][PN_KEY];
++    char status_pins[PSO_PIN_END-PSO_BASE][PN_KEY];
 +    PanelModel panel_model;
      int idle_minutes, idle_event_base, sleep_mode, idle_dim_minutes, idle_dim_percent, idle_blank_minutes, idle_off_minutes;
      XSyncCounter idle_counter;

@@ -133,7 +133,31 @@ network(){
     [[ "$address" =~ ^[0-9.]+/[0-9]+$ ]] || return 1
     printf '%s %s %s\n' "$iface" "$id" "$address"
 }
+indicator_pref(){
+    show=1; label=0
+    if [[ -r "$state/$1-indicator" ]];then read -r show label <"$state/$1-indicator" || return 1;fi
+    bit "$show" && bit "$label"
+}
+publish_status(){
+    local p on n tmp payload=""
+    for p in ssh rdp;do
+        indicator_pref "$p" || return 1
+        on=0;n=0
+        if [[ "$show" == 1 && ! -e "$run/sleeping" ]] && active "$p";then
+            on=1
+            if [[ "$label" == 1 ]];then
+                if [[ "$p" == ssh ]];then n=$(ssh_sessions | wc -l);else n=$(ss -Htn state established '( sport = :3389 )' | wc -l);fi
+            else n=-1;fi
+        fi
+        payload+=" $on $n"
+    done
+    payload="${payload# }"
+    if [[ -r /run/pb626-remote-status && "$(cat /run/pb626-remote-status)" == "$payload" ]];then return 0;fi
+    tmp=$(mktemp /run/.pb626-remote-status.XXXXXX) || return 1
+    printf '%s\n' "$payload" >"$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" /run/pb626-remote-status || { rm -f "$tmp";return 1; }
+}
 timer(){
+    publish_status || :
     if wanted ssh || wanted rdp; then systemctl --no-block start pb626-remote-reconcile.timer
     else systemctl --no-block stop pb626-remote-reconcile.timer; fi
 }
@@ -215,6 +239,8 @@ state)
     [[ $# == 2 ]] && proto_valid "$2" || exit 2
     p=$2; read_pref "$p"
     lock_pref "$p"
+    indicator_pref "$p"
+    printf 'indicator\t%s\ncount-label\t%s\n' "$show" "$label"
     printf 'auto\t%s\nsleep\t%s\nlock\t%s\nnetwork\t%s\n' "$auto" "$until_sleep" "$on_lock" "$(current_wifi)"
     req=0; wanted "$p" && req=1
     printf 'wanted\t%s\n' "$req"
@@ -271,9 +297,10 @@ state)
     fi
     printf 'status\t%s\nauth\t%s\naddress\t%s\ncount\t%s\nusers\t%s\n' "$status" "$auth" "$address" "$count" "$users" ;;
 policy)
-    [[ $# == 5 ]] && proto_valid "$2" && bit "$3" && bit "$4" && bit "$5" || exit 2
+    [[ $# == 7 ]] && proto_valid "$2" && bit "$3" && bit "$4" && bit "$5" && bit "$6" && bit "$7" || exit 2
     save_pref "$2" "$3" "$4"
     tmp=$(mktemp "$state/.lock.XXXXXX");printf '%s\n' "$5" >"$tmp";mv -f "$tmp" "$state/$2-lock"
+    save_pref "$2-indicator" "$6" "$7"
     reconcile_one "$2"; timer ;;
 manual)
     [[ $# == 3 ]] && proto_valid "$2" && [[ "$3" == start || "$3" == stop ]] || exit 2

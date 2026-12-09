@@ -779,7 +779,7 @@ static bool remote_read(const char *page){
         for(int i=0;lines[i];i++){
             g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);if(g_strv_length(p)!=2)continue;
             const char *k=p[0],*v=p[1];
-            if(!strcmp(k,"auto")||!strcmp(k,"sleep")||!strcmp(k,"wanted")||!strcmp(k,"lock")){
+            if(!strcmp(k,"auto")||!strcmp(k,"sleep")||!strcmp(k,"wanted")||!strcmp(k,"lock")||!strcmp(k,"indicator")||!strcmp(k,"count-label")){
                 if(strcmp(v,"0")&&strcmp(v,"1"))return false;
                 value(k,v);seen++;
             }else if(!strcmp(k,"status")){
@@ -799,7 +799,7 @@ static bool remote_read(const char *page){
                 value(k,*v?v:"—");seen++;
             }
         }
-        return seen==10;
+        return seen==12;
     }
     if(!strcmp(suffix,"-identity")){
         const char *ids[3];int count;
@@ -1055,7 +1055,7 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         if(!invoke&&!strcmp(page,"pb626.ssh-keys")&&EXACT("account","operation","key","public","passphrase")&&ssh_account_name(v[1])&&listed("add generate remove",v[3])&&!strcmp(v[9],"-")){
             args[4]="remote-ssh-key-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=v[7];args[9]=NULL;return true;}
         if(!*suffix&&invoke&&n==1&&listed("start stop",v[0])){args[4]="remote-manual";args[5]=(char *)proto;args[6]=v[0];args[7]=NULL;return true;}
-        if(!*suffix&&!invoke&&EXACT("auto","sleep","lock")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("0 1",v[5])){args[4]="remote-policy";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=NULL;return true;}
+        if(!*suffix&&!invoke&&EXACT("auto","sleep","lock","indicator","count-label")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("0 1",v[5])&&listed("0 1",v[7])&&listed("0 1",v[9])){args[4]="remote-policy";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=v[7];args[10]=v[9];args[11]=NULL;return true;}
         if(!invoke&&!strcmp(suffix,"-networks")&&EXACT("entry")&&strlen(v[1])==66&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&strspn(v[1]+2,"0123456789abcdef")==64){args[4]="remote-network-set";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=v[1][0]=='1'?"1":"0";args[8]=NULL;return true;}
         if(!invoke&&!strcmp(suffix,"-sessions")&&EXACT("entry")&&g_str_has_prefix(v[1],"s:")&&strlen(v[1])>2&&strlen(v[1])<=66&&strspn(v[1]+2,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")==strlen(v[1]+2)){args[4]="remote-disconnect";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=NULL;return true;}
         if(!invoke&&!strcmp(page,"pb626.rdp-control")&&EXACT("view","clipboard","quality","cursor")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("eco balanced responsive",v[5])&&listed("0 1",v[7])){args[4]="remote-control-set";args[5]="rdp";args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=v[7];args[10]=NULL;return true;}
@@ -1468,8 +1468,8 @@ static int pb_self_test(void){
     if(!pb_write_args("pb626.wifi-mode",4,wifi,false,args)||strcmp(args[4],"wifi-mode")||strcmp(args[6],"monitor"))return 1;
     if(!pb_write_args("pb626.battery",4,battery,false,args)||strcmp(args[4],"battery-settings")||strcmp(args[6],"5"))return 1;
     if(!pb_write_args("pb626.eink",12,eink,false,args)||strcmp(args[4],"desktop-display")||strcmp(args[10],"0")||strcmp(args[11],"1")||args[12])return 1;
-    char *remote_policy[]={"auto","1","sleep","0","lock","1"},*remote_start[]={"start"};
-    if(!pb_write_args("pb626.ssh",6,remote_policy,false,args)||strcmp(args[4],"remote-policy")||strcmp(args[5],"ssh"))return 1;
+    char *remote_policy[]={"auto","1","sleep","0","lock","1","indicator","1","count-label","0"},*remote_start[]={"start"};
+    if(!pb_write_args("pb626.ssh",10,remote_policy,false,args)||strcmp(args[4],"remote-policy")||strcmp(args[5],"ssh"))return 1;
     if(!pb_write_args("pb626.rdp",1,remote_start,true,args)||strcmp(args[4],"remote-manual")||strcmp(args[5],"rdp"))return 1;
     if(!pb_write_args("pb626.applications",2,package,false,args)||strcmp(args[2],PB_PACKAGES)||strcmp(args[3],"remove"))return 1;
     if(!pb_write_args("pb626.eink",1,restart,true,args)||strcmp(args[4],"restart-desktop")||args[5])return 1;

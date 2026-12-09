@@ -192,7 +192,7 @@
       .en="Remote access", .ru="Удалённый доступ", .confirm_en="", .confirm_ru="", .section=true },
     { .id="pb626.ssh", .group=0, .slot="-", .parent="pb626.remote-access", .icon="utilities-terminal",
       .en="Terminal (SSH)", .ru="Терминал (SSH)", .confirm_en="", .confirm_ru="", .autosave=true,
-      .count=13, .fields=(const FieldDef[]){
+      .count=15, .fields=(const FieldDef[]){
         { .id="status", .type=KS_STATUS, .en="Service", .ru="Служба" },
         { .id="wanted", .type=KS_STATUS, .en="Requested", .ru="Запрошена" },
         { .id="start", .type=KS_ACTION, .en="Start", .ru="Запустить" },
@@ -206,6 +206,8 @@
         { .id="can-start", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
         { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
         { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
+        { .id="indicator", .type=KS_SWITCH, .en="Status bar icon", .ru="Значок в строке состояния" },
+        { .id="count-label", .type=KS_SWITCH, .en="Show connection count", .ru="Число подключений" },
       } },
     { .id="pb626.ssh-ban", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
       .en="Fail2ban", .ru="Fail2ban", .confirm_en="", .confirm_ru="", .autosave=true,
@@ -273,7 +275,7 @@
 
     { .id="pb626.rdp", .group=0, .slot="-", .parent="pb626.remote-access", .icon="video-display",
       .en="Remote desktop (RDP)", .ru="Удалённый рабочий стол (RDP)", .confirm_en="", .confirm_ru="", .autosave=true,
-      .count=13, .fields=(const FieldDef[]){
+      .count=15, .fields=(const FieldDef[]){
         { .id="status", .type=KS_STATUS, .en="Service", .ru="Служба" },
         { .id="wanted", .type=KS_STATUS, .en="Requested", .ru="Запрошена" },
         { .id="start", .type=KS_ACTION, .en="Start", .ru="Запустить" },
@@ -287,6 +289,8 @@
         { .id="can-start", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
         { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
         { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
+        { .id="indicator", .type=KS_SWITCH, .en="Status bar icon", .ru="Значок в строке состояния" },
+        { .id="count-label", .type=KS_SWITCH, .en="Show connection count", .ru="Число подключений" },
       } },
     { .id="pb626.rdp-ban", .group=0, .slot="-", .parent="pb626.rdp", .icon="system-lock-screen",
       .en="Fail2ban", .ru="Fail2ban", .confirm_en="", .confirm_ru="", .autosave=true,
