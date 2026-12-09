@@ -63,6 +63,7 @@ for unit in pb626-board.service pb626-desktop.service pb626-battery.service pb62
 done
 grep -Fxq 'ConditionPathExists=/run/pb626-charge-mode' "$unitdir/pb626-charge.service"
 grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-final-frame.service"
+grep -Fxq 'WantedBy=poweroff.target reboot.target' "$unitdir/pb626-final-frame.service"
 grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # The board launches a complete DE session, never an alternative desktop.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession

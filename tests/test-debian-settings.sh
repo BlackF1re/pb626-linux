@@ -183,6 +183,7 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/dev/%s|$tmp/dev/%s|g" \
     -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
     boot/debian/pb626-device-ctl >"$tmp/admin"
+chmod 700 "$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
 admin wifi-mode wlan-test monitor
 test "$(cat "$PB626_TEST_MODE")" = monitor

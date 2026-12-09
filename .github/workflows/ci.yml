@@ -181,6 +181,7 @@ jobs:
           test "$rc" = 7
           sh tests/test-usb-recovery.sh
           sh tests/test-usb-mode.sh
+          sh tests/test-final-frame.sh
           bash tests/test-debian-package-metadata.sh
           sh tests/test-installed-packages.sh
           python3 tests/test-rootfs-inventory.py
