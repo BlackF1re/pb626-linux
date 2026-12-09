@@ -74,6 +74,7 @@ static void ps_reply(GObject *obj,GAsyncResult *res,gpointer data){
     if(e&&e->kind==PT_SNI&&!h->stopping){
         e->pending=false;
         if(reply){
+            PtEntry before=*e;
             GVariant *d=g_variant_get_child_value(reply,0);const char *id=NULL,*title=NULL,*status=NULL,*icon=NULL,*menu=NULL;gboolean im=FALSE;
             g_variant_lookup(d,"Id","&s",&id);g_variant_lookup(d,"Title","&s",&title);
             g_variant_lookup(d,"Status","&s",&status);g_variant_lookup(d,"IconName","&s",&icon);
@@ -89,7 +90,8 @@ static void ps_reply(GObject *obj,GAsyncResult *res,gpointer data){
             GVariant *pix=g_variant_lookup_value(d,status&&!strcmp(status,"NeedsAttention")?"AttentionIconPixmap":"IconPixmap",NULL);
             e->has_pixels=ps_pixels(pix,e->pixels);if(pix)g_variant_unref(pix);
             if(!e->has_pixels){pix=g_variant_lookup_value(d,"IconPixmap",NULL);e->has_pixels=ps_pixels(pix,e->pixels);if(pix)g_variant_unref(pix);}
-            e->revision++;h->tray->changed=true;g_variant_unref(d);
+            if(strcmp(before.key,e->key)||strcmp(before.label,e->label)||strcmp(before.icon,e->icon)||strcmp(before.menu,e->menu)||before.mapped!=e->mapped||before.item_is_menu!=e->item_is_menu||before.has_pixels!=e->has_pixels||(e->has_pixels&&memcmp(before.pixels,e->pixels,sizeof e->pixels))){e->revision++;h->tray->changed=true;}
+            g_variant_unref(d);
         }
         if(e->again){e->again=false;ps_refresh(h,e);}
     }
@@ -166,7 +168,7 @@ static inline void ps_start(PsHost *h,PtTray *t){
     h->owner=g_bus_own_name(G_BUS_TYPE_SESSION,PS_WATCHER,G_BUS_NAME_OWNER_FLAGS_NONE,ps_bus,ps_acquired,ps_lost,h,NULL);
 }
 static inline void ps_activate(PsHost *h,PtEntry *e,unsigned button,int x,int y){
-    if(!h->owned||!e||e->kind!=PT_SNI)return;
+    if(!h->owned||!e||e->kind!=PT_SNI||!e->mapped)return;
     const char *method=button==3||e->item_is_menu?"ContextMenu":button==2?"SecondaryActivate":"Activate";
     g_dbus_connection_call(h->bus,e->service,e->path,PS_ITEM,method,g_variant_new("(ii)",x,y),NULL,G_DBUS_CALL_FLAGS_NO_AUTO_START,1500,NULL,NULL,NULL);
 }

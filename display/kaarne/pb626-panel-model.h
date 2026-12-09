@@ -3,6 +3,23 @@
 #define PB626_PANEL_MODEL_H
 #include <stdbool.h>
 #include <string.h>
+#include <stdlib.h>
+enum { PSO_BATTERY, PSO_WIFI, PSO_LIGHT, PSO_TOUCH, PSO_CLOCK, PSO_DATE, PSO_SPACER, PSO_TRAY, PSO_COUNT };
+static inline void pso_defaults(int order[PSO_COUNT]){
+    const int defaults[]={PSO_CLOCK,PSO_DATE,PSO_SPACER,PSO_TRAY,PSO_TOUCH,PSO_LIGHT,PSO_WIFI,PSO_BATTERY};
+    memcpy(order,defaults,sizeof defaults);
+}
+static inline bool pso_parse(int order[PSO_COUNT],const char *line){
+    int next[PSO_COUNT];unsigned seen=0;char *end;
+    for(int i=0;i<PSO_COUNT;i++){
+        long v=strtol(line,&end,10);
+        if(end==line||v<0||v>=PSO_COUNT||(seen&(1u<<v)))return false;
+        if(*end&&*end!=' '&&*end!='\t'&&*end!='\n'&&*end!='\r')return false;
+        next[i]=(int)v;seen|=1u<<v;line=end;
+    }
+    if(line[strspn(line," \t\r\n")])return false;
+    memcpy(order,next,sizeof next);return true;
+}
 enum { PN_LIMIT=6, PN_ITEMS=24, PN_NAME=80, PN_EXTERNAL_LIMIT=8, PN_KEY=24 };
 enum { PN_HOME, PN_APPS, PN_WINDOWS, PN_KEYBOARD, PN_TABS, PN_SETTINGS,
     PN_QUICK, PN_POWER, PN_REFRESH, PN_SPACER, PN_TRAY, PN_WIDGET_FIRST,

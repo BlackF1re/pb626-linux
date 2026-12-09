@@ -117,3 +117,27 @@ static void panel_constructor(Shell *s){
     target_enabled(s,remove,PN_REMOVE_ITEM,0,!panel_catalog&&panel_edit_selected>=0);
     if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 }
+
+/* Status bar has its own order and never participates in PanelModel. */
+static int status_order_selected=-1;
+static const char *status_order_name(int id){
+    const char *names[]={_("Battery"),_("Wi-Fi"),_("Frontlight"),_("Touchscreen disabled"),_("Clock"),_("Date"),_("Spacer"),_("System tray")};
+    return id>=0&&id<PSO_COUNT?names[id]:"";
+}
+static void status_order_view(Shell *s){
+    int y=heading(s,_("Status bar layout"),1);
+    icon_button(s,(KuRect){s->w-104,8,80,80},KU_REFRESH,STATUS_ORDER_RESET,0);
+    bool vertical=s->status_position>=2;
+    int available=max(1,s->body_h-y-PAGE_FOOTER),w=s->w-48;
+    int per=vertical?max(1,available/64):max(1,w/96),pages=(PSO_COUNT+per-1)/per;
+    s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=0;i<per&&s->app_page*per+i<PSO_COUNT;i++){
+        int index=s->app_page*per+i,cw=vertical?min(192,w):(w-(per-1)*4)/per;
+        KuRect rect=vertical?(KuRect){(s->w-cw)/2,y+i*64,cw,60}:(KuRect){24+i*(cw+4),y,cw,min(104,available)};
+        bool selected=index==status_order_selected;
+        ku_surface(&s->ui,rect,8,KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
+        quick_caption(s,(KuRect){rect.x+4,rect.y+8,rect.w-8,40},KU_INK,status_order_name(s->status_order[index]));
+        target(s,rect,STATUS_ORDER_PICK,index);
+    }
+    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+}

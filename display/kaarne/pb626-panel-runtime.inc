@@ -185,6 +185,7 @@ static void universal_draw_one(Shell *s,int index,bool force){
     }
     bool reset=force||!v->valid||v->width!=a.width||v->height!=a.height||v->edge!=p->edge||v->theme!=s->theme||v->font!=s->font_percent||v->count!=count;
     if(!reset)for(int i=0;i<count;i++)if(memcmp(&v->cells[i].rect,&next[i].rect,sizeof(KuRect))){reset=true;break;}
+    Drawable prior=s->ui.drawable;
     ku_target(&s->ui,v->win);ku_font_scale(&s->ui,max(40,s->font_percent*min(thick,64)/64));
     if(reset)ku_clear(&s->ui,(KuRect){0,0,a.width,a.height});
     for(int i=0;i<count;i++)if(reset||!universal_same(&v->cells[i],&next[i])){
@@ -207,6 +208,7 @@ static void universal_draw_one(Shell *s,int index,bool force){
     memcpy(v->cells,next,sizeof next);v->count=count;v->valid=true;v->width=a.width;v->height=a.height;
     v->theme=s->theme;v->font=s->font_percent;v->edge=p->edge;
     ku_font_scale(&s->ui,s->font_percent);
+    if(prior)ku_target(&s->ui,prior);
 }
 static void universal_draw(Shell *s,bool force){
     if(!s->panel_model_active||panel_mode||fullscreen_active)return;
@@ -234,7 +236,7 @@ static void universal_tap(Shell *s,int index,int item,int arg,Window client){
     if(item==PN_POWER){action(s,GO,POWER,(KuRect){0},0);return;}
     if(item==PN_REFRESH){action(s,REFRESH,0,(KuRect){0},0);return;}
     if(p->tap==PN_TAP_QUICK)action(s,QUICK_OPEN,0,(KuRect){0},0);
-    else if(p->tap>=PN_TAP_HOME&&p->tap<=PN_TAP_SETTINGS)action(s,GO,p->tap-PN_TAP_HOME,(KuRect){0},0);
+    else if(p->tap>=PN_TAP_HOME&&p->tap<=PN_TAP_SETTINGS){const int views[]={HOME,APPS,WINDOWS,SETTINGS};action(s,GO,views[p->tap-PN_TAP_HOME],(KuRect){0},0);}
 }
 static int universal_deadline(Shell *s){
     int i=universal_index(panel_press.panel);
@@ -246,6 +248,8 @@ static void universal_tick(Shell *s){
     if(!panel_press.panel)return;
     if(s->quick||modal||session_suspending||s->blank.window||fullscreen_active||panel_mode){universal_cancel();return;}
     if(universal_deadline(s)!=0)return;
+    int panel=universal_index(panel_press.panel),hit=panel_press.index;
+    if(panel<0||hit<0||hit>=universal[panel].count||universal[panel].cells[hit].client!=panel_press.client){universal_cancel();return;}
     Window root,child,client=panel_press.client;int rx,ry,x,y;unsigned mask;
     bool inside=XQueryPointer(s->d,panel_press.panel,&root,&child,&rx,&ry,&x,&y,&mask)&&
         (mask&Button1Mask)&&ku_contains(panel_press.rect,x,y);

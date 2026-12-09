@@ -72,3 +72,22 @@ static bool panel_editor_action(Shell *s,int a,int arg){
 done:
     s->dirty=1;s->damage=(KuRect){0};return true;
 }
+
+static void status_order_action(Shell *s,int a,int arg){
+    if(s->view!=STATUS_ORDER_VIEW)return;
+    int prior[PSO_COUNT];memcpy(prior,s->status_order,sizeof prior);bool custom=s->status_order_custom;
+    bool changed=false;
+    if(a==STATUS_ORDER_RESET){pso_defaults(s->status_order);s->status_order_custom=false;status_order_selected=-1;changed=true;}
+    else if(arg>=0&&arg<PSO_COUNT){
+        if(status_order_selected<0)status_order_selected=arg;
+        else{
+            int i=status_order_selected;s->status_order[i]=s->status_order[arg];s->status_order[arg]=prior[i];
+            status_order_selected=-1;s->status_order_custom=true;changed=true;
+        }
+    }
+    if(changed){
+        if(!config_save(s)){memcpy(s->status_order,prior,sizeof prior);s->status_order_custom=custom;}
+        else{status_valid=false;draw_panels(s,1,0);}
+    }
+    s->dirty=1;s->damage=(KuRect){0};
+}
