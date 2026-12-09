@@ -9,6 +9,7 @@ hid="$g/functions/hid.input"
 hid_selected=/run/pb626-hid-mode
 charge_selected=/run/pb626-usb-charge-only
 locked=/run/pb626-usb-locked
+authenticated=/run/pb626-usb-authenticated
 device_name() {
     read -r name </proc/sys/kernel/hostname
     case "$name" in
@@ -137,7 +138,7 @@ hostname)
     device_name
     ;;
 start)
-    if [ -e /home/reader/.config/kaarne/lock.conf ] || [ -L /home/reader/.config/kaarne/lock.conf ]; then
+    if [ ! -e "$authenticated" ] && { [ -e /home/reader/.config/kaarne/lock.conf ] || [ -L /home/reader/.config/kaarne/lock.conf ]; }; then
         rc=0
         runuser -u reader -- env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config /usr/libexec/kaarne/auth_kaarne --check-enabled || rc=$?
         if [ "$rc" -ne 1 ]; then : >"$locked"; fi
@@ -146,7 +147,10 @@ start)
         mount -t configfs configfs /sys/kernel/config
     mkdir -p "$g/strings/0x409" "$cfg/strings/0x409" "$g/functions/acm.usb0"
     IFS= read -r bound_udc <"$g/UDC" || exit 1
-    [ -z "$bound_udc" ] || exit 0
+    if [ -n "$bound_udc" ]; then
+        [ ! -e "$locked" ] || unbind
+        exit 0
+    fi
     rm -f "$hid_selected" "$charge_selected"
     # No gadget is bound. Clean only stale project-owned functions.
     hid_cleanup

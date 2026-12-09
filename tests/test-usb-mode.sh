@@ -20,7 +20,9 @@ printf 'gadget %s\n' "$*" >>"$TEST_ROOT/log"
 case "$1" in
     mode) cat "$TEST_ROOT/mode";;
     start|console) echo Console >"$TEST_ROOT/mode";;
-    charge-only|lock-detach) echo Charge >"$TEST_ROOT/mode";;
+    charge-only|lock-detach)
+        [ "${TEST_FAIL_GADGET:-}" != "$1" ] || exit 1
+        echo Charge >"$TEST_ROOT/mode";;
     hid-select) echo HID >"$TEST_ROOT/mode";;
     hid-session) test "$2" = touchpad && test "$(cat "$TEST_ROOT/mode")" = HID;;
     *) exit 2;;
@@ -86,6 +88,20 @@ for mode in Console MTP HID Tethering; do if ctl usb-mode "$mode"; then exit 1; 
 if ctl hid-session touchpad || ctl usb-mtp-on; then exit 1; fi
 ctl usb-unlock
 test "$(cat "$tmp/mode")" = MTP
+test -e "$tmp/run/pb626-usb-authenticated"
+test ! -e "$tmp/run/pb626-usb-locked"
+ctl usb-lock
+test ! -e "$tmp/run/pb626-usb-authenticated"
+if TEST_FAIL_START=pb626-usb-mtp.service ctl usb-unlock; then exit 1; fi
+test "$(cat "$tmp/mode")" = Charge
+test ! -e "$tmp/run/pb626-usb-locked"
+ctl usb-lock
+if TEST_FAIL_START=pb626-usb-mtp.service TEST_FAIL_GADGET=charge-only ctl usb-unlock; then exit 1; fi
+test -e "$tmp/run/pb626-usb-locked"
+if ctl usb-mode Console; then exit 1; fi
+ctl usb-unlock
+test "$(cat "$tmp/mode")" = MTP
+test ! -e "$tmp/run/pb626-usb-locked"
 rm "$tmp/run/pb626-normal-boot"
 : >"$tmp/log"
 if ctl usb-mode Charge || ctl hid-session touchpad; then exit 1; fi

@@ -120,6 +120,53 @@ lock_usb() {
     exec 8>/run/lock/pb626-usb-mode.lock
     flock -x "$@" 8 || exit 1
 }
+# Caller owns the USB lease. Explicit checks are required because this
+# function is also called in a conditional during default restoration.
+usb_mode_apply() {
+    target=$1
+    gadget=/usr/libexec/pb626-usb
+    current=$("$gadget" mode) || current=Unknown
+    case "$current" in Charge|Console|MTP|Tethering|HID) ;; *) current=Unknown ;; esac
+    [ "$current" != "$target" ] || return 0
+    if [ "$target" = Tethering ]; then
+        uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
+        case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) return 1;; esac
+        [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ] || return 1
+    fi
+    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service || return 1
+    if [ "$current" = Unknown ]; then
+        systemctl start pb626-usb.service || return 1
+        "$gadget" start || return 1
+    fi
+    case "$target" in
+        HID) "$gadget" hid-select || return 1 ;;
+        Charge) "$gadget" charge-only || return 1 ;;
+        Console) "$gadget" console || return 1 ;;
+        MTP|Tethering)
+            "$gadget" console || return 1
+            service=pb626-usb-mtp.service
+            [ "$target" = MTP ] || service=pb626-usb-tether.service
+            if ! systemctl start "$service"; then
+                systemctl stop "$service" || :
+                "$gadget" console || :
+                return 1
+            fi
+            ;;
+    esac
+    [ "$("$gadget" mode)" = "$target" ]
+}
+# Set the guard before detaching: service cleanup must not bind ACM.
+# The immediate detach also makes an active HID lease observe disconnect.
+usb_guard_detach() {
+    : >/run/pb626-usb-locked || return 1
+    /usr/libexec/pb626-usb lock-detach || return 1
+}
+usb_guard_charge() {
+    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service || return 1
+    /usr/libexec/pb626-usb charge-only || return 1
+    [ "$(/usr/libexec/pb626-usb mode)" = Charge ]
+}
+
 # Called under settings.lock. Merge only the validated section's keys;
 # never source EnvironmentFile data or overwrite unrelated preferences.
 desktop_patch() (
@@ -930,19 +977,28 @@ usb-default-set)
     ;;
 usb-lock)
     [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
-    : >/run/pb626-usb-locked
-    /usr/libexec/pb626-usb lock-detach
+    rm -f /run/pb626-usb-authenticated
+    usb_guard_detach
     lock_usb -w 15
-    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service
-    /usr/libexec/pb626-usb charge-only
+    # A transaction that was already in flight may have completed cleanup.
+    usb_guard_detach
+    usb_guard_charge
     ;;
 usb-unlock)
     [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
-    mode=$("$0" usb-default-read) || mode=Console
+    mode=$("$0" usb-default-read) || mode=Charge
+    lock_usb -w 15
+    # The graphical session has authenticated (or requires no credential).
+    # Hold the lease through default activation and verified fallback.
+    : >/run/pb626-usb-authenticated
     rm -f /run/pb626-usb-locked
-    if ! "$0" usb-mode "$mode"; then
-        echo "USB default mode unavailable; retaining charge-only mode" >&2
-        "$0" usb-mode Charge || :
+    if ! usb_mode_apply "$mode"; then
+        if usb_guard_detach && usb_guard_charge; then
+            rm -f /run/pb626-usb-locked
+            echo "USB default mode unavailable; retaining charge-only mode" >&2
+        else
+            echo "USB default mode and charge-only recovery failed; retaining USB guard" >&2
+        fi
         exit 1
     fi
     ;;
@@ -964,37 +1020,7 @@ usb-mode)
     [ -e /run/pb626-normal-boot ] || exit 1
     lock_usb -n
     [ "$2" = Charge ] || [ ! -e /run/pb626-usb-locked ] || exit 1
-    gadget=/usr/libexec/pb626-usb
-    # A missing/unbound gadget is recoverable on explicit user action.
-    current=$("$gadget" mode) || current=Unknown
-    case "$current" in Charge|Console|MTP|Tethering|HID) ;; *) current=Unknown ;; esac
-    [ "$current" != "$2" ] || exit 0
-    if [ "$2" = Tethering ]; then
-        uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
-        case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) exit 1;; esac
-        [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ] || exit 1
-    fi
-    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service
-    if [ "$current" = Unknown ]; then
-        systemctl start pb626-usb.service || exit 1
-        "$gadget" start || exit 1
-    fi
-    case "$2" in
-        HID) "$gadget" hid-select ;;
-        Charge) "$gadget" charge-only ;;
-        Console) "$gadget" console ;;
-        MTP|Tethering)
-            "$gadget" console
-            service=pb626-usb-mtp.service
-            [ "$2" = MTP ] || service=pb626-usb-tether.service
-            if ! systemctl start "$service"; then
-                systemctl stop "$service" || :
-                "$gadget" console || :
-                exit 1
-            fi
-            ;;
-    esac
-    [ "$("$gadget" mode)" = "$2" ]
+    usb_mode_apply "$2"
     ;;
 wifi-off)
     [ "$#" -eq 1 ] || exit 2
