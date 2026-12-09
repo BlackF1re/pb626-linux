@@ -19,3 +19,7 @@ Bus name, object interface: `org.kaarne.PanelWidgets1`, object path `/org/kaarne
 Example provider: `examples/panel-widget.py` (Python GI, optional on development systems; no new Python dependency in Kaarne).
 
 On touchscreens, holding a native SNI indicator for 750 ms and releasing opens its context menu. In the tray browser, tapping the label of an SNI item with an exported menu opens the menu; the icon retains the ordinary action. Menu targets use stable protocol item IDs, not positions.
+
+## Qualification candidate
+
+CI #990 and Recovery #454 passed on `de04dfe`. Host tests included real independent session-bus connections: owner authentication, publish/update/duplicate suppression, unicast activation, automatic cleanup, and asynchronous DBusMenu submenu/leaf calls. Final touch-menu change `44052dc` requires fresh CI. Full production candidate includes universal X11 layout tests in portrait and landscape; actual PocketBook tests and memory measurements remain outstanding.

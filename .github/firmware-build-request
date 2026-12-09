@@ -1,6 +1,6 @@
 Full production firmware rebuild requested for feature/repository-cleanup.
-Source branch HEAD before request: 646035c311e807fc90448196f0af5189402e3e18
-Scope: follow-up shutter UX and shared widget catalog; opt-in auto-hide, unified frontlight toggle and slider, independent top/bottom and left/right profiles, transactional grid editor, catalog and four configurable native widget instances.
-Prior full candidate ede27a7: production build/CI/Recovery PASS. be08910 CI/Recovery PASS; latest source revision requires full verification. R07 home launch and R18 rotation remain OPEN; R08/R13 positive on owner's previous image. No hardware qualification claim.
-Run complete CI, Recovery tests, Debian firmware, Windows installer kit and qualification gate. No experimental kernel/compiler audit.
+Source branch HEAD before request: 44052dccc49d537499c33b39cadb355e94c6d4d2
+Scope: universal panels, independent status bar layout and pinned external elements, adjustable relative lengths, XEmbed/SNI tray host, native DBusMenu, opt-in external widget D-Bus API, touch context menus.
+Prior source de04dfe: CI #990 and Recovery #454 passed, including configuration persistence, real session-bus provider lifecycle and DBusMenu request tests, and X11 lifecycle and local damage tests. Latest touch-menu change requires fresh validation. Full firmware must run production rootfs and both orientation UI audit fixtures, installer and qualification. R07 and R18 remain OPEN; no hardware qualification claim.
+No experimental kernel/compiler audit.
 Requested: 2026-12-09
