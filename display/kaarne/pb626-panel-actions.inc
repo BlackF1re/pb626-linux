@@ -1,0 +1,71 @@
+/* Included immediately before action(), after navigation and geometry helpers. */
+static bool panel_editor_action(Shell *s,int a,int arg){
+    if(a<PN_OPEN||a>PN_ORDER)return false;
+    if(a==PN_OPEN||a==PN_NEW){
+        if(s->view!=PANELS||navigation_busy(s))return true;
+        PanelModel model;panel_migrate(s,&model);
+        if(a==PN_NEW){
+            if(model.count>=PN_LIMIT){snprintf(s->message,sizeof s->message,"%s",_("Panel limit reached"));goto done;}
+            panel_edit_index=model.count;panel_draft=(PanelSpec){.enabled=1,.edge=0,.thick=64,.hold=750};
+            snprintf(panel_draft.name,sizeof panel_draft.name,_("Panel %d"),model.count+1);
+        }else{
+            if(arg<0||arg>=model.count)return true;
+            panel_edit_index=arg;panel_draft=model.panels[arg];
+        }
+        panel_draft_active=true;panel_catalog=false;panel_edit_selected=-1;
+        go(s,PANEL_DETAIL);s->app_page=0;goto done;
+    }
+    if(!panel_draft_active||(s->view!=PANEL_DETAIL&&s->view!=PANEL_CONSTRUCTOR))return true;
+    PanelSpec *p=&panel_draft;
+    switch(a){
+    case PN_NAME_EDIT:
+        rename_kind=3;snprintf(s->form_name,sizeof s->form_name,"%s",p->name);go(s,RENAME);break;
+    case PN_ENABLED:p->enabled=!p->enabled;break;
+    case PN_EDGE:p->edge=(p->edge+1)%4;break;
+    case PN_THICK:p->thick=p->thick>=144?24:min(144,p->thick+8);break;
+    case PN_TAP:p->tap=(p->tap+1)%PN_TAP_COUNT;break;
+    case PN_HOLD:p->hold=p->hold>=5000?300:min(5000,p->hold+250);break;
+    case PN_EDIT_ITEMS:panel_catalog=false;panel_edit_selected=-1;go(s,PANEL_CONSTRUCTOR);s->app_page=0;break;
+    case PN_CATALOG:panel_catalog=!panel_catalog;panel_edit_selected=-1;s->app_page=0;break;
+    case PN_ITEM:
+        if(panel_catalog){
+            if(!pn_toggle(p,arg))snprintf(s->message,sizeof s->message,"%s",_("Panel is full"));
+        }else if(arg>=0&&arg<p->count){
+            if(panel_edit_selected<0)panel_edit_selected=arg;
+            else{pn_swap(p,panel_edit_selected,arg);panel_edit_selected=-1;}
+        }break;
+    case PN_REMOVE_ITEM:
+        if(panel_edit_selected>=0&&panel_edit_selected<p->count){
+            pn_toggle(p,p->items[panel_edit_selected]);panel_edit_selected=-1;
+        }break;
+    case PN_ORDER:case PN_SAVE:case PN_DELETE:{
+        PanelModel next;panel_migrate(s,&next);
+        if(panel_edit_index<0||panel_edit_index>next.count||!pn_spec_valid(p))break;
+        int index=panel_edit_index;
+        if(a==PN_DELETE){
+            if(index==next.count){panel_draft_active=false;back_to(s,PANELS);break;}
+            memmove(next.panels+index,next.panels+index+1,(size_t)(next.count-index-1)*sizeof next.panels[0]);next.count--;
+        }else{
+            if(index==next.count){if(next.count>=PN_LIMIT)break;next.count++;}
+            next.panels[index]=*p;
+            if(a==PN_ORDER){
+                int to=index+arg;
+                if(to<0||to>=next.count)break;
+                PanelSpec tmp=next.panels[to];next.panels[to]=next.panels[index];next.panels[index]=tmp;index=to;
+            }
+        }
+        PanelModel prior=s->panel_model;bool active=s->panel_model_active;int status=s->status_visible;
+        s->panel_model=next;s->panel_model_active=true;
+        /* Never leave a device without the status escape path when no
+         * complete navigation cluster is visible. */
+        universal_legacy_summary(s);
+        if(!config_save(s)){s->panel_model=prior;s->panel_model_active=active;s->status_visible=status;break;}
+        geometry(s);panels(s);
+        if(a==PN_ORDER){panel_edit_index=index;panel_draft=*(&s->panel_model.panels[index]);}
+        else{panel_draft_active=false;back_to(s,PANELS);}
+        break;}
+    default:break;
+    }
+done:
+    s->dirty=1;s->damage=(KuRect){0};return true;
+}

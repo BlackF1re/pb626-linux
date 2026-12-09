@@ -1,0 +1,112 @@
+/* Included after native settings helpers. One draft, independent of the live model. */
+static PanelSpec panel_draft;
+static bool panel_draft_active,panel_catalog;
+static int panel_edit_index=-1,panel_edit_selected=-1;
+static const char *panel_item_name(int id){
+    const char *names[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard"),_("Application tabs"),
+        _("Settings"),_("Quick settings"),_("Power"),_("Full refresh"),_("Spacer"),_("System tray")};
+    return id>=PN_WIDGET_FIRST&&id<PN_COUNT?widget_name(id-PN_WIDGET_FIRST):
+        id>=0&&id<PN_WIDGET_FIRST?names[id]:_("Unknown");
+}
+static const char *panel_tap_name(int tap){
+    const char *names[]={_("None"),_("Quick settings"),_("Home"),_("Applications"),_("Windows"),_("Settings")};
+    return tap>=0&&tap<PN_TAP_COUNT?names[tap]:names[0];
+}
+static void panel_migrate(Shell *s,PanelModel *out){
+    if(s->panel_model_active){*out=s->panel_model;return;}
+    memset(out,0,sizeof *out);out->count=2;
+    PanelSpec *p=&out->panels[0];*p=(PanelSpec){.enabled=s->panel_visible,.edge=s->panel_position,
+        .thick=s->panel_height,.hold=s->tabs_hold};
+    snprintf(p->name,sizeof p->name,"%s",_("Navigation panel"));
+    for(int i=0;i<4;i++)if(s->panel_keys&(1<<i))p->items[p->count++]=i;
+    p=&out->panels[1];*p=(PanelSpec){.enabled=s->tabs_visible,.edge=s->tabs_position,.thick=s->tabs_height,
+        .hold=s->tabs_hold,.count=1,.items={PN_TABS}};
+    snprintf(p->name,sizeof p->name,"%s",_("Application tabs"));
+}
+static bool panel_set_name(PanelSpec *p,const char *name){
+    size_t n=strlen(name);
+    if(!n||n>=sizeof p->name||strpbrk(name,"\r\n\t"))return false;
+    /* Leading space would not round-trip through the record grammar. */
+    if(name[0]==' '||name[n-1]==' ')return false;
+    memcpy(p->name,name,n+1);return true;
+}
+static void panel_plus(Shell *s,KuRect r){
+    ku_surface(&s->ui,r,12,KU_PAPER,KU_CONTROL,2);
+    int d=min(30,min(r.w,r.h)-16),x=r.x+r.w/2,y=r.y+r.h/2;
+    ku_surface(&s->ui,(KuRect){x-d/2,y-2,d,4},0,KU_INK,KU_INK,0);
+    ku_surface(&s->ui,(KuRect){x-2,y-d/2,4,d},0,KU_INK,KU_INK,0);
+    target(s,r,PN_NEW,0);
+}
+static void panel_settings(Shell *s){
+    PanelModel model;panel_migrate(s,&model);
+    int y=heading(s,_("Panels"),1);
+    /* Keep the plus separate from the title and use a literal vector cross. */
+    panel_plus(s,(KuRect){s->w-88,12,64,64});
+    int count=model.count+1,per=max(1,(s->body_h-y-PAGE_FOOTER-4)/72),pages=max(1,(count+per-1)/per);
+    s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=s->app_page*per;i<count&&i<(s->app_page+1)*per;i++,y+=72){
+        KuRect r={24,y,s->w-48,64};
+        if(!i)settings_row(s,r,_("Status bar"),"@view-top-panel",KU_WINDOWS,GO,STATUS_LABEL_SETTINGS);
+        else{
+            PanelSpec *p=&model.panels[i-1];
+            row(s,r,p->name,p->enabled?edge_name(p->edge):_("Disabled"),PN_OPEN,i-1);
+        }
+        if(i+1<count&&i+1<(s->app_page+1)*per)list_divider(s,r,8);
+    }
+    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+}
+static void panel_detail(Shell *s){
+    if(!panel_draft_active)return;
+    PanelSpec *p=&panel_draft;
+    int y=heading(s,p->name,1),w=s->w-48;
+    int footer=s->body_h-PAGE_FOOTER-60,per=max(1,(footer-y)/72),count=9,pages=(count+per-1)/per;
+    s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=s->app_page*per;i<count&&i<(s->app_page+1)*per;i++,y+=72){
+        KuRect r={24,y,w,64};char val[80];
+        switch(i){
+        case 0:row(s,r,_("Name"),p->name,PN_NAME_EDIT,0);break;
+        case 1:check(s,r,_("Enabled"),p->enabled,PN_ENABLED,0);break;
+        case 2:row(s,r,_("Position"),edge_name(p->edge),PN_EDGE,0);break;
+        case 3:snprintf(val,sizeof val,_("Panel thickness: %d px"),p->thick);row(s,r,val,NULL,PN_THICK,0);break;
+        case 4:row(s,r,_("Panel tap action"),panel_tap_name(p->tap),PN_TAP,0);break;
+        case 5:snprintf(val,sizeof val,_("Close on hold: %d ms"),p->hold);row(s,r,val,NULL,PN_HOLD,0);break;
+        case 6:row(s,r,_("Panel contents"),NULL,PN_EDIT_ITEMS,0);break;
+        case 7:row(s,r,_("Move panel earlier"),NULL,PN_ORDER,-1);break;
+        case 8:row(s,r,_("Move panel later"),NULL,PN_ORDER,1);break;
+        }
+    }
+    int half=(w-8)/2;
+    button(s,(KuRect){24,footer,half,52},_("Delete panel"),KU_SECONDARY_BUTTON,PN_DELETE,0);
+    button(s,(KuRect){32+half,footer,w-half-8,52},_("Save panel"),KU_PRIMARY,PN_SAVE,0);
+    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+}
+static void panel_constructor(Shell *s){
+    if(!panel_draft_active)return;
+    PanelSpec *p=&panel_draft;
+    int y=heading(s,panel_catalog?_("Add / remove elements"):_("Panel contents"),1),w=s->w-48;
+    int footer=s->body_h-PAGE_FOOTER-60,available=max(1,footer-y);
+    bool vertical=!panel_catalog&&p->edge>=2;
+    int per=panel_catalog||vertical?max(1,available/72):max(1,w/96);
+    int count=panel_catalog?PN_COUNT:p->count,pages=max(1,(count+per-1)/per);
+    s->app_page=clamp(s->app_page,0,pages-1);
+    if(!count)text(s,(KuRect){24,y,w,min(64,available)},KU_BODY,KU_MUTED,_("No elements"));
+    for(int i=0;i<per&&s->app_page*per+i<count;i++){
+        int index=s->app_page*per+i,id=panel_catalog?index:p->items[index];
+        if(panel_catalog){
+            check(s,(KuRect){24,y+i*72,w,64},panel_item_name(id),pn_find(p,id)>=0,PN_ITEM,id);
+        }else{
+            int cw=vertical?min(w,max(96,p->thick*2)):(w-(per-1)*4)/per;
+            KuRect r=vertical?(KuRect){(s->w-cw)/2,y+i*72,cw,64}:(KuRect){24+i*(cw+4),y,cw,min(104,available)};
+            bool selected=panel_edit_selected==index;
+            ku_surface(&s->ui,r,12,selected?KU_SURFACE:KU_PAPER,selected?KU_INK:KU_CONTROL,selected?3:1);
+            quick_caption(s,(KuRect){r.x+4,r.y+8,r.w-8,22},KU_INK,panel_item_name(id));
+            target(s,r,PN_ITEM,index);
+        }
+    }
+    int half=(w-8)/2;
+    button(s,(KuRect){24,footer,half,52},panel_catalog?_("Layout"):_("Catalog"),KU_SECONDARY_BUTTON,PN_CATALOG,0);
+    KuRect remove={32+half,footer,w-half-8,52};
+    ku_button(&s->ui,remove,_("Remove"),KU_SECONDARY_BUTTON,!panel_catalog&&panel_edit_selected>=0?flags(s):KU_UNAVAILABLE);
+    target_enabled(s,remove,PN_REMOVE_ITEM,0,!panel_catalog&&panel_edit_selected>=0);
+    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
+}
