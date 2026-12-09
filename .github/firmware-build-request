@@ -12,3 +12,5 @@ Rebuild after fixing local X11 authentication across hostname changes: create a 
 Full candidate build for approved Remote access interface and SSH/RDP policy. Source 1f4b04a: host preview, PIN, profile, nftables leases and Xorg/VNC resize checks passed (run 48348303000). Verify ARM packages, service graph, production settings fixtures and installer. No physical-device or end-to-end Windows RDP qualification claim; do not merge into cleanup automatically.
 
 Retry #100 after updating stale boot-policy and package-verification host fixtures to match the new remote-access initializer and the minimal XRDP package set. Keep every build and qualification gate enabled.
+
+Retry #101: captured X11 trace confirmed the dock test clicked an unpainted shell and then Wi-Fi instead of Status bar. Explicit WLAN fixture and wait for actual painted dock/heading/page transitions. Installed navigation/dock persistence regression passed in host run 48359826380 before this request. Retain every ARM and installer qualification gate.
