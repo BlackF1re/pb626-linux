@@ -5,7 +5,7 @@
 int main(void){
     KsCatalog *c=ks_builtin(false);assert(c&&c->count==34);
     const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={10,9,2,7,1,2,10,3};
+    const int fields[]={11,9,2,7,1,2,10,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));
@@ -21,7 +21,8 @@ int main(void){
     const char *hid="value\tmode\tHID\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\n";
     assert(ks_state(u,hid,strlen(hid))&&ks_visible(u,1)&&ks_visible(u,5));
     const char *charge="value\tmode\tCharge\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\n";
-    assert(ks_state(u,charge,strlen(charge))&&!ks_visible(u,1)&&!ks_visible(u,5));
+    assert(ks_state(u,charge,strlen(charge))&&!ks_visible(u,1)&&!ks_visible(u,5)&&!ks_visible(u,10));
+    u->fields[0].draft=3;ks_apply_conditions(u);assert(ks_visible(u,10)&&!ks_visible(u,1));
     const char *unknown="value\tmode\tUnknown\nvalue\ttablet\tUnavailable\nvalue\tconsole-parameters\t115200 8N1\nvalue\tmtp-home\t—\nvalue\tmtp-card\t—\nvalue\tdefault-mode\tConsole\ndisabled\tmode\tUnknown\n";
     assert(ks_state(u,unknown,strlen(unknown))&&!ks_visible(u,1));
     assert(u->fields[0].actual==5&&u->fields[0].options[5].disabled&&ks_valid(&u->fields[0],1));
