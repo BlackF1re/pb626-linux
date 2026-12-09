@@ -1,7 +1,7 @@
 /* Complete fixed page list for the PocketBook build. Edit this source, not an installed manifest. */
     { .id="pb626.usb", .group=0, .slot="usb", .parent="root", .icon="drive-removable-media",
       .en="USB", .ru="USB", .confirm_en="Switching mode disconnects existing USB data sessions. Continue?", .confirm_ru="Смена режима прервёт текущие USB-соединения. Продолжить?", .autosave=true,
-      .count=10, .fields=(const FieldDef[]){
+      .count=11, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Connection mode", .ru="Режим подключения",
           .option_count=6, .options=(const OptionDef[]){
             {"Charge","Charging only","Только зарядка"},
@@ -21,6 +21,7 @@
         { .id="mtp-card", .type=KS_STATUS, .en="Memory card", .ru="Карта памяти", .visible_source=1, .visible_value="MTP" },
         { .id="default-mode", .type=KS_CHOICE, .en="Default USB mode", .ru="Режим USB по умолчанию",
           .option_count=5, .options=(const OptionDef[]){{"Charge","Charging only","Только зарядка"},{"Console","Console (ACM)","Консоль (ACM)"},{"MTP","Files (MTP)","Файлы (MTP)"},{"Tethering","USB tethering","USB-модем"},{"HID","HID input","Ввод (HID)"}} },
+        { .id="tether-parameters", .type=KS_STATUS, .en="USB network", .ru="Сеть USB", .visible_source=1, .visible_value="Tethering" },
       } },
 
     { .id="pb626.hid-settings", .group=0, .slot="-", .parent="pb626.usb", .icon="preferences-system", .en="HID settings", .ru="Настройки HID", .confirm_en="", .confirm_ru="", .section=true },

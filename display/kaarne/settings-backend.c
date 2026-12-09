@@ -611,13 +611,16 @@ static bool pb_usb_read(void){
     g_autofree char *def=PB_READ("usb-default-read");
     value("default-mode",def&&listed("Charge Console MTP Tethering HID",g_strstrip(def))?def:"Console");
     value("tablet","Not implemented / Не реализован");
-    value("console-parameters","COM / /dev/ttyACM* · 115200 8N1");
+    value("console-parameters","COM / /dev/ttyACM* · 115200 8N1 · flow control off");
+    value("tether-parameters",!strcmp(actual,"Tethering")?"RNDIS · 192.168.77.1/24 · DHCP":"—");
     /* The responder binds a snapshot of its exports when it starts; do not
      * infer a second export solely from the present card mount state. */
     gchar *conf=NULL;gsize length=0;
     bool known=!strcmp(actual,"MTP")&&g_file_get_contents("/run/pb626-usb-mtp/umtprd.conf",&conf,&length,NULL)&&length<16384;
     value("mtp-home",known&&strstr(conf,"storage \"/internal\"")?"/home/reader":"—");
-    value("mtp-card",known&&strstr(conf,"storage \"/sdcard\"")?"/media/sdcard":"—");
+    bool exported=known&&strstr(conf,"storage \"/sdcard\"");
+    g_autofree char *mounted=known&&!exported?RUN("/usr/bin/mountpoint","-q","/media/sdcard"):NULL;
+    value("mtp-card",exported?"/media/sdcard":mounted?"Charge → MTP / Зарядка → MTP":"—");
     g_free(conf);
     puts("disabled\tmode\tUnknown");
     if(strcmp(actual,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");

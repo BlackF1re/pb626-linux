@@ -169,6 +169,7 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-light-dim|$tmp/light-dim|g" \
     -e "s|/run/pb626-normal-boot|$tmp/run/pb626-normal-boot|g" \
     -e "s|/run/pb626-hid-mode|$tmp/run/pb626-hid-mode|g" \
+    -e "s|/run/pb626-usb-locked|$tmp/run/pb626-usb-locked|g" \
     -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
     -e "s|/run/lock/pb626-sd.lock|$tmp/run/lock/pb626-sd.lock|g" \
     -e "s|/run/pb626-sleep-indicator|$tmp/indicator|g" \
@@ -338,6 +339,20 @@ if admin usb-tether-on || admin usb-mtp-on; then exit 1; fi
 test "$(admin light-status)" = '0 50'
 admin restore-light
 test "$(cat "$tmp/backlight/panel/brightness")" = 0
+# Lock before any saved preference: snapshot actual hardware and restore it.
+: >"$tmp/run/pb626-usb-locked"
+printf '37\n' >"$tmp/backlight/panel/brightness"
+printf '0\n' >"$tmp/backlight/panel/bl_power"
+platform lock-light 0
+test "$(admin light-status)" = '1 37'
+test "$(cat "$tmp/backlight/panel/bl_power")" = 4
+platform light-undim
+test "$(cat "$tmp/backlight/panel/brightness")" = 37
+test "$(cat "$tmp/backlight/panel/bl_power")" = 0
+platform lock-light 70
+test "$(cat "$tmp/backlight/panel/brightness")" = 37
+platform light-undim
+rm "$tmp/run/pb626-usb-locked"
 admin frontlight 37
 test "$(admin light-status)" = '1 37'
 test "$(cat "$tmp/backlight/panel/brightness")" = 37

@@ -2400,8 +2400,8 @@ diff --git a/src/lock.c b/src/lock.c
      char path[4096],first[128],pin[64],notice[128];
 -    KuRect keys[12],grid,controls[9];
 +    KuRect keys[12],grid,controls[13];
-+    int dim_after,dim_level,sleep_after,idle_dimmed,idle_sleep_sent,idle_job_op;
-+    unsigned long idle_at,idle_retry;
++    int dim_after,dim_level,sleep_after,idle_dimmed,idle_job_op;
++    unsigned long idle_at,idle_retry,idle_sleep_retry,idle_job_activity;
 +    pid_t idle_job;
  } Lock;
  
@@ -2421,7 +2421,7 @@ diff --git a/src/lock.c b/src/lock.c
      }
      fclose(file);ku_theme(&l->ui,theme);ku_font_scale(&l->ui,font);
      XSetWindowBackground(l->d,l->win,l->ui.colors[KU_PAPER].pixel);
-@@ -73,48 +84,140 @@
+@@ -73,48 +84,143 @@
  }
  /* Return 0 for absent, -1 for invalid, 1 for a usable record. */
  static int load(Lock *l){
@@ -2499,7 +2499,7 @@ diff --git a/src/lock.c b/src/lock.c
 +enum { LOCK_DIM=1,LOCK_RESTORE,LOCK_SLEEP };
 +static int idle_due(const Lock *l,unsigned long now){
 +    if(l->idle_dimmed&&l->dim_after&&now-l->idle_at<(unsigned long)l->dim_after*1000)return LOCK_RESTORE;
-+    if(l->sleep_after&&!l->idle_sleep_sent&&now-l->idle_at>=(unsigned long)(l->dim_after+l->sleep_after)*1000)return LOCK_SLEEP;
++    if(l->sleep_after&&now>=l->idle_sleep_retry&&now-l->idle_at>=(unsigned long)(l->dim_after+l->sleep_after)*1000)return LOCK_SLEEP;
 +    if(l->dim_after&&!l->idle_dimmed&&now-l->idle_at>=(unsigned long)l->dim_after*1000)return LOCK_DIM;
 +    return 0;
 +}
@@ -2514,6 +2514,10 @@ diff --git a/src/lock.c b/src/lock.c
 +        if(done>0&&WIFEXITED(status)&&WEXITSTATUS(status)==0){
 +            if(l->idle_job_op==LOCK_DIM)l->idle_dimmed=1;
 +            if(l->idle_job_op==LOCK_RESTORE)l->idle_dimmed=0;
++            /* A successful no-block request is not proof of suspend.
++             * If this prompt survives, retry after the board timeout. */
++            if(l->idle_job_op==LOCK_SLEEP&&l->idle_job_activity==l->idle_at)
++                l->idle_sleep_retry=now+130000;
 +        }else l->idle_retry=now+5000;
 +        l->idle_job=0;
 +    }
@@ -2528,11 +2532,10 @@ diff --git a/src/lock.c b/src/lock.c
 +        _exit(127);
 +    }
 +    if(pid<0){l->idle_retry=now+5000;return;}
-+    l->idle_job=pid;l->idle_job_op=op;
-+    if(op==LOCK_SLEEP)l->idle_sleep_sent=1;
++    l->idle_job=pid;l->idle_job_op=op;l->idle_job_activity=l->idle_at;
 +}
 +static void idle_activity(Lock *l){
-+    if(!l->setup){l->idle_at=ms();l->idle_sleep_sent=0;l->idle_retry=0;}
++    if(!l->setup){l->idle_at=ms();l->idle_sleep_retry=0;l->idle_retry=0;}
 +}
 +static int write_config(const Lock *l,const Config *c,const char *hash){
 +    char temp[4200],dir[4096];
@@ -2584,7 +2587,7 @@ diff --git a/src/lock.c b/src/lock.c
  static int verify(const char *secret,const char *hash){
      struct crypt_data *cd=calloc(1,sizeof *cd);if(!cd)return 0;
      char *got=crypt_r(secret,hash,cd);unsigned diff=1;
-@@ -125,7 +228,7 @@
+@@ -125,7 +231,7 @@
  }
  static void reset(Lock *l){
      explicit_bzero(l->pin,sizeof l->pin);explicit_bzero(l->nodes,sizeof l->nodes);
@@ -2593,7 +2596,7 @@ diff --git a/src/lock.c b/src/lock.c
  }
  static int shuffle(Lock *l){
      for(int i=0;i<10;i++)l->order[i]=(i+1)%10;
-@@ -179,15 +282,36 @@
+@@ -179,15 +285,36 @@
      char secret[128];encode(l,secret);
      if(l->retry&&(long)(ms()-l->retry)<0){explicit_bzero(secret,sizeof secret);return 0;}
      if(l->stage>=3){
@@ -2632,7 +2635,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(l->stage==1){snprintf(l->first,sizeof l->first,"%s",secret);l->stage=2;notice(l,_("Confirm your code"));}
      else if(strcmp(l->first,secret)){l->stage=1;explicit_bzero(l->first,sizeof l->first);notice(l,_("Codes do not match"));}
      else if(save(l,secret)){explicit_bzero(secret,sizeof secret);explicit_bzero(l->first,sizeof l->first);return 1;}
-@@ -202,34 +326,73 @@
+@@ -202,34 +329,73 @@
      l->previous_stage=l->stage;l->previous_pattern=l->cfg.pattern;l->previous_rows=l->cfg.rows;l->previous_cols=l->cfg.cols;l->previous_w=w;l->previous_h=h;
      memset(l->controls,0,sizeof l->controls);memset(l->keys,0,sizeof l->keys);
      if(l->stage==0){
@@ -2718,7 +2721,7 @@ diff --git a/src/lock.c b/src/lock.c
          if(l->cfg.pattern){
              int a=min(w-40,h-head-104);
              l->grid=(KuRect){(w-a)/2,head+12,a,a};
-@@ -265,41 +428,102 @@
+@@ -265,41 +431,102 @@
          }else{
              char display[192];size_t n=0;
              for(int i=0;i<l->count;i++){if(l->cfg.reveal)display[n++]=l->pin[i];else {memcpy(display+n,"•",3);n+=3;}}
@@ -2833,7 +2836,7 @@ diff --git a/src/lock.c b/src/lock.c
              }
              l->dirty=1;break;
          }
-@@ -308,25 +532,30 @@
+@@ -308,25 +535,34 @@
          else if(ku_contains(l->keys[11],x,y))return submit(l);
          else if(ku_contains(l->grid,x,y)){reset(l);l->old_x=x;l->old_y=y;trace(l,x,y);l->down=1;}
      }else for(int i=0;i<12;i++)if(ku_contains(l->keys[i],x,y)){
@@ -2870,10 +2873,14 @@ diff --git a/src/lock.c b/src/lock.c
 +    Lock l={.cfg={.pattern=1,.rows=4,.cols=5},.dim_after=30,.sleep_after=120,.idle_at=1000};
 +    if(idle_due(&l,30999)||idle_due(&l,31000)!=LOCK_DIM)return 1;
 +    l.idle_dimmed=1;if(idle_due(&l,2000)!=LOCK_RESTORE||idle_due(&l,151000)!=LOCK_SLEEP)return 1;
++    l.idle_sleep_retry=281000;
++    if(idle_due(&l,280999)||idle_due(&l,281000)!=LOCK_SLEEP)return 1;
++    l.dim_after=0;l.idle_dimmed=0;l.idle_sleep_retry=0;
++    if(idle_due(&l,120999)||idle_due(&l,121000)!=LOCK_SLEEP)return 1;
      node(&l,0);node(&l,4);node(&l,19);
      if(l.count!=8||l.nodes[1]!=1||l.nodes[5]!=9||l.nodes[7]!=19)return 1;
      char salt[CRYPT_GENSALT_OUTPUT_SIZE];char bytes[16]={0};
-@@ -339,14 +568,43 @@
+@@ -339,14 +575,43 @@
  }
  int main(int argc,char **argv){
      if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
@@ -2921,7 +2928,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(!shuffle(&l))return 1;
      l.d=XOpenDisplay(NULL);if(!l.d)return 1;
      int screen=DefaultScreen(l.d);Window root=RootWindow(l.d,screen);
-@@ -355,7 +613,6 @@
+@@ -355,7 +620,6 @@
          XStoreName(l.d,l.win,"Kaarne Lock Settings");
          Atom type=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE",False),normal=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE_NORMAL",False);
          XChangeProperty(l.d,l.win,type,XA_ATOM,32,PropModeReplace,(unsigned char *)&normal,1);
@@ -2929,7 +2936,7 @@ diff --git a/src/lock.c b/src/lock.c
      }else{
          char *end=NULL;unsigned long v=strtoul(parent,&end,0);
          if(!v||!end||*end)return 1;
-@@ -367,8 +624,6 @@
+@@ -367,8 +631,6 @@
          XStoreName(l.d,l.win,"Kaarne Unlock");
          XSelectInput(l.d,l.parent,StructureNotifyMask);
          /* XSecureLock leaves the auth parent unmapped until the helper maps it. */
@@ -2938,7 +2945,7 @@ diff --git a/src/lock.c b/src/lock.c
          l.backdrop=kv_backdrop(l.d,l.win);
          if(l.backdrop)XSetWindowBackgroundPixmap(l.d,l.win,l.backdrop);
      }
-@@ -378,40 +633,76 @@
+@@ -378,40 +640,76 @@
      l.w=wa.width;l.h=wa.height;
      if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
      if(l.setup)setup_theme(&l);
@@ -3383,7 +3390,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      if(networks+extra<=max(0,(s->body_h-y)/72))per=max(1,networks+extra);
      int pages=max(1,(networks+extra+per-1)/per);
      s->app_page=clamp(s->app_page,0,pages-1);
-@@ -51,85 +83,306 @@
+@@ -51,85 +83,310 @@
      for(int i=first;i<last&&i<networks+extra;i++,y+=72){
          KuRect r={24,y,w,64};
          if(i<networks){
@@ -3424,7 +3431,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 + * selected row. Compact work areas paginate this same model, never fall
 + * through to an unrelated generic layout. */
 +static bool pb_usb_view(Shell *s,KsPage *p,bool busy){
-+    if(strcmp(p->id,"pb626.usb")||p->count!=10||p->fields[0].option_count!=6)return false;
++    if(strcmp(p->id,"pb626.usb")||p->count!=11||p->fields[0].option_count!=6)return false;
 +    KsField *f=&p->fields[0];bool ready=p->loaded&&!busy;
 +    int w=s->w-48,y=heading(s,p->label,1),rows[16],n=0;
 +    for(int i=0;i<5;i++){
@@ -3432,6 +3439,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +        if((p->loaded||p->fields[4].status)&&f->draft==i){
 +            if(i==1)rows[n++]=100+6;
 +            if(i==2){rows[n++]=100+7;if(p->fields[8].status&&strcmp(p->fields[8].status,"—"))rows[n++]=100+8;}
++            if(i==3)rows[n++]=110;
 +            if(i==4)for(int j=1;j<=5;j++)rows[n++]=100+j;
 +        }
 +    }
@@ -3440,13 +3448,14 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +        text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));y+=36;
 +    }
 +    int available=s->body_h-y-8;
-+    int per=max(1,available/72);
-+    if(n>per)per=max(1,(available-PAGE_FOOTER)/72);
++    int height=max(64,64*s->font_percent/100),step=height+8;
++    int per=max(1,available/step);
++    if(n>per)per=max(1,(available-PAGE_FOOTER)/step);
 +    int pages=max(1,(n+per-1)/per);
 +    s->app_page=clamp(s->app_page,0,pages-1);
 +    int first=s->app_page*per,last=min(n,first+per);
-+    for(int row=first;row<last;row++,y+=72){
-+        int id=rows[row];KuRect item={24,y,w,64};
++    for(int row=first;row<last;row++,y+=step){
++        int id=rows[row];KuRect item={24,y,w,height};
 +        if(id<100){
 +            bool enabled=ready&&ks_valid(f,id)&&!f->options[id].disabled;
 +            ku_radio(&s->ui,item,f->options[id].label,(enabled?flags(s):KU_UNAVAILABLE)|(p->loaded&&f->draft==id?KU_SELECTED:0));
@@ -3455,16 +3464,18 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +            int i=id-100;KsField *d=&p->fields[i];item.x+=32;item.w-=32;
 +            if(i==9){
 +                item.x-=32;item.w+=32;
-+                text(s,(KuRect){item.x,item.y,item.w,26},KU_META,KU_MUTED,d->label);
-+                KuRect control={item.x,item.y+26,item.w,item.h-26};
++                int label_h=item.h*2/5;
++                text(s,(KuRect){item.x,item.y,item.w,label_h},KU_META,KU_MUTED,d->label);
++                KuRect control={item.x,item.y+label_h,item.w,item.h-label_h};
 +                ku_dropdown(&s->ui,control,p->loaded?d->options[d->draft].label:_("Unknown"),false,ready?flags(s):KU_UNAVAILABLE);
 +                target_enabled(s,item,EXT_CHOICE,9,ready);
 +            }else if(d->type==KS_STATUS){
-+                text(s,(KuRect){item.x+8,item.y,item.w-16,30},KU_SECONDARY,KU_MUTED,d->label);
-+                text(s,(KuRect){item.x+8,item.y+30,item.w-16,32},KU_META,KU_MUTED,d->status?d->status:_("Unavailable"));
++                int half=item.h/2;
++                text(s,(KuRect){item.x+8,item.y,item.w-16,half},KU_SECONDARY,KU_MUTED,d->label);
++                text(s,(KuRect){item.x+8,item.y+half,item.w-16,item.h-half},KU_META,KU_MUTED,d->status?d->status:_("Unavailable"));
 +            }else extension_button(s,item,d->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,ready&&ks_interactive(p,i)&&!ks_changed(p));
 +        }
-+        if(row+1<last&&id<100&&rows[row+1]<100)list_divider(s,(KuRect){24,y,w,64},8);
++        if(row+1<last&&id<100&&rows[row+1]<100)list_divider(s,(KuRect){24,y,w,height},8);
 +    }
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 +    return true;
@@ -3712,7 +3723,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
              /* Staged forms expose short choices directly if they fit one row.
                 Longer lists retain the dropdown, so the form stays compact. */
              if(!p->autosave&&(cols!=f->option_count||cols>4))cols=0;
-@@ -141,6 +394,13 @@
+@@ -141,6 +398,13 @@
          used+=h;
      }
      starts[pages]=rows;
@@ -3726,7 +3737,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
      s->app_page=clamp(s->app_page,0,pages-1);
      int first=starts[s->app_page],last=starts[s->app_page+1];
      for(int row=first;row<last;y+=heights[row++]){
-@@ -157,6 +417,42 @@
+@@ -157,6 +421,42 @@
          int i=bindings?3*keys+row-keys:field_rows[row];
          bool field_ready=ready&&ks_interactive(p,i);
          KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
@@ -3769,7 +3780,7 @@ diff --git a/src/settings-view.h b/src/settings-view.h
          if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,f->type==KS_SLIDER?w/2:w,32},KU_SECONDARY,KU_INK,f->label);
          if(f->type==KS_CHOICE&&columns[row]){
              int cols=columns[row],bw=(w-(cols-1)*8)/cols;
-@@ -187,73 +483,54 @@
+@@ -187,73 +487,54 @@
              ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
              target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
          }else if(f->type==KS_SWITCH){

@@ -37,6 +37,24 @@ read_light() {
         fi
     fi
 }
+# Adopt readable hardware state if the first lock precedes a saved preference.
+ensure_light_preference() {
+    [ ! -e "$state/frontlight" ] || return 0
+    set -- /sys/class/backlight/*/max_brightness
+    [ "$#" -eq 1 ] && [ -r "$1" ] || return 1
+    read_scalar "$1" || return 1
+    maximum=$scalar
+    read_scalar "${1%/*}/brightness" || return 1
+    actual=$scalar
+    case "$maximum:$actual" in *[!0-9:]*|:*|*:) return 1;; esac
+    [ "${#maximum}" -le 7 ] && [ "${#actual}" -le 7 ] || return 1
+    [ "$maximum" -gt 0 ] && [ "$actual" -le "$maximum" ] || return 1
+    read_scalar "${1%/*}/bl_power" || return 1
+    case "$scalar" in 0) enabled=1;; 1|2|3|4) enabled=0;; *) return 1;; esac
+    level=$(( (actual * 100 + maximum / 2) / maximum ))
+    [ "$level" -gt 0 ] || { level=1; enabled=0; }
+    atomic_save frontlight "$enabled $level"
+}
 apply_light() {
     "$power_policy" light-transition "$enabled" "$level"
 }
@@ -471,10 +489,13 @@ lock-light)
     [ "$#" -eq 2 ] && valid_percent "$2" || exit 2
     [ -e /run/pb626-usb-locked ] || exit 1
     lock_state
+    ensure_light_preference || exit 1
     read_light
-    [ -r "$state/frontlight" ] && [ "$enabled" = 1 ] || exit 0
+    [ "$enabled" = 1 ] || exit 0
     : >/run/pb626-light-dim
-    if [ "$2" = 0 ]; then enabled=0; else level=$2; fi
+    if [ "$2" = 0 ]; then enabled=0
+    elif [ "$2" -lt "$level" ]; then level=$2
+    fi
     apply_preferred_light
     ;;
 light-undim)

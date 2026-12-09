@@ -36,11 +36,16 @@ EOF
     # Prevent symlinks from exposing the responder's own files or binaries.
     mount -o remount,bind,nosuid,nodev,noexec,nosymfollow "$state/internal"
     printf 'storage "/internal" "Internal storage" "rw"\n' >>"$state/umtprd.conf"
+    # Serialize the snapshot with SD mount/eject. Do not wait for
+    # an eject which may itself be stopping MTP.
+    exec 9>/run/lock/pb626-sd.lock
+    flock -s -n 9 || { echo 'SD storage busy; retry MTP' >&2; exit 1; }
     if mountpoint -q /media/sdcard; then
         mount --bind /media/sdcard "$state/sdcard"
         mount -o remount,bind,nosuid,nodev,noexec,nosymfollow "$state/sdcard"
         printf 'storage "/sdcard" "Memory card" "rw"\n' >>"$state/umtprd.conf"
     fi
+    exec 9>&-
     exec systemd-inhibit --what=sleep --mode=block --who=PB626 --why=USB-file-transfer \
         chroot --userspec="$uid:$gid" --groups="$gid" "$state" /usr/bin/umtprd -conf /umtprd.conf
     ;;

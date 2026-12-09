@@ -200,11 +200,13 @@ def exercise(root, idle_shell):
             '#!/bin/sh\n'
             'case "$1" in\n'
             'discover) printf "version\\t1\\noperations\\tusb-lock usb-unlock lock-light light-undim suspend\\n";;\n'
-            'usb-lock|usb-unlock|lock-light|light-undim|suspend) printf "%s\\n" "$*" >>"$LOCK_POLICY_LOG";;\n'
+            'suspend) printf "%s\\n" "$*" >>"$LOCK_POLICY_LOG"; '
+            'test "$(grep -c "^suspend " "$LOCK_POLICY_LOG")" -gt 1;;\n'
+            'usb-lock|usb-unlock|lock-light|light-undim) printf "%s\\n" "$*" >>"$LOCK_POLICY_LOG";;\n'
             '*) exit 1;;\nesac\n')
         policy.chmod(0o755)
         env.update(KAARNE_PLATFORM=str(policy), LOCK_POLICY_LOG=str(policy_log))
-        (config / "lock-idle.conf").write_text("1 0 0\n")
+        (config / "lock-idle.conf").write_text("1 0 1\n")
         startup = start("kaarne-session")
         ready("Kaarne Unlock")
         wait_for(started.exists, "Desktop autostart waited for the credential")
@@ -213,6 +215,9 @@ def exercise(root, idle_shell):
         assert policy_log.read_text().splitlines()[0] == "usb-lock"
         wait_for(lambda: "lock-light 0" in policy_log.read_text().splitlines(),
                  "Locked inactivity did not dim the frontlight")
+        wait_for(lambda: policy_log.read_text().splitlines().count("suspend s2idle") >= 2,
+                 "Failed locked idle suspend was not retried")
+        assert locker_pid.exists(), "Idle suspend attempt removed the locker"
         assert "usb-unlock" not in policy_log.read_text().splitlines()
         gesture(correct[:2])
         time.sleep(0.45)
