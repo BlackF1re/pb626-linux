@@ -71,6 +71,7 @@ init|refresh)
     trap 'rm -f "$tmp"' EXIT
     view=0; clipboard=0
     if [[ -r /var/lib/pb626/remote-policy/rdp-control ]]; then read -r view clipboard </var/lib/pb626/remote-policy/rdp-control; fi
+    if [[ "$view" == 1 ]]; then clipboard=0; fi
     render "$ip" "$(hostname)" "$clipboard" >"$tmp"
     chown root:xrdp "$tmp"
     chmod 0640 "$tmp"

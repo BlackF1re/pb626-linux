@@ -9,27 +9,45 @@ s=p.read_text()
 anchor="        for(int theme=0;theme<3;theme++){"
 assert s.count(anchor)==1
 body=r'''
-        s->theme=0;apply_theme(s);s->quick=0;s->view=NETWORK_SETTINGS;
+        s->theme=0;apply_theme(s);s->quick=0;s->view=SETTINGS;
         s->app_page=0;body(s);panels(s);
         int last=body_page_max;
-        for(int j=0;j<=last;j++){s->app_page=j;body(s);review_snapshot(s,"01-network",j);}
-        const char *ids[]={"pb626.remote-access","pb626.ssh","pb626.rdp","pb626.rdp","pb626.rdp","pb626.rdp"};
-        const char *names[]={"02-remote-access","03-ssh","04-rdp-off","05-rdp-on","06-rdp-no-pin","07-rdp-blocked"};
-        const char *states[]={"",
-          "value\tenabled\t1\nvalue\tstatus\tАктивен\n",
-          "value\tenabled\t0\nvalue\tstatus\tВыключен\nvalue\taddress\t—\nvalue\tlogin\treader\nvalue\tauth\tPIN блокировки\nvalue\tduration\t30 мин или до сна\n",
-          "value\tenabled\t1\nvalue\tstatus\tАктивен\nvalue\taddress\t192.168.1.42:3389\nvalue\tlogin\treader\nvalue\tauth\tPIN блокировки\nvalue\tduration\t30 мин или до сна\n",
-          "value\tenabled\t0\nvalue\tstatus\tВыключен\nvalue\taddress\t—\nvalue\tlogin\treader\nvalue\tauth\tНастрой PIN блокировки\nvalue\tduration\t30 мин или до сна\n",
-          "value\tenabled\t1\nvalue\tstatus\tВход заблокирован\nvalue\taddress\t192.168.1.42:3389\nvalue\tlogin\treader\nvalue\tauth\tPIN блокировки\nvalue\tduration\t30 мин или до сна\n"};
-        for(int k=0;k<6;k++){
-            int idx=ks_find(catalog,ids[k]);assert(idx>=0);
+        for(int j=0;j<=last;j++){s->app_page=j;body(s);review_snapshot(s,"01-settings",j);}
+        int wi=ks_find(catalog,"kaarne.wifi");assert(wi>=0);
+        catalog->current=wi;KsPage *wp=catalog->pages[wi];
+        const char *wifi_state="option\tstation\twlan0\tWi-Fi\nvalue\tstation\twlan0\noption\tnetwork\tnone\tNone\noption\tnetwork\thome\tДом\nwifi-meta\tnetwork\thome\t-4800\t1\t1\noption\tnetwork\tmobile\tТелефон\nwifi-meta\tnetwork\tmobile\t-6200\t0\t1\noption\tnetwork\tguest\tGuest\nwifi-meta\tnetwork\tguest\t-7100\t0\t0\nvalue\tnetwork\tnone\nvalue\toperation\tnone\nvalue\tscan-interval\t15\n";
+        assert(ks_state(wp,wifi_state,strlen(wifi_state)));
+        s->wifi_enabled=1;s->wifi=1;s->view=EXT_SETTINGS_VIEW;s->app_page=0;body(s);panels(s);
+        last=body_page_max;
+        for(int j=0;j<=last;j++){s->app_page=j;body(s);review_snapshot(s,"02-wifi",j);}
+        const struct {const char *id,*name,*state;} remote_cases[]={
+            {"pb626.remote-access","03-remote-access",""},
+            {"pb626.ssh","04-ssh-on","value\tstatus\tАктивна\nvalue\twanted\t1\nvalue\tauto\t1\nvalue\tsleep\t0\nvalue\taddress\t192.168.1.42:22\nvalue\tauth\tСистемная учётная запись\nvalue\tcount\t2\nvalue\tusers\troot,reader\nvalue\tcan-start\t1\n"},
+            {"pb626.rdp","05-rdp-on","value\tstatus\tАктивна\nvalue\twanted\t1\nvalue\tauto\t0\nvalue\tsleep\t1\nvalue\taddress\t192.168.1.42:3389\nvalue\tauth\tPIN блокировки\nvalue\tcount\t1\nvalue\tusers\treader\nvalue\tcan-start\t1\n"},
+            {"pb626.rdp","06-rdp-off","value\tstatus\tОстановлена\nvalue\twanted\t0\nvalue\tauto\t0\nvalue\tsleep\t1\nvalue\taddress\t—\nvalue\tauth\tPIN блокировки\nvalue\tcount\t0\nvalue\tusers\treader\nvalue\tcan-start\t1\n"},
+            {"pb626.rdp","07-rdp-no-pin","value\tstatus\tНе настроен PIN\nvalue\twanted\t0\nvalue\tauto\t0\nvalue\tsleep\t1\nvalue\taddress\t—\nvalue\tauth\tНастроить PIN блокировки\nvalue\tcount\t0\nvalue\tusers\treader\nvalue\tcan-start\t0\n"},
+            {"pb626.ssh-networks","08-ssh-networks","option\tentry\tnone\t—\noption\tentry\t0:1111111111111111111111111111111111111111111111111111111111111111\tДом\noption\tentry\t1:2222222222222222222222222222222222222222222222222222222222222222\tТелефон\noption\tentry\t0:3333333333333333333333333333333333333333333333333333333333333333\tУниверситет\noption\tentry\t1:4444444444444444444444444444444444444444444444444444444444444444\tGuest\nvalue\tentry\tnone\n"},
+            {"pb626.rdp-networks","09-rdp-networks","option\tentry\tnone\t—\noption\tentry\t0:1111111111111111111111111111111111111111111111111111111111111111\tДом\noption\tentry\t1:2222222222222222222222222222222222222222222222222222222222222222\tТелефон\noption\tentry\t1:3333333333333333333333333333333333333333333333333333333333333333\tУниверситет\noption\tentry\t1:4444444444444444444444444444444444444444444444444444444444444444\tGuest (Открытая)\ndisabled\tentry\t1:4444444444444444444444444444444444444444444444444444444444444444\nvalue\tentry\tnone\n"},
+            {"pb626.ssh-identity","10-ssh-identity","value\ted25519\tSHA256:TestOnlyA8l4S2p9rB5fM6wQ3tY7cZ0v1nK8sE4\nvalue\tecdsa\tSHA256:TestOnlyG2h6K3p9rX5fM6wQ3tY7cZ0v1nK8sE4\nvalue\trsa\tSHA256:TestOnlyY4n2S2p9rB5fM6wQ3tY7cZ0v1nK8sE4\n"},
+            {"pb626.rdp-identity","11-rdp-certificate","value\tfingerprint\t12:34:56:78:9A:BC:DE:F0:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:10:20:30:40:50:60:70:80\nvalue\texpiry\tDec 9 14:30:00 2036 GMT\n"},
+            {"pb626.ssh-sessions","12-ssh-connections","option\tentry\tnone\t—\noption\tentry\ts:12\troot — 192.168.1.20\noption\tentry\ts:15\treader — 192.168.1.21\nvalue\tentry\tnone\n"},
+            {"pb626.rdp-sessions","13-rdp-connections","option\tentry\tnone\t—\noption\tentry\ts:rdp\treader — 192.168.1.20:49821\nvalue\tentry\tnone\n"},
+            {"pb626.ssh-log","14-ssh-log","option\tentry\tnone\t—\noption\tentry\tlog-0\t21:15:20  Started OpenBSD Secure Shell server.\ndisabled\tentry\tlog-0\noption\tentry\tlog-1\t21:22:31  Stopped OpenBSD Secure Shell server.\ndisabled\tentry\tlog-1\noption\tentry\tlog-2\t21:25:00  Listening on SSH socket.\ndisabled\tentry\tlog-2\nvalue\tentry\tnone\n"},
+            {"pb626.rdp-log","15-rdp-log","option\tentry\tnone\t—\noption\tentry\tlog-0\t21:15:20  Started PocketBook remote desktop.\ndisabled\tentry\tlog-0\noption\tentry\tlog-1\t21:22:31  Stopped PocketBook remote desktop.\ndisabled\tentry\tlog-1\nvalue\tentry\tnone\n"},
+            {"pb626.rdp-control","16-rdp-control","value\tview\t0\nvalue\tclipboard\t0\n"},
+            {"pb626.ssh","17-ssh-waiting","value\tstatus\tОжидание разрешённой сети\nvalue\twanted\t1\nvalue\tauto\t1\nvalue\tsleep\t0\nvalue\taddress\t—\nvalue\tauth\tСистемная учётная запись\nvalue\tcount\t0\nvalue\tusers\troot\nvalue\tcan-start\t1\n"},
+            {"pb626.rdp","18-rdp-blocked","value\tstatus\tВход заблокирован\nvalue\twanted\t1\nvalue\tauto\t0\nvalue\tsleep\t1\nvalue\taddress\t192.168.1.42:3389\nvalue\tauth\tPIN блокировки\nvalue\tcount\t0\nvalue\tusers\treader\nvalue\tcan-start\t1\n"},
+            {"pb626.ssh","19-ssh-off","value\tstatus\tОстановлена\nvalue\twanted\t0\nvalue\tauto\t1\nvalue\tsleep\t0\nvalue\taddress\t—\nvalue\tauth\tСистемная учётная запись\nvalue\tcount\t0\nvalue\tusers\troot\nvalue\tcan-start\t1\n"},
+        };
+        for(unsigned k=0;k<sizeof remote_cases/sizeof remote_cases[0];k++){
+            int idx=ks_find(catalog,remote_cases[k].id);assert(idx>=0);
             KsPage *p=catalog->pages[idx];catalog->current=idx;
-            if(k)assert(ks_state(p,states[k],strlen(states[k])));
+            if(!p->section)assert(ks_state(p,remote_cases[k].state,strlen(remote_cases[k].state)));
             s->view=EXT_SETTINGS_VIEW;s->app_page=0;s->damage=(KuRect){0};body(s);panels(s);
             int last=body_page_max;
             for(int j=0;j<=last;j++){
-                s->app_page=j;body(s);audit_targets(s,names[k],s->targets,s->target_count,s->w,s->body_h);
-                review_snapshot(s,names[k],j);
+                s->app_page=j;body(s);audit_targets(s,remote_cases[k].name,s->targets,s->target_count,s->w,s->body_h);
+                review_snapshot(s,remote_cases[k].name,j);
             }
         }
         XCloseDisplay(s->d);return 0;

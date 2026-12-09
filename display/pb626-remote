@@ -231,7 +231,8 @@ control-read)
     printf 'view\t%s\nclipboard\t%s\n' "$view" "$clipboard" ;;
 control-set)
     [[ $# == 4 && "$2" == rdp ]] && bit "$3" && bit "$4" || exit 2
-    save_pref rdp-control "$3" "$4"
+    clip=$4; [[ "$3" == 0 ]] || clip=0
+    save_pref rdp-control "$3" "$clip"
     if active rdp; then stop_transport rdp; rm -f "$run/rdp.network"; reconcile_one rdp; fi ;;
 identity)
     [[ $# == 2 ]] && proto_valid "$2" || exit 2

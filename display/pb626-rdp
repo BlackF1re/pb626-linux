@@ -66,7 +66,7 @@ if [[ -r /var/lib/pb626/remote-policy/rdp-control ]]; then read -r view clipboar
 [[ "$view" =~ ^[01]$ && "$clipboard" =~ ^[01]$ ]]
 login=reader; [[ "$view" == 0 ]] || login=reader:viewonly
 clip_args=(-nosel -noclipboard)
-[[ "$clipboard" == 0 ]] || clip_args=()
+[[ "$clipboard" == 0 || "$view" == 1 ]] || clip_args=()
 # TLS protects the outer hop. Retain x11vnc's enforced localhost binding
 # and in-band login; the full PIN is not a VNC DES password.
 runuser -u reader -- "${reader_env[@]}" env UNIXPW_DISABLE_SSL=1 \

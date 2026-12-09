@@ -67,7 +67,7 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
                 int i=type==R_AUTO?4:5;check_enabled(s,r,p->fields[i].label,p->fields[i].draft,EXT_SWITCH,i,ready);
             }else if(type==R_ADDRESS){
                 int bw=min(w/3,max(148,ku_text_width(&s->ui,KU_BODY,pb_remote_label("Copy","Копировать"))+24));
-                text(s,(KuRect){24,y,w-bw-8,h/2},KU_META,KU_MUTED,p->fields[6].label);
+                text(s,(KuRect){24,y,w-bw-8,h/2},KU_META,KU_MUTED,rdp?pb_remote_label("Connection · reader","Подключение · reader"):p->fields[6].label);
                 text(s,(KuRect){24,y+h/2,w-bw-8,h-h/2},KU_SECONDARY,KU_INK,rows[j].str);
                 pb_remote_copy(s,(KuRect){24+w-bw,y,bw,h},rows[j].str,ready&&strcmp(addr,"—"));
             }else if(type==R_AUTH){
@@ -103,13 +103,13 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
         return true;
     }
     if(!strcmp(suffix,"-identity")){
-        int ih=max(112,112*s->font_percent/100),per=max(1,(s->body_h-y-PAGE_FOOTER-8)/ih);
+        int ih=max(152,152*s->font_percent/100),per=max(1,(s->body_h-y-PAGE_FOOTER-8)/ih);
         int pages=max(1,(p->count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
         for(int i=s->app_page*per;i<min(p->count,(s->app_page+1)*per);i++,y+=ih){
             const char *v=pb_remote_text(p,i);int bw=min(w/3,max(148,ku_text_width(&s->ui,KU_BODY,pb_remote_label("Copy","Копировать"))+24));
             text(s,(KuRect){24,y,w-bw-8,44},KU_BODY,KU_INK,p->fields[i].label);
             pb_remote_copy(s,(KuRect){24+w-bw,y,bw,44},v,ready);
-            int line_h=max(24,24*s->font_percent/100);size_t off=0,len=strlen(v);
+            int line_h=max(24,24*s->font_percent/100),line_number=0;size_t off=0,len=strlen(v);
             while(off<len){
                 size_t take=1;
                 char line[KS_VALUE];
@@ -119,11 +119,11 @@ static bool pb_remote_view(Shell *s,KsPage *p,bool busy){
                     take++;
                 }
                 memcpy(line,v+off,take);line[take]=0;
-                int line_y=y+48+(int)(off?1:0)*line_h;
-                if(off&&line_y+line_h>y+ih)break;
+                int line_y=y+48+line_number++*line_h;
+                if(line_y+line_h>y+ih-8)break;
                 /* Full fingerprints remain available through Copy. */
                 text(s,(KuRect){24,line_y,w,line_h},KU_SECONDARY,KU_INK,line);
-                off+=take;if(off&&off<len&&line_y>y+48)break;
+                off+=take;
             }
             if(i+1<min(p->count,(s->app_page+1)*per))list_divider(s,(KuRect){24,y,w,ih-8},8);
         }
