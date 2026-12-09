@@ -102,3 +102,4 @@ operation	remote-ban-list	1	1
 operation	remote-ban-unban	2	2
 operation	remote-rdp-password-read	0	0
 operation	remote-rdp-password-set	1	1
+operation	remote-quick-toggle	1	1

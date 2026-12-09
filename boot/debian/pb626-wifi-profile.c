@@ -476,22 +476,29 @@ static GVariant *snapshot_props(GVariant *objects,const char *path,const char *i
     }
     return NULL;
 }
-static char *snapshot_grant(GVariant *objects,const char *network,const char *station,const char *proto){
+static char *snapshot_grant(GVariant *objects,const char *network,const char *station,const char *proto,const char *iface,bool any){
     g_autoptr(GVariant) net=snapshot_props(objects,network,IWD ".Network");
     const char *known=NULL,*device=NULL;gboolean connected=FALSE;
-    if(!net||!g_variant_lookup(net,"KnownNetwork","&o",&known)||
-       !g_variant_lookup(net,"Device","&o",&device)||strcmp(station,device)||
+    if(!net||!g_variant_lookup(net,"Device","&o",&device)||strcmp(station,device)||
        !g_variant_lookup(net,"Connected","b",&connected)||!connected)return NULL;
-    g_autoptr(GVariant) k=snapshot_props(objects,known,KNOWN);
+    g_autoptr(GVariant) k=g_variant_lookup(net,"KnownNetwork","&o",&known)?snapshot_props(objects,known,KNOWN):NULL;
     const char *name=NULL,*type=NULL;
-    if(!k||!g_variant_lookup(k,"Name","&s",&name)||!g_variant_lookup(k,"Type","&s",&type))return NULL;
+    GVariant *identity=k?k:net;
+    if(!g_variant_lookup(identity,"Name","&s",&name)||!g_variant_lookup(identity,"Type","&s",&type))return NULL;
     g_autofree char *base=basename_for(name,type);if(!base)return NULL;
+    g_autofree char *id=remote_id(base);
+    if(any)return g_steal_pointer(&id);
+    /* Explicit root-owned boot-local exception for this association only. */
+    g_autofree char *override=g_strdup_printf("/run/pb626-remote/%s.override",proto);
+    g_autofree char *expected=g_strdup_printf("%s %s\n",iface,id),*actual=NULL;
+    if(g_file_get_contents(override,&actual,NULL,NULL)&&!strcmp(actual,expected))return g_steal_pointer(&id);
+    if(!k)return NULL;
     g_autofree char *path=g_build_filename("/var/lib/iwd",base,NULL);
     gsize len=0;g_autofree char *data=read_profile(path,&len);
     g_autoptr(GKeyFile) key=g_key_file_new();
     return data&&g_key_file_load_from_data(key,data,len,G_KEY_FILE_NONE,NULL)&&remote_allowed(base,key,proto)?remote_id(base):NULL;
 }
-static char *remote_elements(GVariant *objects,const char *proto,bool current){
+static char *remote_elements_mode(GVariant *objects,const char *proto,bool current,bool any){
     GString *rules=g_string_new("");
     if(objects){
         GVariantIter iter;g_variant_iter_init(&iter,objects);
@@ -505,21 +512,22 @@ static char *remote_elements(GVariant *objects,const char *proto,bool current){
                !g_variant_lookup(station,"ConnectedNetwork","&o",&network)||
                !g_variant_lookup(dev,"Name","&s",&iface)||!interface_name(iface)||!strcmp(iface,"lo")||
                !if_nametoindex(iface))continue;
-            g_autofree char *id=snapshot_grant(objects,network,path,proto);if(!id)continue;
+            g_autofree char *id=snapshot_grant(objects,network,path,proto,iface,any);if(!id)continue;
             if(current)g_string_append_printf(rules,"%s %s\n",iface,id);
             else g_string_append_printf(rules,"add element inet pb626_ssh %s { \"%s\" }\n",!strcmp(proto,"rdp")?"allowed_rdp":"allowed",iface);
         }
     }
     return g_string_free(rules,FALSE);
 }
+static char *remote_elements(GVariant *objects,const char *proto,bool current){return remote_elements_mode(objects,proto,current,false);}
 static char *ssh_elements(GVariant *objects){return remote_elements(objects,"ssh",false);}
-static int remote_current(const char *proto){
+static int remote_current(const char *proto,bool any){
     if(geteuid()!=0||!remote_protocol(proto))return 2;
     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);if(!bus)return 1;
     g_autoptr(GVariant) reply=g_dbus_connection_call_sync(bus,IWD,"/","org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,
         G_VARIANT_TYPE("(a{oa{sa{sv}}})"),G_DBUS_CALL_FLAGS_NO_AUTO_START,1000,NULL,NULL);
     g_autoptr(GVariant) objects=reply?g_variant_get_child_value(reply,0):NULL;
-    g_autofree char *rows=remote_elements(objects,proto,true);
+    g_autofree char *rows=remote_elements_mode(objects,proto,true,any);
     if(!*rows)return 1;
     fputs(rows,stdout);return fflush(stdout)==0?0:1;
 }
@@ -529,6 +537,15 @@ static gboolean ssh_refresh(gpointer data){
     g_autoptr(GVariant) reply=g_dbus_connection_call_sync(m->bus,IWD,"/","org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,
         G_VARIANT_TYPE("(a{oa{sa{sv}}})"),G_DBUS_CALL_FLAGS_NO_AUTO_START,1000,NULL,NULL);
     g_autoptr(GVariant) objects=reply?g_variant_get_child_value(reply,0):NULL;
+    for(int i=0;i<2;i++){
+        const char *proto=i?"rdp":"ssh";
+        g_autofree char *path=g_strdup_printf("/run/pb626-remote/%s.override",proto);
+        g_autofree char *saved=NULL;
+        if(g_file_get_contents(path,&saved,NULL,NULL)){
+            g_autofree char *now=remote_elements_mode(objects,proto,true,true);
+            if(strcmp(saved,now))unlink(path);
+        }
+    }
     g_autofree char *elements=ssh_elements(objects);
     g_autofree char *rdp=remote_elements(objects,"rdp",false);
     if(*elements||*rdp||m->had_allow){
@@ -627,7 +644,8 @@ int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--ssh-monitor"))return ssh_monitor();
     if(argc==3&&!strcmp(argv[1],"--remote-list"))return remote_networks(argv[2],NULL,NULL);
     if(argc==5&&!strcmp(argv[1],"--remote-set"))return remote_networks(argv[2],argv[3],argv[4]);
-    if(argc==3&&!strcmp(argv[1],"--remote-current"))return remote_current(argv[2]);
+    if(argc==3&&!strcmp(argv[1],"--remote-current"))return remote_current(argv[2],false);
+    if(argc==3&&!strcmp(argv[1],"--remote-current-any"))return remote_current(argv[2],true);
     if(argc==5&&!strcmp(argv[1],"--known-remote")&&geteuid()==0){
         if((strcmp(argv[3],"0")&&strcmp(argv[3],"1"))||(strcmp(argv[4],"0")&&strcmp(argv[4],"1")))return 2;
         g_autofree char *path=profile(argv[2]);if(!path)return 1;

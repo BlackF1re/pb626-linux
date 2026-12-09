@@ -57,7 +57,7 @@ read_control(){
     bit "$view" && bit "$clipboard" && bit "$cursor" && [[ "$quality" =~ ^(eco|balanced|responsive)$ ]]
 }
 wanted(){ [[ -f "$run/$1.wanted" ]]; }
-mark(){ if [[ "$2" == 1 ]]; then : >"$run/$1.wanted"; else rm -f "$run/$1.wanted" "$run/$1.network"; fi; }
+mark(){ if [[ "$2" == 1 ]]; then : >"$run/$1.wanted"; else rm -f "$run/$1.wanted" "$run/$1.network" "$run/$1.override"; fi; }
 active(){
     if [[ "$1" == ssh ]]; then
         systemctl is-active --quiet ssh.socket || systemctl is-active --quiet ssh.service
@@ -139,7 +139,16 @@ indicator_pref(){
     bit "$show" && bit "$label"
 }
 publish_status(){
-    local p on n tmp payload=""
+    local p on n tmp payload="" quick=""
+    for p in ssh rdp;do
+        on=0;active "$p" && on=1
+        quick+=" $on"
+    done
+    quick="${quick# }"
+    if [[ ! -r /run/pb626-remote-quick || "$(cat /run/pb626-remote-quick)" != "$quick" ]];then
+        tmp=$(mktemp /run/.pb626-remote-quick.XXXXXX) || return 1
+        printf '%s\n' "$quick" >"$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" /run/pb626-remote-quick || { rm -f "$tmp";return 1; }
+    fi
     for p in ssh rdp;do
         indicator_pref "$p" || return 1
         on=0;n=0
@@ -190,6 +199,21 @@ reconcile_one(){
 }
 # States and read-only diagnostic data are emitted as a bounded line protocol.
 case "${1:-}" in
+quick-toggle)
+    [[ $# == 2 ]] && proto_valid "$2" || exit 2
+    p=$2
+    if active "$p";then mark "$p" 0;stop_transport "$p"
+    else
+        [[ ! -e "$run/sleeping" ]] && ! locked_policy "$p" || exit 1
+        [[ "$p" != rdp ]] || { pin_ready && desktop_ready; }
+        current=$("$wifi" --remote-current-any "$p") || exit 1
+        [[ "$current" =~ ^[a-zA-Z0-9_.-]+\ [0-9a-f]{64}$ ]] || exit 1
+        tmp=$(mktemp "$run/.override.XXXXXX")
+        printf '%s\n' "$current" >"$tmp";mv -f "$tmp" "$run/$p.override"
+        mark "$p" 1;rm -f "$run/$p.network"
+        reconcile_one "$p"
+    fi
+    timer ;;
 rdp-password-read)
     [[ $# == 1 ]] || exit 2
     if [[ -e "$state/rdp-password" ]];then echo custom;else echo pin;fi ;;
@@ -216,6 +240,7 @@ reconcile)
 before-sleep)
     [[ $# == 1 ]] || exit 2
     : >"$run/sleeping"
+    rm -f "$run/ssh.override" "$run/rdp.override"
     for p in ssh rdp; do
         read_pref "$p"
         if [[ "$until_sleep" == 1 ]]; then mark "$p" 0; fi
@@ -305,6 +330,7 @@ policy)
 manual)
     [[ $# == 3 ]] && proto_valid "$2" && [[ "$3" == start || "$3" == stop ]] || exit 2
     if [[ "$3" == start ]]; then
+        rm -f "$run/$2.override"
         [[ "$2" != rdp ]] || pin_ready
         mark "$2" 1
         rm -f "$run/$2.network"

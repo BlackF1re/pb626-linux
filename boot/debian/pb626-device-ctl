@@ -1095,7 +1095,7 @@ wifi-off)
     done
     : > /run/pb626-wifi-disabled
     ;;
-remote-state|remote-policy|remote-manual|remote-networks|remote-network-set|remote-identity|remote-sessions|remote-disconnect|remote-log|remote-control-read|remote-control-set|remote-ssh-policy-read|remote-ssh-policy-set|remote-ssh-users|remote-ssh-user-set|remote-ssh-keys|remote-ssh-key-set|remote-ban-read|remote-ban-set|remote-ban-list|remote-ban-unban|remote-rdp-password-read|remote-rdp-password-set)
+remote-quick-toggle|remote-state|remote-policy|remote-manual|remote-networks|remote-network-set|remote-identity|remote-sessions|remote-disconnect|remote-log|remote-control-read|remote-control-set|remote-ssh-policy-read|remote-ssh-policy-set|remote-ssh-users|remote-ssh-user-set|remote-ssh-keys|remote-ssh-key-set|remote-ban-read|remote-ban-set|remote-ban-list|remote-ban-unban|remote-rdp-password-read|remote-rdp-password-set)
     [ -e /run/pb626-normal-boot ] || exit 1
     verb=${1#remote-}; shift
     exec /usr/libexec/pb626/remote "$verb" "$@"
