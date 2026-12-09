@@ -8274,7 +8274,7 @@ diff --git a/src/shell.c b/src/shell.c
          }
          int key_wait=physical_enabled?ka_buttons_wait(&physical_keys,monotonic_ms()):-1;if(key_wait>=0&&(timeout<0||key_wait<timeout))timeout=key_wait;
          int tab_delay=tab_wait(s);if(tab_delay>=0&&(timeout<0||tab_delay<timeout))timeout=tab_delay;
-+        pb_deadline(&timeout,universal_deadline(s));
++        int panel_delay=universal_deadline(s);if(panel_delay>=0&&(timeout<0||panel_delay<timeout))timeout=panel_delay;
          int hold_delay=quick_hold_wait(s);if(hold_delay>=0&&(timeout<0||hold_delay<timeout))timeout=hold_delay;
          int light_delay=light_wait(s);if(light_delay>=0&&(timeout<0||light_delay<timeout))timeout=light_delay;
          int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
