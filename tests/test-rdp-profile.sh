@@ -54,3 +54,14 @@ reject_subnet 192.168.2.185/0 '0.0.0.0/0 dev wlan0 scope link'
 reject_subnet 192.168.2.999/24 '192.168.2.0/24 dev wlan0 scope link'
 reject_subnet 192.168.2.185/33 '192.168.2.0/24 dev wlan0 scope link'
 echo 'RDP DHCP/static on-link subnet selection and fail-closed route checks: OK'
+
+# Real iproute2 regression, opt-in from CI in a fresh private network namespace.
+if [[ ${1:-} == --netns ]]; then
+    ip link set lo up
+    ip -4 addr add 192.0.2.185/24 dev lo noprefixroute
+    ip -4 route add 192.0.2.0/24 dev lo proto dhcp scope link metric 302
+    test "$(bash display/pb626-rdp --check-interface lo 192.0.2.185/24)" = 192.0.2.0/24
+    ip -4 route del 192.0.2.0/24 dev lo
+    if bash display/pb626-rdp --check-interface lo 192.0.2.185/24; then exit 1; fi
+    echo 'RDP actual iproute2 DHCP route selection in private namespace: OK'
+fi

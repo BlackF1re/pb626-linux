@@ -169,7 +169,7 @@ jobs:
           sudo unshare --net -- bash tests/test-x11-authority.sh
           bash -n display/pb626-rdp
           sh -n display/pb626-rdp-auth
-          bash tests/test-rdp-profile.sh
+          sudo unshare --net -- bash tests/test-rdp-profile.sh --netns
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
           bash scripts/install-ubuntu-build-tools.sh xserver-xorg-core xserver-xorg-video-dummy x11vnc
           sudo unshare --net -- sh -ec 'ip link set lo up; python3 tests/test-rdp-vnc-resize.py /tmp/pb626-rdp-vnc'

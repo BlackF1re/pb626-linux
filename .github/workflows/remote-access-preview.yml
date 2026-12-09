@@ -33,7 +33,7 @@ jobs:
           bash -n display/pb626-rdp
           sh -n display/pb626-rdp-auth
           bash -n display/pb626-rdp-profile
-          bash tests/test-rdp-profile.sh
+          sudo unshare --net -- bash tests/test-rdp-profile.sh --netns
           bash -n display/pb626-remote
           /tmp/kaarne-preview/build/settings-backend --pb626-self-test
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/kaarne-preview/src -I/tmp/kaarne-preview/include tests/test-monolithic-settings.c /tmp/kaarne-preview/src/settings-provider.c -o /tmp/pb626-fixed-pages

@@ -34,6 +34,18 @@ rdp_subnet() {
         END {if(matches!=1) exit 1; print subnet}
     '
 }
+# iproute2 suppresses the scope attribute when an explicit scope filter
+# is supplied. Read all routes for this device and validate scope ourselves.
+rdp_interface_subnet() {
+    [[ "$1" =~ ^[a-zA-Z0-9_.-]+$ ]] || return 1
+    ip -4 route show dev "$1" | rdp_subnet "$2"
+}
+# Read-only production selector, also exercised against real iproute2.
+if [[ ${1:-} == --check-interface ]]; then
+    [[ $# == 3 ]] || exit 2
+    rdp_interface_subnet "$2" "$3"
+    exit
+fi
 # Pure validation mode: reads route lines from stdin, no system changes.
 if [[ ${1:-} == --check-subnet ]]; then
     [[ $# == 2 ]] || exit 2
@@ -59,7 +71,7 @@ for dev in /sys/class/net/*; do
     [[ ${#addresses[@]} == 1 && -z "$iface" ]] || exit 1
     iface=$name
     ip=${addresses[0]%/*}
-    if ! subnet=$(ip -4 route show dev "$iface" scope link | rdp_subnet "${addresses[0]}"); then
+    if ! subnet=$(rdp_interface_subnet "$iface" "${addresses[0]}"); then
         echo "RDP preflight: no unique matching on-link IPv4 subnet for $iface" >&2
         exit 1
     fi
