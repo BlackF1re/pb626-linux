@@ -18,7 +18,8 @@ typedef struct {
     char key[PT_KEY],label[PT_LABEL],icon[PT_LABEL];
     Window client,socket,parent;Colormap colormap;
     int x,y,size;bool mapped,shown,seen;
-    char service[256],path[256],menu[256];
+    char service[256],path[256],menu[256],registered[512];
+    bool pending,again,item_is_menu;
     unsigned char pixels[PT_ICON*PT_ICON];bool has_pixels;
 } PtEntry;
 typedef struct {
