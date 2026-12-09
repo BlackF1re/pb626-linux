@@ -78,6 +78,8 @@ operation	remote-identity	1	1
 operation	remote-sessions	1	1
 operation	remote-disconnect	2	2
 operation	remote-log	1	1
+operation	remote-control-read	1	1
+operation	remote-control-set	3	3
 operation	charge-policy-read	0	0
 operation	charge-policy-set	3	3
 operation	bypass-toggle	0	0

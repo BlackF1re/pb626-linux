@@ -694,54 +694,99 @@ static bool pb_led_read(void){
     if(!mode)return false;
     value("mode",mode);return true;
 }
-static bool pb_rdp_read(void){
-    g_autofree char *state=RUN("/usr/bin/systemctl","show","-p","ActiveState","--value","pb626-rdp.service");
-    if(!state)return false;
-    g_strstrip(state);
-    bool active=!strcmp(state,"active");
-    value("enabled",active?"1":"0");
-    const char *lang=g_getenv("LANGUAGE");if(!lang||!*lang)lang=g_getenv("LANG");bool ru=lang&&!strncmp(lang,"ru",2);
-    bool blocked=active&&access("/run/pb626-rdp/auth/blocked",F_OK)==0;
-    value("status",blocked?(ru?"Вход заблокирован":"Login blocked"):active?(ru?"Активен":"Active"):!strcmp(state,"failed")?(ru?"Ошибка":"Failed"):
-        !strcmp(state,"inactive")?(ru?"Выключен":"Inactive"):(ru?"Переход":"Pending"));
-    g_autofree char *address=active?file("/run/pb626-rdp/address"):NULL;
-    value("address",address&&*address?address:"—");
-    value("login","reader");
-    bool pin=DO("/usr/libexec/kaarne/auth_kaarne","--rdp-check");
-    value("auth",pin?(ru?"PIN блокировки":"Screen lock PIN"):(ru?"Настрой PIN блокировки":"Set a lock PIN"));
-    value("duration",ru?"30 мин или до сна":"30 min or until sleep");
-    return true;
+static const char *remote_proto(const char *page){
+    if(!strcmp(page,"pb626.ssh")||g_str_has_prefix(page,"pb626.ssh-"))return "ssh";
+    if(!strcmp(page,"pb626.rdp")||g_str_has_prefix(page,"pb626.rdp-"))return "rdp";
+    return NULL;
 }
-static bool pb_ssh_read(void){
-    /* is-enabled prints disabled/masked with a nonzero exit status. */
-    const char *units[]={"ssh.service","ssh.socket"};
-    bool enabled=false;int inactive=0;
-    for(int i=0;i<2;i++){
-        const char *args[]={"/usr/bin/systemctl","is-enabled",units[i],NULL};
-        GSubprocess *p=g_subprocess_newv(args,G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_SILENCE,NULL);
-        if(!p)return false;
-        char *out=NULL;bool ok=g_subprocess_communicate_utf8(p,NULL,NULL,&out,NULL,NULL);
-        g_object_unref(p);
-        if(!ok||!out){g_free(out);return false;}
-        g_strstrip(out);
-        if(!strcmp(out,"enabled"))enabled=true;
-        else if(!strcmp(out,"disabled")||!strcmp(out,"masked"))inactive++;
-        g_free(out);
+static const char *remote_label(const char *en,const char *ru){
+    const char *const *langs=g_get_language_names();
+    return langs&&langs[0]&&g_str_has_prefix(langs[0],"ru")?ru:en;
+}
+static bool remote_read(const char *page){
+    const char *proto=remote_proto(page);if(!proto)return false;
+    const char *suffix=page+strlen("pb626.")+strlen(proto);
+    const char *verb=!*suffix?"remote-state":!strcmp(suffix,"-networks")?"remote-networks":
+        !strcmp(suffix,"-identity")?"remote-identity":!strcmp(suffix,"-sessions")?"remote-sessions":
+        !strcmp(suffix,"-log")?"remote-log":!strcmp(suffix,"-control")?"remote-control-read":NULL;
+    if(!verb)return false;
+    g_autofree char *out=PB_READ(verb,proto);if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);
+    if(!*suffix){
+        int seen=0;
+        for(int i=0;lines[i];i++){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);if(g_strv_length(p)!=2)continue;
+            const char *k=p[0],*v=p[1];
+            if(!strcmp(k,"auto")||!strcmp(k,"sleep")||!strcmp(k,"wanted")){
+                if(strcmp(v,"0")&&strcmp(v,"1"))return false;
+                value(k,v);seen++;
+            }else if(!strcmp(k,"status")){
+                const char *label=!strcmp(v,"active")?remote_label("Active","Активна"):
+                    !strcmp(v,"off")?remote_label("Stopped","Остановлена"):
+                    !strcmp(v,"waiting")?remote_label("Waiting for allowed Wi-Fi","Ожидание разрешённой сети"):
+                    !strcmp(v,"no-pin")?remote_label("Set a lock PIN","Не настроен PIN"):
+                    !strcmp(v,"blocked")?remote_label("Login blocked","Вход заблокирован"):
+                    !strcmp(v,"failed")?remote_label("Error","Ошибка"):remote_label("Starting","Запуск");
+                value(k,label);seen++;
+            }else if(!strcmp(k,"auth")){
+                bool pin=!strcmp(v,"pin"),system=!strcmp(v,"system");
+                value("auth",pin?remote_label("Screen lock PIN","PIN блокировки"):system?remote_label("System account","Системная учётная запись"):remote_label("Set a lock PIN","Настроить PIN блокировки"));
+                value("can-start",pin||system?"1":"0");seen++;
+            }else if(!strcmp(k,"count")||!strcmp(k,"address")||!strcmp(k,"users")){
+                value(k,*v?v:"—");seen++;
+            }
+        }
+        return seen==8;
     }
-    if(!enabled&&inactive!=2)return false;
-    value("enabled",enabled?"1":"0");
-    bool active=false, pending=false, failed=false, unknown=false;
-    for(int i=0;i<2;i++){
-        g_autofree char *state=RUN("/usr/bin/systemctl","show","-p","ActiveState","--value",units[i]);
-        if(!state){unknown=true;continue;}
-        g_strstrip(state);
-        if(!strcmp(state,"active")||!strcmp(state,"reloading"))active=true;
-        else if(!strcmp(state,"activating")||!strcmp(state,"deactivating"))pending=true;
-        else if(!strcmp(state,"failed"))failed=true;
-        else if(strcmp(state,"inactive"))unknown=true;
+    if(!strcmp(suffix,"-identity")){
+        const char *ids[3];int count;
+        if(!strcmp(proto,"ssh")){ids[0]="ed25519";ids[1]="ecdsa";ids[2]="rsa";count=3;}
+        else{ids[0]="fingerprint";ids[1]="expiry";count=2;}
+        for(int j=0;j<count;j++){
+            const char *v="—";
+            for(int i=0;lines[i];i++){
+                size_t n=strlen(ids[j]);if(!strncmp(lines[i],ids[j],n)&&lines[i][n]=='\t'){v=lines[i]+n+1;break;}
+            }
+            value(ids[j],v);
+        }
+        return true;
     }
-    value("status",active?"Active / Активен":pending?"Pending / Переход":failed?"Failed / Ошибка":unknown?"Unknown / Неизвестно":"Inactive / Неактивен");
-    return true;
+    if(!strcmp(suffix,"-control")){
+        int seen=0;
+        for(int i=0;lines[i];i++){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);
+            if(g_strv_length(p)==2&&(!strcmp(p[0],"view")||!strcmp(p[0],"clipboard"))&&(!strcmp(p[1],"0")||!strcmp(p[1],"1"))){value(p[0],p[1]);seen++;}
+        }
+        return seen==2;
+    }
+    option("entry","none","—");
+    int count=0;
+    for(int i=0;lines[i]&&count<256;i++){
+        if(!*lines[i])continue;
+        if(!strcmp(suffix,"-networks")){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",4);
+            if(g_strv_length(p)!=4||strlen(p[0])!=64||strspn(p[0],"0123456789abcdef")!=64||
+                (strcmp(p[1],"0")&&strcmp(p[1],"1"))||(strcmp(p[2],"0")&&strcmp(p[2],"1")))continue;
+            g_autofree char *id=g_strdup_printf("%c:%s",p[1][0]=='1'?'0':'1',p[0]);
+            g_autofree char *label=p[2][0]=='1'?g_strdup_printf("%s (%s)",p[3],remote_label("Open","Открытая")):g_strdup(p[3]);
+            option("entry",id,label);
+            if(p[2][0]=='1')printf("disabled\tentry\t%s\n",id);
+        }else if(!strcmp(suffix,"-sessions")){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",3);
+            if(g_strv_length(p)!=3||!*p[0]||strlen(p[0])>64||strspn(p[0],"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")!=strlen(p[0]))continue;
+            g_autofree char *id=g_strdup_printf("s:%s",p[0]);
+            /* RDP has at most one accepted desktop client. Ignore duplicate
+               transport entries; no arbitrary PID or address reaches root. */
+            if(!strcmp(proto,"rdp")&&count)continue;
+            g_autofree char *label=g_strdup_printf("%s — %s",p[1],p[2]);
+            option("entry",id,label);
+        }else if(!strcmp(suffix,"-log")){
+            char id[32];snprintf(id,sizeof id,"log-%d",count);
+            option("entry",id,lines[i]);printf("disabled\tentry\t%s\n",id);
+        }else return false;
+        count++;
+    }
+    value("entry","none");return true;
 }
 /* Thermal and hwmon indices are not stable; identify the SoC sensor
  * by its kernel-exported type/name, never by hwmon0 or thermal_zone0. */
@@ -927,6 +972,16 @@ static bool pb_schedule_read(void){
 }
 static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **args){
     args[0]=PB_DOAS;args[1]="-n";args[2]=PB_CONTROL;args[3]="operation";
+    const char *proto=remote_proto(page);
+    if(proto){
+        const char *suffix=page+strlen("pb626.")+strlen(proto);
+        if(!*suffix&&invoke&&n==1&&listed("start stop",v[0])){args[4]="remote-manual";args[5]=(char *)proto;args[6]=v[0];args[7]=NULL;return true;}
+        if(!*suffix&&!invoke&&EXACT("auto","sleep")&&listed("0 1",v[1])&&listed("0 1",v[3])){args[4]="remote-policy";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=NULL;return true;}
+        if(!invoke&&!strcmp(suffix,"-networks")&&EXACT("entry")&&strlen(v[1])==66&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&strspn(v[1]+2,"0123456789abcdef")==64){args[4]="remote-network-set";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=v[1][0]=='1'?"1":"0";args[8]=NULL;return true;}
+        if(!invoke&&!strcmp(suffix,"-sessions")&&EXACT("entry")&&g_str_has_prefix(v[1],"s:")&&strlen(v[1])>2&&strlen(v[1])<=66&&strspn(v[1]+2,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")==strlen(v[1]+2)){args[4]="remote-disconnect";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.rdp-control")&&EXACT("view","clipboard")&&listed("0 1",v[1])&&listed("0 1",v[3])){args[4]="remote-control-set";args[5]="rdp";args[6]=v[1];args[7]=v[3];args[8]=NULL;return true;}
+        return false;
+    }
     if(invoke){
         if(strcmp(page,"pb626.eink")||n!=1||strcmp(v[0],"restart"))return false;
         args[4]="restart-desktop";args[5]=NULL;return true;
@@ -958,8 +1013,6 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         args[4]="poweroff-schedule-set";args[5]=v[1];args[6]=v[3];args[7]=NULL;
     }
     else if(!strcmp(page,"pb626.led")&&EXACT("mode")&&listed("heartbeat on off",v[1])){args[4]="led";args[5]=v[1];args[6]=NULL;}
-    else if(!strcmp(page,"pb626.rdp")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="rdp-access";args[5]=v[1];args[6]=NULL;}
-    else if(!strcmp(page,"pb626.ssh")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="ssh-access";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.applications")&&EXACT("package")&&*v[1]&&strcmp(v[1],"none")){
         args[2]=PB_PACKAGES;args[3]="remove";args[4]=v[1];args[5]=NULL;
     }else return false;
@@ -1259,8 +1312,7 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
     else if(!strcmp(page,"pb626.power-schedule"))ok=pb_schedule_read();
     else if(!strcmp(page,"pb626.eink"))ok=pb_eink_read();
     else if(!strcmp(page,"pb626.led"))ok=pb_led_read();
-    else if(!strcmp(page,"pb626.ssh"))ok=pb_ssh_read();
-    else if(!strcmp(page,"pb626.rdp"))ok=pb_rdp_read();
+    else if(remote_proto(page))ok=remote_read(page);
     else if(!strcmp(page,"pb626.diagnostics"))ok=pb_diagnostics_read();
     else if(!strcmp(page,"pb626.applications")){
         char *args[]={PB_PACKAGES,"inventory",NULL};execv(args[0],args);return 1;
@@ -1320,8 +1372,9 @@ static int pb_self_test(void){
     if(!pb_write_args("pb626.wifi-mode",4,wifi,false,args)||strcmp(args[4],"wifi-mode")||strcmp(args[6],"monitor"))return 1;
     if(!pb_write_args("pb626.battery",4,battery,false,args)||strcmp(args[4],"battery-settings")||strcmp(args[6],"5"))return 1;
     if(!pb_write_args("pb626.eink",12,eink,false,args)||strcmp(args[4],"desktop-display")||strcmp(args[10],"0")||strcmp(args[11],"1")||args[12])return 1;
-    if(!pb_write_args("pb626.ssh",2,ssh,false,args)||strcmp(args[4],"ssh-access"))return 1;
-    if(!pb_write_args("pb626.rdp",2,ssh,false,args)||strcmp(args[4],"rdp-access"))return 1;
+    char *remote_policy[]={"auto","1","sleep","0"},*remote_start[]={"start"};
+    if(!pb_write_args("pb626.ssh",4,remote_policy,false,args)||strcmp(args[4],"remote-policy")||strcmp(args[5],"ssh"))return 1;
+    if(!pb_write_args("pb626.rdp",1,remote_start,true,args)||strcmp(args[4],"remote-manual")||strcmp(args[5],"rdp"))return 1;
     if(!pb_write_args("pb626.applications",2,package,false,args)||strcmp(args[2],PB_PACKAGES)||strcmp(args[3],"remove"))return 1;
     if(!pb_write_args("pb626.eink",1,restart,true,args)||strcmp(args[4],"restart-desktop")||args[5])return 1;
     touch[1]="unknown";battery[3]="20";wifi[1]="../wlan0";eink[11]="unknown";usb[1]="invalid";

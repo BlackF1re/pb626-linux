@@ -102,7 +102,7 @@ reconcile_one(){
         if active "$proto" || [[ -n "$old" ]]; then stop_transport "$proto"; fi
         rm -f "$run/$proto.network"
     fi
-    if [[ "$proto" == rdp ]] && { ! pin_ready || ! desktop_ready; }; then
+    if [[ "$proto" == rdp ]] && ! active rdp && { ! pin_ready || ! desktop_ready; }; then
         if active rdp; then stop_transport rdp; fi
         rm -f "$run/rdp.network"
         return
@@ -183,7 +183,20 @@ state)
             else status=starting; fi
         fi
     fi
-    printf 'status\t%s\nauth\t%s\naddress\t%s\ncount\t%s\n' "$status" "$auth" "$address" "$count" ;;
+    users=reader
+    if [[ "$p" == ssh ]]; then
+        # List interactive accounts with a configured password or a normal
+        # authorized_keys file; actual sshd Match/AllowUsers policy still applies.
+        users=
+        while IFS=: read -r name _ uid _ _ home shell; do
+            [[ "$name" =~ ^[a-zA-Z0-9_-]+$ && "$shell" != */nologin && "$shell" != */false ]] || continue
+            [[ "$uid" == 0 || "$uid" -ge 1000 && "$uid" -lt 65534 ]] || continue
+            if [[ "$(passwd -S "$name" 2>/dev/null | awk '{print $2}')" == P || -s "$home/.ssh/authorized_keys" ]]; then
+                users="${users:+$users,}$name"
+            fi
+        done < <(getent passwd)
+    fi
+    printf 'status\t%s\nauth\t%s\naddress\t%s\ncount\t%s\nusers\t%s\n' "$status" "$auth" "$address" "$count" "$users" ;;
 policy)
     [[ $# == 4 ]] && proto_valid "$2" && bit "$3" && bit "$4" || exit 2
     save_pref "$2" "$3" "$4" ;;
@@ -210,6 +223,16 @@ network-set)
     fi
     if wanted "$2"; then reconcile_one "$2"; fi
     timer ;;
+control-read)
+    [[ $# == 2 && "$2" == rdp ]] || exit 2
+    view=0; clipboard=0
+    if [[ -f "$state/rdp-control" ]]; then read -r view clipboard <"$state/rdp-control"; fi
+    bit "$view" && bit "$clipboard" || exit 1
+    printf 'view\t%s\nclipboard\t%s\n' "$view" "$clipboard" ;;
+control-set)
+    [[ $# == 4 && "$2" == rdp ]] && bit "$3" && bit "$4" || exit 2
+    save_pref rdp-control "$3" "$4"
+    if active rdp; then stop_transport rdp; rm -f "$run/rdp.network"; reconcile_one rdp; fi ;;
 identity)
     [[ $# == 2 ]] && proto_valid "$2" || exit 2
     if [[ "$2" == ssh ]]; then
