@@ -1,7 +1,6 @@
 Full production firmware rebuild requested for feature/repository-cleanup.
-Source branch HEAD before request: c3b813178fe1369668a92fe1a4bcd60743d31e9e
-Includes prior R01–R08 and new R09–R23 source changes: widget editing, USB mode/default and locked charging-only policy, storage automount, navigation, final frame, lock inactivity, wake arming and concurrent startup test. R18 rotation and R21 physical USB wake require device retest; no claim of hardware PASS.
-Recovery tests 48167996700: success; CI 48167996704: in_progress.
-Scope: full megi-fel production pipeline including Debian firmware, Windows installer kit and qualification gate.
-Experimental kernel/compiler audit: disabled.
+Source branch HEAD before request: 910d48ee2ff11b0b291266e9a0a8929023fe81f9
+Scope: cleanup audit fixes, guarded USB default restoration, lock idle retry and first-use frontlight, SD/MTP synchronization, USB modem details and scaled rows, per-page widget anchors, bypass local repaint and final-frame host regression tests.
+Hardware-only findings remain open; R08 spontaneous HID closure resolved according to owner observation. Experimental features deferred until after merge; no experimental kernel/compiler matrix.
+Run complete CI, Recovery tests, Debian firmware, Windows installer kit and qualification gate. Do not mark hardware-qualified without device tests.
 Requested: 2026-12-09
