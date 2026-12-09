@@ -53,3 +53,28 @@ do not globally change the DE gesture policy until a specific conflict
 is reproduced. Test keyboard-reduced work areas and both orientations.
 Use the existing XDamage/EPD update path; no browser driver or waveform
 changes. Normal firmware CI remains unchanged.
+
+## Opt-in full image integration
+
+The rootfs builder also accepts PB626_BROWSER_DEB (local reviewed armhf
+package), PB626_BROWSER_SHA256 (expected SHA-256) and
+PB626_BROWSER_REVISION (40-character source commit). All three are
+required together for the opt-in image; normal builds are unchanged.
+Use the browser commit that supports --remote-only (f5fea6d9f07cecf3e1bf23b5bf630a6a7d868257
+or a reviewed descendant). The builder checks package identity, ABI,
+self-test and engine version, and records the package and revision in
+output checksums. The revision is operator-supplied provenance, not a
+cryptographic attestation from the package builder.
+
+The optional Desktop Entry launches a transient system service with the
+same limits as the manual scope. Only the fixed zero-argument helper is
+permitted via doas; the application, URL, and forwarded D-Bus command
+execute as reader. The service stops with the desktop. The browser
+remote-only flag prevents a race from launching an unscoped process.
+The helper rejects an existing unscoped browser. It is intentionally
+not a general application launcher. The browser has a stable WM_CLASS;
+the DE passes its native GTK/WebKit touch events through instead of
+classifying it as the shell. Actual touch/keyboard behavior still needs
+physical acceptance. The manual root-console scope remains available
+when using an installed package outside the opt-in image. Never use the
+manual scope and managed service simultaneously.

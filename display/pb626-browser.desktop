@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Kaarne Web
+Comment=PocketBook web browser
+Exec=/usr/libexec/pb626/browser-launch %u
+Icon=kaarne-web
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=false

@@ -58,6 +58,9 @@ static int tg_window_kind(Keyboard *k,Window w){
         if(!g_ascii_strncasecmp(cl,"kaarne",6)||!strncmp(title,"Kaarne",6))kind=1;
         if(!g_ascii_strcasecmp(cl,"xterm")||!g_ascii_strcasecmp(res,"xterm")||!g_ascii_strcasecmp(cl,"uxterm"))kind=3;
         if(!g_ascii_strcasecmp(cl,"nedit")||!g_ascii_strcasecmp(res,"nedit"))kind=4;
+        /* The browser handles native GTK/WebKit touch events, not Kaarne
+         * shell page gestures. Stable class/name also survive title changes. */
+        if(!g_ascii_strcasecmp(cl,"KaarneWeb")||!g_ascii_strcasecmp(res,"kaarne-web"))kind=2;
         if(pg_excluded(&tg.config,cl)||pg_excluded(&tg.config,res))kind=2;
         if(!g_ascii_strcasecmp(cl,"koreader")||!g_ascii_strcasecmp(res,"koreader")||
            !g_ascii_strncasecmp(cl,"xsecurelock",11)||!g_ascii_strncasecmp(res,"xsecurelock",11)||

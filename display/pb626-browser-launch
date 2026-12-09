@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+[ "$(id -un)" = reader ] && [ "$#" -le 1 ] || exit 2
+# URL is never passed to the privileged helper.
+if ! /usr/bin/doas -n /usr/libexec/pb626/browser-start; then
+    echo "Unable to start the managed browser." >&2
+    exit 1
+fi
+/usr/bin/gdbus wait --session --timeout 20 io.github.blackf1re.KaarneWeb
+# The browser must reject local startup if the service dies during forwarding.
+exec /usr/bin/kaarne-web --remote-only "$@"

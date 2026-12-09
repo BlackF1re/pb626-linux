@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Fixed, argument-free desktop activation. Only installed in opt-in image.
+set -eu
+[ "$(id -u)" = 0 ] && [ "$#" = 0 ] || exit 2
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+[ -x /usr/bin/kaarne-web ] || exit 1
+systemctl is-active --quiet pb626-desktop.service || exit 1
+if systemctl is-active --quiet pb626-browser.service; then exit 0; fi
+# Never reuse a browser launched outside the managed service.
+if pgrep -u reader -x kaarne-web >/dev/null; then
+    echo "Close the unscoped browser before launching from Kaarne." >&2
+    exit 1
+fi
+[ -r /run/pb626-desktop/Xauthority ] && [ -d /run/pb626-desktop/session ] || exit 1
+pids=$(pgrep -u reader -x kaarne || :)
+set -- $pids
+[ "$#" = 1 ] || exit 1
+bus=$(tr '\000' '\n' < "/proc/$1/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -n 1)
+case "$bus" in unix:*) ;; *) exit 1;; esac
+lang=$(sed -n 's/^LANG=//p' /etc/locale.conf | head -n 1)
+case "$lang" in C.UTF-8|en_US.UTF-8|ru_RU.UTF-8) ;; *) lang=C.UTF-8;; esac
+# No arbitrary executable, environment, user, URL or unit from the caller.
+# The untrusted D-Bus address is only passed to the reader-owned process,
+# never expanded as shell syntax or used by root.
+exec systemd-run --quiet --collect --expand-environment=no \
+    --unit=pb626-browser --slice=system.slice --service-type=exec \
+    --uid=reader --gid=reader \
+    --property=BindsTo=pb626-desktop.service --property=After=pb626-desktop.service \
+    --property=MemoryAccounting=yes --property=CPUAccounting=yes \
+    --property=MemoryHigh=120M --property=MemoryMax=150M \
+    --property=MemorySwapMax=32M --property=CPUWeight=50 \
+    --property=OOMPolicy=kill --property=KillMode=control-group \
+    --setenv=HOME=/home/reader --setenv=USER=reader --setenv=LOGNAME=reader \
+    --setenv=LANG="$lang" --setenv=DISPLAY=:0 \
+    --setenv=XAUTHORITY=/run/pb626-desktop/Xauthority \
+    --setenv=XDG_RUNTIME_DIR=/run/pb626-desktop/session \
+    --setenv=DBUS_SESSION_BUS_ADDRESS="$bus" \
+    --setenv=GDK_BACKEND=x11 --setenv=MALLOC_ARENA_MAX=2 \
+    --setenv=KAARNE_WEB_MEMORY_PROFILE=compact \
+    /usr/bin/kaarne-web

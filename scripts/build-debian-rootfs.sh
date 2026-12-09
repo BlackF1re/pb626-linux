@@ -315,6 +315,29 @@ sudo install -m 644 "$work/kaarne.deb" "$root/tmp/kaarne.deb"
 in_root dpkg -i /tmp/kaarne.deb
 sudo rm "$root/tmp/kaarne.deb"
 
+# Optional browser candidate: explicitly supplied immutable package, never
+# silently fetch a moving branch or install into the ordinary firmware.
+browser_deb=${PB626_BROWSER_DEB:-}
+if [ -n "$browser_deb" ]; then
+    browser_deb=$(realpath "$browser_deb")
+    browser_sha=${PB626_BROWSER_SHA256:?Set expected package SHA256}
+    browser_rev=${PB626_BROWSER_REVISION:?Set reviewed browser commit SHA}
+    [[ "$browser_sha" =~ ^[0-9a-f]{64}$ && "$browser_rev" =~ ^[0-9a-f]{40}$ ]]
+    printf '%s  %s\n' "$browser_sha" "$browser_deb" | sha256sum --check
+    test "$(dpkg-deb -f "$browser_deb" Package)" = kaarne-web
+    test "$(dpkg-deb -f "$browser_deb" Architecture)" = armhf
+    sudo install -m 644 "$browser_deb" "$root/tmp/kaarne-web.deb"
+    in_root apt-get update
+    in_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/kaarne-web.deb
+    sudo rm "$root/tmp/kaarne-web.deb"
+    sudo install -D -m 755 display/pb626-browser-start "$root/usr/libexec/pb626/browser-start"
+    sudo install -D -m 755 display/pb626-browser-launch "$root/usr/libexec/pb626/browser-launch"
+    # Override only the desktop entry, preserving dpkg ownership of the package.
+    sudo install -D -m 644 display/pb626-browser.desktop "$root/usr/local/share/applications/kaarne-web.desktop"
+    in_root /usr/bin/kaarne-web --self-test
+    in_root /usr/bin/kaarne-web --version
+fi
+
 # Upstream Debian/X11 armhf package. Its Debian dependencies are in the base.
 koreader_version=2026.07.1
 koreader_deb="koreader_${koreader_version}-1_armhf.deb"
@@ -379,6 +402,11 @@ in_root grep -qx "LANG=C.UTF-8" /etc/default/locale
 printf '%s\n' 'en_US.UTF-8 UTF-8' 'ru_RU.UTF-8 UTF-8' | sudo tee "$root/etc/locale.gen" >/dev/null
 in_root locale-gen
 sudo install -m 600 boot/native/doas.conf "$root/etc/doas.conf"
+if [ -n "$browser_deb" ]; then
+    # OpenDoas 'args' with no following words permits exactly zero arguments.
+    printf '%s\n' 'permit nopass reader as root cmd /usr/libexec/pb626/browser-start args' | sudo tee -a "$root/etc/doas.conf" >/dev/null
+    in_root doas -C /etc/doas.conf
+fi
 sudo install -m 644 boot/native/fstab "$root/etc/fstab"
 sudo install -m 600 boot/native/sshd_config "$root/etc/ssh/sshd_config"
 sudo install -D -m 644 display/gtkrc "$root/etc/gtk-2.0/gtkrc"
@@ -582,6 +610,10 @@ for package in pb626-runtime pb626-settings pb626-x11-clients; do
 done
 sudo install -m 644 "$work/kaarne.deb" "$out/kaarne_armhf.deb"
 printf '%s\n' "$kaarne_rev" > "$out/KAARNE-REVISION"
+if [ -n "$browser_deb" ]; then
+    install -m 644 "$browser_deb" "$out/kaarne-web_armhf.deb"
+    printf '%s\n' "$browser_rev" > "$out/KAARNE-WEB-REVISION"
+fi
 cp "$kernel/pb626-megi-zImage" "$out/pb626-native-zImage"
 cp "$kernel/"{pb626-elan-emmc-native.dtb,KERNELRELEASE,KERNEL-SOURCE.txt,pb626-megi.config} "$out/"
 /usr/bin/python3 boot/debian/charge-initramfs.py "$built/pb626-charge-init" "$built/pb626-charge-epd" \
@@ -609,4 +641,7 @@ PY
 git rev-parse HEAD > "$out/BUILD-COMMIT"
 cp "$out/BUILD-COMMIT" "$out/CONTENT-BUILD-COMMIT"
 (cd "$out" && sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)
+if [ -n "$browser_deb" ]; then
+    (cd "$out" && sha256sum kaarne-web_armhf.deb KAARNE-WEB-REVISION >> SHA256SUMS)
+fi
 echo "Debian 13 armhf rootfs (on eMMC): $(sudo du -sm "$root" | cut -f1) MiB"
