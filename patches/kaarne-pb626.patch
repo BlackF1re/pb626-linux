@@ -8741,7 +8741,7 @@ diff --git a/tests/docks.py b/tests/docks.py
              child_env=dict(env,HOME=tmp,XDG_CONFIG_HOME=str(p/"config"),XDG_DATA_HOME=str(p/"data"),
                  XDG_DATA_DIRS="/usr/share",KAARNE_PHYSICAL_BUTTONS="1",KAARNE_POWER_KEY_CONTROL="1",
                  KAARNE_SYSFS_ROOT=str(p/"sys"),KAARNE_EXTERNAL_IDLE="1")
-@@ -77,7 +77,9 @@
+@@ -77,7 +77,14 @@
                  if interaction:
                      wait(lambda:active_name()=="Kaarne","Active desktop")
                      x,y,w,h=geom(win)
@@ -8752,19 +8752,31 @@ diff --git a/tests/docks.py b/tests/docks.py
                              ["appearance","lock","home","panels"],["input","bindings"]]
                      def settings_row(name,enter=False):
                          if enter:run("xdotool","key","Menu")
-@@ -85,17 +87,18 @@
++                        def capture(tag):
++                            dest=os.environ.get("PB626_DOCK_TRACE")
++                            if dest:
++                                pathlib.Path(dest).mkdir(parents=True,exist_ok=True)
++                                subprocess.run(["xwd","-silent","-root","-out",str(pathlib.Path(dest)/(tag+".xwd"))],env=env,check=True,timeout=10)
+@@ -85,17 +92,25 @@
                          x,y,w,h=geom(win)
                          page,cx,cy=settings_location(groups,w,h,name)
++                        print("Settings target",name,"page",page,"window",x,y,w,h,"click",cx,cy,"groups",groups,flush=True)
++                        capture(name+"-root")
                          for _ in range(page):
 -                            click(x+w-56,y+h-36);time.sleep(.2)
 +                            click(x+w-24-NAV_TARGET//2,y+h-PAGE_FOOTER+NAV_TARGET//2);time.sleep(.2)
                          click(x+cx,y+cy)
++                        time.sleep(.3);capture(name+"-opened")
                      settings_row("panels",enter=True)
                      time.sleep(.2);x,y,w,h=geom(win)
 -                    click(x+w//2,y+192);time.sleep(.2)
 -                    click(x+56,y+120)
-+                    click(x+w//2,y+BACK_HEADER+32);time.sleep(.2)
++                    click(x+w//2,y+BACK_HEADER+32);time.sleep(.3)
++                    dest=os.environ.get("PB626_DOCK_TRACE")
++                    if dest:subprocess.run(["xwd","-silent","-root","-out",str(pathlib.Path(dest)/"status-opened.xwd")],env=env,check=True,timeout=10)
 +                    click(x+56,y+BACK_HEADER+32)
++                    time.sleep(.3)
++                    if dest:subprocess.run(["xwd","-silent","-root","-out",str(pathlib.Path(dest)/"status-toggled.xwd")],env=env,check=True,timeout=10)
                      wait(lambda:"status_visible=0\n" in (cfg/"desktop.conf").read_text(),"Status off persisted")
                      def hidden(n):
                          return subprocess.run(["xdotool","search","--onlyvisible","--name","^"+re.escape(n)+"$"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0
@@ -8775,7 +8787,7 @@ diff --git a/tests/docks.py b/tests/docks.py
                      wait(lambda:"status_visible=1\n" in (cfg/"desktop.conf").read_text(),"Status restored")
                      wait(lambda:actual()==expected,"Geometry restored after status toggle")
                      # Open the fixed keyboard form, change a real preference, and
-@@ -103,14 +106,19 @@
+@@ -103,14 +118,19 @@
                      def open_keyboard():
                          settings_row("input",enter=True)
                          time.sleep(.3);x,y,w,h=geom(win)
@@ -8798,7 +8810,7 @@ diff --git a/tests/docks.py b/tests/docks.py
                      keyboard=cfg/"keyboard.conf"
                      wait(lambda:keyboard.exists() and keyboard.read_text().split()[0]=="451","Keyboard setting persisted")
                      values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.keyboard",e=child_env)
-@@ -128,5 +136,7 @@
+@@ -128,5 +148,7 @@
      scenario(2,0,[(0,0,W,64),(0,64,72,H-128),(0,H-64,W,64)])
      scenario(3,2,[(0,0,W,64),(W-72,64,72,H-64),(0,64,64,H-64)])
      scenario(1,1,[(0,0,W,64),(0,64,W,72),(0,136,W,64)])
