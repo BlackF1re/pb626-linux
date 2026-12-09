@@ -34,5 +34,5 @@ body=r'''
         }
         XCloseDisplay(s->d);return 0;
 '''
-s=s.replace(anchor,body+"\n"+anchor)
+s=s.replace(anchor,"{\n"+body+"\n}\n"+anchor)
 p.write_text(s)
