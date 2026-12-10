@@ -138,6 +138,81 @@ lock_usb() {
     exec 8>/run/lock/pb626-usb-mode.lock
     flock -x "$@" 8 || exit 1
 }
+# The internal Realtek adapter is the only device on this PHY. Both host
+# controllers hold its VBUS supply; the external USB gadget uses PHY0.
+wifi_host_setup() {
+    [ -e /run/pb626-normal-boot ] &&
+        [ -e /proc/device-tree/chosen/pb626,emmc-root ] &&
+        grep -qzx 'pocketbook,touch-lux-3' /proc/device-tree/compatible || return 1
+    wifi_ehci=1c14000.usb wifi_ohci=1c14400.usb
+    wifi_ehci_driver=/sys/bus/platform/drivers/ehci-platform
+    wifi_ohci_driver=/sys/bus/platform/drivers/ohci-platform
+    wifi_ehci_path=$(readlink -e "/sys/bus/platform/devices/$wifi_ehci") &&
+        wifi_ohci_path=$(readlink -e "/sys/bus/platform/devices/$wifi_ohci") &&
+        [ -w "$wifi_ehci_driver/bind" ] && [ -w "$wifi_ohci_driver/bind" ]
+}
+wifi_host_devices() {
+    wifi_radio=
+    for host in "$wifi_ehci_path" "$wifi_ohci_path"; do
+        for device in "$host"/usb[0-9]*/*/idVendor; do
+            [ -e "$device" ] || continue
+            [ -z "$wifi_radio" ] && read_scalar "$device" && [ "$scalar" = 0bda ] &&
+                read_scalar "${device%/*}/idProduct" && [ "$scalar" = 8179 ] || return 1
+            wifi_radio=${device%/*}
+        done
+    done
+}
+wifi_host_bind() {
+    [ -e "$wifi_ehci_driver/$wifi_ehci" ] ||
+        printf '%s\n' "$wifi_ehci" >"$wifi_ehci_driver/bind" || return 1
+    [ -e "$wifi_ohci_driver/$wifi_ohci" ] ||
+        printf '%s\n' "$wifi_ohci" >"$wifi_ohci_driver/bind"
+}
+wifi_host_unbind() {
+    [ ! -e "$wifi_ohci_driver/$wifi_ohci" ] ||
+        printf '%s\n' "$wifi_ohci" >"$wifi_ohci_driver/unbind" || return 1
+    [ ! -e "$wifi_ehci_driver/$wifi_ehci" ] ||
+        printf '%s\n' "$wifi_ehci" >"$wifi_ehci_driver/unbind"
+}
+wifi_host_wait() {
+    attempt=0
+    while [ "$attempt" -lt 50 ]; do
+        wifi_host_devices || return 1
+        if [ -n "$wifi_radio" ]; then
+            for net in "$wifi_radio"/${wifi_radio##*/}:*/net/*; do
+                if [ -e "$net/phy80211" ]; then
+                    udevadm settle --timeout=5
+                    return $?
+                fi
+            done
+        fi
+        attempt=$((attempt + 1))
+        sleep 0.1
+    done
+    echo "Internal Wi-Fi adapter did not enumerate" >&2
+    return 1
+}
+wifi_restore_off() {
+    lock_state wifi
+    [ -e "$state/wifi-off" ] || return 0
+    if wifi_host_setup && wifi_host_devices; then
+        wifi_host_unbind || { wifi_host_bind || :; return 1; }
+    else
+        rfkill block wifi || return 1
+    fi
+    : >/run/pb626-wifi-disabled
+}
+wifi_managed_on() {
+    rfkill unblock wifi || return 1
+    for dev in /sys/class/net/*; do
+        [ -e "$dev/phy80211" ] || continue
+        iface=${dev##*/}
+        if [ "$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')" = monitor ]; then
+            ip link set dev "$iface" down && iw dev "$iface" set type managed || return 1
+        fi
+    done
+    systemctl enable --now iwd.service && rm -f "$state/wifi-off"
+}
 # Caller owns the USB lease. Explicit checks are required because this
 # function is also called in a conditional during default restoration.
 usb_mode_apply() {
@@ -525,6 +600,10 @@ restore-board|restore-light)
         led_mode=heartbeat
         if [ -r "$state/led" ]; then read -r led_mode <"$state/led"; fi
         apply_preferred_led "$led_mode" || echo "LED restore failed" >&2
+        exec 9>&-
+        if [ -e "$state/wifi-off" ]; then
+            (wifi_restore_off) || echo "Wi-Fi power restore failed" >&2
+        fi
     fi
     ;;
 led)
@@ -966,21 +1045,26 @@ wifi-mode)
 wifi-on)
     [ "$#" -eq 1 ] || exit 2
     lock_state wifi
-    rfkill unblock wifi
+    wifi_powered_down=0
+    if wifi_host_setup && { [ ! -e "$wifi_ehci_driver/$wifi_ehci" ] ||
+                            [ ! -e "$wifi_ohci_driver/$wifi_ohci" ]; }; then
+        wifi_powered_down=1
+        if ! wifi_host_bind || ! wifi_host_wait; then
+            if wifi_host_devices; then wifi_host_unbind || :; fi
+            exit 1
+        fi
+    fi
     # An explicit radio-on returns to managed mode. If monitor was active
     # when the radio was switched off, do not start iwd over that interface.
-    for dev in /sys/class/net/*; do
-        [ -e "$dev/phy80211" ] || continue
-        iface=${dev##*/}
-        if [ "$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')" = monitor ]; then
-            ip link set dev "$iface" down
-            iw dev "$iface" set type managed
-        fi
-    done
-    if systemctl enable --now iwd.service; then
+    if wifi_managed_on; then
         rm -f /run/pb626-wifi-disabled
     else
-        rfkill block wifi || :
+        systemctl disable --now iwd.service || :
+        if [ "$wifi_powered_down" = 1 ] && wifi_host_devices; then
+            wifi_host_unbind || :
+        else
+            rfkill block wifi || :
+        fi
         exit 1
     fi
     ;;
@@ -1084,15 +1168,33 @@ wifi-off)
     lock_state wifi
     # Lock order: Wi-Fi, then USB. Serialize tether stop/start with mode changes.
     lock_usb -w 5
+    tether_active=0
+    if systemctl is-active --quiet pb626-usb-tether.service; then tether_active=1; fi
     systemctl stop pb626-usb-tether.service
-    systemctl disable --now iwd.service
-    # Block after stopping iwd, then explicitly lower wireless interfaces.
-    # Record the successful transition for drivers without rfkill sysfs.
-    rfkill block wifi
-    for dev in /sys/class/net/*; do
-        [ -e "$dev/phy80211" ] || continue
-        ip link set dev "${dev##*/}" down
-    done
+    iwd_enabled=0 iwd_active=0
+    if systemctl is-enabled --quiet iwd.service; then iwd_enabled=1; fi
+    if systemctl is-active --quiet iwd.service; then iwd_active=1; fi
+    wifi_radio_off() {
+        systemctl disable --now iwd.service || return 1
+        if wifi_host_setup && wifi_host_devices; then
+            wifi_host_unbind || return 1
+            atomic_save wifi-off 1
+            return $?
+        fi
+        rfkill block wifi || return 1
+        for dev in /sys/class/net/*; do
+            [ -e "$dev/phy80211" ] || continue
+            ip link set dev "${dev##*/}" down || return 1
+        done
+    }
+    if ! wifi_radio_off; then
+        if wifi_host_setup && wifi_host_bind; then wifi_host_wait || :; fi
+        rfkill unblock wifi || :
+        if [ "$iwd_enabled" = 1 ]; then systemctl enable iwd.service || :; fi
+        if [ "$iwd_active" = 1 ]; then systemctl start iwd.service || :; fi
+        if [ "$tether_active" = 1 ]; then systemctl start pb626-usb-tether.service || :; fi
+        exit 1
+    fi
     : > /run/pb626-wifi-disabled
     ;;
 remote-rdp-audit)
