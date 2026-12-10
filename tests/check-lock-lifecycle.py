@@ -59,8 +59,8 @@ def exercise(root, idle_shell):
         time.sleep(0.65)
         return window(name)[0]
 
-    def click(x, y):
-        run("xdotool", "mousemove", str(x), str(y), "mousedown", "1", "sleep", "0.20",
+    def click(x, y, hold="0.20"):
+        run("xdotool", "mousemove", str(x), str(y), "mousedown", "1", "sleep", hold,
             "mouseup", "1", "sleep", "0.16")
 
     def click_setting(row, x=380):
@@ -137,7 +137,7 @@ def exercise(root, idle_shell):
         assert not refresh.exists(), "A wrong PIN caused a full display refresh"
         time.sleep(2.3)
         for x, y in [(268, 280), (380, 280), (492, 280), (268, 392), (268, 616)]:
-            click(x, y)
+            click(x, y, hold="0.065")
         unlocked()
 
         assert credential.read_text().split()[-3:] == ["1", "1", "4"], "Legacy PIN length was not recorded"

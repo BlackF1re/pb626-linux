@@ -191,12 +191,13 @@ publish_status(){
 }
 timer(){
     publish_status || :
-    if wanted ssh || wanted rdp; then systemctl --no-block start pb626-remote-reconcile.timer
+    if [[ ! -e /run/pb626-wifi-disabled && ! -e "$run/sleeping" ]] && { wanted ssh || wanted rdp; }; then
+        systemctl --no-block start pb626-remote-reconcile.timer
     else systemctl --no-block stop pb626-remote-reconcile.timer; fi
 }
 reconcile_one(){
     local proto=$1 current old=""
-    if ! wanted "$proto" || [[ -e "$run/sleeping" ]] || locked_policy "$proto"; then
+    if ! wanted "$proto" || [[ -e /run/pb626-wifi-disabled || -e "$run/sleeping" ]] || locked_policy "$proto"; then
         if active "$proto" || [[ -e "$run/$proto.network" ]]; then stop_transport "$proto"; fi
         rm -f "$run/$proto.network"
         return

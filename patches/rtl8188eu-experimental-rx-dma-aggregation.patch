@@ -1,0 +1,51 @@
+diff --git a/drivers/net/wireless/realtek/rtl8xxxu/8188e.c b/drivers/net/wireless/realtek/rtl8xxxu/8188e.c
+index fea5aec..2ef6bc3 100644
+--- a/drivers/net/wireless/realtek/rtl8xxxu/8188e.c
++++ b/drivers/net/wireless/realtek/rtl8xxxu/8188e.c
+@@ -13,6 +13,8 @@
+  * additional 8xxx chips like the 8192cu, 8188cus, etc.
+  */
+ 
++#include <linux/module.h>
++
+ #include "regs.h"
+ #include "rtl8xxxu.h"
+ 
+@@ -521,6 +523,12 @@ static void rtl8188eu_config_channel(struct ieee80211_hw *hw)
+ 	}
+ }
+ 
++static bool rtl8188eu_rx_dma_aggregation;
++module_param_named(rtl8188eu_rx_dma_aggregation, rtl8188eu_rx_dma_aggregation,
++		   bool, 0600);
++MODULE_PARM_DESC(rtl8188eu_rx_dma_aggregation,
++		 "Experimental RTL8188EU RX DMA aggregation (applied at probe)");
++
+ static void rtl8188eu_init_aggregation(struct rtl8xxxu_priv *priv)
+ {
+ 	u8 agg_ctrl, usb_spec;
+@@ -531,6 +539,16 @@ static void rtl8188eu_init_aggregation(struct rtl8xxxu_priv *priv)
+ 
+ 	agg_ctrl = rtl8xxxu_read8(priv, REG_TRXDMA_CTRL);
+ 	agg_ctrl &= ~TRXDMA_CTRL_RXDMA_AGG_EN;
++	if (rtl8188eu_rx_dma_aggregation && priv->udev->speed == USB_SPEED_HIGH) {
++		/*
++		 * Vendor RTL8188EU thresholds: 48 128-byte pages, timeout 4.
++		 * rtl8xxxu_parse_rxdesc16 already splits 128-byte aligned frames.
++		 */
++		rtl8xxxu_write8(priv, REG_RXDMA_AGG_PG_TH, 48);
++		rtl8xxxu_write8(priv, REG_RXDMA_AGG_PG_TH + 1, 4);
++		agg_ctrl |= TRXDMA_CTRL_RXDMA_AGG_EN;
++		priv->rx_buf_aggregation = 1;
++	}
+ 	rtl8xxxu_write8(priv, REG_TRXDMA_CTRL, agg_ctrl);
+ }
+ 
+@@ -1874,6 +1892,7 @@ struct rtl8xxxu_fileops rtl8188eu_fops = {
+ 	 * Use 9K for 8188e normal chip
+ 	 * Max RX buffer = 10K - max(TxReportSize(64*8), WOLPattern(16*24))
+ 	 */
++	.rx_agg_buf_size = 9 * 1024,
+ 	.trxff_boundary = 0x25ff,
+ 	.pbp_rx = PBP_PAGE_SIZE_128,
+ 	.pbp_tx = PBP_PAGE_SIZE_128,
