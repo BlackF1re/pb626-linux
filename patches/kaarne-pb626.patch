@@ -41,6 +41,15 @@ diff --git a/Makefile b/Makefile
  
  $(BUILD)/kaarne-keyboard: src/keyboard.c $(BUILD)/libkaarne-ui.a
  	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags atspi-2 gio-2.0 xi xkbcommon) $(LDFLAGS) $^ $(UI_LIBS) $(shell $(PKG_CONFIG) --libs atspi-2 gio-2.0 xi xkbcommon) -o $@
+@@ -62,7 +67,7 @@
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
+ 
+ $(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
+-	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOCALEDIR=\"$(LOCALEDIR)\" $(LDFLAGS) $^ $(UI_LIBS) -lcrypt -o $@
++	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOCALEDIR=\"$(LOCALEDIR)\" $(LDFLAGS) $^ $(UI_LIBS) $(shell $(PKG_CONFIG) --libs xi) -lcrypt -o $@
+ 
+ $(BUILD)/saver_kaarne: src/saver.c $(BUILD)/visual.o
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 @@ -110,7 +115,7 @@
  	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
  	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
@@ -2668,7 +2677,15 @@ diff --git a/src/keyboard.c b/src/keyboard.c
 diff --git a/src/lock.c b/src/lock.c
 --- a/src/lock.c
 +++ b/src/lock.c
-@@ -14,8 +14,10 @@
+@@ -5,6 +5,7 @@
+ #include <X11/Xutil.h>
+ #include <X11/Xatom.h>
+ #include <X11/keysym.h>
++#include <X11/extensions/XInput2.h>
+ #include <crypt.h>
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -14,8 +15,10 @@
  #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
@@ -2679,7 +2696,7 @@ diff --git a/src/lock.c b/src/lock.c
  #include <time.h>
  #include <unistd.h>
  
-@@ -24,17 +26,26 @@
+@@ -24,17 +27,26 @@
  #endif
  #define _(s) gettext(s)
  #define LIMIT 36
@@ -2711,7 +2728,7 @@ diff --git a/src/lock.c b/src/lock.c
  static int min(int a,int b){return a<b?a:b;}
  static int max(int a,int b){return a>b?a:b;}
  static unsigned long ms(void){
-@@ -59,7 +70,7 @@
+@@ -59,7 +71,7 @@
      char line[512];int theme=0,font=100,v;
      while(fgets(line,sizeof line,file)){
          if(sscanf(line,"theme=%d",&v)==1&&v>=0&&v<=2)theme=v;
@@ -2720,7 +2737,7 @@ diff --git a/src/lock.c b/src/lock.c
      }
      fclose(file);ku_theme(&l->ui,theme);ku_font_scale(&l->ui,font);
      XSetWindowBackground(l->d,l->win,l->ui.colors[KU_PAPER].pixel);
-@@ -73,48 +84,143 @@
+@@ -73,48 +85,143 @@
  }
  /* Return 0 for absent, -1 for invalid, 1 for a usable record. */
  static int load(Lock *l){
@@ -2886,7 +2903,7 @@ diff --git a/src/lock.c b/src/lock.c
  static int verify(const char *secret,const char *hash){
      struct crypt_data *cd=calloc(1,sizeof *cd);if(!cd)return 0;
      char *got=crypt_r(secret,hash,cd);unsigned diff=1;
-@@ -125,7 +231,7 @@
+@@ -125,7 +232,7 @@
  }
  static void reset(Lock *l){
      explicit_bzero(l->pin,sizeof l->pin);explicit_bzero(l->nodes,sizeof l->nodes);
@@ -2895,7 +2912,7 @@ diff --git a/src/lock.c b/src/lock.c
  }
  static int shuffle(Lock *l){
      for(int i=0;i<10;i++)l->order[i]=(i+1)%10;
-@@ -179,15 +285,36 @@
+@@ -179,15 +286,36 @@
      char secret[128];encode(l,secret);
      if(l->retry&&(long)(ms()-l->retry)<0){explicit_bzero(secret,sizeof secret);return 0;}
      if(l->stage>=3){
@@ -2934,7 +2951,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(l->stage==1){snprintf(l->first,sizeof l->first,"%s",secret);l->stage=2;notice(l,_("Confirm your code"));}
      else if(strcmp(l->first,secret)){l->stage=1;explicit_bzero(l->first,sizeof l->first);notice(l,_("Codes do not match"));}
      else if(save(l,secret)){explicit_bzero(secret,sizeof secret);explicit_bzero(l->first,sizeof l->first);return 1;}
-@@ -202,34 +329,73 @@
+@@ -202,34 +330,73 @@
      l->previous_stage=l->stage;l->previous_pattern=l->cfg.pattern;l->previous_rows=l->cfg.rows;l->previous_cols=l->cfg.cols;l->previous_w=w;l->previous_h=h;
      memset(l->controls,0,sizeof l->controls);memset(l->keys,0,sizeof l->keys);
      if(l->stage==0){
@@ -3020,7 +3037,7 @@ diff --git a/src/lock.c b/src/lock.c
          if(l->cfg.pattern){
              int a=min(w-40,h-head-104);
              l->grid=(KuRect){(w-a)/2,head+12,a,a};
-@@ -265,41 +431,102 @@
+@@ -265,41 +432,102 @@
          }else{
              char display[192];size_t n=0;
              for(int i=0;i<l->count;i++){if(l->cfg.reveal)display[n++]=l->pin[i];else {memcpy(display+n,"•",3);n+=3;}}
@@ -3135,7 +3152,7 @@ diff --git a/src/lock.c b/src/lock.c
              }
              l->dirty=1;break;
          }
-@@ -308,25 +535,34 @@
+@@ -308,25 +536,34 @@
          else if(ku_contains(l->keys[11],x,y))return submit(l);
          else if(ku_contains(l->grid,x,y)){reset(l);l->old_x=x;l->old_y=y;trace(l,x,y);l->down=1;}
      }else for(int i=0;i<12;i++)if(ku_contains(l->keys[i],x,y)){
@@ -3179,8 +3196,24 @@ diff --git a/src/lock.c b/src/lock.c
      node(&l,0);node(&l,4);node(&l,19);
      if(l.count!=8||l.nodes[1]!=1||l.nodes[5]!=9||l.nodes[7]!=19)return 1;
      char salt[CRYPT_GENSALT_OUTPUT_SIZE];char bytes[16]={0};
-@@ -339,14 +575,43 @@
+@@ -337,16 +574,59 @@
+     explicit_bzero(cd,sizeof *cd);free(cd);
+     puts(ok?"Lock model and verifier: OK":"Lock verifier failed");return ok?0:1;
  }
++/* XSecureLock retains its grabs. XI 2.2 wakes this connection for
++ * physical touch and mouse buttons even while another client holds a grab. */
++static bool watch_pointer(Display *d,Window root){
++    int opcode,event,error,major=2,minor=2;
++    if(!XQueryExtension(d,"XInputExtension",&opcode,&event,&error)||
++       XIQueryVersion(d,&major,&minor)!=Success||(major==2&&minor<2))return false;
++    unsigned char mask[XIMaskLen(XI_RawTouchEnd)]={0};
++    XISetMask(mask,XI_RawButtonPress);
++    XISetMask(mask,XI_RawButtonRelease);
++    XISetMask(mask,XI_RawTouchBegin);
++    XISetMask(mask,XI_RawTouchEnd);
++    XIEventMask events={XIAllMasterDevices,sizeof mask,mask};
++    return XISelectEvents(d,root,&events,1)==Success;
++}
  int main(int argc,char **argv){
      if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
 -    setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
@@ -3227,7 +3260,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(!shuffle(&l))return 1;
      l.d=XOpenDisplay(NULL);if(!l.d)return 1;
      int screen=DefaultScreen(l.d);Window root=RootWindow(l.d,screen);
-@@ -355,7 +620,6 @@
+@@ -355,7 +635,6 @@
          XStoreName(l.d,l.win,"Kaarne Lock Settings");
          Atom type=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE",False),normal=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE_NORMAL",False);
          XChangeProperty(l.d,l.win,type,XA_ATOM,32,PropModeReplace,(unsigned char *)&normal,1);
@@ -3235,7 +3268,7 @@ diff --git a/src/lock.c b/src/lock.c
      }else{
          char *end=NULL;unsigned long v=strtoul(parent,&end,0);
          if(!v||!end||*end)return 1;
-@@ -367,8 +631,6 @@
+@@ -367,8 +646,6 @@
          XStoreName(l.d,l.win,"Kaarne Unlock");
          XSelectInput(l.d,l.parent,StructureNotifyMask);
          /* XSecureLock leaves the auth parent unmapped until the helper maps it. */
@@ -3244,13 +3277,14 @@ diff --git a/src/lock.c b/src/lock.c
          l.backdrop=kv_backdrop(l.d,l.win);
          if(l.backdrop)XSetWindowBackgroundPixmap(l.d,l.win,l.backdrop);
      }
-@@ -378,40 +640,76 @@
+@@ -378,40 +655,81 @@
      l.w=wa.width;l.h=wa.height;
      if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
      if(l.setup)setup_theme(&l);
 -    l.dirty=2;int result=0,was=1;
 +    XMapRaised(l.d,l.win);
 +    if(l.parent)XMapRaised(l.d,l.parent);
++    bool pointer_events=watch_pointer(l.d,root);
 +    l.dirty=2;int result=0,was=1;idle_activity(&l);
 +    int waiting_for_panel=presenting&&access(presenting,F_OK)==0;
 +    unsigned long panel_deadline=ms()+110000;
@@ -3279,7 +3313,12 @@ diff --git a/src/lock.c b/src/lock.c
 +        if(l.stage>=3&&l.retry&&(long)(ms()-l.retry)>=0){l.retry=0;l.notice[0]=0;l.dirty=1;}
          if(l.dirty)draw(&l);
          struct pollfd p[2]={{ConnectionNumber(l.d),POLLIN,0},{l.setup?-1:STDIN_FILENO,POLLIN,0}};
-         if(poll(p,2,25)<0&&errno!=EINTR)break;
+-        if(poll(p,2,25)<0&&errno!=EINTR)break;
++        /* Keep sampling held gestures and preserve a bounded fallback
++         * for checking the sleep barriers and child process completion. */
++        int timeout=(!pointer_events||was||waiting_for_panel)?25:250;
++        if(XPending(l.d))timeout=0;
++        if(poll(p,2,timeout)<0&&errno!=EINTR)break;
          if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
          if(p[1].revents&(POLLERR|POLLHUP|POLLNVAL))break;
 -        if(p[1].revents&POLLIN){unsigned char b[32];ssize_t n=read(STDIN_FILENO,b,sizeof b);if(n<=0)break;for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);explicit_bzero(b,sizeof b);}
