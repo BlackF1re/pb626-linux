@@ -27,6 +27,7 @@ for variant in elan-display elan-emmc-backup elan-emmc-native elan-charge; do
         cat "$repo/board/megi/$fragment.fragment" >> "$src"
       done
       if [[ $variant != elan-display ]]; then cat "$repo/board/megi/elan-emmc-native.fragment" >> "$src"; fi
+      if [[ $variant == elan-emmc-native ]]; then cat "$repo/board/megi/elan-native-rail.fragment" >> "$src"; fi
       if [[ $variant == elan-charge ]]; then cat "$repo/board/megi/elan-charge.fragment" >> "$src"; fi
       ;;
     elan-emmc-backup)
@@ -101,6 +102,14 @@ for dtb in "$out"/pb626-*.dtb; do
       ;;
     *) exit 2 ;;
   esac
+  # Native accepts lower setpoints, but all default OPPs remain nominal.
+  cpu_rail=/soc/i2c@1c2ac00/pmic@34/regulators/dcdc2
+  rail_min=1000000
+  if [[ ${dtb##*/} == pb626-elan-emmc-native.dtb ]]; then rail_min=900000; fi
+  test "$(fdtget -t s "$dtb" "$cpu_rail" regulator-name)" = vdd-cpu
+  test "$(fdtget -t x "$dtb" /cpus/cpu@0 cpu-supply)" = "$(fdtget -t x "$dtb" "$cpu_rail" phandle)"
+  test "$(fdtget -t u "$dtb" "$cpu_rail" regulator-min-microvolt)" = "$rail_min"
+  test "$(fdtget -t u "$dtb" "$cpu_rail" regulator-max-microvolt)" = 1400000
   # Keep the independently bootable display and backup DTBs at the original OPPs.
   case "${dtb##*/}" in
     pb626-elan-display.dtb|pb626-elan-emmc-backup.dtb)

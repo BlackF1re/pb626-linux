@@ -158,6 +158,10 @@ Voltages use the factory upper-bound frequency bands: <=432 MHz 1000 mV,
 1350 mV, <=1008 MHz 1400 mV. No overclock, no untested sub-1V OPP, no
 1375 mV production setting from a short SHA test. The original display,
 backup/FEL and 432 MHz/1200 mV charger DTBs are preserved.
+The native-only DCDC2 minimum constraint is 900 mV (maximum remains
+1400 mV). This allows offline experimental OPP replacement; it does not
+lower any default operating point or qualify sub-1 V operation. The
+other three DTBs retain their original 1000 mV regulator minimum.
 
 The existing ondemand governor remains the default; stock interactive's
 20 ms sampling and 80% boost threshold inform the candidate. The down
