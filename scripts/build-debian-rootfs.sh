@@ -59,21 +59,29 @@ in_root grep -qx 'VERSION_CODENAME=trixie' /etc/os-release
 compiled_cache=${4:-"$work/compiled-cache"}
 mkdir -p "$pkg/usr/bin" "$pkg/usr/libexec/pb626/bin"
 sudo install -d "$build/tmp/pb626-build"
-if [ -f "$compiled_cache/SHA256SUMS" ]; then
-    (cd "$compiled_cache" && sha256sum -c SHA256SUMS)
-    sudo tar --numeric-owner -xzf "$compiled_cache/compiled.tar.gz" -C "$build/tmp/pb626-build"
-else
-    bash scripts/compile-debian-native.sh "$build" "$kernel"
-    mkdir -p "$compiled_cache"
-    sudo tar --numeric-owner -C "$build/tmp/pb626-build" -czf "$compiled_cache/compiled.tar.gz" \
-        pb626-epd pb626-epd-packed pb626-x11-epd pb626-charge pb626-charge-init pb626-charge-epd \
-        xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so \
-        xserver-xorg-video-dummy-0.4.0/debian/copyright \
-        xserver-xorg-video-dummy-0.4.0/COPYING \
-        wm-install/usr/bin/matchbox-window-manager
-    sudo chown "$(id -u):$(id -g)" "$compiled_cache/compiled.tar.gz"
-    (cd "$compiled_cache" && sha256sum compiled.tar.gz >SHA256SUMS)
-fi
+# Independent exact-key groups; never use a fallback for final binaries.
+compiled_cache=$(realpath -m "$compiled_cache")
+compile_group() {
+    local profile=$1
+    shift
+    local cache="$compiled_cache/$profile"
+    if [ -f "$cache/SHA256SUMS" ]; then
+        (cd "$cache" && sha256sum -c SHA256SUMS)
+        sudo tar --numeric-owner -xzf "$cache/compiled.tar.gz" -C "$build/tmp/pb626-build"
+        echo "Reused verified native group: $profile"
+    else
+        bash scripts/compile-debian-native.sh "$build" "$kernel" "$profile"
+        mkdir -p "$cache"
+        sudo tar --numeric-owner -C "$build/tmp/pb626-build" -czf "$cache/compiled.tar.gz" "$@"
+        sudo chown "$(id -u):$(id -g)" "$cache/compiled.tar.gz"
+        (cd "$cache" && sha256sum compiled.tar.gz >SHA256SUMS)
+    fi
+}
+compile_group renderer pb626-epd pb626-epd-packed pb626-x11-epd
+compile_group charge pb626-charge pb626-charge-init pb626-charge-epd
+compile_group xorg xserver-xorg-video-dummy-0.4.0/src/.libs/dummy_drv.so \
+    xserver-xorg-video-dummy-0.4.0/debian/copyright xserver-xorg-video-dummy-0.4.0/COPYING
+compile_group matchbox wm-install/usr/bin/matchbox-window-manager
 built="$build/tmp/pb626-build"
 sudo install -m 755 "$built"/{pb626-epd,pb626-x11-epd} "$pkg/usr/bin/"
 sudo install -D -m 755 "$built/pb626-epd-packed" "$pkg/usr/libexec/pb626-epd-packed"
@@ -244,14 +252,20 @@ sudo rm "$root/tmp/"{pb626-runtime,pb626-settings,pb626-x11-clients}.deb
 # The pin is included in the native-content cache key.
 kaarne_rev=$(cat "$repo/scripts/kaarne-revision")
 [[ "$kaarne_rev" =~ ^[0-9a-f]{40}$ ]]
-git init -q "$work/kaarne"
-git -C "$work/kaarne" fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$kaarne_rev"
-git -C "$work/kaarne" checkout -q --detach FETCH_HEAD
-test "$(git -C "$work/kaarne" rev-parse HEAD)" = "$kaarne_rev"
-sudo install -d "$build/tmp/kaarne"
-git -C "$work/kaarne" archive HEAD | sudo tar -xf - -C "$build/tmp/kaarne"
-sudo sh "$repo/scripts/prepare-kaarne.sh" "$build/tmp/kaarne"
-in_build /bin/bash -euc 'cd /tmp/kaarne; make -j2 all test-binaries build/test-idle-shell; build/kaarne --features | grep -Fxq monolithic-settings-v1; build/settings-backend --pb626-self-test; build/pb626-hid-ui --self-test; strip --strip-unneeded build/pb626-hid-ui; build/test-buttons; build/test-settings-provider; build/test-battery; build/test-input; build/test-visual; sh scripts/package.sh armhf strip'
+# Cache the tested desktop build tree separately from the firmware image.
+# Installed-package and X11 regressions below still run on every image build.
+kaarne_cache=$(realpath -m "${5:-$work/kaarne-cache}")
+if [ -f "$kaarne_cache/SHA256SUMS" ]; then
+    (cd "$kaarne_cache" && sha256sum -c SHA256SUMS)
+    sudo tar --numeric-owner -xzf "$kaarne_cache/kaarne.tar.gz" -C "$build/tmp"
+    echo 'Reused verified Kaarne build'
+else
+    bash scripts/build-kaarne-native.sh "$build"
+    mkdir -p "$kaarne_cache"
+    sudo tar --numeric-owner -C "$build/tmp" -czf "$kaarne_cache/kaarne.tar.gz" kaarne
+    sudo chown "$(id -u):$(id -g)" "$kaarne_cache/kaarne.tar.gz"
+    (cd "$kaarne_cache" && sha256sum kaarne.tar.gz >SHA256SUMS)
+fi
 kaarne_debs=("$build/tmp/kaarne/dist/"kaarne_*_armhf.deb)
 test "${#kaarne_debs[@]}" -eq 1
 test -f "${kaarne_debs[0]}"
@@ -304,27 +318,18 @@ in_root dpkg -i /tmp/kaarne.deb
 sudo rm "$root/tmp/kaarne.deb"
 
 # Upstream Debian/X11 armhf package. Its Debian dependencies are in the base.
-koreader_version=2026.07.1
-koreader_deb="koreader_${koreader_version}-1_armhf.deb"
-curl --fail --location --retry 3 --output "$work/$koreader_deb" \
-    "https://github.com/koreader/koreader/releases/download/v$koreader_version/$koreader_deb"
-(cd "$work" && printf '%s  %s\n' 4e9326f6c99c0df7fb0380645a0b96b8ec030095d021393f1c6983803211b6bc "$koreader_deb" | sha256sum --check)
-# Repackage the verified release instead of diverting individual Lua files.
-# A later ordinary KOReader upgrade replaces the whole package coherently.
-koreader_tree="$work/koreader-package"
-sudo dpkg-deb --raw-extract "$work/$koreader_deb" "$koreader_tree"
-test "$(dpkg-deb -f "$work/$koreader_deb" Package)" = koreader
-test "$(dpkg-deb -f "$work/$koreader_deb" Architecture)" = armhf
-koreader_base_version=$(dpkg-deb -f "$work/$koreader_deb" Version)
-test "$koreader_base_version" = "$koreader_version-1"
-for fix in display/koreader-{sdl3-x11-timeout,sdl3-app-id,touch-menu}.patch; do
-    sudo patch --batch --fuzz=0 --directory "$koreader_tree/usr/lib/koreader" --strip=1 < "$fix"
-done
-sudo sed -i "s/^Version: .*/Version: ${koreader_base_version}+pb6263/" "$koreader_tree/DEBIAN/control"
-# Generate a checksum manifest from the actual package payload. The upstream
-# package may not ship md5sums, so do not assume the manifest is present.
-sudo bash scripts/debian-package-metadata.sh "$koreader_tree" all
-sudo dpkg-deb --build "$koreader_tree" "$work/koreader-pb626.deb"
+koreader_cache=$(realpath -m "${6:-$work/koreader-cache}")
+if [ -f "$koreader_cache/SHA256SUMS" ]; then
+    (cd "$koreader_cache" && sha256sum -c SHA256SUMS)
+    echo 'Reused verified KOReader package'
+else
+    mkdir -p "$koreader_cache"
+    bash scripts/build-koreader-package.sh "$koreader_cache/koreader-pb626.deb"
+    (cd "$koreader_cache" && sha256sum koreader-pb626.deb >SHA256SUMS)
+fi
+cp "$koreader_cache/koreader-pb626.deb" "$work/koreader-pb626.deb"
+test "$(dpkg-deb -f "$work/koreader-pb626.deb" Package)" = koreader
+test "$(dpkg-deb -f "$work/koreader-pb626.deb" Architecture)" = armhf
 sudo install -m 644 "$work/koreader-pb626.deb" "$build/tmp/koreader-pb626.deb"
 in_build dpkg -i /tmp/koreader-pb626.deb
 sudo install -m 644 tests/test-koreader-x11.lua "$build/tmp/pb626-test-koreader-x11.lua"

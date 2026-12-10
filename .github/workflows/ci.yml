@@ -8,24 +8,16 @@ on:
       - 'BT0-uncaged/**'
       - 'boot/**'
       - 'board/**'
+      - 'hardware-lab/**'
       - 'display/**'
       - 'patches/**'
       - 'scripts/**'
       - 'tests/**'
       - 'diagnostics/**'
       - '!**/*.md'
+      - 'docs/DVFS.md'
   workflow_dispatch:
-    inputs:
-      compiler_audit:
-        description: Compare non-production ARMhf compiler profiles
-        type: boolean
-        default: false
   workflow_call:
-    inputs:
-      compiler_audit:
-        description: Compare non-production ARMhf compiler profiles
-        type: boolean
-        default: false
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
@@ -35,8 +27,16 @@ permissions:
   contents: read
 
 jobs:
+  dvfs-evidence:
+    name: DVFS evidence and cache contracts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash hardware-lab/test-profiles.sh
+      - name: Check build cache boundaries
+        run: python3 tests/test-build-cache.py
   probe:
-    name: Scripts
+    name: Scripts and native services
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -48,7 +48,7 @@ jobs:
             bash scripts/install-ubuntu-build-tools.sh shellcheck
           fi
           shellcheck --version
-      - name: Scripts and host tests
+      - name: Scripts and native service tests
         run: |
           # A shell's -n parses only its first script operand; check each file.
           for f in scripts/{probe-device,inspect-live,profile-memory,prepare-kaarne}.sh \
@@ -61,8 +61,9 @@ jobs:
             sh -n "$f"
           done
           for f in display/pb626-desktop \
-              scripts/{build-debian-rootfs,build-debian-base,compile-debian-native,audit-armhf-compiler,build-megi-kernel,kernel-patches,configure-megi-kernel,build-megi-variants,prepare-sunxi-tools,build-debian-recovery,build-direct-image,fel-boot}.sh \
+              scripts/{build-debian-rootfs,build-debian-base,compile-debian-native,build-kaarne-native,build-koreader-package,audit-armhf-compiler,build-megi-kernel,kernel-patches,configure-megi-kernel,build-megi-variants,prepare-sunxi-tools,build-debian-recovery,build-direct-image,fel-boot}.sh \
               BT0-uncaged/{build-from-source,build-fel-host}.sh \
+              hardware-lab/{build-kernel,build-kit,test-profiles}.sh \
               scripts/windows/{build-host,assemble-kit}.sh; do
             bash -n "$f"
           done
@@ -106,6 +107,45 @@ jobs:
           sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
           /tmp/pb626-power-policy --self-test
+          sh tests/test-usb-recovery.sh
+          sh tests/test-usb-mode.sh
+          sh tests/test-final-frame.sh
+          bash tests/test-debian-package-metadata.sh
+          sh tests/test-installed-packages.sh
+          python3 tests/test-rootfs-inventory.py
+          if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
+            cat /tmp/pb626-native-test.log >&2
+            exit 1
+          fi
+          tail -n 1 /tmp/pb626-native-test.log
+          if ! sh -x tests/test-debian-settings.sh >/tmp/pb626-settings-test.log 2>&1; then
+            cat /tmp/pb626-settings-test.log >&2
+            exit 1
+          fi
+          tail -n 5 /tmp/pb626-settings-test.log
+          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh
+          shellcheck -s bash scripts/fel-boot.sh
+      - name: Parse PowerShell
+        run: |
+          pwsh -NoProfile -Command '
+            foreach ($file in @("scripts/windows/PB626.ps1", "scripts/restore/Backup-PB626Fast.ps1", "scripts/restore/Restore-PB626Fast.ps1")) {
+              $tokens = $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile(
+                "$PWD/$file", [ref]$tokens, [ref]$errors)
+              if ($errors) { $errors; exit 1 }
+            }
+          '
+      - name: Inventory test
+        run: sh tests/probe-smoke.sh
+
+  desktop:
+    name: Desktop and remote access
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desktop and X11 tests
+        run: |
           # Validate the pinned desktop with the downstream patches.
           git init -q /tmp/pb626-kaarne-patch-check
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
@@ -195,36 +235,6 @@ jobs:
             /usr/bin/python3 tests/test-app-osk.py /tmp/pb626-kaarne-patch-check/build/kaarne-keyboard openbox mousepad lxterminal
           rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
           test "$rc" = 7
-          sh tests/test-usb-recovery.sh
-          sh tests/test-usb-mode.sh
-          sh tests/test-final-frame.sh
-          bash tests/test-debian-package-metadata.sh
-          sh tests/test-installed-packages.sh
-          python3 tests/test-rootfs-inventory.py
-          if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
-            cat /tmp/pb626-native-test.log >&2
-            exit 1
-          fi
-          tail -n 1 /tmp/pb626-native-test.log
-          if ! sh -x tests/test-debian-settings.sh >/tmp/pb626-settings-test.log 2>&1; then
-            cat /tmp/pb626-settings-test.log >&2
-            exit 1
-          fi
-          tail -n 5 /tmp/pb626-settings-test.log
-          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh
-          shellcheck -s bash scripts/fel-boot.sh
-      - name: Parse PowerShell
-        run: |
-          pwsh -NoProfile -Command '
-            foreach ($file in @("scripts/windows/PB626.ps1", "scripts/restore/Backup-PB626Fast.ps1", "scripts/restore/Restore-PB626Fast.ps1")) {
-              $tokens = $errors = $null
-              [void][System.Management.Automation.Language.Parser]::ParseFile(
-                "$PWD/$file", [ref]$tokens, [ref]$errors)
-              if ($errors) { $errors; exit 1 }
-            }
-          '
-      - name: Inventory test
-        run: sh tests/probe-smoke.sh
 
   bt0-hook:
     name: BT0 hook
@@ -268,7 +278,7 @@ jobs:
         id: kernel-paths
         run: |
           set -euo pipefail
-          bash scripts/kernel-patches.sh paths > /tmp/pb626-kernel-paths
+          { bash scripts/kernel-patches.sh paths; echo drivers/clk/sunxi-ng/ccu_nkmp.c; } | LC_ALL=C sort -u > /tmp/pb626-kernel-paths
           pin=$(cat scripts/kernel-revision)
           [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
           echo "pin=$pin" >> "$GITHUB_OUTPUT"
@@ -323,6 +333,7 @@ jobs:
           root=/tmp/pb626-pinned-kernel
           mkdir -p /tmp/pb626-uapi/linux
           bash scripts/kernel-patches.sh apply "$root"
+          python3 tests/test-a13-pll.py "$root"
           cp "$root/include/uapi/linux/sun5i-eink.h" /tmp/pb626-uapi/linux/sun5i-eink.h
       - name: Test renderer
         run: |
@@ -376,51 +387,3 @@ jobs:
           # Compilation only: this runner need not have a real Xorg VT.
 
   # Release ARM binaries are compiled and tested in the native build.
-  # Experimental profiles are useful only when explicitly comparing them.
-  compiler-audit:
-    if: ${{ inputs.compiler_audit }}
-    name: 'Compiler: ${{ matrix.program }}'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        program: [pb626-epd, pb626-x11-epd, pb626-charge]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Obtain the pinned E Ink UAPI
-        run: |
-          set -euo pipefail
-          root=/tmp/pb626-audit-kernel
-          pin=$(cat scripts/kernel-revision)
-          git init -q "$root"
-          git -C "$root" fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
-          test "$(git -C "$root" rev-parse FETCH_HEAD)" = "$pin"
-          mkdir -p /tmp/pb626-uapi/linux
-          git -C "$root" show FETCH_HEAD:include/uapi/linux/sun5i-eink.h > /tmp/pb626-uapi/linux/sun5i-eink.h
-      - name: Install ARM emulation
-        run: |
-          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
-          sudo update-binfmts --enable qemu-arm
-      - name: Compare compilers
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pb626-compiler-audit"
-          docker run --rm --platform linux/arm/v7 \
-            -e AUDIT_PROGRAM="${{ matrix.program }}" \
-            -v "$GITHUB_WORKSPACE:/repo:ro" \
-            -v /tmp/pb626-uapi:/uapi:ro \
-            -v "$RUNNER_TEMP/pb626-compiler-audit:/audit" \
-            debian:trixie-slim bash -euc '
-              apt-get update
-              apt-get install -y --no-install-recommends build-essential dpkg-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libxfixes-dev libxrandr-dev
-              echo "Dependencies installed; starting $AUDIT_PROGRAM compiler audit"
-              bash /repo/scripts/audit-armhf-compiler.sh /uapi /audit "$AUDIT_PROGRAM"
-            '
-      - name: Upload compiler comparison
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pb626-armhf-compiler-audit-${{ matrix.program }}
-          path: ${{ runner.temp }}/pb626-compiler-audit
-          if-no-files-found: ignore

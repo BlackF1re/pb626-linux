@@ -1,5 +1,7 @@
 # Hardware qualification follow-up — 2026-12-08
 
+Historical report for the December 8–9 test cycle; branch names, run states and pending actions below are recorded as they were at that time. For subsequent acceptance, use [qualification history](PB626_QUALIFICATION_HISTORY.md) and [DVFS](DVFS.md).
+
 Tested image: `78ff18949f9bf7ecbb66ce04feaf6ce5dc773f3b`, build 48017084817. These are observations from the operator, not new hardware qualification results. Baseline comparison A02 was explicitly excluded. Next untouched planned test: B09.
 
 ## Findings and changes

@@ -117,8 +117,8 @@ an algorithm available on this hardware.
 The resolved configuration in full qualification run 46084101571 confirmed
 that SMP and KALLSYMS_ALL were already disabled; Thumb-2, dead-code/data
 elimination and Cortex-A8-specific tuning require separate experiments.
-The explicit branch qualification workflow builds the production baseline
-and each candidate in independent trees, reports vmlinux and compressed
+The `kernel-size-audit` option in [Developer experiments](WORKFLOWS.md)
+builds the baseline and each candidate in independent trees, reports vmlinux and compressed
 kernel sizes, and verifies the kernel policy after resolving Kconfig.
 Candidate builds never populate production caches or enter the flash kit.
 Dead-code/data elimination is explicitly experimental in upstream Kconfig;
@@ -147,21 +147,14 @@ module loading, E Ink correctness, resume or target timing. Keep production
 kernel flags unchanged pending on-device qualification.
 
 
-## Factory-derived native DVFS candidate (hardware acceptance open)
+## Native DVFS
 
-The native DTB uses the factory frequency grid in the normal 400–1008 MHz
-policy (18 OPPs including the existing 624 MHz point). The source evidence
-is the matching dvfs_table in the supplied stock script.bin/script0.bin,
-stock rcS, and PocketBook Platform_A13 Kernel/arch/arm/mach-sun5i/cpu-freq.
-Voltages use the factory upper-bound frequency bands: <=432 MHz 1000 mV,
-<=576 MHz 1100 mV, <=624 MHz 1200 mV, <=864 MHz 1300 mV, <=912 MHz
-1350 mV, <=1008 MHz 1400 mV. No overclock, no untested sub-1V OPP, no
-1375 mV production setting from a short SHA test. The original display,
-backup/FEL and 432 MHz/1200 mV charger DTBs are preserved.
-The native-only DCDC2 minimum constraint is 900 mV (maximum remains
-1400 mV). This allows offline experimental OPP replacement; it does not
-lower any default operating point or qualify sub-1 V operation. The
-other three DTBs retain their original 1000 mV regulator minimum.
+The native DTB uses the factory-derived 18-frequency grid (408–1008 MHz)
+and the distribution voltage profile documented in [DVFS](DVFS.md).
+DCDC2 is constrained to 900–1400 mV in native boot. Recovery, display
+bring-up and charger retain the original tables and rail constraints.
+Only one reader has been voltage-qualified; population, battery and
+suspend qualification of the new table remain open.
 
 The existing ondemand governor remains the default; stock interactive's
 20 ms sampling and 80% boost threshold inform the candidate. The down
@@ -173,7 +166,7 @@ QoS and saved governor choices. No SMP or schedutil port.
 Source: https://github.com/pocketbook/Platform_A13/tree/master/Kernel/arch/arm/mach-sun5i/cpu-freq
 and https://github.com/pocketbook/Platform_A13/blob/master/Kernel/drivers/cpufreq/cpufreq_interactive.c
 
-Before merging/flashing as a normal daily-use release, qualify each OPP
+For physical acceptance of a release, qualify each OPP
 and transitions on the actual reader, with RAM-only/read-only storage and
 verified Menu/FEL recovery, checking actual frequencies/rail voltage,
 CPU/AXI/AHB/APB clocks, thermal, SHA/NEON/VFP/RAM integrity, representative
@@ -204,5 +197,6 @@ Do not change the generic driver, OPPs, voltage bands, governor, bus
 dividers or suspend code. The host regression compiles the actual
 pinned search and checks all 18 field round trips and unchanged tuples
 for the other 17 rates. This establishes encoding, not electrical
-stability. Retest RAM recovery with the native grid, including 768,
-then native cold boot and repeated transitions before undervolting.
+stability. The corrected RAM baseline (#112) passed all 18 frequencies; see
+[DVFS](DVFS.md) for the subsequent calibration and qualification. Native
+cold boot and battery/suspend acceptance of reduced voltages remain open.

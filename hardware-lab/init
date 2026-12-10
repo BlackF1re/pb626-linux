@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+export PS1='UVLAB # '
+mount -t proc proc /proc
+grep -q ' /dev devtmpfs ' /proc/mounts || mount -t devtmpfs devtmpfs /dev
+mount -t sysfs sysfs /sys
+# An oops may corrupt kernel state even if heartbeat still runs. Never continue.
+echo 0 >/proc/sys/kernel/panic
+echo 1 >/proc/sys/kernel/panic_on_oops
+test "$(cat /proc/sys/kernel/panic_on_oops)" = 1
+mount -t tmpfs -o mode=0755,size=24m tmpfs /run
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+test "$(tr -d '\000' </sys/firmware/devicetree/base/chosen/pb626,emmc-backup)" = uv-lab-v2
+test ! -e /sys/firmware/devicetree/base/chosen/pb626,emmc-root
+test "$(tr -d '\000' </sys/firmware/devicetree/base/soc/mmc@1c11000/status)" = disabled
+test "$(tr -d '\000' </sys/firmware/devicetree/base/soc/mmc@1c0f000/status)" = disabled
+mount -t configfs configfs /sys/kernel/config
+g=/sys/kernel/config/usb_gadget/pb626
+mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/acm.usb0"
+echo 0x0525 >"$g/idVendor"
+echo 0xa4a7 >"$g/idProduct"
+echo 0x02 >"$g/bDeviceClass"
+echo 0x02 >"$g/bDeviceSubClass"
+echo 0x00 >"$g/bDeviceProtocol"
+echo PB626UVLAB >"$g/strings/0x409/serialnumber"
+echo PocketBook >"$g/strings/0x409/manufacturer"
+echo 'PB626 UV lab RAM only' >"$g/strings/0x409/product"
+echo 'ACM UV lab' >"$g/configs/c.1/strings/0x409/configuration"
+ln -s "$g/functions/acm.usb0" "$g/configs/c.1/acm.usb0"
+bound=no
+for n in $(seq 1 30); do
+    for udc in /sys/class/udc/*; do
+        [ -d "$udc" ] || continue
+        if echo "${udc##*/}" >"$g/UDC"; then bound=yes; break; fi
+    done
+    [ "$bound" = no ] || break
+    sleep 1
+done
+test "$bound" = yes
+for led in /sys/class/leds/*; do
+    [ ! -w "$led/trigger" ] || echo heartbeat >"$led/trigger" || :
+done
+cd /root
+while :; do
+    if [ -c /dev/ttyGS0 ]; then
+        setsid -c sh -c 'printf "\r\nPB626 HARDWARE LAB (RAM only)\r\n"; exec sh -i' </dev/ttyGS0 >/dev/ttyGS0 2>&1 || :
+    fi
+    sleep 1
+done

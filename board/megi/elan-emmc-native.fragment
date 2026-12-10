@@ -31,29 +31,27 @@
   pocketbook,rtc-gpio2-wakeup;
 };
 
-/* Factory-inspired candidate, native only. Stock rcS requested 400 MHz
- * minimum (408 MHz first stock table entry above it). Retain the existing
- * 624 MHz OPP. Voltages are the stock ceiling-band values, not qualified
- * undervolt limits. Charger overrides this property; FEL recovery is unchanged.
- */
+/* Replaces factory-derived voltages with the distribution profile (+150 mV
+ * above the lowest observed PASS, capped at the factory band). Rationale,
+ * measurements and limits: docs/DVFS.md. Native only; charger overrides it. */
 &cpu0 {
   operating-points =
-    <1008000 1400000>,
-    <960000 1400000>,
-    <912000 1350000>,
-    <864000 1300000>,
-    <816000 1300000>,
-    <768000 1300000>,
-    <744000 1300000>,
-    <720000 1300000>,
-    <696000 1300000>,
-    <672000 1300000>,
-    <648000 1300000>,
-    <624000 1200000>,
-    <600000 1200000>,
+    <1008000 1375000>,
+    <960000 1325000>,
+    <912000 1325000>,
+    <864000 1275000>,
+    <816000 1250000>,
+    <768000 1225000>,
+    <744000 1200000>,
+    <720000 1200000>,
+    <696000 1200000>,
+    <672000 1175000>,
+    <648000 1150000>,
+    <624000 1150000>,
+    <600000 1125000>,
     <576000 1100000>,
-    <528000 1100000>,
-    <480000 1100000>,
+    <528000 1075000>,
+    <480000 1050000>,
     <432000 1000000>,
     <408000 1000000>;
 };

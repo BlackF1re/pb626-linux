@@ -1,12 +1,11 @@
 name: Windows tools
 on:
   workflow_call:
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   host:
-    name: Build
+    name: Build and verify
     runs-on: windows-2022
     timeout-minutes: 30
     steps:

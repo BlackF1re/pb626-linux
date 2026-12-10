@@ -1,0 +1,585 @@
+name: Developer experiments
+# Old experiment-only branch triggers are retired. Explicit audit requests
+# still run automatically on non-main branches; all other jobs are opt-in.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/payload-audit-request']
+  workflow_dispatch:
+    inputs:
+      experiment:
+        description: Select an independent experiment
+        required: true
+        type: choice
+        options:
+          - epd-footprint
+          - xorg-footprint
+          - editable-settings-export
+          - rdp-gateway
+          - remote-access-preview
+          - payload-audit
+          - kernel-size-audit
+          - armhf-compiler-audit
+permissions:
+  contents: read
+jobs:
+  epd-footprint:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'epd-footprint' }}
+    name: Renderer storage and CPU audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, armhf]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain exact kernel UAPI
+        run: |
+          set -euo pipefail
+          git init -q /tmp/pb626-audit-kernel
+          pin=$(cat scripts/kernel-revision)
+          git -C /tmp/pb626-audit-kernel fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
+          test "$(git -C /tmp/pb626-audit-kernel rev-parse FETCH_HEAD)" = "$pin"
+          mkdir -p /tmp/pb626-audit-uapi/linux
+          git -C /tmp/pb626-audit-kernel show FETCH_HEAD:include/uapi/linux/sun5i-eink.h > /tmp/pb626-audit-uapi/linux/sun5i-eink.h
+      - name: Enable ARM emulation
+        if: matrix.arch == 'armhf'
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-arm
+      - name: Build and compare both representations
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/epd-audit"
+          platform=linux/amd64
+          if [ "$ARCH" = armhf ]; then platform=linux/arm/v7; fi
+          docker run --rm --platform "$platform" -e ARCH \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v /tmp/pb626-audit-uapi:/uapi:ro \
+            -v "$RUNNER_TEMP/epd-audit:/audit" debian:trixie-slim bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential dpkg-dev
+              bash /repo/scripts/audit-epd-footprint.sh /uapi /audit "$ARCH"
+            '
+      - name: Upload board-safe CPU-only benchmark
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: epd-footprint-${{ matrix.arch }}
+          path: ${{ runner.temp }}/epd-audit
+          if-no-files-found: warn
+
+  xorg-footprint:
+    name: Xorg footprint comparison
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'xorg-footprint' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and measure disposable Debian Xorg
+        run: |
+          mkdir -p "$RUNNER_TEMP/xorg-audit"
+          docker run --rm --cap-add SYS_TTY_CONFIG \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$RUNNER_TEMP/xorg-audit:/audit" \
+            -e PB626_XORG_AUDIT_ISOLATED=1 \
+            debian:trixie-slim bash -euc '
+              sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/debian.sources
+              apt-get update
+              apt-get install -y --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev xterm x11-utils xauth xfonts-base x11-xkb-utils dpkg-dev build-essential autoconf automake libtool pkg-config
+              apt-get build-dep -y xorg-server
+              bash /repo/scripts/audit-xorg-memory.sh /audit
+            '
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xorg-footprint-debian
+          path: ${{ runner.temp }}/xorg-audit
+          if-no-files-found: warn
+
+  settings-export:
+    name: Editable settings map
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'editable-settings-export' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native UI build dependencies
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock
+      - name: Prepare exact downstream desktop
+        run: |
+          git init -q /tmp/kaarne-export
+          git -C /tmp/kaarne-export fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne-export checkout -q --detach FETCH_HEAD
+          test "$(git -C /tmp/kaarne-export rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
+          sh scripts/prepare-kaarne.sh /tmp/kaarne-export
+          make -C /tmp/kaarne-export -j2 all
+          sudo make -C /tmp/kaarne-export install
+      - name: Export source-rendered geometry
+        run: |
+          python3 scripts/instrument-settings-export.py /tmp/kaarne-export
+          mkdir -p "$PWD/editable-review"
+          export OUT="$PWD/editable-review"
+          cd /tmp/kaarne-export
+          flags=(-D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 '-DKAARNE_HELPER="/usr/libexec/kaarne/desktop"' '-DKAARNE_WIFI_HELPER="/usr/libexec/kaarne/wifi"' '-DLOCALEDIR="/usr/share/locale"')
+          read -ra cflags <<< "$(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0)"
+          read -ra libs <<< "$(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0)"
+          common=(src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c)
+          gcc "${flags[@]}" "${cflags[@]}" tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c "${common[@]}" "${libs[@]}" -o build/export-shell
+          gcc "${flags[@]}" "${cflags[@]}" tests/export-lock.c "${common[@]}" "${libs[@]}" -lcrypt -o build/export-lock
+          export LC_ALL=C.UTF-8
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/export-shell --snapshots "$OUT"
+          xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/export-lock "$OUT" lock "$OUT/theme-0-home-01.pgm"
+      - name: Assemble editable single-sheet map
+        run: |
+          python3 scripts/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc f53e1f45c6a6a05edaab5a2b110e9ede221f0076
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-editable-settings-map
+          path: editable-review/PB626_Kaarne_editable_settings.drawio
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pb626-settings-export-evidence
+          path: |
+            editable-review/*.tsv
+            editable-review/*.ppm
+          if-no-files-found: ignore
+
+  rdp-gateway:
+    name: RDP gateway integration
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'rdp-gateway' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:13
+      options: --cap-add=SYS_PTRACE
+    timeout-minutes: 15
+    steps:
+      - name: Install matching Debian RDP stack
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          echo 'deb http://deb.debian.org/debian trixie-backports main' >/etc/apt/sources.list.d/backports.list
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates build-essential pkg-config libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev gettext xvfb xauth x11-utils x11-xserver-utils x11vnc iproute2 openssl freerdp3-x11 python3 util-linux libpam-modules pamtester openssh-server openssh-client fail2ban python3-systemd nftables
+          apt-get install -y --no-install-recommends -t trixie-backports xrdp
+          dpkg-query -W xrdp x11vnc
+          dpkg --compare-versions "$(dpkg-query -W -f='${Version}' xrdp)" ge 0.10.7
+      - uses: actions/checkout@v4
+      - name: Build actual pinned Kaarne verifier and transport
+        shell: bash
+        run: |
+          git init -q /tmp/kaarne
+          git -C /tmp/kaarne fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne checkout -q --detach FETCH_HEAD
+          test "$(git -C /tmp/kaarne rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
+          sh scripts/prepare-kaarne.sh /tmp/kaarne
+          make -C /tmp/kaarne -j2 build/auth_kaarne
+          bash tests/test-rdp-auth.sh /tmp/kaarne/build/auth_kaarne
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
+          bash -n display/pb626-rdp-audit
+          python3 display/pb626-remote-log --self-test
+      - name: Exercise real SSH connections without PAM or logind
+        shell: bash
+        run: bash tests/test-ssh-sessions.sh
+      - name: Validate actual OpenSSH settings and encrypted key export
+        shell: bash
+        run: bash tests/test-ssh-policy.sh
+      - name: Verify standard Fail2ban filters and jail configuration
+        shell: bash
+        run: bash tests/test-remote-bans.sh
+      - name: Exercise real XRDP and FreeRDP with synthetic PINs
+        shell: bash
+        run: bash tests/test-rdp-gateway.sh /tmp/kaarne/build/auth_kaarne /tmp/pb626-rdp-vnc
+
+  rdp-firewall:
+    name: Fail2ban packet enforcement
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'rdp-gateway' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:13
+      options: --cap-add=NET_ADMIN
+    timeout-minutes: 10
+    steps:
+      - name: Install disposable Debian firewall test dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+          chmod 755 /usr/sbin/policy-rc.d
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates fail2ban python3-systemd nftables iproute2
+      - uses: actions/checkout@v4
+      - name: Test packet enforcement inside the disposable container network
+        shell: bash
+        run: |
+          cp -a boot/debian/rootfs/etc/fail2ban/. /etc/fail2ban/
+          bash tests/test-fail2ban-nft.sh
+
+  rdp-armhf-hotfix:
+    name: RDP ARM hotfix
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'rdp-gateway' }}
+    needs: rdp-gateway
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 15
+    steps:
+      - name: Install Debian armhf cross toolchain
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          dpkg --add-architecture armhf
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf libx11-dev:armhf qemu-user
+      - uses: actions/checkout@v4
+      - name: Compile and verify Cortex-A8 transport
+        shell: bash
+        run: |
+          mkdir -p hotfix
+          arm-linux-gnueabihf-gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -mcpu=cortex-a8 -mfpu=vfpv3-d16 -mfloat-abi=hard display/pb626-rdp-vnc.c -L/usr/lib/arm-linux-gnueabihf -lX11 -o hotfix/rdp-vnc
+          arm-linux-gnueabihf-strip hotfix/rdp-vnc
+          arm-linux-gnueabihf-readelf -h -A hotfix/rdp-vnc | tee /tmp/elf-info
+          grep -Fq 'Tag_ABI_VFP_args: VFP registers' /tmp/elf-info
+          grep -Fq 'Tag_CPU_arch: v7' /tmp/elf-info
+          rc=0
+          qemu-arm -L / hotfix/rdp-vnc || rc=$?
+          test "$rc" = 2
+          bash -n display/pb626-rdp
+          bash -n display/pb626-rdp-profile
+          sh -n display/pb626-rdp-auth
+          install -m 755 display/pb626-rdp hotfix/rdp
+          install -m 755 display/pb626-rdp-auth hotfix/rdp-auth
+          install -m 755 display/pb626-rdp-profile hotfix/rdp-profile
+          install -m 644 display/pb626-rdp-pam.conf hotfix/rdp-pam.conf
+          install -m 644 display/pb626-rdp-sesman.ini hotfix/rdp-sesman.ini
+          install -m 644 boot/debian/rootfs/usr/lib/systemd/system/pb626-rdp.service hotfix/pb626-rdp.service
+          # Scope the safe-directory exception to this checkout and command.
+          source_commit=$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)
+          test "$source_commit" = "$GITHUB_SHA"
+          printf '%s\n' "$source_commit" >hotfix/BUILD-COMMIT
+          (cd hotfix; sha256sum rdp rdp-auth rdp-profile rdp-pam.conf rdp-sesman.ini rdp-vnc pb626-rdp.service BUILD-COMMIT >SHA256SUMS)
+          tar -C hotfix -czf pb626-rdp-armhf-hotfix.tar.gz .
+          sha256sum pb626-rdp-armhf-hotfix.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-rdp-armhf-hotfix
+          path: pb626-rdp-armhf-hotfix.tar.gz
+          if-no-files-found: error
+
+  remote-access-preview:
+    name: Remote access UI preview
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'remote-access-preview' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install UI build dependencies
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales xserver-xorg-core xserver-xorg-video-dummy x11vnc nftables openbox x11-apps
+          sudo locale-gen ru_RU.UTF-8
+      - name: Prepare and build downstream Kaarne
+        run: |
+          git init -q /tmp/kaarne-preview
+          git -C /tmp/kaarne-preview fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne-preview checkout -q --detach FETCH_HEAD
+          test "$(git -C /tmp/kaarne-preview rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
+          sh scripts/prepare-kaarne.sh /tmp/kaarne-preview
+          make -C /tmp/kaarne-preview -j2 all
+          sudo make -C /tmp/kaarne-preview install
+          bash tests/test-rdp-auth.sh /tmp/kaarne-preview/build/auth_kaarne
+          bash -n display/pb626-rdp
+          sh -n display/pb626-rdp-auth
+          bash -n display/pb626-rdp-profile
+          sudo unshare --net -- bash tests/test-rdp-profile.sh --netns
+          bash -n display/pb626-remote
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
+          /tmp/kaarne-preview/build/settings-backend --pb626-self-test
+          sh tests/test-font-settings.sh /tmp/kaarne-preview/build/settings-backend
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/kaarne-preview/src -I/tmp/kaarne-preview/include tests/test-monolithic-settings.c /tmp/kaarne-preview/src/settings-provider.c -o /tmp/pb626-fixed-pages
+          /tmp/pb626-fixed-pages
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/pb626-wifi-profile
+          /tmp/pb626-wifi-profile --self-test
+          sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
+          sudo unshare --net -- sh -ec 'ip link set lo up; python3 tests/test-rdp-vnc-resize.py /tmp/pb626-rdp-vnc'
+      - name: Exercise installed settings navigation and dock persistence
+        run: |
+          mkdir -p "$PWD/dock-trace"
+          sudo unshare --net -- env PB626_DOCK_TRACE="$PWD/dock-trace" sh tests/run-x11-test.sh python3 /tmp/kaarne-preview/tests/docks.py /usr/bin/openbox
+      - name: Upload dock diagnostic frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb626-dock-trace
+          path: dock-trace/
+          if-no-files-found: ignore
+      - name: Render new settings with real Kaarne controls
+        run: |
+          python3 tests/remote-access-preview.py /tmp/kaarne-preview
+          mkdir -p "$PWD/remote-review/portrait" "$PWD/remote-review/landscape"
+          export OUT="$PWD/remote-review"
+          cd /tmp/kaarne-preview
+          cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 -DKAARNE_HELPER='"/usr/libexec/kaarne/desktop"' -DKAARNE_WIFI_HELPER='"/usr/libexec/kaarne/wifi"' -DLOCALEDIR='"/usr/share/locale"' \
+            $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) \
+            tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c \
+            src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c \
+            $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) -o build/preview
+          export LC_ALL=ru_RU.UTF-8
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/preview --snapshots "$OUT/portrait"
+          xvfb-run -a -s "-screen 0 1024x758x16 -extension Composite -nolisten tcp" build/preview --snapshots "$OUT/landscape"
+      - name: Convert lossless PGM to PNG
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          for p in Path("remote-review").rglob("*.pgm"):
+              Image.open(p).save(p.with_suffix(".png"))
+              p.unlink()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-remote-access-preview
+          path: remote-review
+          if-no-files-found: error
+
+  payload-audit:
+    name: Native payload comparison
+    if: ${{ github.event_name == 'push' || inputs.experiment == 'payload-audit' }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare verified native artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tests/test-rootfs-inventory.py
+          mapfile -t requests < .github/payload-audit-request
+          test "${#requests[@]}" -eq 2
+          mkdir -p audit
+          # Enumerate every tracked path, including build-only and test files.
+          # Text references are hints, not proof of reachability (globs,
+          # installed names, includes, GitHub/systemd conventions also matter).
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          paths = subprocess.check_output(["git", "ls-files", "-z"]).decode().rstrip("\0").split("\0")
+          content = {p: pathlib.Path(p).read_bytes() for p in paths}
+          sources = {p: b for p, b in content.items() if b"\0" not in b}
+          unreferenced = []
+          with open("audit/source-inventory.jsonl", "w") as out:
+              for p in paths:
+                  name = pathlib.PurePosixPath(p).name.encode()
+                  refs = [q for q, b in sources.items() if q != p and name in b]
+                  row = {"path": p, "bytes": len(content[p]), "text_refs": refs}
+                  out.write(json.dumps(row, ensure_ascii=True) + "\n")
+                  if not refs:
+                      unreferenced.append(p)
+          print("Tracked paths:", len(paths))
+          print("No literal basename reference (review implicit consumers):")
+          print("\n".join(unreferenced))
+          PY
+          record_diff() {
+              local rc=0
+              diff -u "$1" "$2" > "$3" || rc=$?
+              test "$rc" -le 1
+          }
+          for i in 0 1; do
+            read -r run sha extra <<< "${requests[i]}"
+            [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && -z "$extra" ]]
+            role=baseline
+            if [ "$i" = 1 ]; then role=candidate; fi
+            actual=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.conclusion] | @tsv')
+            test "$actual" = "$sha"$'\t'success
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+                --name pb626-native-debian13-armhf --dir "$role"
+            (cd "$role" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
+            printf '%s\t%s\t%s\n' "$role" "$run" "$sha" >> audit/revisions.tsv
+            # Read the actual flash filesystem (not just the transport tar).
+            # Sparse scratch, one image at a time; no journal replay.
+            (
+              image=$(mktemp "$RUNNER_TEMP/pb626-ext4.XXXXXX")
+              mountpoint=$(mktemp -d "$RUNNER_TEMP/pb626-ext4-mount.XXXXXX")
+              cleanup() {
+                  if mountpoint -q "$mountpoint"; then sudo umount "$mountpoint"; fi
+                  rmdir "$mountpoint"
+                  rm -f "$image"
+              }
+              trap cleanup EXIT
+              gzip -dc "$role/pb626-rootfs.ext4.gz" | dd of="$image" bs=4M conv=sparse status=none
+              sudo mount -t ext4 -o loop,ro,noload,nodev,nosuid,noexec "$image" "$mountpoint"
+              sudo tar --numeric-owner -C "$mountpoint" -cf - . | \
+                  python3 scripts/rootfs-inventory.py --archive /dev/stdin --hash-contents \
+                      --hardlink-groups "audit/$role-ext4-links.jsonl" > "audit/$role-ext4-files.jsonl"
+              sudo python3 scripts/rootfs-inventory.py --tree-xattrs "$mountpoint" > "audit/$role-xattrs.jsonl"
+              printf '%s ext4 paths with ACL/xattrs: ' "$role"
+              wc -l < "audit/$role-xattrs.jsonl"
+            )
+            # Cross-check the actual image against its associated archive.
+            # Report every difference, including filesystem-created paths.
+            python3 scripts/rootfs-inventory.py --archive "$role/pb626-native-rootfs.tar.gz" --hash-contents \
+                --hardlink-groups "audit/$role-archive-links.jsonl" > "audit/$role-archive-files.jsonl"
+            for kind in files links; do
+                record_diff "audit/$role-archive-$kind.jsonl" "audit/$role-ext4-$kind.jsonl" \
+                    "audit/$role-archive-vs-ext4-$kind.diff"
+            done
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+                --jq '.artifacts[].name' | LC_ALL=C sort > "audit/$role-artifacts.txt"
+            for deliverable in pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
+                gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+                    --name "$deliverable" --dir "$role-$deliverable"
+            done
+            (cd "$role-pb626-debian-recovery/recovery" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
+            (cd "$role-pb626-debian-recovery/tools" && sha256sum --strict -c SHA256SUMS)
+            (cd "$role-pb626-windows-installer" && sha256sum --strict -c SHA256SUMS && test "$(cat native/BUILD-COMMIT)" = "$sha" && test "$(cat recovery/BUILD-COMMIT)" = "$sha")
+            (cd "$role-pb626-diagnostics" && sha256sum --strict -c SHA256SUMS && test "$(cat BUILD-COMMIT)" = "$sha")
+            # Include every actual regular file, not only paths named in a
+            # manifest (e.g. recovery copyright and license files). Artifact
+            # transport does not certify UNIX metadata of these outer files.
+            for deliverable in native pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
+                dir="$role"
+                if [ "$deliverable" != native ]; then dir="$role-$deliverable"; fi
+                (cd "$dir" && find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum) \
+                    > "audit/$role-$deliverable.sha256"
+            done
+          done
+          python3 scripts/rootfs-inventory.py --compare baseline candidate > audit/comparison.jsonl
+          head -n 1 audit/comparison.jsonl
+          compare() {
+              record_diff "audit/baseline-$1" "audit/candidate-$1" "audit/$1.diff"
+          }
+          compare artifacts.txt
+          compare ext4-files.jsonl
+          compare ext4-links.jsonl
+          compare xattrs.jsonl
+          cat audit/xattrs.jsonl.diff
+          for deliverable in native pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
+              compare "$deliverable.sha256"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-payload-audit
+          path: audit/
+          if-no-files-found: error
+          retention-days: 90
+
+  # Experimental builds never feed the production firmware or its caches.
+  kernel-size-audit:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'kernel-size-audit' }}
+    name: 'Kernel audit: ${{ matrix.profile }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    continue-on-error: ${{ matrix.profile != 'baseline' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [baseline, thumb2, dead-code, cortex-a8-tune]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
+      - name: Build candidate
+        env:
+          PROFILE: ${{ matrix.profile }}
+          ARCH: arm
+          CROSS_COMPILE: arm-linux-gnueabihf-
+        run: |
+          set -euo pipefail
+          mkdir -p kernel-audit
+          arm-linux-gnueabihf-gcc --version > kernel-audit/compiler.txt
+          bash scripts/build-megi-kernel.sh prepare
+          bash scripts/configure-megi-kernel.sh
+          cp linux/.config kernel-audit/baseline.config
+          flags=-Wno-error
+          case "$PROFILE" in
+            thumb2) linux/scripts/config --file linux/.config -e THUMB2_KERNEL ;;
+            dead-code) linux/scripts/config --file linux/.config -e LD_DEAD_CODE_DATA_ELIMINATION ;;
+            cortex-a8-tune) flags="$flags -mtune=cortex-a8" ;;
+            baseline) ;;
+            *) exit 2 ;;
+          esac
+          make -C linux olddefconfig
+          cp linux/.config kernel-audit/candidate.config
+          diff -u kernel-audit/baseline.config kernel-audit/candidate.config > kernel-audit/config.diff || test "$?" = 1
+          cat kernel-audit/config.diff
+          case "$PROFILE" in
+            thumb2) grep -qx 'CONFIG_THUMB2_KERNEL=y' linux/.config ;;
+            dead-code) grep -qx 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' linux/.config ;;
+          esac
+          bash scripts/configure-megi-kernel.sh --check linux/.config
+          printf '%s\n' "$flags" > kernel-audit/kcflags.txt
+          make -C linux -j"$(nproc)" KCFLAGS="$flags" zImage modules
+          {
+            echo "Profile: $PROFILE"
+            arm-linux-gnueabihf-size linux/vmlinux
+            stat -c '%s bytes %n' linux/arch/arm/boot/zImage
+            find linux -type f -name '*.ko' -printf '%s\n' | awk '{s+=$1;n++} END {print n, "modules,", s, "unstripped bytes"}'
+          } | tee kernel-audit/sizes.txt
+      - name: Upload audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb626-kernel-audit-${{ matrix.profile }}
+          path: kernel-audit/
+          if-no-files-found: ignore
+
+  # Experimental profiles are useful only when explicitly comparing them.
+  compiler-audit:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'armhf-compiler-audit' }}
+    name: 'Compiler: ${{ matrix.program }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [pb626-epd, pb626-x11-epd, pb626-charge]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain the pinned E Ink UAPI
+        run: |
+          set -euo pipefail
+          root=/tmp/pb626-audit-kernel
+          pin=$(cat scripts/kernel-revision)
+          git init -q "$root"
+          git -C "$root" fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
+          test "$(git -C "$root" rev-parse FETCH_HEAD)" = "$pin"
+          mkdir -p /tmp/pb626-uapi/linux
+          git -C "$root" show FETCH_HEAD:include/uapi/linux/sun5i-eink.h > /tmp/pb626-uapi/linux/sun5i-eink.h
+      - name: Install ARM emulation
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-arm
+      - name: Compare compilers
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pb626-compiler-audit"
+          docker run --rm --platform linux/arm/v7 \
+            -e AUDIT_PROGRAM="${{ matrix.program }}" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v /tmp/pb626-uapi:/uapi:ro \
+            -v "$RUNNER_TEMP/pb626-compiler-audit:/audit" \
+            debian:trixie-slim bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential dpkg-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libxfixes-dev libxrandr-dev
+              echo "Dependencies installed; starting $AUDIT_PROGRAM compiler audit"
+              bash /repo/scripts/audit-armhf-compiler.sh /uapi /audit "$AUDIT_PROGRAM"
+            '
+      - name: Upload compiler comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb626-armhf-compiler-audit-${{ matrix.program }}
+          path: ${{ runner.temp }}/pb626-compiler-audit
+          if-no-files-found: ignore

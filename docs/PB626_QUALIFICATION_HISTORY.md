@@ -1,6 +1,6 @@
 # PB626 Plus — история аппаратных и программных проверок
 
-Архив исходных отчётов по конкретным ревизиям и платам. Эти результаты не означают PASS для более позднего образа. Правила, стабильные ID и единая матрица: [PB626_FULL_QUALIFICATION.md](PB626_FULL_QUALIFICATION.md). Текущий прогресс очистки: [CLEANUP-STATUS.md](CLEANUP-STATUS.md).
+Архив исходных отчётов по конкретным ревизиям и платам. Эти результаты не означают PASS для более позднего образа. Правила, стабильные ID и единая матрица: [PB626_FULL_QUALIFICATION.md](PB626_FULL_QUALIFICATION.md). Исторический этап очистки: [CLEANUP-STATUS.md](CLEANUP-STATUS.md).
 
 <a id="quick-check-2026-11-29"></a>
 
@@ -96,3 +96,8 @@
 - **HW, настройки и панели Kaarne `8bf75b2`.** В 13 разделах системных настроек пройдены 16 страниц. Границы видимых контролов поместились в область формы на всех страницах. При верхнем статусбаре `760×64` меню быстрых настроек открылось вплотную к нему, с `y=64`. Проверены три раскладки панелей, в том числе все три на правой грани. Геометрия рабочего окна совпала с `_NET_WORKAREA` в каждом случае (`544×1024`, `608×960`, `760×824`). Быстрые тестовые перезапуски достигли лимита запусков systemd. После `reset-failed` рабочий стол запущен с исходным конфигом, `Result=success`.
 - **HW, USB на `8b46520` (`T21`, `T29`).** Windows 11 получила адрес через DHCP по RNDIS, разрешила имя через DNS книги и получила HTTP 200 по HTTPS с исходящим адресом USB. Во время раздачи в nftables была отдельная таблица с masquerade, после перехода в Console таблица удалена. В MTP видны Books, Documents, Downloads и microSD. Файлы между Windows и обоими хранилищами прошли в обе стороны со сверкой SHA-256. После остановки MTP вернулись режим Console и доступ по ACM.
 
+## A13 DVFS — 10–11 December 2026
+
+- **HW:** factory-derived 18-frequency baseline after the PLL encoding fix, calibration on one ELAN/eMMC reader, and whole-profile qualification of the +75 mV individual table. See [DVFS](DVFS.md) for the exact protocol, measurements and limits; [measurement archive](../hardware-lab/results/2026-12-10/) for the source evidence.
+- **Policy:** +150 mV distribution profile is a guarded engineering choice, not a population-qualified voltage guarantee. Native battery operation, broader thermal conditions and deep resume at reduced voltage remain open.
+- **Build:** isolated [Hardware Lab kit at 97386b1](https://github.com/BlackF1re/pb626-linux/actions/runs/48637725384) and [CI at bbc9540](https://github.com/BlackF1re/pb626-linux/actions/runs/48638235473) passed. These are software/build results, not a repeat of the physical voltage qualification.
