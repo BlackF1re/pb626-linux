@@ -40,3 +40,30 @@ test "$(fdtget -t u "$out" "$rail" regulator-max-microvolt)" = 1400000
 ```
 
 **Not a qualified daily-use profile.** Individual silicon only; 30 s tests do not cover all OPP-to-OPP transitions, temperature, real workloads, battery or suspend/resume. Validate the complete table in RAM with storage disabled before using on native eMMC. Keep a known-good DTB and cold FEL recovery. The overlay is not a live overlay and does not flash anything. The normal build's exact nominal OPP assertion is intentionally unchanged; for permanent source integration update both native-only fragment and corresponding checks separately. The source overlay has been checked against the journal and pinned DTS paths, but dtc/real-DTB application was not executed in this archive-only change.
+
+## Selected qualification profiles
+
+The owner selected three 25 mV steps above the lowest observed PASS for this individual reader (+75 mV), and six steps (+150 mV) as a general-distribution candidate. Both are capped at the factory-derived voltage, rather than raising a stock OPP; 408, 432 and 576 MHz in the general profile therefore stay at stock. The original +25 mV confirmation record remains unchanged. These are calculated profiles, not newly measured results. Neither is yet endurance-qualified; +150 mV does not establish population coverage, PVT or aging guarantees from one chip. No runtime configuration utility.
+
+| MHz | Stock mV | Lowest PASS | Individual +75 mV | General +150 mV |
+|---:|---:|---:|---:|---:|
+| 408 | 1000 | 875 | 950 | 1000 |
+| 432 | 1000 | 875 | 950 | 1000 |
+| 480 | 1100 | 900 | 975 | 1050 |
+| 528 | 1100 | 925 | 1000 | 1075 |
+| 576 | 1100 | 975 | 1050 | 1100 |
+| 600 | 1200 | 975 | 1050 | 1125 |
+| 624 | 1200 | 1000 | 1075 | 1150 |
+| 648 | 1300 | 1000 | 1075 | 1150 |
+| 672 | 1300 | 1025 | 1100 | 1175 |
+| 696 | 1300 | 1050 | 1125 | 1200 |
+| 720 | 1300 | 1050 | 1125 | 1200 |
+| 744 | 1300 | 1050 | 1125 | 1200 |
+| 768 | 1300 | 1075 | 1150 | 1225 |
+| 816 | 1300 | 1100 | 1175 | 1250 |
+| 864 | 1300 | 1125 | 1200 | 1275 |
+| 912 | 1350 | 1175 | 1250 | 1325 |
+| 960 | 1400 | 1175 | 1250 | 1325 |
+| 1008 | 1400 | 1225 | 1300 | 1375 |
+
+Files: `opp-75mv.dtso` and `opp-150mv.dtso`. Apply offline to the same nominal native DTB using dtc/fdtoverlay as above (select matching filename and compare OPPs with this table). A base DCDC2 minimum of 900000 or 1000000 µV is acceptable; both overlays set 900000. Preserve the original base. Do not boot a native DTB in FEL; qualify the corresponding whole table in MMC-disabled RAM recovery before writing native storage. General distribution inclusion requires separate qualification and explicit decision.

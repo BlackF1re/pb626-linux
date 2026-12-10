@@ -1,0 +1,41 @@
+/dts-v1/;
+/plugin/;
+
+/* PB626 Plus, ELAN/eMMC, individual sample tested 2026-12-10.
+ * Experimental native-only OPP-v1 replacement: kHz / microvolt.
+ * Lowest PASS +75 mV; individual qualification candidate.
+ * Apply offline to a COPY of the factory-grid native DTB, never recovery
+ * or charger. Retain the original DTB and the A13 PLL N-limit fix.
+ */
+/ {
+    fragment@0 {
+        target-path = "/cpus/cpu@0";
+        __overlay__ {
+            operating-points =
+                <1008000 1300000>,
+                <960000 1250000>,
+                <912000 1250000>,
+                <864000 1200000>,
+                <816000 1175000>,
+                <768000 1150000>,
+                <744000 1125000>,
+                <720000 1125000>,
+                <696000 1125000>,
+                <672000 1100000>,
+                <648000 1075000>,
+                <624000 1075000>,
+                <600000 1050000>,
+                <576000 1050000>,
+                <528000 1000000>,
+                <480000 975000>,
+                <432000 950000>,
+                <408000 950000>;
+        };
+    };
+    fragment@1 {
+        target-path = "/soc/i2c@1c2ac00/pmic@34/regulators/dcdc2";
+        __overlay__ {
+            regulator-min-microvolt = <900000>;
+        };
+    };
+};
