@@ -1,0 +1,104 @@
+name: Hardware Lab
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/hardware-lab-build-request']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hardware-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fel-host:
+    uses: ./.github/workflows/fel-host.yml
+  windows-host:
+    uses: ./.github/workflows/windows-host.yml
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
+      - name: Fingerprint compiler
+        id: tools
+        run: |
+          echo "fingerprint=$(dpkg-query -W -f='${Package}=${Version}\n' gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev | sha256sum | cut -c1-20)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: kernel
+        with:
+          path: lab-kernel-cache
+          key: pb626-hardware-lab-kernel-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/kernel-revision', 'scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'scripts/kernel-patches.*', 'patches/**', 'board/**', 'scripts/build-megi-variants.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py') }}
+      - name: Build isolated kernel
+        if: steps.kernel.outputs.cache-hit != 'true'
+        run: bash hardware-lab/build-kernel.sh
+      - name: Verify and stamp stage
+        run: |
+          (cd lab-kernel-cache && sha256sum -c SHA256SUMS)
+          cp -a lab-kernel-cache lab-kernel-stage
+          git rev-parse HEAD > lab-kernel-stage/BUILD-COMMIT
+          (cd lab-kernel-stage && sha256sum BUILD-COMMIT >> SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-hardware-lab-kernel
+          path: lab-kernel-stage/
+          if-no-files-found: error
+  kit:
+    needs: [kernel, fel-host, windows-host]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-hardware-lab-kernel
+          path: lab-kernel-stage
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-fel-host-tools
+          path: fel-host
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-windows-host-tools
+          path: windows-host
+      - name: Install recovery tools
+        run: bash scripts/install-ubuntu-build-tools.sh mmdebstrap debian-archive-keyring gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user cpio device-tree-compiler
+      - name: Fingerprint recovery payload
+        id: recovery-tools
+        run: |
+          fingerprint=$(dpkg-query -W -f='${Version}\n' gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross | sha256sum | cut -c1-20)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: recovery-payload
+          key: pb626-recovery-payload-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.recovery-tools.outputs.week }}-${{ steps.recovery-tools.outputs.fingerprint }}-${{ hashFiles('scripts/build-debian-recovery.sh', 'scripts/restore/pb626-restore-scan.c') }}
+      - name: Build and test isolated kit
+        run: |
+          python3 hardware-lab/test-sweep.py
+          bash hardware-lab/test-profiles.sh
+          bash hardware-lab/build-kit.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-hardware-lab-windows
+          path: hardware-lab-kit/
+          if-no-files-found: error
+  windows-check:
+    needs: kit
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-hardware-lab-windows
+          path: kit
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\kit\Qualify.ps1 -ValidateOnly
+          if ($LASTEXITCODE -ne 0) { throw 'PowerShell kit validation failed' }
+          & .\kit\host\python\python.exe -B .\kit\pb626-uv-lab.py validate --kit .\kit
+          if ($LASTEXITCODE -ne 0) { throw 'Sweep kit validation failed' }

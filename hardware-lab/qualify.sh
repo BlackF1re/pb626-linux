@@ -72,6 +72,8 @@ done
 [ -n "$rail" ] && [ -r "$rail/microvolts" ] || die 'CPU rail unavailable'
 [ ! -e /run/qualify-75-started ] || die 'already attempted; cold reboot required'
 touch /run/qualify-75-started
+[ -r "$profile_file" ] || die 'profile missing'
+[ "$(awk '{print $1}' "$profile_file" | xargs)" = "$freqs" ] || die 'profile frequency grid'
 health
 say 'baseline at nominal anchor'
 /usr/libexec/pb626-uv-trial.sh prepare

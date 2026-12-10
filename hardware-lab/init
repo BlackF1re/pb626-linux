@@ -45,7 +45,7 @@ done
 cd /root
 while :; do
     if [ -c /dev/ttyGS0 ]; then
-        setsid -c sh -c 'printf "\r\nPB626 UV LAB v2 (RAM only)\r\n"; exec sh -i' </dev/ttyGS0 >/dev/ttyGS0 2>&1 || :
+        setsid -c sh -c 'printf "\r\nPB626 HARDWARE LAB (RAM only)\r\n"; exec sh -i' </dev/ttyGS0 >/dev/ttyGS0 2>&1 || :
     fi
     sleep 1
 done
