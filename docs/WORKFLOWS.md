@@ -10,8 +10,10 @@
 | Developer experiments | Manual EPD/Xorg footprint, settings export, remote-access/RDP, payload comparison |
 
 FEL tools and Windows tools are reusable jobs, not independent manual
-entry points. Experimental workflows retain their existing branch-specific
-triggers and are callable from Developer experiments. The obsolete one-off
+entry points. Six formerly separate experiment workflows are consolidated in Developer
+experiments; obsolete experiment-branch triggers are retired (their old
+refs retain their own workflow definitions). The explicit non-main
+payload-audit request trigger and every job/artifact remain. The obsolete one-off
 1375 mV CPU trial was superseded by Hardware Lab; compiler-audit-only
 requests no longer build a full firmware. No unrelated feature branch is
 merged. Production and hardware-lab kernel caches and output artifacts

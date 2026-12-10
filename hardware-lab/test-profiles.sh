@@ -16,5 +16,6 @@ test "$(grep '^Q_PAIR_PASS ' hardware-lab/results/2026-12-10/uv75-qualification.
 test "$(grep -c '^Q_FIXED_PASS ' hardware-lab/results/2026-12-10/uv75-qualification.log)" = 18
 test "$(grep -c '^Q_STAGE loaded transition ' hardware-lab/results/2026-12-10/uv75-qualification.log)" = 750
 test "$(grep -c '^Q_ONDEMAND_PASS ' hardware-lab/results/2026-12-10/uv75-qualification.log)" = 75
-(cd hardware-lab/results/2026-12-10 && sha256sum -c SHA256SUMS)
+(cd hardware-lab/results/2026-12-10 && sha256sum -c SHA256SUMS && printf '%s\n' '2060a9bcb9c0044004e9b05b3231ca7b2253dee217d763d5c584f04015341224  qualify-75-original.sh' | sha256sum -c -)
+! grep -Eq '^(Q_ERROR|Q_FAIL|Q_KERNEL_FAULT|UV_STRESS_FAIL|UV_ERROR)' hardware-lab/results/2026-12-10/uv75-qualification.log
 echo 'PASS measured profiles, native DTS and archived qualification counts'
