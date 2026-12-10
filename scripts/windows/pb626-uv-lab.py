@@ -17,7 +17,7 @@ import time
 GRID = {408:1000,432:1000,480:1100,528:1100,576:1100,600:1200,
         624:1200,648:1300,672:1300,696:1300,720:1300,744:1300,768:1300,
         816:1300,864:1300,912:1350,960:1400,1008:1400}
-FLOOR, STEP, MARGIN, ROUNDS = 1000, 25, 25, 12
+FLOOR, STEP, MARGIN, ROUNDS = 700, 25, 25, 4
 OLD = [(1008000,1400000),(912000,1350000),(864000,1300000),
        (624000,1200000),(576000,1200000),(432000,1200000)]
 NEW = [(f*1000,v*1000) for f,v in reversed(list(GRID.items()))]
@@ -27,7 +27,7 @@ def require(ok, msg):
         raise RuntimeError(msg)
 
 def checked(kit, name):
-    sums = {line.split(maxsplit=1)[1].lstrip("*"):line.split()[0]
+    sums = {line.split(maxsplit=1)[1].lstrip("*").removeprefix("./"):line.split()[0]
             for line in (kit/"SHA256SUMS").read_text().splitlines() if line.strip()}
     data = (kit/name).read_bytes()
     require(hashlib.sha256(data).hexdigest() == sums.get(name), "Hash mismatch: "+name)
@@ -39,13 +39,6 @@ def module(kit, name):
     obj = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(obj)
     return obj
-
-def revision(kit):
-    rev = checked(kit,"native/BUILD-COMMIT").decode().strip()
-    require(re.fullmatch("[0-9a-f]{40}",rev) and
-            checked(kit,"recovery/BUILD-COMMIT").decode().strip()==rev,
-            "Mismatched kit revisions")
-    return rev
 
 def pairs(table):
     return b"".join(struct.pack(">II",f,v) for f,v in table)
@@ -89,30 +82,57 @@ def replace(b,key,value):
             {k:value if k==key else v[2] for k,v in old.items()},"Unexpected DT change")
     return bytes(data)
 
-def boot(kit, profile):
+def revision(kit):
+    rev=checked(kit,"recovery/BUILD-COMMIT").decode().strip()
+    require(re.fullmatch("[0-9a-f]{40}",rev),"Invalid kit revision")
+    return rev
+
+def rail_path(p):
+    ph=p["/cpus/cpu@0","cpu-supply"][2]
+    paths=[k[0] for k,v in p.items() if k[1]=="phandle" and v[2]==ph]
+    require(len(paths)==1,"CPU rail phandle")
+    path=paths[0]
+    require(p[path,"regulator-name"][2]==b"vdd-cpu\0","Not CPU DCDC2")
+    return path
+
+def validate(kit):
     rev=revision(kit)
     m=module(kit,"windows-fel.py")
-    key=("/cpus/cpu@0","operating-points")
-    native=checked(kit,"native/pb626-elan-emmc-native.dtb")
-    require(props(native)[key][2]==pairs(NEW),"Unexpected native OPP table")
-    name="pb626-elan-emmc-windows-rndis.dtb" if profile=="rndis" else "pb626-elan-emmc-backup.dtb"
-    tree=checked(kit,"recovery/"+name)
+    module(kit,"serial-recovery.py")
+    tree=checked(kit,"recovery/pb626-uv.dtb")
     kernel=checked(kit,"recovery/pb626-megi-zImage")
     ramfs=checked(kit,"recovery/pb626-megi-initramfs.cpio.gz")
     entry=checked(kit,"host/direct-entry.bin")
     checked(kit,"host/sunxi-fel.exe")
-    m.validate_dtb(tree,profile,len(ramfs))
-    gate=("/chosen","pb626,emmc-backup")
-    require(props(tree)[key][2]==pairs(OLD) and props(tree)[gate][2]==b"",
-            "Unexpected recovery DTB")
-    tree=replace(replace(tree,key,pairs(NEW)),gate,b"uv-lab-v1\0")
-    m.validate_dtb(tree,profile,len(ramfs))
-    require(len(entry)==52 and hashlib.sha256(entry).hexdigest()==m.ENTRY_SHA,
-            "Invalid FEL entry")
-    require(kernel[0x24:0x28]==bytes.fromhex("18286f01") and
-            0<len(kernel)<0x1200000 and 0<len(tree)<0x1e00000 and
-            0<len(ramfs)<0xb000000,"Invalid RAM extents")
-    print("UV lab /",rev,"/ RAM only. COLD FEL required.")
+    # Validate every packaged file before FEL, including portable Python and pyserial.
+    for line in (kit/"SHA256SUMS").read_text().splitlines():
+        name=line.split(maxsplit=1)[1].lstrip("*").removeprefix("./")
+        require(not Path(name).is_absolute() and ".." not in Path(name).parts,"Invalid manifest path")
+        checked(kit,name)
+    p=props(tree)
+    def eq(path,key,value): require(p[path,key][2]==value,"Unexpected DT: "+path+"/"+key)
+    eq("/cpus/cpu@0","operating-points",pairs(NEW))
+    eq("/chosen","pb626,emmc-backup",b"uv-lab-v2\0")
+    require(("/chosen","pb626,emmc-root") not in p,"Native DT")
+    for n in ("1c11000","1c0f000"):
+        eq("/soc/mmc@"+n,"status",b"disabled\0")
+    eq(rail_path(p),"regulator-min-microvolt",struct.pack(">I",700000))
+    eq(rail_path(p),"regulator-max-microvolt",struct.pack(">I",1400000))
+    eq("/memory@40000000","reg",struct.pack(">II",0x40000000,0x10000000))
+    eq("/chosen","linux,initrd-start",struct.pack(">I",0x45000000))
+    eq("/chosen","linux,initrd-end",struct.pack(">I",0x45000000+len(ramfs)))
+    require(len(entry)==52 and hashlib.sha256(entry).hexdigest()==m.ENTRY_SHA,"Invalid entry")
+    require(hashlib.sha256(checked(kit,"fel-inputs/pb626-spl.bin")).hexdigest()==m.SPL_SHA,"Invalid SPL")
+    require(kernel[0x24:0x28]==bytes.fromhex("18286f01") and 0<len(kernel)<0x1200000
+            and 0<len(tree)<0x1e00000 and 0<len(ramfs)<4194304,"RAM extents")
+    import serial
+    require(serial.VERSION=="3.5","Unexpected pyserial version")
+    print("Verified UV lab kit",rev,flush=True)
+    return m,rev,tree,kernel,ramfs,entry
+
+def boot(kit, bundle):
+    m,rev,tree,kernel,ramfs,entry=bundle
+    print("Cold power cycle, enter FEL (Menu + USB). Never repeat SPL in the same cycle.")
     require(input("Type FEL: ").strip()=="FEL","Cancelled")
     fel=kit/"host/sunxi-fel.exe";spl=m.prepare(kit)
     with tempfile.TemporaryDirectory(prefix="pb626-uv-") as d:
@@ -120,124 +140,203 @@ def boot(kit, profile):
         print(m.probe(fel,t),flush=True)
         env=os.environ.copy();env["PB626_FEL_KEEP_MMU_OFF"]="1"
         m.invoke(fel,["-v","version","spl","spl.bin","version"],t,timeout=40,env=env)
-        for data,base,label in [(kernel,0x42000000,"Kernel"),(tree,0x43200000,"UV lab DTB"),
+        for data,base,label in [(kernel,0x42000000,"Kernel"),(tree,0x43200000,"UV DTB"),
                                 (ramfs,0x45000000,"Initramfs"),(entry,0x41000000,"Entry")]:
             m.upload(fel,t,data,base,label)
         try:
             r=m.invoke(fel,["-v","version","execute","0x41000000"],t,timeout=25,check=False)
             print("Execute returned",r.returncode)
         except subprocess.TimeoutExpired:
-            print("Execute timeout. Never retry SPL in this power cycle.")
-    print("Check recovery COM and heartbeat before sweep.")
+            print("Execute timeout; check ACM. Do not repeat SPL.")
 
-def save(path,state):
+def save(path,s):
     temp=path.with_name(path.name+".tmp")
     with temp.open("w",encoding="utf-8") as f:
-        json.dump(state,f,indent=2)
-        f.write("\n");f.flush();os.fsync(f.fileno())
+        json.dump(s,f,indent=2);f.write("\n");f.flush();os.fsync(f.fileno())
     os.replace(temp,path)
+    import csv
+    csvpath=path.with_suffix(".csv")
+    tmp=csvpath.with_name(csvpath.name+".tmp")
+    with tmp.open("w",newline="",encoding="utf-8") as f:
+        keys=["mhz","nominal_mv","lowest_pass_mv","fail_mv","bound","candidate_mv","status"]
+        w=csv.DictWriter(f,fieldnames=keys);w.writeheader()
+        for fr,row in s["rows"].items():
+            w.writerow(dict(mhz=fr,nominal_mv=GRID[int(fr)],lowest_pass_mv=row.get("last_pass"),
+                 fail_mv=row.get("fail",{}).get("mv"),bound=row.get("bound"),
+                 candidate_mv=row.get("candidate"),status=row.get("status","in_progress")))
+        f.flush();os.fsync(f.fileno())
+    os.replace(tmp,csvpath)
 
-def acceptable(t,base):
-    return t is not None and t<=base+max(0.02,base*0.01)
+def floor_for(s,f):
+    # Prior SHA-only hangs: 696/720 MHz at 1000 mV. Do not repeat.
+    return min(GRID[f],max(s["floor"],1025 if f>=696 else FLOOR))
 
-def sweep(kit, args):
-    rev=revision(kit);path=args.state.resolve()
-    s=json.loads(path.read_text()) if path.exists() else {
-        "rev":rev,"grid":GRID,"rounds":ROUNDS,"rows":{},"events":[],"pending":None}
-    require(s["rev"]==rev and s["rounds"]==ROUNDS,"State belongs to a different build/test")
-    if s["pending"]:
-        pending=s["pending"]
-        require(args.mark_failed or args.retry_pending,
-                "Pending trial: "+str(pending)+"; cold boot lab, then explicitly choose --mark-failed (confirmed hang) or --retry-pending (transport)")
-        if args.mark_failed:
-            require(pending["phase"]=="scan","Cannot classify a nominal/final failure as an undervolt threshold")
-            row=s["rows"][str(pending["f"])]
-            row["fail"]={"mv":pending["mv"],"reason":"confirmed hang"}
-            s["events"].append({"event":"confirmed_hang",**pending})
+def apply_result(s,p,status,elapsed=None,details=None):
+    f,v,phase=p["f"],p["mv"],p["phase"]
+    row=s["rows"].setdefault(str(f),{})
+    s["events"].append(dict(p,status=status,seconds=elapsed,details=details or []))
+    s["pending"]=None
+    if phase=="baseline":
+        if status!="PASS":
+            row["status"]="nominal_failed";return
+        row.update(baseline=elapsed,last_pass=v)
+    elif phase=="scan":
+        if status=="PASS":
+            row["last_pass"]=v
         else:
-            s["events"].append({"event":"explicit_retry",**pending})
-        s["pending"]=None;save(path,s)
-    else:
-        require(not(args.mark_failed or args.retry_pending),"No pending trial")
+            row["fail"]={"mv":v,"reason":status}
+            row["bound"]="observed_failure"
+            s["floor"]=max(s["floor"],v+STEP)
+    elif phase=="confirm":
+        if status=="PASS":
+            row.update(candidate=v,status="confirmed_short")
+        elif v>=GRID[f]:
+            row["status"]="nominal_failed"
+        else:
+            row.setdefault("confirm_fail",[]).append(v)
+            row["next_confirm"]=v+STEP
+            s["floor"]=max(s["floor"],v+STEP)
+
+def next_point(s,f):
+    row=s["rows"].setdefault(str(f),{})
+    nom=GRID[f]
+    if row.get("status")=="nominal_failed": raise RuntimeError("Nominal failure: stop and investigate")
+    if "candidate" in row: return None
+    if "baseline" not in row: return (nom,"baseline")
+    floor=floor_for(s,f)
+    if "fail" not in row and row["last_pass"]>floor:
+        return (row["last_pass"]-STEP,"scan")
+    row.setdefault("bound","hardware_floor" if floor==FLOOR else "adaptive_floor")
+    return (row.get("next_confirm",min(nom,row["last_pass"]+MARGIN)),"confirm")
+
+def serial_port(override):
+    from serial.tools import list_ports
+    deadline=time.monotonic()+60
+    while time.monotonic()<deadline:
+        ports=[x for x in list_ports.comports() if x.vid==0x0525 and x.pid==0xa4a7
+               and (not override or x.device.upper()==override.upper())]
+        exact=[x for x in ports if "PB626UVLAB" in (x.serial_number or "")]
+        if len(exact)==1: return exact[0].device
+        if len(ports)==1: return ports[0].device
+        time.sleep(1)
+    raise RuntimeError("UV ACM not found or ambiguous; use --port COMx")
+
+def session(kit,rev,port):
     m=module(kit,"serial-recovery.py")
+    r=m.Recovery(serial_port(port))
     try:
-        r=m.Recovery(args.port)
-    except ImportError:
-        raise RuntimeError("Install pyserial in the Python used for sweep (py -m pip install pyserial).")
-    def call(f,v,phase,power):
-        pending={"f":f,"mv":v,"phase":phase,"at":time.time()}
-        s["pending"]=pending;save(path,s)
-        print(f"{phase}: {f} MHz / {v} mV",flush=True)
-        rows=r.run(f"/usr/libexec/pb626-uv-trial.sh trial {f*1000} {v*1000} {GRID[f]*1000} {ROUNDS} {int(power)}",timeout=55)
-        result=[re.fullmatch(r"UV_RESULT (\d+) (\d+) (PASS|HASH_FAIL) (NA|[0-9.]+)",x) for x in rows]
-        result=[x for x in result if x]
-        require(len(result)==1,"Missing or ambiguous trial result; pending retained")
-        rf,rv,status,t=result[0].groups()
-        require(int(rf)==f*1000 and int(rv)==v*1000,"Mismatched trial result")
-        elapsed=float(t) if t!="NA" else None
-        require(status!="PASS" or (elapsed is not None and elapsed>0),"Bad timing")
-        data={"event":"trial",**pending,"status":status,"seconds":elapsed,
-              "power":[x for x in rows if x.startswith("UV_POWER ")]}
-        s["events"].append(data);s["pending"]=None;save(path,s)
-        print(status,elapsed,data["power"],flush=True)
-        return data
+        rows=r.run("cat /etc/pb626-uv-build; cat /proc/sys/kernel/random/boot_id",timeout=15)
+        require(rev in rows,"Wrong recovery build")
+        ids=[x for x in rows if re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}",x)]
+        require(len(ids)==1,"Missing boot ID")
+        ready=r.run("/usr/libexec/pb626-uv-trial.sh prepare",timeout=40)
+        require("UV_READY "+rev+" "+" ".join(str(f*1000) for f in GRID) in ready,"Wrong UV recovery/grid")
+        return r,ids[0]
+    except BaseException:
+        r.close();raise
+
+def run_trial(r,p,log):
+    import secrets
+    f,v,phase=p["f"],p["mv"],p["phase"]
+    cmd=f"/usr/libexec/pb626-uv-trial.sh trial {f*1000} {v*1000} {GRID[f]*1000} {ROUNDS} {int(phase!='scan')}"
+    marker="UVEND_"+secrets.token_hex(8)
+    r.s.write((cmd+"; printf '\\n"+marker+"=%s\\n' $?\n").encode("ascii"));r.s.flush()
+    deadline=time.monotonic()+(150 if phase!="scan" else 65)
+    details=[];results=[]
+    while True:
+        line=r.line(deadline)
+        if line.startswith("UV_"):
+            print(line,flush=True);details.append(line)
+            with log.open("a",encoding="utf-8") as fp:
+                fp.write(line+"\n");fp.flush();os.fsync(fp.fileno())
+        if line.startswith("UV_RESULT "):
+            results.append(re.fullmatch(r"UV_RESULT (\d+) (\d+) (PASS|HASH_FAIL|STRESS_FAIL) (NA|[0-9.]+)",line))
+        if re.fullmatch(marker+r"=\d+",line):
+            require(line==marker+"=0","Recovery trial infrastructure error; do not mark as voltage fail")
+            break
+    require(len(results)==1 and results[0],"Missing result")
+    rf,rv,status,t=results[0].groups()
+    require((int(rf),int(rv))==(f*1000,v*1000),"Wrong trial")
+    elapsed=None if t=="NA" else float(t)
+    require(status!="PASS" or (elapsed is not None and elapsed>0),"Missing timing")
+    return status,elapsed,details
+
+def resolve_pending(s,bootid,path,choice):
+    p=s["pending"]
+    if not p:return
+    if choice=="hang":
+        require(p["boot"]!=bootid,"Confirmed hang requires a fresh cold FEL boot")
+        apply_result(s,p,"HANG")
+    elif choice=="retry":
+        require(p["boot"]!=bootid,"Retry requires fresh cold FEL boot")
+        s["events"].append(dict(p,status="RETRY_REQUESTED"));s["pending"]=None
+    else: raise RuntimeError("Unresolved trial retained")
+    save(path,s)
+
+def sweep(kit,args,bundle):
+    rev=bundle[1];path=args.state.resolve();log=path.with_suffix(".log")
+    s=json.loads(path.read_text()) if path.exists() else {
+        "schema":2,"rev":rev,"floor":FLOOR,"rows":{},"events":[],"pending":None,
+        "prior_known_hangs":[[696,1000],[720,1000]]}
+    require(s["schema"]==2 and s["rev"]==rev,"Use new v2 state (different test/build)")
+    # A lock prevents two host processes changing the same OPP/journal.
+    lock=path.with_suffix(".lock")
+    fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
+    os.close(fd)
     try:
-        rows=r.run("/usr/libexec/pb626-uv-trial.sh prepare",timeout=40)
-        expected="UV_READY "+" ".join(str(f*1000) for f in GRID)
-        require(expected in rows,"Unexpected OPP list or not UV lab recovery")
-        for f,nom in GRID.items():
-            row=s["rows"].setdefault(str(f),{"nominal":nom})
-            if "recommended" in row:
-                continue
-            if "baseline" not in row:
-                a=call(f,nom,"baseline",True)
-                require(a["status"]=="PASS","Nominal baseline failed")
-                row["baseline"]=a["seconds"];row["last_pass"]=nom
-                row["baseline_power"]=a["power"];save(path,s)
-            while "fail" not in row and row["last_pass"]>FLOOR:
-                v=row["last_pass"]-STEP
-                a=call(f,v,"scan",False)
-                if a["status"]=="PASS" and not acceptable(a["seconds"],row["baseline"]):
-                    a=call(f,v,"scan",False)
-                if a["status"]=="PASS" and acceptable(a["seconds"],row["baseline"]):
-                    row["last_pass"]=v
-                else:
-                    row["fail"]={"mv":v,"reason":"hash" if a["status"]!="PASS" else "time"}
-                save(path,s)
-            v=min(nom,row["last_pass"]+MARGIN)
-            if nom==FLOOR:
-                row["recommended"]=nom;row["final_seconds"]=row["baseline"]
-                row["final_power"]=row["baseline_power"]
-            else:
-                a=call(f,v,"confirm",True)
-                require(a["status"]=="PASS" and acceptable(a["seconds"],row["baseline"]),
-                        "Recommended OPP failed confirmation; stop for review")
-                row["recommended"]=v;row["final_seconds"]=a["seconds"];row["final_power"]=a["power"]
-            save(path,s)
-            print(f"Candidate {f} MHz: {row['recommended']} mV (lowest pass {row['last_pass']})",flush=True)
+        if args.action=="run": boot(kit,bundle)
+        while True:
+            r,bootid=session(kit,rev,args.port)
+            try:
+                if s["pending"]:
+                    p=s["pending"]
+                    print("Unresolved",p,flush=True)
+                    choice=args.pending or input("Confirmed hardware hang = hang; transport issue = retry; anything else = stop: ").strip()
+                    resolve_pending(s,bootid,path,choice)
+                    args.pending=None
+                try:
+                    for f in GRID:
+                        while (point:=next_point(s,f)) is not None:
+                            v,phase=point
+                            p={"f":f,"mv":v,"phase":phase,"boot":bootid,"at":time.time()}
+                            s["pending"]=p;save(path,s)
+                            print(f"{phase}: {f} MHz / {v} mV (floor {floor_for(s,f)})",flush=True)
+                            with log.open("a",encoding="utf-8") as fp:
+                                fp.write(json.dumps(p)+"\n");fp.flush();os.fsync(fp.fileno())
+                            status,elapsed,details=run_trial(r,p,log)
+                            # Repeat suspicious timing once at the same voltage, not a lower one.
+                            row=s["rows"][str(f)]
+                            if status=="PASS" and phase!="baseline" and elapsed>row["baseline"]+max(.03,row["baseline"]*.02):
+                                status,elapsed,more=run_trial(r,p,log);details+=more
+                                if status=="PASS" and elapsed>row["baseline"]+max(.03,row["baseline"]*.02):
+                                    status="TIME_FAIL"
+                            apply_result(s,p,status,elapsed,details);save(path,s)
+                            print(status,elapsed,flush=True)
+                    print("Complete; see",path,path.with_suffix(".csv"),log)
+                    return
+                except (RuntimeError,OSError) as exc:
+                    if not s["pending"]: raise
+                    print("Interrupted:",exc,"Pending saved:",s["pending"],flush=True)
+            finally:
+                r.close()
+            if input("Cold power cycle and enter FEL to resume? Type YES: ").strip()!="YES":
+                return
+            boot(kit,bundle)
     finally:
-        r.close()
-    print("Calibration complete; results:",path)
-    print("No permanent OPP changes; each trial restored nominal voltage.")
+        lock.unlink(missing_ok=True)
 
 def main():
     ap=argparse.ArgumentParser()
-    ap.add_argument("action",choices=["boot","sweep"])
-    ap.add_argument("--kit",type=Path,default=Path.cwd())
-    ap.add_argument("--profile",choices=["ncm","rndis"],default="ncm")
+    ap.add_argument("action",choices=["validate","boot","run","sweep"])
+    ap.add_argument("--kit",type=Path,default=Path(__file__).resolve().parent)
     ap.add_argument("--port")
-    ap.add_argument("--state",type=Path,default=Path("pb626-uv-results.json"))
-    group=ap.add_mutually_exclusive_group()
-    group.add_argument("--mark-failed",action="store_true")
-    group.add_argument("--retry-pending",action="store_true")
-    a=ap.parse_args()
-    if a.action=="boot":
-        boot(a.kit.resolve(),a.profile)
-    else:
-        require(a.port,"--port COMx required")
-        sweep(a.kit.resolve(),a)
+    ap.add_argument("--state",type=Path,default=Path("pb626-uv-v2.json"))
+    ap.add_argument("--pending",choices=["hang","retry"])
+    a=ap.parse_args();kit=a.kit.resolve();bundle=validate(kit)
+    if a.action=="validate":return
+    if a.action=="boot":boot(kit,bundle)
+    else:sweep(kit,a,bundle)
 if __name__=="__main__":
-    try:
-        main()
+    try:main()
     except (RuntimeError,OSError,ValueError,KeyError,struct.error,subprocess.SubprocessError) as e:
         raise SystemExit("ERROR: "+str(e))

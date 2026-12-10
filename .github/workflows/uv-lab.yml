@@ -1,0 +1,83 @@
+name: UV Lab kit
+on:
+  push:
+    branches: [experiment/a13-uv-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: uv-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fel-host:
+    uses: ./.github/workflows/fel-host.yml
+  windows-host:
+    uses: ./.github/workflows/windows-host.yml
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
+      - name: Prepare and compile paired kernel
+        run: |
+          bash scripts/build-megi-kernel.sh prepare
+          bash scripts/build-megi-kernel.sh compile
+          mkdir kernel-stage
+          cp kernel-cache/pb626-megi-zImage kernel-stage/
+          bash scripts/build-megi-variants.sh linux kernel-stage "$PWD"
+          (cd kernel-stage && sha256sum * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uv-lab-kernel
+          path: kernel-stage/
+          if-no-files-found: error
+  kit:
+    needs: [kernel, fel-host, windows-host]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: uv-lab-kernel
+          path: kernel-stage
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-fel-host-tools
+          path: fel-host
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-windows-host-tools
+          path: windows-host
+      - name: Install recovery tools
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh mmdebstrap debian-archive-keyring gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user cpio device-tree-compiler
+      - name: Build and qualify RAM-only kit
+        run: |
+          (cd kernel-stage && sha256sum -c SHA256SUMS)
+          bash scripts/uv-lab/build-kit.sh
+          python3 tests/test-uv-lab-v2.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-uv-lab-windows
+          path: uv-kit/
+          if-no-files-found: error
+  windows-check:
+    needs: kit
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-uv-lab-windows
+          path: kit
+      - shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\kit\host\python\python.exe -B .\kit\pb626-uv-lab.py validate --kit .\kit
+          if ($LASTEXITCODE -ne 0) { throw 'UV lab kit validation failed' }
