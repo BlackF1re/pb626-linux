@@ -1,0 +1,90 @@
+diff --git a/drivers/cpufreq/cpufreq-dt.c b/drivers/cpufreq/cpufreq-dt.c
+--- a/drivers/cpufreq/cpufreq-dt.c
++++ b/drivers/cpufreq/cpufreq-dt.c
+@@ -137,6 +137,76 @@
+ 	clk_put(policy->clk);
+ }
+ 
++/* PB626 RAM-only voltage calibration. The normal native and recovery
++ * DTs never opt in. The cpufreq sysfs store holds the policy write lock.
++ * Only change an inactive OPP while parked at the known-good anchor.
++ */
++static bool pb626_uv_lab_enabled(void)
++{
++	struct device_node *chosen;
++	const char *mode;
++	bool enabled;
++
++	if (!of_machine_is_compatible("pocketbook,touch-lux-3"))
++		return false;
++
++	chosen = of_find_node_by_path("/chosen");
++	if (!chosen)
++		return false;
++	enabled = !of_property_read_string(chosen, "pb626,emmc-backup", &mode) &&
++		  !strcmp(mode, "uv-lab-v2");
++	of_node_put(chosen);
++	return enabled;
++}
++
++static ssize_t store_pb626_uv_lab(struct cpufreq_policy *policy,
++				  const char *buf, size_t count)
++{
++	struct private_data *priv = policy->driver_data;
++	struct dev_pm_opp *opp;
++	unsigned int freq, uv, ceiling;
++	char extra;
++	int ret;
++
++	if (sscanf(buf, "%u %u %c", &freq, &uv, &extra) != 2)
++		return -EINVAL;
++
++	if (policy->cpu != 0 || !policy->governor ||
++	    strcmp(policy->governor->name, "userspace") ||
++	    (policy->cur != 408000 && policy->cur != 432000) ||
++	    clk_get_rate(policy->clk) != policy->cur * 1000UL)
++		return -EBUSY;
++
++	/* Only an inactive OPP. AXP209 DCDC2 has 25 mV steps. */
++	if (freq < 408000 || freq > 1008000 || freq == policy->cur ||
++	    uv < 700000 || uv % 25000)
++		return -EINVAL;
++
++	ceiling = freq <= 432000 ? 1000000 :
++		  freq <= 576000 ? 1100000 :
++		  freq <= 624000 ? 1200000 :
++		  freq <= 864000 ? 1300000 :
++		  freq <= 912000 ? 1350000 : 1400000;
++	if (uv > ceiling)
++		return -EINVAL;
++
++	opp = dev_pm_opp_find_freq_exact(priv->cpu_dev, freq * 1000UL, true);
++	if (IS_ERR(opp))
++		return PTR_ERR(opp);
++	dev_pm_opp_put(opp);
++
++	/* The next ordinary cpufreq transition applies the regulator change. */
++	ret = dev_pm_opp_adjust_voltage(priv->cpu_dev, freq * 1000UL,
++					uv, uv, uv);
++	return ret ? ret : count;
++}
++
++cpufreq_freq_attr_wo(pb626_uv_lab);
++static struct freq_attr *pb626_uv_lab_attrs[] = {
++	&pb626_uv_lab,
++	NULL,
++};
++
+ static struct cpufreq_driver dt_cpufreq_driver = {
+ 	.flags = CPUFREQ_NEED_INITIAL_FREQ_CHECK |
+ 		 CPUFREQ_IS_COOLING_DEV,
+@@ -302,6 +372,9 @@
+ 		}
+ 	}
+ 
++	/* Never expose the writable interface in native or ordinary recovery. */
++	dt_cpufreq_driver.attr = pb626_uv_lab_enabled() ? pb626_uv_lab_attrs : NULL;
++
+ 	ret = cpufreq_register_driver(&dt_cpufreq_driver);
+ 	if (ret) {
+ 		dev_err(&pdev->dev, "failed register driver: %d\n", ret);

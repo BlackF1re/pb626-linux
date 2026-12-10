@@ -1,4 +1,4 @@
-/* Native-only constraint; no change to default OPPs or other variants. */
+/* Native-only constraint; other variants retain factory limits. */
 &reg_dcdc2 {
   regulator-min-microvolt = <900000>;
 };
