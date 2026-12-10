@@ -182,3 +182,23 @@ peripheral timing. No changes to suspend SRAM, SPL or PMIC resume ABI.
 Compare energy per completed task and idle/deep currents before making
 any efficiency or stability claim. Use pb626-diagnostics --power for
 read-only policy, residency, clock and suspend counters.
+
+### A13 PLL encoding regression (build #111)
+
+RAM recovery with the native grid booted; all 17 tested OPPs except
+768 MHz completed two SHA-256 measurements on an 8 MiB RAM file with
+correct digests (0.81 s at 408 MHz, 0.34 s at 1008 MHz). 768 MHz was
+observably slow; the next 816 MHz transition hung. A cold FEL restart
+and direct 744→816 transition succeeded. Native boot hung; its DTB
+readback matched the artifact. Native failure causality remains open.
+
+The pinned NKMP search defaults max_n to 2^width irrespective of the
+N offset. A13 pll-core has five bits and offset zero; the first exact
+768 MHz candidate N=32,K=1 is truncated to zero. Set the A13/sun5i
+core descriptor's explicit maximum to 31; 768 MHz selects N=16,K=2.
+Do not change the generic driver, OPPs, voltage bands, governor, bus
+dividers or suspend code. The host regression compiles the actual
+pinned search and checks all 18 field round trips and unchanged tuples
+for the other 17 rates. This establishes encoding, not electrical
+stability. Retest RAM recovery with the native grid, including 768,
+then native cold boot and repeated transitions before undervolting.
