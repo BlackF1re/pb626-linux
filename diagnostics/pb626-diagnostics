@@ -70,6 +70,37 @@ power_report() (
         [ -r "$root/sys/power/$field" ] || continue
         emit_scalar "$root/sys/power/$field" "$field="
     done
+    printf '\nCPU frequency policy (kHz):\n'
+    for policy in "$root"/sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$policy" ] || continue
+        printf '%s:\n' "${policy##*/}"
+        for field in scaling_driver scaling_governor scaling_available_governors scaling_available_frequencies scaling_min_freq scaling_max_freq scaling_cur_freq cpuinfo_transition_latency; do
+            [ -r "$policy/$field" ] || continue
+            emit_scalar "$policy/$field" "  $field="
+        done
+        for field in stats/time_in_state stats/total_trans stats/trans_table; do
+            [ -r "$policy/$field" ] || continue
+            printf '  %s:\n' "$field"
+            cat "$policy/$field" || :
+        done
+    done
+    for knobs in "$root"/sys/devices/system/cpu/cpufreq/ondemand "$root"/sys/devices/system/cpu/cpufreq/policy*/ondemand; do
+        [ -d "$knobs" ] || continue
+        printf 'ondemand:\n'
+        for field in sampling_rate sampling_rate_min up_threshold sampling_down_factor; do
+            [ -r "$knobs/$field" ] || continue
+            emit_scalar "$knobs/$field" "  $field="
+        done
+    done
+    printf '\nCPU and bus clocks (CCF Hz, if debugfs is available):\n'
+    if [ -r "$root/sys/kernel/debug/clk/clk_summary" ]; then
+        awk '$1 ~ /^(pll-core|cpu|axi|ahb|apb0|apb1|pll-ddr|dram|dram-axi|pll-periph)$/ {print}' "$root/sys/kernel/debug/clk/clk_summary" || :
+    fi
+    printf '\nSuspend counters:\n'
+    for field in success fail failed_freeze failed_prepare failed_suspend failed_resume last_failed_dev last_failed_errno; do
+        [ -r "$root/sys/power/suspend_stats/$field" ] || continue
+        emit_scalar "$root/sys/power/suspend_stats/$field" "  $field="
+    done
     printf '\nCPU idle counters (microseconds):\n'
     for state in "$root"/sys/devices/system/cpu/cpu0/cpuidle/state*; do
         [ -d "$state" ] || continue

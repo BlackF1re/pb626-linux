@@ -252,16 +252,29 @@ tune_ondemand() {
     # On transition-latency-limited kernels the minimum is authoritative.
     for knobs in /sys/devices/system/cpu/cpufreq/ondemand /sys/devices/system/cpu/cpufreq/policy*/ondemand; do
         [ -w "$knobs/sampling_rate" ] || continue
-        rate=30000
+        # Stock interactive sampled at 20 ms with an 80% boost threshold.
+        # Keep modern ondemand; its down factor is only an approximation
+        # of the stock high-frequency hold, not interactive's algorithm.
+        rate=20000
         if [ -r "$knobs/sampling_rate_min" ]; then
             # A readable minimum is authoritative; do not guess after a failed read.
             read_scalar "$knobs/sampling_rate_min" || continue
             minimum=$scalar
             case "$minimum" in ''|*[!0-9]*) continue ;; *) [ "$minimum" -le "$rate" ] || rate=$minimum ;; esac
         fi
-        printf '%s\n' "$rate" >"$knobs/sampling_rate" || :
-        if [ -w "$knobs/up_threshold" ]; then printf '75\n' >"$knobs/up_threshold" || :; fi
-        if [ -w "$knobs/sampling_down_factor" ]; then printf '1\n' >"$knobs/sampling_down_factor" || :; fi
+        printf '%s\n' "$rate" >"$knobs/sampling_rate" || continue
+        if [ -w "$knobs/up_threshold" ]; then printf '80\n' >"$knobs/up_threshold" || :; fi
+        if [ -w "$knobs/sampling_down_factor" ]; then
+            # The kernel may clamp sampling_rate; base the hold on readback.
+            read_scalar "$knobs/sampling_rate" || continue
+            case "$scalar" in ''|*[!0-9]*|0) continue ;; esac
+            # Avoid arithmetic overflow for unexpected values; the hold
+            # is at most five intervals, approximately 100 ms at max OPP.
+            if [ "$scalar" -ge 100000 ]; then factor=1
+            else factor=$(( (100000 + scalar - 1) / scalar )); fi
+            [ "$factor" -le 5 ] || factor=5
+            printf '%s\n' "$factor" >"$knobs/sampling_down_factor" || :
+        fi
     done
 }
 # The board DTS names its physical PE8 power indicator "led". Ignore

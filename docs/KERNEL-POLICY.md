@@ -145,3 +145,40 @@ All four builds produced 62 modules. Thumb-2 is the strongest size candidate
 (about 2.15 MiB less text), but these results do not establish physical boot,
 module loading, E Ink correctness, resume or target timing. Keep production
 kernel flags unchanged pending on-device qualification.
+
+
+## Factory-derived native DVFS candidate (hardware acceptance open)
+
+The native DTB uses the factory frequency grid in the normal 400–1008 MHz
+policy (18 OPPs including the existing 624 MHz point). The source evidence
+is the matching dvfs_table in the supplied stock script.bin/script0.bin,
+stock rcS, and PocketBook Platform_A13 Kernel/arch/arm/mach-sun5i/cpu-freq.
+Voltages use the factory upper-bound frequency bands: <=432 MHz 1000 mV,
+<=576 MHz 1100 mV, <=624 MHz 1200 mV, <=864 MHz 1300 mV, <=912 MHz
+1350 mV, <=1008 MHz 1400 mV. No overclock, no untested sub-1V OPP, no
+1375 mV production setting from a short SHA test. The original display,
+backup/FEL and 432 MHz/1200 mV charger DTBs are preserved.
+
+The existing ondemand governor remains the default; stock interactive's
+20 ms sampling and 80% boost threshold inform the candidate. The down
+factor approximates a 100 ms maximum-frequency hold based on the actual
+sampling-rate readback, limited to 1–5 intervals. It is not the stock
+interactive algorithm and is not known to reduce energy. Retain thermal
+QoS and saved governor choices. No SMP or schedutil port.
+
+Source: https://github.com/pocketbook/Platform_A13/tree/master/Kernel/arch/arm/mach-sun5i/cpu-freq
+and https://github.com/pocketbook/Platform_A13/blob/master/Kernel/drivers/cpufreq/cpufreq_interactive.c
+
+Before merging/flashing as a normal daily-use release, qualify each OPP
+and transitions on the actual reader, with RAM-only/read-only storage and
+verified Menu/FEL recovery, checking actual frequencies/rail voltage,
+CPU/AXI/AHB/APB clocks, thermal, SHA/NEON/VFP/RAM integrity, representative
+UI/renderer latency, Wi-Fi and USB, power on battery and repeated deep
+resume with same boot ID and retained memory. Lower frequencies, deeper
+individual undervolt and dynamic bus divider changes are separate lab
+experiments. The factory driver's coupled bus clock sequencing is not
+ported: modern CCF topology differs and an incorrect divider can break
+peripheral timing. No changes to suspend SRAM, SPL or PMIC resume ABI.
+Compare energy per completed task and idle/deep currents before making
+any efficiency or stability claim. Use pb626-diagnostics --power for
+read-only policy, residency, clock and suspend counters.

@@ -402,7 +402,13 @@ test "$(cat "$tmp/cpufreq/policy0/scaling_governor")" = ondemand
 test -z "$(find "$tmp/run" -name 'pb626-governor.*' -print)"
 test -z "$(find "$tmp/state" -name '.governor.*' -print)"
 test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_rate")" = 50000
-test "$(cat "$tmp/cpufreq/policy0/ondemand/up_threshold")" = 75
+test "$(cat "$tmp/cpufreq/policy0/ondemand/up_threshold")" = 80
+test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_down_factor")" = 2
+# Also exercise the requested stock-like 20 ms interval when the driver allows it.
+printf '10000\n' >"$tmp/cpufreq/policy0/ondemand/sampling_rate_min"
+admin governor ondemand
+test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_rate")" = 20000
+test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_down_factor")" = 5
 test "$(admin light-status)" = '0 37'
 admin light-level 64
 test "$(admin light-status)" = '0 64'
