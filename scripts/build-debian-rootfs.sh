@@ -317,23 +317,19 @@ test "$(dpkg-deb -f "$work/$koreader_deb" Package)" = koreader
 test "$(dpkg-deb -f "$work/$koreader_deb" Architecture)" = armhf
 koreader_base_version=$(dpkg-deb -f "$work/$koreader_deb" Version)
 test "$koreader_base_version" = "$koreader_version-1"
-for fix in display/koreader-{sdl3-x11-timeout,sdl3-x11-pointer,sdl3-app-id,touch-menu}.patch; do
+for fix in display/koreader-{sdl3-x11-timeout,sdl3-app-id,touch-menu}.patch; do
     sudo patch --batch --fuzz=0 --directory "$koreader_tree/usr/lib/koreader" --strip=1 < "$fix"
 done
-sudo sed -i "s/^Version: .*/Version: ${koreader_base_version}+pb6264/" "$koreader_tree/DEBIAN/control"
+sudo sed -i "s/^Version: .*/Version: ${koreader_base_version}+pb6263/" "$koreader_tree/DEBIAN/control"
 # Generate a checksum manifest from the actual package payload. The upstream
 # package may not ship md5sums, so do not assume the manifest is present.
 sudo bash scripts/debian-package-metadata.sh "$koreader_tree" all
 sudo dpkg-deb --build "$koreader_tree" "$work/koreader-pb626.deb"
-# Qualify the exact target package in the disposable ARM build chroot.
 sudo install -m 644 "$work/koreader-pb626.deb" "$build/tmp/koreader-pb626.deb"
 in_build dpkg -i /tmp/koreader-pb626.deb
 sudo install -m 644 tests/test-koreader-x11.lua "$build/tmp/pb626-test-koreader-x11.lua"
-in_x11_test timeout 45 env -u SDL_APP_ID -u SDL_VIDEO_X11_XINPUT2 SDL_VIDEO_DRIVER=x11 SDL_RENDER_DRIVER=software \
-    sh -ec 'cd /usr/lib/koreader; ./luajit /tmp/pb626-test-koreader-x11.lua 0'
-# Explicit opt-in must keep the original SDL XI2 setting.
-in_x11_test timeout 45 env -u SDL_APP_ID SDL_VIDEO_X11_XINPUT2=1 SDL_VIDEO_DRIVER=x11 SDL_RENDER_DRIVER=software \
-    sh -ec 'cd /usr/lib/koreader; ./luajit /tmp/pb626-test-koreader-x11.lua 1'
+in_x11_test timeout 45 env -u SDL_APP_ID SDL_VIDEO_DRIVER=x11 SDL_RENDER_DRIVER=software \
+    sh -ec 'cd /usr/lib/koreader; ./luajit /tmp/pb626-test-koreader-x11.lua'
 sudo install -m 644 "$work/koreader-pb626.deb" "$root/tmp/koreader-pb626.deb"
 in_root dpkg -i /tmp/koreader-pb626.deb
 sudo rm "$root/tmp/koreader-pb626.deb"
