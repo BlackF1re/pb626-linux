@@ -2,14 +2,17 @@
 
 The [Windows installer](WINDOWS-FLASH.md) is the normal supported installation
 path. It contains Debian 13 armhf, the paired Linux kernel, DTB, modules,
-resume bootloader, RAM recovery and host tools. The separate RAM recovery artifact contains a Linux FEL uploader and emergency serial backup/restore tools, not a second installer.
+resume bootloader, RAM recovery and host tools. The separate RAM recovery
+artifact contains the emergency serial backup/restore tools; the Linux FEL
+uploader is a separate host-tools artifact. Neither is a second installer.
 
 ## Build graph
 
 One Linux kernel is compiled and checked, including SUN5I_PM and the
 actual SRAM object. Debian rootfs and independent RAM recovery use that
 same production kernel. [Hardware Lab](../hardware-lab/README.md) builds
-its own kernel and MMC-disabled RAM kit, independently of this graph. The bootloader build compares the cold and resume paths
+its own kernel and MMC-disabled RAM kit, independently of this graph.
+The bootloader build compares the cold and resume paths
 with the historical reference before the installer is assembled. The
 installer checks all manifests and exact same-run authorization.
 
@@ -18,7 +21,10 @@ installer checks all manifests and exact same-run authorization.
 | pb626-windows-installer | Complete paired installer and RAM recovery |
 | pb626-native-debian13-armhf | Debian rootfs, raw kernel/DTB, module ABI, package list |
 | pb626-kernel-stage | Kernel, modules, DTBs, UAPI, config, SRAM object |
+| pb626-debian-base-stage | Build input: Debian target and build chroots |
+| pb626-ui-package-review | Rendered UI fixtures and installed package review |
 | pb626-debian-recovery | RAM-only Debian BusyBox recovery and host restore tools |
+| pb626-emmc-tools | Independently tested emergency serial backup/restore tools |
 | pb626-bootloader-stage | Source-built bootloader files and model inputs |
 | pb626-spl-emulation-report | Mandatory differential model results |
 | pb626-diagnostics | Standalone diagnostics |
@@ -26,9 +32,12 @@ installer checks all manifests and exact same-run authorization.
 | pb626-fel-host-tools | Linux FEL uploader and verified entry tools |
 | pb626-windows-host-tools | Portable Windows FEL and Python tools |
 | pb626-hardware-lab-windows | Separate RAM-only hardware test kit (Hardware Lab workflow) |
+| pb626-hardware-lab-kernel | Lab kernel and base DTB; intermediate input, not a standalone kit |
 
-Stage artifacts are build inputs, not independently installable firmware.
-Use the complete installer instead of mixing stages from different runs.
+For installation, download only `pb626-windows-installer` from a successful
+Firmware run. For hardware tests, download only `pb626-hardware-lab-windows`
+from a successful Hardware Lab run. Other artifacts are build inputs, reports
+or specialized recovery tools. Never mix stages from different runs.
 
 ## Build caching
 
@@ -36,7 +45,8 @@ The immutable pinned Linux Git objects have a separate cache. A kernel
 patch change invalidates compiled content but does not require downloading
 the same source history again when this cache is present. The E Ink
 renderer CI fetches only the exact source blobs touched by patches and
-the UAPI header. Compiler/toolchain, resolved config and patch inputs remain part of the
+the UAPI header, and the source needed for the PLL regression.
+Compiler/toolchain, resolved config and patch inputs remain part of the
 kernel cache key; board fragments affect only the DTB cache. The historical
 DTB migration comparison is preserved in commit `bbc9540` (Firmware job);
 current board contracts are checked by `scripts/build-megi-variants.sh`.

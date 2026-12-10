@@ -2,11 +2,11 @@
 
 | Entry point | Purpose |
 |---|---|
-| [Firmware](../.github/workflows/megi-fel.yml) | Production installer; automatic for production changes on main, manual on any ref |
+| [Firmware](../.github/workflows/megi-fel.yml) | Production installer; automatic for production changes on main, manual on a selected ref |
 | [Firmware (branch request)](../.github/workflows/request-firmware.yml) | Automatic development-branch build when the request file changes |
 | [Hardware Lab](../.github/workflows/hardware-lab.yml) | Independent kernel, MMC-disabled RAM image and Windows FEL kit; manual or development-branch request |
 | [CI](../.github/workflows/ci.yml) / [Recovery tests](../.github/workflows/restore.yml) | Regression checks; also required by Firmware |
-| [Bootloader](../.github/workflows/source-bootloader.yml) | Independent SPL build and emulation; also required by Firmware |
+| [Bootloader](../.github/workflows/source-bootloader.yml) | Standalone (unpaired) SPL build and differential emulation; Firmware calls the paired build |
 | [Developer experiments](../.github/workflows/experiments.yml) | Manual EPD/Xorg footprint, editable settings export, remote-access/RDP, payload comparison and kernel/ARM compiler audits |
 
 FEL tools and Windows tools are reusable workflows, not manual entry
@@ -15,8 +15,10 @@ artifacts. The explicit non-main payload-audit request remains supported.
 
 For a development-branch build, change `.github/firmware-build-request`
 or `.github/hardware-lab-build-request`, or manually run Firmware or
-Hardware Lab. Download `pb626-hardware-lab-windows` for hardware testing;
-it is not a production installer.
+Hardware Lab once their workflow definitions exist on the default branch.
+Download `pb626-hardware-lab-windows` for hardware testing; it is not a
+production installer. Bootloader validation requires the private reference
+secret described in [the model documentation](../BT0-uncaged/emulator/README.md).
 
 ## Cache boundaries
 
@@ -35,16 +37,22 @@ it is not a production installer.
 
 Final binary caches use exact keys; only compiler-object caches allow
 fallback keys (ccache independently validates each compilation). The first
-compile after a cache-format change is cold. Cached artifacts are verified before use. Only immutable pinned Linux
+compile after a cache-format change is cold. Cached artifacts are verified
+before use. Only immutable pinned Linux
 Git objects, common FEL tools and the verified recovery payload are shared
 between production and Hardware Lab. Kernel binaries and kits are never
 shared. The final stage is stamped with the current commit; native image
 content retains its original content-build commit on a cache hit.
 Regression checks and final packaging still run; cache reuse is not a
 substitute for qualification. GitHub caches can be evicted and branch
-scope limits cross-branch reuse. An already running Firmware branch request
+scope limits cross-branch reuse. A warm cache on an integration branch does
+not guarantee a hit on main after merge. Weekly Debian package refreshes
+may invalidate dependent ARM builds; final assembly and small helper builds
+are not individually cached. An already running Firmware branch request
 is allowed to finish before the next request runs, so verified caches can
 be saved.
 
-Documentation-only changes do not rebuild firmware unless they change the
-Windows guide included in the installer. DVFS documentation changes run CI.
+Documentation-only changes outside build-input directories do not rebuild
+firmware unless they change the Windows guide included in the installer.
+DVFS documentation changes run CI. For the full artifact inventory see
+[Flash kit](FLASH-KIT.md).

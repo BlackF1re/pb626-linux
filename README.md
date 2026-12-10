@@ -17,7 +17,9 @@ on the target board. The owner has confirmed s2idle and deep resume;
 see [suspend](docs/SUSPEND.md) for remaining qualification. Charger-only
 boot, USB tethering, SD and optional renderer/GPU changes require
 physical acceptance. Keep
-qualification markers absent until their tests pass.
+qualification markers absent until their tests pass. The new distribution
+DVFS table has its own [qualification limits](docs/DVFS.md); earlier native
+boot and resume results do not qualify reduced voltages.
 
 ## Repository layout
 
