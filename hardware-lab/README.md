@@ -38,7 +38,9 @@ is not a safe CPU voltage. Preserve JSON, CSV and full log; optional
 
 ## Build
 
-The workflow builds a separate kernel with `kernel.patch`, verifies
+The workflow builds a separate kernel with `kernel.patch` and caches its
+zImage and DTB independently. Pinned Linux source objects are reusable;
+production kernel binaries are not. It verifies
 the target ARM stress program under QEMU including injected corruption,
 derives an MMC-disabled DTB from recovery, and replaces recovery init and
 helpers with lab-only files. It checks the manifest and Windows PowerShell

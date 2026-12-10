@@ -28,13 +28,14 @@ qualification markers absent until their tests pass.
 | Boot and build | [Boot](docs/BOOT.md), [artifacts](docs/FLASH-KIT.md), [SPL](BT0-uncaged/README.md), [LED errors](docs/BOOTLOADER-ERRORS.md), [kernel policy](docs/KERNEL-POLICY.md) |
 | Power and display | [Suspend](docs/SUSPEND.md), [charging](docs/CHARGING.md), [renderer](docs/EINK.md), [reliability](docs/RELIABILITY.md) |
 | Hardware and testing | [Board](docs/HARDWARE-PROFILE.md), [qualification](docs/HARDWARE-QUALIFICATION.md), [DVFS](docs/DVFS.md), [hardware lab](hardware-lab/README.md), [diagnostics](diagnostics/README.md) |
-| Cleanup and optimization | [Current status](docs/CLEANUP-STATUS.md), [roadmap and checkpoints](docs/CLEANUP-PLAN.md) |
+| Cleanup and optimization | [Historical cleanup checkpoint](docs/CLEANUP-STATUS.md), [roadmap and checkpoints](docs/CLEANUP-PLAN.md) |
 | Factory evidence | [Boot](docs/STOCK-BOOT-CHAIN.md), [suspend](docs/FACTORY-SUSPEND.md), [E Ink](docs/STOCK-EINK-UPDATE.md) |
 
 See [Actions](docs/WORKFLOWS.md) for build entry points.
 Full firmware builds use `.github/firmware-build-request` or the manual
 Firmware workflow. [Hardware Lab](https://github.com/BlackF1re/pb626-linux/actions/workflows/hardware-lab.yml)
-builds a separate RAM-only test kit, never an installer. Debian is the only maintained distribution. The former WSL
+builds its own Linux kernel and a separate MMC-disabled RAM-only Windows
+FEL kit, never an installer. Debian is the only maintained distribution. The former WSL
 installer and discontinued userspace are available only in Git history.
 [Pre-cleanup source and historical notes](https://github.com/BlackF1re/pb626-linux/tree/e50bc838723f81d0d8b2d3c815591d002292370f) remain in Git. CI validates build and software contracts, not electrical retention.
 

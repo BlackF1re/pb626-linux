@@ -18,10 +18,12 @@ on:
           - rdp-gateway
           - remote-access-preview
           - payload-audit
+          - kernel-size-audit
+          - armhf-compiler-audit
 permissions:
   contents: read
 jobs:
-  epd-footprint-cpu-audit:
+  epd-footprint:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'epd-footprint' }}
     name: Renderer storage and CPU audit
     runs-on: ubuntu-24.04
@@ -70,7 +72,8 @@ jobs:
           path: ${{ runner.temp }}/epd-audit
           if-no-files-found: warn
 
-  xorg-footprint-compare:
+  xorg-footprint:
+    name: Xorg footprint comparison
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'xorg-footprint' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -98,7 +101,8 @@ jobs:
           path: ${{ runner.temp }}/xorg-audit
           if-no-files-found: warn
 
-  editable-settings-export-export:
+  settings-export:
+    name: Editable settings map
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'editable-settings-export' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -149,7 +153,8 @@ jobs:
             editable-review/*.ppm
           if-no-files-found: ignore
 
-  rdp-gateway-gateway:
+  rdp-gateway:
+    name: RDP gateway integration
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'rdp-gateway' }}
     runs-on: ubuntu-24.04
     container:
@@ -195,7 +200,8 @@ jobs:
         shell: bash
         run: bash tests/test-rdp-gateway.sh /tmp/kaarne/build/auth_kaarne /tmp/pb626-rdp-vnc
 
-  rdp-gateway-ban-nft:
+  rdp-firewall:
+    name: Fail2ban packet enforcement
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'rdp-gateway' }}
     runs-on: ubuntu-24.04
     container:
@@ -217,9 +223,10 @@ jobs:
           cp -a boot/debian/rootfs/etc/fail2ban/. /etc/fail2ban/
           bash tests/test-fail2ban-nft.sh
 
-  rdp-gateway-armhf-hotfix:
+  rdp-armhf-hotfix:
+    name: RDP ARM hotfix
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'rdp-gateway' }}
-    needs: rdp-gateway-gateway
+    needs: rdp-gateway
     runs-on: ubuntu-24.04
     container: debian:13
     timeout-minutes: 15
@@ -265,7 +272,8 @@ jobs:
           path: pb626-rdp-armhf-hotfix.tar.gz
           if-no-files-found: error
 
-  remote-access-preview-preview:
+  remote-access-preview:
+    name: Remote access UI preview
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'remote-access-preview' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -341,7 +349,8 @@ jobs:
           path: remote-review
           if-no-files-found: error
 
-  payload-audit-compare:
+  payload-audit:
+    name: Native payload comparison
     if: ${{ github.event_name == 'push' || inputs.experiment == 'payload-audit' }}
     permissions:
       contents: read
@@ -463,3 +472,114 @@ jobs:
           path: audit/
           if-no-files-found: error
           retention-days: 90
+
+  # Experimental builds never feed the production firmware or its caches.
+  kernel-size-audit:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'kernel-size-audit' }}
+    name: 'Kernel audit: ${{ matrix.profile }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    continue-on-error: ${{ matrix.profile != 'baseline' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [baseline, thumb2, dead-code, cortex-a8-tune]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
+      - name: Build candidate
+        env:
+          PROFILE: ${{ matrix.profile }}
+          ARCH: arm
+          CROSS_COMPILE: arm-linux-gnueabihf-
+        run: |
+          set -euo pipefail
+          mkdir -p kernel-audit
+          arm-linux-gnueabihf-gcc --version > kernel-audit/compiler.txt
+          bash scripts/build-megi-kernel.sh prepare
+          bash scripts/configure-megi-kernel.sh
+          cp linux/.config kernel-audit/baseline.config
+          flags=-Wno-error
+          case "$PROFILE" in
+            thumb2) linux/scripts/config --file linux/.config -e THUMB2_KERNEL ;;
+            dead-code) linux/scripts/config --file linux/.config -e LD_DEAD_CODE_DATA_ELIMINATION ;;
+            cortex-a8-tune) flags="$flags -mtune=cortex-a8" ;;
+            baseline) ;;
+            *) exit 2 ;;
+          esac
+          make -C linux olddefconfig
+          cp linux/.config kernel-audit/candidate.config
+          diff -u kernel-audit/baseline.config kernel-audit/candidate.config > kernel-audit/config.diff || test "$?" = 1
+          cat kernel-audit/config.diff
+          case "$PROFILE" in
+            thumb2) grep -qx 'CONFIG_THUMB2_KERNEL=y' linux/.config ;;
+            dead-code) grep -qx 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' linux/.config ;;
+          esac
+          bash scripts/configure-megi-kernel.sh --check linux/.config
+          printf '%s\n' "$flags" > kernel-audit/kcflags.txt
+          make -C linux -j"$(nproc)" KCFLAGS="$flags" zImage modules
+          {
+            echo "Profile: $PROFILE"
+            arm-linux-gnueabihf-size linux/vmlinux
+            stat -c '%s bytes %n' linux/arch/arm/boot/zImage
+            find linux -type f -name '*.ko' -printf '%s\n' | awk '{s+=$1;n++} END {print n, "modules,", s, "unstripped bytes"}'
+          } | tee kernel-audit/sizes.txt
+      - name: Upload audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb626-kernel-audit-${{ matrix.profile }}
+          path: kernel-audit/
+          if-no-files-found: ignore
+
+  # Experimental profiles are useful only when explicitly comparing them.
+  compiler-audit:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.experiment == 'armhf-compiler-audit' }}
+    name: 'Compiler: ${{ matrix.program }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [pb626-epd, pb626-x11-epd, pb626-charge]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain the pinned E Ink UAPI
+        run: |
+          set -euo pipefail
+          root=/tmp/pb626-audit-kernel
+          pin=$(cat scripts/kernel-revision)
+          git init -q "$root"
+          git -C "$root" fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
+          test "$(git -C "$root" rev-parse FETCH_HEAD)" = "$pin"
+          mkdir -p /tmp/pb626-uapi/linux
+          git -C "$root" show FETCH_HEAD:include/uapi/linux/sun5i-eink.h > /tmp/pb626-uapi/linux/sun5i-eink.h
+      - name: Install ARM emulation
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-arm
+      - name: Compare compilers
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pb626-compiler-audit"
+          docker run --rm --platform linux/arm/v7 \
+            -e AUDIT_PROGRAM="${{ matrix.program }}" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v /tmp/pb626-uapi:/uapi:ro \
+            -v "$RUNNER_TEMP/pb626-compiler-audit:/audit" \
+            debian:trixie-slim bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential dpkg-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libxfixes-dev libxrandr-dev
+              echo "Dependencies installed; starting $AUDIT_PROGRAM compiler audit"
+              bash /repo/scripts/audit-armhf-compiler.sh /uapi /audit "$AUDIT_PROGRAM"
+            '
+      - name: Upload compiler comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb626-armhf-compiler-audit-${{ matrix.program }}
+          path: ${{ runner.temp }}/pb626-compiler-audit
+          if-no-files-found: ignore

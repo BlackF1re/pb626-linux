@@ -7,8 +7,12 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/**'
-      - '!.github/workflows/hardware-lab.yml'
+      - '.github/workflows/megi-fel.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/restore.yml'
+      - '.github/workflows/source-bootloader.yml'
+      - '.github/workflows/fel-host.yml'
+      - '.github/workflows/windows-host.yml'
       - 'BT0-uncaged/**'
       - 'board/**'
       - 'boot/**'
@@ -17,7 +21,7 @@ on:
       - 'patches/**'
       - 'scripts/**'
       - 'tests/**'
-      - 'docs/FLASH-KIT.md'
+      - 'docs/WINDOWS-FLASH.md'
       - 'LICENSE'
   workflow_dispatch:
   workflow_call:
@@ -373,7 +377,7 @@ jobs:
         with:
           path: debian-dist
           # Cover all repository inputs to the native image, including generated boot payloads.
-          key: pb626-native-content-v3-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/pb626-elan-charge.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/**', 'board/**', 'boot/**', 'display/**', 'diagnostics/**', 'BT0-uncaged/**', 'patches/kaarne-*.patch', 'tests/**', 'LICENSE') }}
+          key: pb626-native-content-v4-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/pb626-elan-charge.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/build-debian-rootfs.sh', 'scripts/build-debian-base.sh', 'scripts/compile-debian-native.sh', 'scripts/configure-megi-kernel.sh', 'scripts/profile-memory.sh', 'scripts/inspect-live.sh', 'scripts/probe-device.sh', 'scripts/debian-package-metadata.sh', 'scripts/kaarne-revision', 'scripts/prepare-kaarne.sh', 'scripts/rootfs-inventory.py', 'scripts/build-direct-image.sh', 'scripts/build-rootfs-bmap.py', 'scripts/installer/**', 'board/megi/mmc0.sh', 'boot/debian/**', 'boot/native/**', 'boot/pb626-native-desktop', 'display/**', 'diagnostics/**', 'BT0-uncaged/read-resume-diagnostic.c', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/test_hook.py', 'BT0-uncaged/pack-kernel.py', 'BT0-uncaged/kernel-entry.S', 'patches/kaarne-*.patch', 'tests/run-chroot-x11-test.sh', 'tests/run-x11-test.sh', 'tests/check-lock-lifecycle.py', 'tests/test-hid-replay.sh', 'tests/check-app-lists-toggle.py', 'tests/test-app-osk.py', 'tests/test-koreader-x11.lua', 'tests/check-installed-packages.sh', 'LICENSE') }}
       - name: Download Debian base
         if: steps.native-content.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v4

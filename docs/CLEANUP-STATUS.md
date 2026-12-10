@@ -1,4 +1,6 @@
-# Очистка PB626 Linux
+# PB626 Linux cleanup — historical checkpoint (PR #37)
+
+This is a historical record, not the current build status. See [Actions](WORKFLOWS.md), [DVFS](DVFS.md) and [hardware qualification](HARDWARE-QUALIFICATION.md) for current procedures.
 
 Ветка: [PR #37](https://github.com/BlackF1re/pb626-linux/pull/37), baseline `91e1eb3`.
 Последняя подтверждённая полная успешная сборка до текущих исправлений: [02c6a5c](https://github.com/BlackF1re/pb626-linux/actions/runs/48168440741); [CI](https://github.com/BlackF1re/pb626-linux/actions/runs/48168449673) и [Recovery](https://github.com/BlackF1re/pb626-linux/actions/runs/48168449864) — PASS. Новые изменения требуют новой сборки и аппаратной приёмки.

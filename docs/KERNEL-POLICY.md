@@ -117,8 +117,8 @@ an algorithm available on this hardware.
 The resolved configuration in full qualification run 46084101571 confirmed
 that SMP and KALLSYMS_ALL were already disabled; Thumb-2, dead-code/data
 elimination and Cortex-A8-specific tuning require separate experiments.
-The explicit branch qualification workflow builds the production baseline
-and each candidate in independent trees, reports vmlinux and compressed
+The `kernel-size-audit` option in [Developer experiments](WORKFLOWS.md)
+builds the baseline and each candidate in independent trees, reports vmlinux and compressed
 kernel sizes, and verifies the kernel policy after resolving Kconfig.
 Candidate builds never populate production caches or enter the flash kit.
 Dead-code/data elimination is explicitly experimental in upstream Kconfig;
@@ -197,5 +197,6 @@ Do not change the generic driver, OPPs, voltage bands, governor, bus
 dividers or suspend code. The host regression compiles the actual
 pinned search and checks all 18 field round trips and unchanged tuples
 for the other 17 rates. This establishes encoding, not electrical
-stability. Retest RAM recovery with the native grid, including 768,
-then native cold boot and repeated transitions before undervolting.
+stability. The corrected RAM baseline (#112) passed all 18 frequencies; see
+[DVFS](DVFS.md) for the subsequent calibration and qualification. Native
+cold boot and battery/suspend acceptance of reduced voltages remain open.

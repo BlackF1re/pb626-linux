@@ -34,3 +34,19 @@ dtb-stage/
 module-root/
 native-worker
 ram-worker-cache/
+
+# Independent staged builds and caches
+/kernel-complete/
+/lab-kernel-cache/
+/lab-dtb-cache/
+/lab-kernel-stage/
+/hardware-lab-kit/
+/recovery-payload/
+/debian-base/
+/debian-compiled-cache/
+/debian-dist/
+/bootloader-stage/
+/fel-host-cache/
+/fel-host/
+/windows-host/
+/flash-kit/

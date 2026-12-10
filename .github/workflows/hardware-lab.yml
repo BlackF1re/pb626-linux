@@ -11,40 +11,88 @@ concurrency:
   cancel-in-progress: true
 jobs:
   fel-host:
+    name: Linux FEL tools
     uses: ./.github/workflows/fel-host.yml
   windows-host:
+    name: Windows FEL tools
     uses: ./.github/workflows/windows-host.yml
   kernel:
+    name: Lab kernel and DTB
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
         run: bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
-      - name: Fingerprint compiler
+      - name: Fingerprint kernel inputs and toolchain
         id: tools
         run: |
-          echo "fingerprint=$(dpkg-query -W -f='${Package}=${Version}\n' gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev | sha256sum | cut -c1-20)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+          set -euo pipefail
+          fingerprint=$(
+            {
+              arm-linux-gnueabihf-gcc --version | sed -n '1p'
+              arm-linux-gnueabihf-as --version | sed -n '1p'
+              arm-linux-gnueabihf-ld --version | sed -n '1p'
+              gcc --version | sed -n '1p'
+              rustc --version 2>/dev/null || echo 'rustc unavailable'
+              dpkg-query -W -f='${Package}=${Version}\n' gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev
+            } | sha256sum | cut -c1-20
+          )
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "pin=$(cat scripts/kernel-revision)" >> "$GITHUB_OUTPUT"
+          echo "patches=$(bash scripts/kernel-patches.sh fingerprint)" >> "$GITHUB_OUTPUT"
+      - name: Restore lab kernel
+        uses: actions/cache@v4
         id: kernel
         with:
           path: lab-kernel-cache
-          key: pb626-hardware-lab-kernel-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/kernel-revision', 'scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'scripts/kernel-patches.*', 'patches/**', 'board/**', 'scripts/build-megi-variants.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py') }}
-      - name: Build isolated kernel
+          key: pb626-hardware-lab-kernel-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'scripts/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py') }}
+      - name: Restore lab DTB
+        uses: actions/cache@v4
+        id: dtb
+        with:
+          path: lab-dtb-cache
+          key: pb626-hardware-lab-dtb-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'scripts/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py', 'board/**', 'scripts/build-megi-variants.sh') }}
+      - name: Restore pinned Linux source
+        if: steps.kernel.outputs.cache-hit != 'true' || steps.dtb.outputs.cache-hit != 'true'
+        id: linux-source
+        uses: actions/cache/restore@v4
+        with:
+          path: linux/.git
+          key: pb626-linux-git-v1-${{ steps.tools.outputs.pin }}-${{ runner.os }}
+      - name: Prepare isolated kernel source
+        if: steps.kernel.outputs.cache-hit != 'true' || steps.dtb.outputs.cache-hit != 'true'
+        run: bash hardware-lab/build-kernel.sh prepare
+      - name: Save pinned Linux source
+        if: (steps.kernel.outputs.cache-hit != 'true' || steps.dtb.outputs.cache-hit != 'true') && steps.linux-source.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: linux/.git
+          key: ${{ steps.linux-source.outputs.cache-primary-key }}
+      - name: Compile lab kernel
         if: steps.kernel.outputs.cache-hit != 'true'
-        run: bash hardware-lab/build-kernel.sh
+        run: bash hardware-lab/build-kernel.sh compile
+      - name: Compile lab DTB
+        if: steps.dtb.outputs.cache-hit != 'true'
+        run: bash hardware-lab/build-kernel.sh dtb
       - name: Verify and stamp stage
         run: |
+          set -euo pipefail
           (cd lab-kernel-cache && sha256sum -c SHA256SUMS)
-          cp -a lab-kernel-cache lab-kernel-stage
+          (cd lab-dtb-cache && sha256sum -c SHA256SUMS)
+          mkdir lab-kernel-stage
+          cp lab-kernel-cache/pb626-megi-zImage lab-dtb-cache/pb626-elan-emmc-backup.dtb lab-kernel-stage/
           git rev-parse HEAD > lab-kernel-stage/BUILD-COMMIT
-          (cd lab-kernel-stage && sha256sum BUILD-COMMIT >> SHA256SUMS)
+          (cd lab-kernel-stage && sha256sum pb626-megi-zImage pb626-elan-emmc-backup.dtb BUILD-COMMIT > SHA256SUMS)
+          echo "Lab kernel cache hit: ${{ steps.kernel.outputs.cache-hit }}"
+          echo "Lab DTB cache hit: ${{ steps.dtb.outputs.cache-hit }}"
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-hardware-lab-kernel
           path: lab-kernel-stage/
           if-no-files-found: error
   kit:
+    name: Assemble RAM-only FEL kit
     needs: [kernel, fel-host, windows-host]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -88,6 +136,7 @@ jobs:
           path: hardware-lab-kit/
           if-no-files-found: error
   windows-check:
+    name: Validate Windows lab kit
     needs: kit
     runs-on: windows-2022
     steps:

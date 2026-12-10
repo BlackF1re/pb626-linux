@@ -8,7 +8,8 @@ resume bootloader, RAM recovery and host tools. The separate RAM recovery artifa
 
 One Linux kernel is compiled and checked, including SUN5I_PM and the
 actual SRAM object. Debian rootfs and independent RAM recovery use that
-same kernel. The bootloader build compares the cold and resume paths
+same production kernel. [Hardware Lab](../hardware-lab/README.md) builds
+its own kernel and MMC-disabled RAM kit, independently of this graph. The bootloader build compares the cold and resume paths
 with the historical reference before the installer is assembled. The
 installer checks all manifests and exact same-run authorization.
 
@@ -22,6 +23,9 @@ installer checks all manifests and exact same-run authorization.
 | pb626-spl-emulation-report | Mandatory differential model results |
 | pb626-diagnostics | Standalone diagnostics |
 | pb626-full-build-report | Exact checkout and required job results |
+| pb626-fel-host-tools | Linux FEL uploader and verified entry tools |
+| pb626-windows-host-tools | Portable Windows FEL and Python tools |
+| pb626-hardware-lab-windows | Separate RAM-only hardware test kit (Hardware Lab workflow) |
 
 Stage artifacts are build inputs, not independently installable firmware.
 Use the complete installer instead of mixing stages from different runs.
@@ -39,11 +43,12 @@ Debian minbase, native binaries, rootfs, recovery payload and host tools
 retain their separate input-keyed caches. BUILD-COMMIT identifies the
 current verified assembly; CONTENT-BUILD-COMMIT records cached native
 content provenance. The final gate requires all selected jobs to pass.
-CI does not establish physical wake or retention.
+CI does not establish physical wake or retention. See [Actions](WORKFLOWS.md)
+for current entry points and cache boundaries.
 
 ## Linux RAM-only recovery
 
-Extract same-run `pb626-debian-recovery` and `pb626-fel-host` (or use
+Extract same-run `pb626-debian-recovery` and `pb626-fel-host-tools` (or use
 the verified local lab FEL inputs). On Linux use
 the repository's `prepare-fel-inputs.py` to prepare checked inputs, then
 from a cold Menu/FEL session (example paths):

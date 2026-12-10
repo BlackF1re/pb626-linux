@@ -15,18 +15,9 @@ on:
       - 'tests/**'
       - 'diagnostics/**'
       - '!**/*.md'
+      - 'docs/DVFS.md'
   workflow_dispatch:
-    inputs:
-      compiler_audit:
-        description: Compare non-production ARMhf compiler profiles
-        type: boolean
-        default: false
   workflow_call:
-    inputs:
-      compiler_audit:
-        description: Compare non-production ARMhf compiler profiles
-        type: boolean
-        default: false
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
@@ -383,51 +374,3 @@ jobs:
           # Compilation only: this runner need not have a real Xorg VT.
 
   # Release ARM binaries are compiled and tested in the native build.
-  # Experimental profiles are useful only when explicitly comparing them.
-  compiler-audit:
-    if: ${{ inputs.compiler_audit }}
-    name: 'Compiler: ${{ matrix.program }}'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        program: [pb626-epd, pb626-x11-epd, pb626-charge]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Obtain the pinned E Ink UAPI
-        run: |
-          set -euo pipefail
-          root=/tmp/pb626-audit-kernel
-          pin=$(cat scripts/kernel-revision)
-          git init -q "$root"
-          git -C "$root" fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
-          test "$(git -C "$root" rev-parse FETCH_HEAD)" = "$pin"
-          mkdir -p /tmp/pb626-uapi/linux
-          git -C "$root" show FETCH_HEAD:include/uapi/linux/sun5i-eink.h > /tmp/pb626-uapi/linux/sun5i-eink.h
-      - name: Install ARM emulation
-        run: |
-          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
-          sudo update-binfmts --enable qemu-arm
-      - name: Compare compilers
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pb626-compiler-audit"
-          docker run --rm --platform linux/arm/v7 \
-            -e AUDIT_PROGRAM="${{ matrix.program }}" \
-            -v "$GITHUB_WORKSPACE:/repo:ro" \
-            -v /tmp/pb626-uapi:/uapi:ro \
-            -v "$RUNNER_TEMP/pb626-compiler-audit:/audit" \
-            debian:trixie-slim bash -euc '
-              apt-get update
-              apt-get install -y --no-install-recommends build-essential dpkg-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libxfixes-dev libxrandr-dev
-              echo "Dependencies installed; starting $AUDIT_PROGRAM compiler audit"
-              bash /repo/scripts/audit-armhf-compiler.sh /uapi /audit "$AUDIT_PROGRAM"
-            '
-      - name: Upload compiler comparison
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pb626-armhf-compiler-audit-${{ matrix.program }}
-          path: ${{ runner.temp }}/pb626-compiler-audit
-          if-no-files-found: ignore

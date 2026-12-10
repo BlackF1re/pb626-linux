@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   fel-host:
-    name: Host tools
+    name: Build and verify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

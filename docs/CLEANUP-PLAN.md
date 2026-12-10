@@ -1,6 +1,6 @@
 # Cleanup and release plan
 
-Current work: [status](CLEANUP-STATUS.md), [PR #37](https://github.com/BlackF1re/pb626-linux/pull/37).
+Historical cleanup: [status](CLEANUP-STATUS.md), [PR #37](https://github.com/BlackF1re/pb626-linux/pull/37).
 
 1. Remove obsolete code, duplicate paths and unnecessary resident work without losing features.
 2. Qualify each change in CI and a complete ARM firmware build.
