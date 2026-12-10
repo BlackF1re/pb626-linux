@@ -50,7 +50,7 @@ jobs:
         run: |
           bash scripts/install-ubuntu-build-tools.sh \
             git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex \
-            libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
+            libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod ccache
       - name: Check ARM static linking
         run: |
           set -euo pipefail
@@ -131,13 +131,31 @@ jobs:
             diff -u kernel-cache/pb626-megi.config linux/.config || true
             echo "rebuild=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Restore production compiler objects
+        if: steps.complete.outputs.cache-hit != 'true' && (steps.cache.outputs.cache-hit != 'true' || steps.kconfig.outputs.rebuild == 'true')
+        uses: actions/cache@v4
+        with:
+          path: .ccache-production
+          key: pb626-ccache-production-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.fingerprint }}-${{ steps.kernel-inputs.outputs.patches }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'BT0-uncaged/pb626-resume-contract.h') }}
+          restore-keys: |
+            pb626-ccache-production-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.fingerprint }}-
       - name: Build kernel and modules
         if: steps.complete.outputs.cache-hit != 'true' && (steps.cache.outputs.cache-hit != 'true' || steps.kconfig.outputs.rebuild == 'true')
-        run: bash scripts/build-megi-kernel.sh compile "${{ steps.kconfig.outputs.rebuild }}"
+        env:
+          PB626_KERNEL_CC: ccache arm-linux-gnueabihf-gcc
+          CCACHE_DIR: ${{ github.workspace }}/.ccache-production
+          CCACHE_COMPILERCHECK: content
+          CCACHE_MAXSIZE: 300M
+        run: |
+          set -euo pipefail
+          ccache --zero-stats
+          bash scripts/build-megi-kernel.sh compile "${{ steps.kconfig.outputs.rebuild }}"
+          ccache --show-stats
       - name: Verify kernel and USB
         if: steps.complete.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
+          (cd kernel-cache && sha256sum -c SHA256SUMS)
           test -s kernel-cache/pb626-megi-zImage
           test -s kernel-cache/pb626-megi.config
           test -s kernel-cache/kernel-modules.tar.gz
@@ -182,33 +200,7 @@ jobs:
           fi
           mkdir -p dtb-stage
           bash scripts/build-megi-variants.sh linux dtb-stage "$PWD"
-          # Migration gate: compare the effective DTs with the previously built
-          # board description on the same pinned kernel and configuration.
-          old=$(mktemp -d)
-          trap 'rm -rf "$old"' EXIT
-          git fetch --no-tags --depth 1 origin 7ccf052acecf39f040d1f69be1ef59c049ff5a44
-          git archive FETCH_HEAD board/megi scripts/build-megi-variants.sh | tar -x -C "$old"
-          bash "$old/scripts/build-megi-variants.sh" linux "$old/out" "$old"
-          for dtb in dtb-stage/pb626-*.dtb; do
-            dtc -q -s -I dtb -O dts "$old/out/${dtb##*/}" > "$old/before.dts"
-            # Only the native OPP property and DCDC2 minimum intentionally differ.
-            # Both are independently asserted by build-megi-variants.sh.
-            # Normalize a temporary copy, never the artifact being shipped.
-            if [[ ${dtb##*/} == pb626-elan-emmc-native.dtb ]]; then
-              cp "$dtb" "$old/native-compare.dtb"
-              read -r -a original_opps <<< "$(fdtget -t u "$old/out/${dtb##*/}" /cpus/cpu@0 operating-points)"
-              test "${#original_opps[@]}" -eq 12
-              fdtput -t u "$old/native-compare.dtb" /cpus/cpu@0 operating-points "${original_opps[@]}"
-              rail=/soc/i2c@1c2ac00/pmic@34/regulators/dcdc2
-              test "$(fdtget -t u "$old/out/${dtb##*/}" "$rail" regulator-min-microvolt)" = 1000000
-              test "$(fdtget -t u "$old/native-compare.dtb" "$rail" regulator-min-microvolt)" = 900000
-              fdtput -t u "$old/native-compare.dtb" "$rail" regulator-min-microvolt 1000000
-              dtc -q -s -I dtb -O dts "$old/native-compare.dtb" > "$old/after.dts"
-            else
-              dtc -q -s -I dtb -O dts "$dtb" > "$old/after.dts"
-            fi
-            diff -u "$old/before.dts" "$old/after.dts"
-          done
+          # build-megi-variants.sh asserts the current board contracts.
           (cd dtb-stage && sha256sum pb626-*.dtb > SHA256SUMS)
       - name: Verify DTB cache
         if: steps.complete.outputs.cache-hit != 'true'
@@ -219,6 +211,7 @@ jobs:
           set -euo pipefail
           mkdir -p kernel-stage
           cp kernel-cache/* kernel-stage/
+          rm kernel-stage/SHA256SUMS
           cp dtb-stage/pb626-*.dtb kernel-stage/
           install -D -m 0644 linux/include/uapi/linux/sun5i-eink.h kernel-stage/uapi/linux/sun5i-eink.h
           expected=$(printf '%s\n' pb626-{elan-display,elan-emmc-backup,elan-emmc-native,elan-charge}.dtb | LC_ALL=C sort)
@@ -377,7 +370,7 @@ jobs:
         with:
           path: debian-dist
           # Cover all repository inputs to the native image, including generated boot payloads.
-          key: pb626-native-content-v4-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/pb626-elan-charge.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/build-debian-rootfs.sh', 'scripts/build-debian-base.sh', 'scripts/compile-debian-native.sh', 'scripts/build-kaarne-native.sh', 'scripts/build-koreader-package.sh', 'scripts/configure-megi-kernel.sh', 'scripts/profile-memory.sh', 'scripts/inspect-live.sh', 'scripts/probe-device.sh', 'scripts/debian-package-metadata.sh', 'scripts/kaarne-revision', 'scripts/prepare-kaarne.sh', 'scripts/rootfs-inventory.py', 'scripts/build-direct-image.sh', 'scripts/build-rootfs-bmap.py', 'scripts/installer/**', 'board/megi/mmc0.sh', 'boot/debian/**', 'boot/native/**', 'boot/pb626-native-desktop', 'display/**', 'diagnostics/**', 'BT0-uncaged/read-resume-diagnostic.c', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/test_hook.py', 'BT0-uncaged/pack-kernel.py', 'BT0-uncaged/kernel-entry.S', 'patches/kaarne-*.patch', 'tests/run-chroot-x11-test.sh', 'tests/run-x11-test.sh', 'tests/check-lock-lifecycle.py', 'tests/test-hid-replay.sh', 'tests/check-app-lists-toggle.py', 'tests/test-app-osk.py', 'tests/test-koreader-x11.lua', 'tests/check-installed-packages.sh', 'LICENSE') }}
+          key: pb626-native-content-v4-${{ runner.os }}-${{ runner.arch }}-${{ needs.debian-base.outputs.manifest }}-${{ hashFiles('kernel-stage/pb626-megi-zImage', 'kernel-stage/pb626-elan-emmc-native.dtb', 'kernel-stage/pb626-elan-charge.dtb', 'kernel-stage/kernel-modules.tar.gz', 'kernel-stage/pb626-megi.config', 'kernel-stage/KERNELRELEASE', 'kernel-stage/KERNEL-SOURCE.txt', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/build-debian-rootfs.sh', 'scripts/build-debian-base.sh', 'scripts/compile-debian-native.sh', 'scripts/build-kaarne-native.sh', 'scripts/build-koreader-package.sh', 'scripts/configure-megi-kernel.sh', 'scripts/profile-memory.sh', 'scripts/inspect-live.sh', 'scripts/probe-device.sh', 'scripts/debian-package-metadata.sh', 'scripts/kaarne-revision', 'scripts/prepare-kaarne.sh', 'scripts/rootfs-inventory.py', 'scripts/build-direct-image.sh', 'scripts/build-rootfs-bmap.py', 'scripts/installer/install-direct.py', 'scripts/installer/pb626-layout.json', 'board/megi/mmc0.sh', 'boot/debian/**', 'boot/native/**', 'boot/pb626-native-desktop', 'display/**', 'diagnostics/**', 'BT0-uncaged/read-resume-diagnostic.c', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/test_hook.py', 'BT0-uncaged/pack-kernel.py', 'BT0-uncaged/kernel-entry.S', 'patches/kaarne-*.patch', 'tests/run-chroot-x11-test.sh', 'tests/run-x11-test.sh', 'tests/check-lock-lifecycle.py', 'tests/test-hid-replay.sh', 'tests/check-app-lists-toggle.py', 'tests/test-app-osk.py', 'tests/test-koreader-x11.lua', 'tests/check-installed-packages.sh', 'LICENSE') }}
       - name: Download Debian base
         if: steps.native-content.outputs.cache-hit != 'true'
         uses: actions/download-artifact@v4
@@ -400,12 +393,30 @@ jobs:
           sudo update-binfmts --enable qemu-arm
           test -r /proc/sys/fs/binfmt_misc/qemu-arm
           arch-test armhf
-      - uses: actions/cache@v4
+      - name: Restore native renderer
         if: steps.native-content.outputs.cache-hit != 'true'
-        id: native-binaries
+        uses: actions/cache@v4
         with:
-          path: debian-compiled-cache
-          key: pb626-debian-compiled-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'kernel-stage/uapi/linux/sun5i-eink.h', 'scripts/compile-debian-native.sh', 'display/pb626-epd.c', 'display/pb626-epd.h', 'display/pb626-x11-epd.c', 'display/pb626-rotation.h', 'display/pb626-ddx-fb.h', 'display/test-pb626-epd.c', 'display/test-pb626-x11-epd.c', 'display/prepare-matchbox-wm.py', 'display/test-matchbox-wm.c', 'tests/run-x11-test.sh', 'display/xorg-dummy-pb626-shared.patch', 'display/xorg-dummy-pb626-rotation.patch', 'boot/debian/pb626-charge.c') }}
+          path: debian-compiled-cache/renderer
+          key: pb626-native-renderer-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'scripts/compile-debian-native.sh', 'kernel-stage/uapi/linux/sun5i-eink.h', 'display/pb626-epd.c', 'display/pb626-epd.h', 'display/pb626-x11-epd.c', 'display/pb626-rotation.h', 'display/pb626-ddx-fb.h', 'display/test-pb626-epd.c', 'display/test-pb626-x11-epd.c') }}
+      - name: Restore native charge
+        if: steps.native-content.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: debian-compiled-cache/charge
+          key: pb626-native-charge-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'scripts/compile-debian-native.sh', 'kernel-stage/uapi/linux/sun5i-eink.h', 'boot/debian/pb626-charge.c', 'display/pb626-epd.c', 'display/pb626-epd.h', 'display/pb626-rotation.h', 'display/pb626-ddx-fb.h') }}
+      - name: Restore native xorg
+        if: steps.native-content.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: debian-compiled-cache/xorg
+          key: pb626-native-xorg-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'scripts/compile-debian-native.sh', 'display/pb626-ddx-fb.h', 'display/xorg-dummy-pb626-shared.patch', 'display/xorg-dummy-pb626-rotation.patch') }}
+      - name: Restore native matchbox
+        if: steps.native-content.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: debian-compiled-cache/matchbox
+          key: pb626-native-matchbox-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'scripts/compile-debian-native.sh', 'display/prepare-matchbox-wm.py', 'display/test-matchbox-wm.c', 'tests/run-x11-test.sh') }}
       - name: Restore Kaarne build
         if: steps.native-content.outputs.cache-hit != 'true'
         uses: actions/cache@v4

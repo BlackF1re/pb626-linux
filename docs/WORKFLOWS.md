@@ -24,22 +24,27 @@ it is not a production installer.
 |---|---|
 | Pinned Linux Git objects | Kernel source pin |
 | Production kernel / DTBs | Ordered kernel patch manifest, relevant build inputs and compiler; board changes invalidate DTBs without recompiling the kernel |
-| Lab kernel / DTB | Separate lab patch and build inputs; board changes invalidate the lab DTB, not its kernel |
+| Lab kernel / DTB | Separate lab patch and build inputs; only common and backup board fragments affect the lab DTB, not its kernel |
 | Debian base / recovery payload | Relevant recipes, toolchain where applicable, weekly package refresh |
-| Native compiled binaries | Debian base, relevant C sources, build recipe and kernel UAPI |
+| Kernel compiler objects | Separate bounded ccache stores for production/lab; compiler content and source/header/flag hashes determine object reuse across patches |
+| Native compiled binaries | Independent renderer, charger, Xorg and Matchbox caches; Debian base and relevant sources/recipes |
 | Kaarne build | Debian base, pinned Kaarne revision, downstream desktop sources/patches and build recipe |
 | KOReader package | Pinned release recipe, KOReader patches and package metadata recipe |
 | Native image | Kernel/DTB and native packaging inputs; unrelated recovery, FEL, audit and lab scripts do not invalidate it |
 | SPL, Linux FEL and Windows FEL tools | Their own source and toolchain fingerprints; SPL also depends on the paired resume address |
 
-Cached artifacts are verified before use. Only immutable pinned Linux
+Final binary caches use exact keys; only compiler-object caches allow
+fallback keys (ccache independently validates each compilation). The first
+compile after a cache-format change is cold. Cached artifacts are verified before use. Only immutable pinned Linux
 Git objects, common FEL tools and the verified recovery payload are shared
 between production and Hardware Lab. Kernel binaries and kits are never
 shared. The final stage is stamped with the current commit; native image
 content retains its original content-build commit on a cache hit.
 Regression checks and final packaging still run; cache reuse is not a
 substitute for qualification. GitHub caches can be evicted and branch
-scope limits cross-branch reuse.
+scope limits cross-branch reuse. An already running Firmware branch request
+is allowed to finish before the next request runs, so verified caches can
+be saved.
 
 Documentation-only changes do not rebuild firmware unless they change the
 Windows guide included in the installer. DVFS documentation changes run CI.

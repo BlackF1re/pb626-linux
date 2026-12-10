@@ -52,3 +52,5 @@ ram-worker-cache/
 /flash-kit/
 /debian-kaarne-cache/
 /debian-koreader-cache/
+/.ccache-production/
+/.ccache-lab/

@@ -36,8 +36,10 @@ The immutable pinned Linux Git objects have a separate cache. A kernel
 patch change invalidates compiled content but does not require downloading
 the same source history again when this cache is present. The E Ink
 renderer CI fetches only the exact source blobs touched by patches and
-the UAPI header. Compiler/toolchain, resolved config, patch and board
-inputs remain part of compiled-kernel cache keys.
+the UAPI header. Compiler/toolchain, resolved config and patch inputs remain part of the
+kernel cache key; board fragments affect only the DTB cache. The historical
+DTB migration comparison is preserved in commit `bbc9540` (Firmware job);
+current board contracts are checked by `scripts/build-megi-variants.sh`.
 
 Debian minbase, native binaries, rootfs, recovery payload and host tools
 retain their separate input-keyed caches. BUILD-COMMIT identifies the

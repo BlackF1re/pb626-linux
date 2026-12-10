@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Build the RAM, recovery, native and charger board configurations.
 set -euo pipefail
-if (( $# != 3 )); then
-  echo 'usage: build-megi-variants.sh LINUX_TREE OUT_DIR REPOSITORY_ROOT' >&2
+if (( $# < 3 || $# > 4 )); then
+  echo 'usage: build-megi-variants.sh LINUX_TREE OUT_DIR REPOSITORY_ROOT [backup-only]' >&2
   exit 2
 fi
 linux=$(realpath "$1")
 out=$(realpath -m "$2")
 repo=$(realpath "$3")
+mode=${4:-all}
+case "$mode" in
+  all) variants=(elan-display elan-emmc-backup elan-emmc-native elan-charge) ;;
+  backup-only) variants=(elan-emmc-backup) ;;
+  *) exit 2 ;;
+esac
 source "$repo/board/megi/mmc0.sh"
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf-
 # Megi Linux >=6.5 moves the board DTS under the allwinner directory.
@@ -18,7 +24,7 @@ original=$(mktemp)
 cp "$src" "$original"
 trap 'cp "$original" "$src"; rm -f "$original"' EXIT
 mkdir -p "$out"
-for variant in elan-display elan-emmc-backup elan-emmc-native elan-charge; do
+for variant in "${variants[@]}"; do
   cp "$original" "$src"
   cat "$repo/board/megi/common.fragment" >> "$src"
   case "$variant" in
@@ -48,8 +54,9 @@ for variant in elan-display elan-emmc-backup elan-emmc-native elan-charge; do
   make -C "$linux" -j2 "$target"
   cp "$linux/arch/arm/boot/dts/$target" "$out/pb626-$variant.dtb"
 done
-enable_megi_sd "$out/pb626-elan-emmc-native.dtb"
-for dtb in "$out"/pb626-*.dtb; do
+if [[ "$mode" == all ]]; then enable_megi_sd "$out/pb626-elan-emmc-native.dtb"; fi
+for variant in "${variants[@]}"; do
+  dtb="$out/pb626-$variant.dtb"
   test "$(fdtget -t s "$dtb" '/memory@40000000' device_type)" = memory
   test "$(fdtget -t x "$dtb" '/memory@40000000' reg)" = "40000000 10000000"
   test "$(fdtget -t x "$dtb" /reserved-memory/default-pool size)" = 2000000
@@ -149,6 +156,8 @@ for dtb in "$out"/pb626-*.dtb; do
   fdtget -t x "$dtb" '/backlight' brightness-levels > /dev/null
   test "$(fdtget -t s "$dtb" '/leds' compatible)" = gpio-leds
 done
+# Backup-only is used by Hardware Lab, which checks its final modified DTB separately.
+[[ "$mode" == all ]] || exit 0
 phy=/soc/phy@1c13400
 display="$out/pb626-elan-display.dtb"
 test "$(fdtget -t s "$display" '/soc/i2c@1c2b400/touchscreen@15' compatible)" = 'elan,ektf2227'

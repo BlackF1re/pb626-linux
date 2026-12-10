@@ -40,7 +40,7 @@ if [ "${2:-false}" = true ]; then
   rm -rf kernel-cache
 fi
 bash scripts/configure-megi-kernel.sh
-make -C linux -j"$(nproc)" KCFLAGS=-Wno-error zImage modules
+make -C linux -j"$(nproc)" CC="${PB626_KERNEL_CC:-arm-linux-gnueabihf-gcc}" KCFLAGS=-Wno-error zImage modules
 mkdir -p kernel-cache
 # Never archive a module left over from an earlier configuration/build.
 module_root=$(mktemp -d "$repo/module-root.XXXXXX")
@@ -61,6 +61,7 @@ printf '%s\n' 'Tag: orange-pi-7.2-20260903-2131' \
   "Git commit: $pin" \
   'Maintainer: Ondrej Jirman (megi); mirror: Arnavion/linux' > kernel-cache/KERNEL-SOURCE.txt
 sed 's/^/Local patch: /' scripts/kernel-patches.list >> kernel-cache/KERNEL-SOURCE.txt
+(cd kernel-cache && find . -type f ! -name SHA256SUMS -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 ;;
 *) echo 'Usage: build-megi-kernel.sh prepare|compile [rebuild]' >&2; exit 2;;
 esac

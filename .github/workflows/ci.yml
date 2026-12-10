@@ -28,11 +28,13 @@ permissions:
 
 jobs:
   dvfs-evidence:
-    name: DVFS evidence
+    name: DVFS evidence and cache contracts
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: bash hardware-lab/test-profiles.sh
+      - name: Check build cache boundaries
+        run: python3 tests/test-build-cache.py
   probe:
     name: Scripts
     runs-on: ubuntu-24.04
@@ -267,7 +269,7 @@ jobs:
         id: kernel-paths
         run: |
           set -euo pipefail
-          bash scripts/kernel-patches.sh paths > /tmp/pb626-kernel-paths
+          { bash scripts/kernel-patches.sh paths; echo drivers/clk/sunxi-ng/ccu_nkmp.c; } | LC_ALL=C sort -u > /tmp/pb626-kernel-paths
           pin=$(cat scripts/kernel-revision)
           [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
           echo "pin=$pin" >> "$GITHUB_OUTPUT"
@@ -322,6 +324,7 @@ jobs:
           root=/tmp/pb626-pinned-kernel
           mkdir -p /tmp/pb626-uapi/linux
           bash scripts/kernel-patches.sh apply "$root"
+          python3 tests/test-a13-pll.py "$root"
           cp "$root/include/uapi/linux/sun5i-eink.h" /tmp/pb626-uapi/linux/sun5i-eink.h
       - name: Test renderer
         run: |

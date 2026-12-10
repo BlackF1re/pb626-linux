@@ -19,6 +19,18 @@ boot, USB tethering, SD and optional renderer/GPU changes require
 physical acceptance. Keep
 qualification markers absent until their tests pass.
 
+## Repository layout
+
+| Directory | Purpose |
+| --- | --- |
+| `board/megi`, `patches` | Production board descriptions and ordered kernel patches |
+| `boot`, `display`, `diagnostics` | Native Debian integration, UI, power and diagnostics |
+| `BT0-uncaged` | Source bootloader, FEL entry and emulation |
+| `scripts` | Build recipes, installer, Windows tools and recovery |
+| `hardware-lab` | Independent RAM-only hardware testing kernel, kit and measurement records |
+| `tests`, `.github/workflows` | Software regression checks and build pipelines |
+| `docs` | Design, installation, hardware evidence and qualification |
+
 ## Documentation
 
 | Topic | Reference |

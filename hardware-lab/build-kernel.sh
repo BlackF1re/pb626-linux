@@ -13,7 +13,7 @@ prepare() {
     done
 }
 compile() {
-    make -C linux -j"$(nproc)" KCFLAGS=-Wno-error zImage
+    make -C linux -j"$(nproc)" CC="${PB626_KERNEL_CC:-arm-linux-gnueabihf-gcc}" KCFLAGS=-Wno-error zImage
     mkdir -p lab-kernel-cache
     cp linux/arch/arm/boot/zImage lab-kernel-cache/pb626-megi-zImage
     (cd lab-kernel-cache && sha256sum pb626-megi-zImage > SHA256SUMS)
@@ -21,7 +21,7 @@ compile() {
 dtb() (
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    bash scripts/build-megi-variants.sh linux "$work" "$PWD"
+    bash scripts/build-megi-variants.sh linux "$work" "$PWD" backup-only
     mkdir -p lab-dtb-cache
     cp "$work/pb626-elan-emmc-backup.dtb" lab-dtb-cache/
     (cd lab-dtb-cache && sha256sum pb626-elan-emmc-backup.dtb > SHA256SUMS)
