@@ -1,6 +1,8 @@
 # PB626 Linux — аппаратный чек-лист после очистки
 
-**Кандидат:** `78ff18949f9bf7ecbb66ce04feaf6ce5dc773f3b` · [полная сборка 48017084817](https://github.com/BlackF1re/pb626-linux/actions/runs/48017084817) PASS · [CI](https://github.com/BlackF1re/pb626-linux/actions/runs/48017092152) PASS · [Recovery tests](https://github.com/BlackF1re/pb626-linux/actions/runs/48017092380) PASS.
+**Исторический кандидат (начало этого цикла проверок):** `78ff18949f9bf7ecbb66ce04feaf6ce5dc773f3b` · [полная сборка 48017084817](https://github.com/BlackF1re/pb626-linux/actions/runs/48017084817) PASS · [CI](https://github.com/BlackF1re/pb626-linux/actions/runs/48017092152) PASS · [Recovery tests](https://github.com/BlackF1re/pb626-linux/actions/runs/48017092380) PASS.
+
+Для нового прогона укажи фактически установленную ревизию и номер сборки; результаты исторического кандидата не переносятся автоматически.
 
 Целевая книга: поздняя ELAN/eMMC PocketBook 626 Plus / Touch Lux 3, A13, 256 MiB. Baseline: `91e1eb37b2b5f5165c21a5048fe7ed8227ebe884`. Этот документ — практическая регрессионная приёмка, а не замена [696 критериям полной квалификации](PB626_FULL_QUALIFICATION.md) и не утверждение об их закрытии.
 
@@ -521,8 +523,8 @@
 
 - [ ] Сравнить именно фактический ext4 и весь внешний комплект финального runtime commit с baseline: package graph, content, uid/gid/mode, hardlinks, ACL/xattrs, DTB, kernel config/modules, имена и SHA артефактов. Объяснить все различия (ожидаемые removals/additions), не считать старый audit текущим.
 - [ ] Сверить все результаты P0/P1, FAIL/BLOCKED/NA, отдельно решение по LAB и известным незакрытым root cause. Не переносить historical PASS на новый образ без основания.
-- [ ] Обновить [CLEANUP-STATUS.md](CLEANUP-STATUS.md) и добавить датированный отчёт в [историю квалификации](PB626_QUALIFICATION_HISTORY.md). Сохранить точные commit, run и доказательства.
-- [ ] Review PR #37, upstream Kaarne по-прежнему отдельно; merge только после явного решения владельца.
+- [ ] Добавить датированный отчёт в [историю квалификации](PB626_QUALIFICATION_HISTORY.md); исторический [CLEANUP-STATUS.md](CLEANUP-STATUS.md) не переписывать. Сохранить точные commit, run и доказательства.
+- [ ] Проверить текущий интеграционный PR и его CI, Firmware и Hardware Lab (если затронут); upstream Kaarne по-прежнему отдельно. Сохранять историю обычным merge commit.
 
 ### Источники покрытия
 
