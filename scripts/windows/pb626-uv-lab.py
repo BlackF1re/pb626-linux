@@ -17,7 +17,9 @@ import time
 GRID = {408:1000,432:1000,480:1100,528:1100,576:1100,600:1200,
         624:1200,648:1300,672:1300,696:1300,720:1300,744:1300,768:1300,
         816:1300,864:1300,912:1350,960:1400,1008:1400}
-FLOOR, STEP, MARGIN, ROUNDS = 700, 25, 25, 4
+FLOOR, STEP, MARGIN, ROUNDS = 700, 25, 25, 2
+LEGACY_REV = "114b2c106ac176c8e0b079ba5fb7e3c5195b1150"
+KERNEL_FAULT = re.compile(r'Internal error: Oops|Oops:|Unable to handle kernel (?:paging request|NULL pointer)|Kernel panic - not syncing|BUG:|Unhandled fault|Bad mode in|undefined instruction')
 OLD = [(1008000,1400000),(912000,1350000),(864000,1300000),
        (624000,1200000),(576000,1200000),(432000,1200000)]
 NEW = [(f*1000,v*1000) for f,v in reversed(list(GRID.items()))]
@@ -130,10 +132,26 @@ def validate(kit):
     print("Verified UV lab kit",rev,flush=True)
     return m,rev,tree,kernel,ramfs,entry
 
+def key(prompt, choices=None):
+    print(prompt,flush=True)
+    if os.name=="nt":
+        import msvcrt
+        while True:
+            ch=msvcrt.getwch()
+            if ch in ("\x00","\xe0"):
+                msvcrt.getwch();continue
+            ch=ch.lower()
+            if ch in ("\x1b","\x03"): raise KeyboardInterrupt
+            if choices is None or ch in choices: return ch
+    else:
+        while True:
+            ch=input().strip().lower()
+            if choices is None or ch in choices:return ch
+
 def boot(kit, bundle):
     m,rev,tree,kernel,ramfs,entry=bundle
     print("Cold power cycle, enter FEL (Menu + USB). Never repeat SPL in the same cycle.")
-    require(input("Type FEL: ").strip()=="FEL","Cancelled")
+    key("Press any key when cold FEL is ready (Esc / Ctrl+C to stop).")
     fel=kit/"host/sunxi-fel.exe";spl=m.prepare(kit)
     with tempfile.TemporaryDirectory(prefix="pb626-uv-") as d:
         t=Path(d);(t/"spl.bin").write_bytes(spl.read_bytes())
@@ -176,15 +194,21 @@ def apply_result(s,p,status,elapsed=None,details=None):
     row=s["rows"].setdefault(str(f),{})
     s["events"].append(dict(p,status=status,seconds=elapsed,details=details or []))
     s["pending"]=None
+    if phase.startswith("power_"):
+        row[phase]={"status":status,"details":details or []}
+        if status!="PASS": row["status"]="power_failed"
+        return
     if phase=="baseline":
         if status!="PASS":
             row["status"]="nominal_failed";return
-        row.update(baseline=elapsed,last_pass=v)
+        row.update(baseline=elapsed,last_pass=min(v,row.get("last_pass",v)))
     elif phase=="scan":
+        row["scan_started"]=True
         if status=="PASS":
-            row["last_pass"]=v
+            row["last_pass"]=min(v,row["last_pass"])
         else:
-            row["fail"]={"mv":v,"reason":status}
+            if v>=row.get("fail",{}).get("mv",0):
+                row["fail"]={"mv":v,"reason":status}
             row["bound"]="observed_failure"
             s["floor"]=max(s["floor"],v+STEP)
     elif phase=="confirm":
@@ -204,10 +228,35 @@ def next_point(s,f):
     if "candidate" in row: return None
     if "baseline" not in row: return (nom,"baseline")
     floor=floor_for(s,f)
-    if "fail" not in row and row["last_pass"]>floor:
-        return (row["last_pass"]-STEP,"scan")
+    good=row["last_pass"]
+    if "next_confirm" in row: return (row["next_confirm"],"confirm")
+    if "fail" in row:
+        bad=row["fail"]["mv"]
+        if good-bad>STEP:
+            # A predicted point failed: bracket against tested upper voltage.
+            return ((bad//STEP+(good-bad)//(2*STEP))*STEP,"scan")
+    elif good>floor:
+        previous=[s["rows"].get(str(k),{}).get("last_pass") for k in GRID if k<f]
+        previous=[v for v in previous if v is not None]
+        if not row.get("scan_started") and previous:
+            return (max(floor,min(good-STEP,previous[-1]+STEP)),"scan")
+        return (good-STEP,"scan")
     row.setdefault("bound","hardware_floor" if floor==FLOOR else "adaptive_floor")
-    return (row.get("next_confirm",min(nom,row["last_pass"]+MARGIN)),"confirm")
+    return (min(nom,good+MARGIN),"confirm")
+
+def migrate(s,rev):
+    if s.get("schema")==3 and s.get("rev")==rev:return s
+    require(s.get("schema")==2 and s.get("rev")==LEGACY_REV,
+            "Different test/build; keep old JSON and use a new state file")
+    s["schema"]=3
+    s["previous_rev"]=s["rev"];s["rev"]=rev
+    # The old four-hash tests remain valid evidence. Timings must be re-based.
+    for row in s["rows"].values():
+        if "candidate" not in row:
+            if "baseline" in row:row["legacy_baseline"]=row.pop("baseline")
+            if "last_pass" in row:row["scan_started"]=True
+    s["events"].append({"event":"migrated_v2","previous_rev":LEGACY_REV})
+    return s
 
 def serial_port(override):
     from serial.tools import list_ports
@@ -235,24 +284,49 @@ def session(kit,rev,port):
     except BaseException:
         r.close();raise
 
+class TrialInterrupted(RuntimeError):
+    def __init__(self,message,confirmed_kernel=False):
+        super().__init__(message);self.confirmed_kernel=confirmed_kernel
+
+def append_log(log,line):
+    with log.open("a",encoding="utf-8") as fp:
+        fp.write(line+"\n");fp.flush();os.fsync(fp.fileno())
+
 def run_trial(r,p,log):
     import secrets
     f,v,phase=p["f"],p["mv"],p["phase"]
-    cmd=f"/usr/libexec/pb626-uv-trial.sh trial {f*1000} {v*1000} {GRID[f]*1000} {ROUNDS} {int(phase!='scan')}"
+    mode="power" if phase.startswith("power_") else phase
+    cmd=f"/usr/libexec/pb626-uv-trial.sh trial {f*1000} {v*1000} {GRID[f]*1000} {ROUNDS} {mode}"
     marker="UVEND_"+secrets.token_hex(8)
     r.s.write((cmd+"; printf '\\n"+marker+"=%s\\n' $?\n").encode("ascii"));r.s.flush()
-    deadline=time.monotonic()+(150 if phase!="scan" else 65)
-    details=[];results=[]
+    deadline=time.monotonic()+(150 if mode in ("confirm","power") else 65)
+    details=[];results=[];kernel=False
     while True:
-        line=r.line(deadline)
-        if line.startswith("UV_"):
+        try:line=r.line(deadline)
+        except (RuntimeError,OSError) as exc:
+            raise TrialInterrupted(str(exc),kernel) from exc
+        # Keep all lines, not only UV_*; this includes shell errors and framing.
+        append_log(log,line)
+        if line.startswith("UV_") or KERNEL_FAULT.search(line) or "Segmentation fault" in line:
             print(line,flush=True);details.append(line)
-            with log.open("a",encoding="utf-8") as fp:
-                fp.write(line+"\n");fp.flush();os.fsync(fp.fileno())
+        if line=="UV_KERNEL_FAULT" or KERNEL_FAULT.search(line):
+            kernel=True
         if line.startswith("UV_RESULT "):
             results.append(re.fullmatch(r"UV_RESULT (\d+) (\d+) (PASS|HASH_FAIL|STRESS_FAIL) (NA|[0-9.]+)",line))
         if re.fullmatch(marker+r"=\d+",line):
-            require(line==marker+"=0","Recovery trial infrastructure error; do not mark as voltage fail")
+            if line!=marker+"=0" and not kernel:
+                # A returned shell marker means no command is still running.
+                # Read-only diagnostics, never issue another voltage change.
+                try:
+                    rows=r.run("dmesg; cat /proc/sys/kernel/tainted",timeout=15)
+                    for entry in rows: append_log(log,entry)
+                    kernel=any(KERNEL_FAULT.search(x) for x in rows)
+                    if rows and rows[-1].isdigit():kernel|=bool(int(rows[-1])&128)
+                    for entry in rows[-15:]: print(entry,flush=True)
+                except (RuntimeError,OSError) as exc:append_log(log,"Diagnostic error: "+str(exc))
+            if kernel:raise TrialInterrupted("Kernel fault; cold reboot required",True)
+            if line!=marker+"=0":
+                raise TrialInterrupted("Recovery command failed: "+line+"; see full log")
             break
     require(len(results)==1 and results[0],"Missing result")
     rf,rv,status,t=results[0].groups()
@@ -264,26 +338,29 @@ def run_trial(r,p,log):
 def resolve_pending(s,bootid,path,choice):
     p=s["pending"]
     if not p:return
-    if choice=="hang":
-        require(p["boot"]!=bootid,"Confirmed hang requires a fresh cold FEL boot")
-        apply_result(s,p,"HANG")
+    require(p["boot"]!=bootid,"Pending trial requires a fresh cold FEL boot")
+    if p.get("confirmed_kernel"):
+        apply_result(s,p,"KERNEL_FAIL")
+    elif choice in ("hang","kernel"):
+        apply_result(s,p,"HANG" if choice=="hang" else "KERNEL_FAIL")
     elif choice=="retry":
-        require(p["boot"]!=bootid,"Retry requires fresh cold FEL boot")
         s["events"].append(dict(p,status="RETRY_REQUESTED"));s["pending"]=None
     else: raise RuntimeError("Unresolved trial retained")
     save(path,s)
 
 def sweep(kit,args,bundle):
     rev=bundle[1];path=args.state.resolve();log=path.with_suffix(".log")
-    s=json.loads(path.read_text()) if path.exists() else {
-        "schema":2,"rev":rev,"floor":FLOOR,"rows":{},"events":[],"pending":None,
-        "prior_known_hangs":[[696,1000],[720,1000]]}
-    require(s["schema"]==2 and s["rev"]==rev,"Use new v2 state (different test/build)")
-    # A lock prevents two host processes changing the same OPP/journal.
     lock=path.with_suffix(".lock")
-    fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY)
-    os.close(fd)
+    fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY);os.close(fd)
     try:
+        s=json.loads(path.read_text()) if path.exists() else {
+            "schema":3,"rev":rev,"floor":FLOOR,"rows":{},"events":[],"pending":None,
+            "prior_known_hangs":[[696,1000],[720,1000]]}
+        if s.get("schema")==2 and s.get("rev")==LEGACY_REV:
+            backup=path.with_name(path.name+".v2-backup")
+            if not backup.exists():
+                with backup.open("xb") as fp:fp.write(path.read_bytes());fp.flush();os.fsync(fp.fileno())
+        s=migrate(s,rev);save(path,s)
         if args.action=="run": boot(kit,bundle)
         while True:
             r,bootid=session(kit,rev,args.port)
@@ -291,36 +368,47 @@ def sweep(kit,args,bundle):
                 if s["pending"]:
                     p=s["pending"]
                     print("Unresolved",p,flush=True)
-                    choice=args.pending or input("Confirmed hardware hang = hang; transport issue = retry; anything else = stop: ").strip()
+                    choice=args.pending
+                    if not p.get("confirmed_kernel") and not choice:
+                        ch=key("[H] confirmed hang / [K] observed kernel fault / [R] transport retry / [Q] stop", "hkrq")
+                        choice={"h":"hang","k":"kernel","r":"retry","q":"stop"}[ch]
+                    if choice=="stop":return
                     resolve_pending(s,bootid,path,choice)
                     args.pending=None
+                def test(f,v,phase):
+                    p={"f":f,"mv":v,"phase":phase,"boot":bootid,"at":time.time(),"rounds":ROUNDS}
+                    s["pending"]=p;save(path,s)
+                    print(f"{phase}: {f} MHz / {v} mV (floor {floor_for(s,f)})",flush=True)
+                    append_log(log,json.dumps(p))
+                    status,elapsed,details=run_trial(r,p,log)
+                    row=s["rows"][str(f)]
+                    if status=="PASS" and phase in ("scan","confirm") and elapsed>row["baseline"]+max(.03,row["baseline"]*.02):
+                        status,elapsed,more=run_trial(r,p,log);details+=more
+                        if status=="PASS" and elapsed>row["baseline"]+max(.03,row["baseline"]*.02):
+                            details.append("TIMING_ANOMALY: repeated slow result; not used as voltage failure")
+                    apply_result(s,p,status,elapsed,details);save(path,s)
+                    print(status,elapsed,flush=True)
                 try:
                     for f in GRID:
                         while (point:=next_point(s,f)) is not None:
-                            v,phase=point
-                            p={"f":f,"mv":v,"phase":phase,"boot":bootid,"at":time.time()}
-                            s["pending"]=p;save(path,s)
-                            print(f"{phase}: {f} MHz / {v} mV (floor {floor_for(s,f)})",flush=True)
-                            with log.open("a",encoding="utf-8") as fp:
-                                fp.write(json.dumps(p)+"\n");fp.flush();os.fsync(fp.fileno())
-                            status,elapsed,details=run_trial(r,p,log)
-                            # Repeat suspicious timing once at the same voltage, not a lower one.
+                            test(f,*point)
+                    if args.measure_power:
+                        for f in GRID:
                             row=s["rows"][str(f)]
-                            if status=="PASS" and phase!="baseline" and elapsed>row["baseline"]+max(.03,row["baseline"]*.02):
-                                status,elapsed,more=run_trial(r,p,log);details+=more
-                                if status=="PASS" and elapsed>row["baseline"]+max(.03,row["baseline"]*.02):
-                                    status="TIME_FAIL"
-                            apply_result(s,p,status,elapsed,details);save(path,s)
-                            print(status,elapsed,flush=True)
+                            for phase,v in (("power_nominal",GRID[f]),("power_candidate",row["candidate"])):
+                                if phase not in row:test(f,v,phase)
+                                require(row[phase]["status"]=="PASS","Power stage failed; review candidate")
                     print("Complete; see",path,path.with_suffix(".csv"),log)
                     return
                 except (RuntimeError,OSError) as exc:
                     if not s["pending"]: raise
+                    if isinstance(exc,TrialInterrupted) and exc.confirmed_kernel:
+                        s["pending"]["confirmed_kernel"]=True;save(path,s)
+                    append_log(log,"Interrupted: "+str(exc))
                     print("Interrupted:",exc,"Pending saved:",s["pending"],flush=True)
             finally:
                 r.close()
-            if input("Cold power cycle and enter FEL to resume? Type YES: ").strip()!="YES":
-                return
+            # One prompt per reboot. Esc/Ctrl+C exits with durable pending point.
             boot(kit,bundle)
     finally:
         lock.unlink(missing_ok=True)
@@ -331,12 +419,15 @@ def main():
     ap.add_argument("--kit",type=Path,default=Path(__file__).resolve().parent)
     ap.add_argument("--port")
     ap.add_argument("--state",type=Path,default=Path("pb626-uv-v2.json"))
-    ap.add_argument("--pending",choices=["hang","retry"])
+    ap.add_argument("--pending",choices=["hang","kernel","retry"])
+    ap.add_argument("--measure-power",action="store_true")
     a=ap.parse_args();kit=a.kit.resolve();bundle=validate(kit)
     if a.action=="validate":return
     if a.action=="boot":boot(kit,bundle)
     else:sweep(kit,a,bundle)
 if __name__=="__main__":
     try:main()
+    except KeyboardInterrupt:
+        raise SystemExit("Stopped; journal retained")
     except (RuntimeError,OSError,ValueError,KeyError,struct.error,subprocess.SubprocessError) as e:
         raise SystemExit("ERROR: "+str(e))

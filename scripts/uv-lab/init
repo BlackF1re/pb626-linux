@@ -5,6 +5,10 @@ export PS1='UVLAB # '
 mount -t proc proc /proc
 grep -q ' /dev devtmpfs ' /proc/mounts || mount -t devtmpfs devtmpfs /dev
 mount -t sysfs sysfs /sys
+# An oops may corrupt kernel state even if heartbeat still runs. Never continue.
+echo 0 >/proc/sys/kernel/panic
+echo 1 >/proc/sys/kernel/panic_on_oops
+test "$(cat /proc/sys/kernel/panic_on_oops)" = 1
 mount -t tmpfs -o mode=0755,size=24m tmpfs /run
 mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts

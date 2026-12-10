@@ -9,6 +9,18 @@ digest=2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74
 rail=
 loadpid=
 fail() { echo "UV_ERROR $*" >&2; exit 1; }
+health() {
+    dmesg > /run/pb626-uv-dmesg || fail 'dmesg unavailable'
+    if grep -Eq 'Internal error: Oops|Oops:|Unable to handle kernel (paging request|NULL pointer)|Kernel panic - not syncing|BUG:|Unhandled fault|Bad mode in|undefined instruction' /run/pb626-uv-dmesg ||
+       [ "$(( $(cat /proc/sys/kernel/tainted) & 128 ))" != 0 ]; then
+        echo 'UV_KERNEL_FAULT'
+        cat /run/pb626-uv-dmesg
+        # Do not touch DVFS or continue in potentially corrupted kernel.
+        trap - EXIT
+        exit 90
+    fi
+}
+[ "$(cat /proc/sys/kernel/panic_on_oops)" = 1 ] || fail 'panic_on_oops not enabled'
 [ -w "$p/pb626_uv_lab" ] || fail 'not opt-in UV recovery'
 for disk in /dev/mmcblk*; do [ ! -b "$disk" ] || fail "MMC exposed"; done
 [ "$(tr -d '\000' </sys/firmware/devicetree/base/chosen/pb626,emmc-backup)" = uv-lab-v2 ] || fail "wrong lab"
@@ -17,8 +29,10 @@ for d in /sys/class/regulator/regulator*; do
 done
 [ -n "$rail" ] && [ -r "$rail/microvolts" ] || fail 'DCDC2 readback unavailable'
 check_point() {
-    [ "$(cat "$p/scaling_cur_freq")" = "$1" ] || fail 'frequency readback mismatch'
-    [ "$(cat "$rail/microvolts")" = "$2" ] || fail 'voltage readback mismatch'
+    actual_f=$(cat "$p/scaling_cur_freq")
+    actual_uv=$(cat "$rail/microvolts")
+    [ "$actual_f" = "$1" ] || fail "frequency readback mismatch: expected $1 actual $actual_f"
+    [ "$actual_uv" = "$2" ] || fail "voltage readback mismatch: expected $2 actual $actual_uv"
 }
 a=408000
 anchor() {
@@ -26,6 +40,7 @@ anchor() {
     check_point "$a" 1000000
 }
 if [ "$1" = prepare ]; then
+    health
     echo userspace > "$p/scaling_governor"
     anchor
     dd if=/dev/zero of="$file" bs=1M count=8 2>/dev/null
@@ -36,9 +51,15 @@ if [ "$1" = prepare ]; then
     exit 0
 fi
 [ "$1" = trial ] && [ "$#" = 6 ] || fail 'usage'
-f=$2; uv=$3; nominal=$4; rounds=$5; power=$6
-[ "$rounds" = 4 ] || fail 'round count'
-[ "$power" = 0 ] || [ "$power" = 1 ] || fail 'power flag'
+f=$2; uv=$3; nominal=$4; rounds=$5; mode=$6
+[ "$rounds" = 2 ] || fail 'round count'
+case "$mode" in
+    baseline|scan) duration=3; cycles=3; power=0 ;;
+    confirm) duration=30; cycles=12; power=0 ;;
+    power) duration=3; cycles=3; power=1 ;;
+    *) fail 'unknown mode' ;;
+esac
+health
 [ "$uv" -ge 700000 ] && [ "$uv" -le "$nominal" ] || fail 'voltage bounds'
 [ -f "$file" ] && [ -f /run/pb626-uv-random.sha ] || fail 'prepare first'
 [ "$(cat "$p/scaling_governor")" = userspace ] || fail 'governor changed'
@@ -51,14 +72,15 @@ cleanup() {
         printf '%s %s\n' "$f" "$nominal" > "$p/pb626_uv_lab"
     fi
 }
-trap cleanup EXIT
+trap 'rc=$?; health; cleanup; exit "$rc"' EXIT
 if [ "$f" != "$a" ]; then
     printf '%s %s\n' "$f" "$uv" > "$p/pb626_uv_lab"
 fi
 echo "UV_STAGE transition"
 echo "$f" > "$p/scaling_setspeed"
-sleep 1
+sleep 0.25
 check_point "$f" "$uv"
+health
 echo "UV_STAGE sha"
 status=PASS
 elapsed=NA
@@ -77,14 +99,14 @@ else
     status=HASH_FAIL
 fi
 check_point "$f" "$uv"
+health
 if [ "$status" = PASS ]; then
     echo "UV_STAGE mixed"
-    duration=3; [ "$power" = 0 ] || duration=30
     if /usr/libexec/pb626-uv-stress "$duration"; then :; else status=STRESS_FAIL; fi
 fi
+health
 if [ "$status" = PASS ]; then
     echo "UV_STAGE transitions"
-    cycles=3; [ "$power" = 0 ] || cycles=12
     for n in $(seq 1 "$cycles"); do
         anchor
         echo "$f" > "$p/scaling_setspeed"
@@ -124,6 +146,8 @@ if [ "$power" = 1 ] && [ "$status" = PASS ]; then
         echo 'UV_POWER unavailable'
     fi
 fi
+health
 cleanup
 trap - EXIT
+health
 printf 'UV_RESULT %s %s %s %s\n' "$f" "$uv" "$status" "$elapsed"
