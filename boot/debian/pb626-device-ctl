@@ -1058,6 +1058,9 @@ wifi-on)
     # when the radio was switched off, do not start iwd over that interface.
     if wifi_managed_on; then
         rm -f /run/pb626-wifi-disabled
+        if [ -e /run/pb626-remote/ssh.wanted ] || [ -e /run/pb626-remote/rdp.wanted ]; then
+            systemctl --no-block start pb626-remote-reconcile.timer || :
+        fi
     else
         systemctl disable --now iwd.service || :
         if [ "$wifi_powered_down" = 1 ] && wifi_host_devices; then
@@ -1196,6 +1199,7 @@ wifi-off)
         exit 1
     fi
     : > /run/pb626-wifi-disabled
+    systemctl --no-block start pb626-remote-reconcile.service || :
     ;;
 remote-rdp-audit)
     [ -e /run/pb626-normal-boot ] || exit 1
