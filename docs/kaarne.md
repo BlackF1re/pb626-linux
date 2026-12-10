@@ -53,3 +53,9 @@ Host and installed ARM tests cover settings geometry, both orientations, constra
 The upstream [design system](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/design-system.md) and [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/kaarne.penpot) describe the earlier generic design; compiled code is authoritative.
 
 [Native widgets and independent shutter layouts](kaarne-widgets.md).
+
+## KOReader X11 touch compatibility
+
+The Debian armhf release 2026.07.1 remains pinned to its existing SHA-256; no new upstream source is fetched implicitly. Its pinned base uses SDL 3.4.12 in the bundled build. The original finite-wait patch is retained. Reports of missing ordinary touches and unusual working gestures resemble [SDL #15094](https://github.com/libsdl-org/SDL/issues/15094), and the reader also has a separate XI2 passive grab in Kaarne. Neither has yet been isolated on the physical reader.
+
+The `+pb6262` package defaults to SDL's core X11 pointer path for KOReader only, avoiding SDL's XI2 touch path. This preserves single-finger tap, hold and drag via X11 pointer emulation and normal mouse/RDP input, but native simultaneous contacts (including two-finger pinch) are unavailable in this compatibility mode. Start `SDL_VIDEO_X11_XINPUT2=1 koreader` after closing the existing instance to compare the original path; `SDL_VIDEO_X11_XINPUT2=0 koreader` explicitly selects the workaround. No system-wide input or Kaarne change. Both modes are exercised for pointer down/up through the actual repackaged armhf LuaJIT/SDL bridge in isolated Xvfb; the test cannot reproduce physical multi-touch or certify a hardware fix. Retest single taps, holds, swipes, RDP mouse, and both orientations on the reader before claiming resolution. If core pointer mode is not sufficient, capture XI2/core event traces and compare with the native mode rather than changing the driver globally.

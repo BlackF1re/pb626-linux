@@ -1,0 +1,18 @@
+--- a/ffi/SDL3.lua
++++ b/ffi/SDL3.lua
+@@ -100,6 +101,15 @@ function S.open(w, h, x, y)
+     end
+ 
++    -- PB626: SDL3's X11 XI2 touch path can lose the first finger's events
++    -- (SDL issue #15094). Core X11 pointer emulation still supplies a
++    -- complete single-contact click/drag stream to our mouse-to-touch bridge.
++    -- Leave the explicit SDL environment override available for A/B tests.
++    -- This hint only affects the X11 backend of this KOReader process.
++    if os.getenv("SDL_VIDEO_X11_XINPUT2") == nil then
++        SDL.SDL_SetHint("SDL_VIDEO_X11_XINPUT2", "0")
++    end
++
+     if SDL.SDL_Init(bit.bor(SDL.SDL_INIT_VIDEO,
+                             SDL.SDL_INIT_EVENTS,
+                             SDL.SDL_INIT_GAMEPAD)) == 0 then
+         error("Cannot initialize SDL: " .. ffi.string(SDL.SDL_GetError()))
