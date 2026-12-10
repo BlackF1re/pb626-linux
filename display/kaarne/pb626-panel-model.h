@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
-enum { PSO_BATTERY, PSO_WIFI, PSO_LIGHT, PSO_TOUCH, PSO_CLOCK, PSO_DATE, PSO_SPACER, PSO_TRAY, PSO_BASE, PSO_COUNT=PSO_BASE+8 };
+enum { PSO_BATTERY, PSO_WIFI, PSO_LIGHT, PSO_TOUCH, PSO_CLOCK, PSO_DATE, PSO_SPACER, PSO_TRAY, PSO_BASE, PSO_PIN_END=PSO_BASE+8, PSO_SSH=PSO_PIN_END, PSO_RDP, PSO_COUNT };
 static inline void pso_defaults(int order[PSO_COUNT]){
     const int defaults[]={PSO_CLOCK,PSO_DATE,PSO_SPACER,PSO_TRAY,PSO_TOUCH,PSO_LIGHT,PSO_WIFI,PSO_BATTERY};
     memcpy(order,defaults,sizeof defaults);
@@ -20,7 +20,7 @@ static inline bool pso_parse(int order[PSO_COUNT],const char *line){
         if(*end&&*end!=' '&&*end!='\t'&&*end!='\n'&&*end!='\r')return false;
         next[i]=(int)v;seen|=1u<<v;line=end;
     }
-    if(line[strspn(line," \t\r\n")]||(i!=PSO_COUNT&&(i!=PSO_BASE||seen!=(1u<<PSO_BASE)-1)))return false;
+    if(line[strspn(line," \t\r\n")]||(i!=PSO_COUNT&&i!=PSO_PIN_END&&i!=PSO_BASE)||seen!=(1u<<i)-1)return false;
     for(;i<PSO_COUNT;i++)next[i]=i;
     memcpy(order,next,sizeof next);return true;
 }
@@ -95,5 +95,25 @@ static inline int pso_pin_find(char keys[8][PN_KEY],const char *key){for(int i=0
 static inline bool pn_swap(PanelSpec *p,int a,int b){
     if(a<0||b<0||a>=p->count||b>=p->count)return false;
     int tmp=p->items[a];p->items[a]=p->items[b];p->items[b]=tmp;return true;
+}
+/* Same slot geometry in the live dock and its editable preview. */
+static inline void pn_extents(const PanelSpec *p,int length,int thick,int out[PN_ITEMS]){
+    int flex=0,normal=0,used=0,fi=0,weights=0,prior=0;
+    bool weighted=pn_weighted(p);
+    for(int i=0;i<p->count;i++){
+        int id=p->items[i];
+        if(id==PN_TABS||id==PN_SPACER||id==PN_TRAY)flex++;else normal++;
+        if(weighted)weights+=pn_weight(p,id);
+    }
+    int fixed=length/(p->count?p->count:1);
+    if(flex&&fixed>(thick>64?thick:64))fixed=thick>64?thick:64;
+    int remaining=length-fixed*normal;
+    for(int i=0;i<p->count;i++){
+        int id=p->items[i],extent=fixed;
+        if(id==PN_TABS||id==PN_SPACER||id==PN_TRAY){extent=remaining*(fi+1)/flex-remaining*fi/flex;fi++;}
+        if(weighted){int w=pn_weight(p,id);extent=length*(prior+w)/weights-length*prior/weights;prior+=w;}
+        if(i==p->count-1)extent=length-used;
+        out[i]=extent;used+=extent;
+    }
 }
 #endif

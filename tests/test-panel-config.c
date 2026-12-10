@@ -11,10 +11,18 @@ int main(void){
     Shell *s=calloc(1,sizeof *s),*t=calloc(1,sizeof *t);assert(s&&t);
     config_load(s);assert(!s->panel_model_active);
     assert(s->status_order[0]==PSO_CLOCK);
+    int migrated[PSO_COUNT];assert(pso_parse(migrated,"4 5 6 7 3 2 1 0"));
+    assert(migrated[PSO_SSH]==PSO_SSH&&migrated[PSO_RDP]==PSO_RDP);
+    assert(pso_parse(migrated,"4 5 6 7 3 2 1 0 8 9 10 11 12 13 14 15"));
+    assert(migrated[PSO_SSH]==PSO_SSH&&migrated[PSO_RDP]==PSO_RDP);
     s->panel_model_active=true;s->panel_model.count=1;
     PanelSpec *p=&s->panel_model.panels[0];*p=(PanelSpec){.name="Mixed test",.enabled=1,.edge=3,.thick=80,.hold=750};
     assert(pn_toggle(p,PN_HOME)&&pn_toggle(p,PN_TABS)&&pn_external_toggle(p,"x:0123456789abcdef"));
     p->weights[PN_HOME]=3;assert(pn_spec_valid(p));s->status_order_custom=true;
+    int slots[PN_ITEMS]={0};pn_extents(p,600,80,slots);
+    assert(slots[0]==257&&slots[1]==257&&slots[2]==86);
+    p->weights[PN_HOME]=0;pn_extents(p,600,80,slots);
+    assert(slots[0]==80&&slots[1]==440&&slots[2]==80);p->weights[PN_HOME]=3;
     memcpy(s->status_pins[0],"s:fedcba9876543210",19);
     int first=s->status_order[0];s->status_order[0]=s->status_order[7];s->status_order[7]=first;
     assert(config_save(s));config_load(t);

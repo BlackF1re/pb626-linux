@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop the remote desktop after a screen credential change
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pb626/remote revoke rdp

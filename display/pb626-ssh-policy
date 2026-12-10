@@ -1,0 +1,180 @@
+#!/bin/bash
+# Root-only fixed SSH settings. Never evaluate input or expose private keys.
+set -euo pipefail
+umask 077
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[[ $(id -u) == 0 ]] || exit 2
+conf=/etc/ssh/pb626-policy.conf
+keys=/var/lib/pb626/ssh-keys
+base=/etc/ssh/sshd_config
+cidrs=(127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 ::1/128 fc00::/7 fe80::/10)
+exec 9>/run/lock/pb626-ssh-policy.lock
+flock 9
+account_list(){
+    getent passwd | awk -F: '$1~/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/ && ($3==0||($3>=1000&&$3<65534)) && $7!~/\/(false|nologin)$/ && $7!=""{print $1}' | sort -u
+}
+account(){ account_list | grep -Fxq -- "$1"; }
+bit(){ [[ "$1" == 0 || "$1" == 1 ]]; }
+read_policy(){
+    local tag
+    read -r tag password root idle allowed <"$conf"
+    [[ "$tag" == '#pb626' ]] && bit "$password" && bit "$root" &&
+        [[ "$idle" =~ ^(off|15|30|60)$ && "$allowed" =~ ^(all|[a-zA-Z0-9_.-]+(,[a-zA-Z0-9_.-]+)*)$ ]]
+}
+allowed_user(){ [[ "$allowed" == all || ",$allowed," == *",$1,"* ]]; }
+key_present(){
+    local u=$1 home
+    if [[ -s "$keys/$u" ]] && ssh-keygen -lf "$keys/$u" >/dev/null 2>&1; then return 0; fi
+    home=$(getent passwd "$u" | cut -d: -f6)
+    [[ "$home" == /* ]] && runuser -u "$u" -- ssh-keygen -lf "$home/.ssh/authorized_keys" >/dev/null 2>&1
+}
+access_possible(){
+    local u status
+    while read -r u; do
+        allowed_user "$u" || continue
+        [[ "$u" != root || "$root" == 1 ]] || continue
+        status=$(passwd -S "$u" | awk '{print $2}')
+        if [[ "$password" == 1 && "$status" == P ]]; then return 0; fi
+        if [[ "$status" != L ]] && key_present "$u"; then return 0; fi
+    done < <(account_list)
+    return 1
+}
+render(){
+    printf '#pb626 %s %s %s %s\n' "$password" "$root" "$idle" "$allowed"
+    printf 'PasswordAuthentication %s\nPermitRootLogin %s\n' "$([[ "$password" == 1 ]] && echo yes || echo no)" "$([[ "$root" == 1 ]] && echo yes || echo no)"
+    echo 'AuthorizedKeysFile .ssh/authorized_keys /var/lib/pb626/ssh-keys/%u'
+    if [[ "$idle" != off ]]; then
+        printf 'ChannelTimeout global=%sm\nUnusedConnectionTimeout 5s\n' "$idle"
+    fi
+    local u net;local -a names
+    if [[ "$allowed" == all ]]; then names=('*'); else IFS=, read -r -a names <<<"$allowed"; fi
+    printf 'AllowUsers'
+    for u in "${names[@]}"; do
+        for net in "${cidrs[@]}"; do printf ' %s@%s' "$u" "$net"; done
+    done
+    printf '\n'
+}
+apply()(
+    access_possible || { echo 'No usable SSH login remains' >&2; return 1; }
+    local tmp;tmp=$(mktemp -d /etc/ssh/.pb626-policy.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    render >"$tmp/policy"
+    # Validate the complete effective configuration without replacing the live file.
+    { cat "$tmp/policy";sed '\|^Include /etc/ssh/pb626-policy.conf$|d' "$base"; } >"$tmp/test"
+    install -d -m 0755 /run/sshd
+    ssh-keygen -q -t ed25519 -N '' -f "$tmp/host"
+    /usr/sbin/sshd -t -f "$tmp/test" -h "$tmp/host"
+    cp -a "$conf" "$tmp/old"
+    chmod 0644 "$tmp/policy"
+    mv -f "$tmp/policy" "$conf"
+    if systemctl is-active --quiet ssh.service && ! systemctl reload ssh.service; then
+        mv -f "$tmp/old" "$conf"
+        systemctl reload ssh.service || :
+        return 1
+    fi
+    rm -rf "$tmp";trap - EXIT
+)
+key_lines(){
+    local u=$1 line digest fp
+    [[ -f "$keys/$u" ]] || return 0
+    while IFS= read -r line; do
+        [[ "$line" == ssh-ed25519\ * ]] || continue
+        digest=$(printf '%s\n' "$line" | sha256sum);digest=${digest%% *}
+        fp=$(printf '%s\n' "$line" | ssh-keygen -lf /dev/stdin 2>/dev/null | awk 'NR==1{print $2}') || continue
+        [[ -n "$fp" ]] && printf 'key\t%s\t%s\n' "$digest" "$fp"
+    done <"$keys/$u"
+}
+add_key()(
+    local u=$1 pub=$2 type data comment tmp
+    [[ "$pub" != *$'\n'* && "$pub" != *$'\r'* && "${#pub}" -le 256 ]] || return 2
+    read -r type data comment <<<"$pub"
+    [[ "$type" == ssh-ed25519 && "$data" =~ ^[a-zA-Z0-9+/=]+$ ]] || return 2
+    install -d -o root -g root -m 0755 "$keys"
+    tmp=$(mktemp "$keys/.key.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s %s pb626\n' "$type" "$data" >"$tmp"
+    ssh-keygen -lf "$tmp" >/dev/null
+    if [[ -e "$keys/$u" ]]; then
+        if grep -Fxq -f "$tmp" "$keys/$u"; then rm -f "$tmp";trap - EXIT;return 0;fi
+        [[ $(wc -l <"$keys/$u") -lt 64 ]] || return 1
+        cat "$keys/$u" >>"$tmp"
+    fi
+    chmod 0644 "$tmp";mv -f "$tmp" "$keys/$u";trap - EXIT
+)
+generate()(
+    local u=$1 pass tmp stamp pub
+    IFS= read -r pass || return 2
+    [[ "${#pass}" -ge 12 && "${#pass}" -le 128 && "$pass" != *$'\r'* ]] || return 2
+    tmp=$(mktemp -d /run/pb626-key.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    printf '%s\n' "$pass" >"$tmp/secret";unset pass
+    cat >"$tmp/askpass" <<'EOF'
+#!/bin/sh
+exec cat "$PB626_ASKPASS_FILE"
+EOF
+    chmod 0700 "$tmp/askpass"
+    DISPLAY=:0 SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$tmp/askpass" PB626_ASKPASS_FILE="$tmp/secret" \
+        setsid -w ssh-keygen -q -t ed25519 -f "$tmp/id" -C "PocketBook $u" </dev/null
+    rm -f "$tmp/secret" "$tmp/askpass"
+    stamp=$(date +%Y%m%d-%H%M%S)-$(openssl rand -hex 4)
+    # All writes to the user-visible directory occur AS reader; root never
+    # follows a user-controlled symlink. The exported key is encrypted.
+    cat "$tmp/id" | runuser -u reader -- sh -c '
+        umask 077
+        mkdir -p /home/reader/SSH-exports
+        set -C
+        cat >"/home/reader/SSH-exports/$1"
+    ' sh "$u-$stamp.key"
+    pub=$(cat "$tmp/id.pub")
+    # Release the generation trap only after the private export succeeds.
+    rm -rf "$tmp";trap - EXIT
+    add_key "$u" "$pub"
+)
+remove_key()(
+    local u=$1 id=$2 tmp line digest found=0
+    [[ "$id" =~ ^[0-9a-f]{64}$ && -f "$keys/$u" ]] || return 2
+    tmp=$(mktemp "$keys/.key.XXXXXX");trap 'rm -f "$tmp"' EXIT
+    while IFS= read -r line; do
+        digest=$(printf '%s\n' "$line" | sha256sum);digest=${digest%% *}
+        if [[ "$digest" == "$id" ]]; then found=1;else printf '%s\n' "$line" >>"$tmp";fi
+    done <"$keys/$u"
+    [[ "$found" == 1 ]] || return 1
+    # In key-only mode, never remove the last locally known usable key.
+    if [[ "$password" == 0 && ! -s "$tmp" ]]; then
+        echo 'Keep a managed key or enable password authentication before removing the last key' >&2;return 1
+    fi
+    chmod 0644 "$tmp";mv -f "$tmp" "$keys/$u";trap - EXIT
+)
+read_policy
+case "${1:-}" in
+read)
+    [[ $# == 1 ]] || exit 2
+    printf 'password\t%s\nroot\t%s\nidle\t%s\n' "$password" "$root" "$idle" ;;
+set)
+    [[ $# == 4 ]] && bit "$2" && bit "$3" && [[ "$4" =~ ^(off|15|30|60)$ ]] || exit 2
+    password=$2;root=$3;idle=$4;apply ;;
+users)
+    [[ $# == 1 ]] || exit 2
+    while read -r u; do enabled=0;allowed_user "$u" && enabled=1;printf '%s\t%s\n' "$u" "$enabled"; done < <(account_list) ;;
+user-set)
+    [[ $# == 3 ]] && account "$2" && bit "$3" || exit 2
+    list=()
+    while read -r u; do
+        if [[ "$u" == "$2" ]]; then [[ "$3" != 1 ]] || list+=("$u")
+        elif allowed_user "$u"; then list+=("$u");fi
+    done < <(account_list)
+    [[ "${#list[@]}" -gt 0 ]] || exit 1
+    allowed=$(IFS=,;echo "${list[*]}")
+    apply ;;
+keys)
+    [[ $# == 2 ]] || exit 2
+    selected=$2
+    if ! account "$selected"; then selected=none;fi
+    while read -r u;do printf 'account\t%s\n' "$u";done < <(account_list)
+    printf 'selected\t%s\n' "$selected"
+    if [[ "$selected" != none ]]; then key_lines "$selected";fi ;;
+key-set)
+    [[ $# == 5 ]] && account "$2" || exit 2
+    case "$3" in add) add_key "$2" "$5";;generate) generate "$2";;remove) remove_key "$2" "$4";;*) exit 2;;esac ;;
+*) exit 2 ;;
+esac

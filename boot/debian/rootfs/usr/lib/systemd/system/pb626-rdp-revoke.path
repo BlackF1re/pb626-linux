@@ -1,0 +1,7 @@
+[Unit]
+Description=Revoke remote desktop when the screen credential changes
+PartOf=pb626-rdp.service
+
+[Path]
+PathChanged=/home/reader/.config/kaarne/lock.conf
+Unit=pb626-rdp-revoke.service

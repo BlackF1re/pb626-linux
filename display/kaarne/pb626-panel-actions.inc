@@ -82,7 +82,7 @@ done:
 static void status_order_action(Shell *s,int a,int arg){
     if(s->view!=STATUS_ORDER_VIEW)return;
     int prior[PSO_COUNT];memcpy(prior,s->status_order,sizeof prior);bool custom=s->status_order_custom;
-    char pins[PSO_COUNT-PSO_BASE][PN_KEY];memcpy(pins,s->status_pins,sizeof pins);
+    char pins[PSO_PIN_END-PSO_BASE][PN_KEY];memcpy(pins,s->status_pins,sizeof pins);
     bool changed=false;
     if(a==STATUS_ORDER_CATALOG){status_order_catalog=!status_order_catalog;status_order_selected=-1;s->app_page=0;}
     else if(a==STATUS_ORDER_RESET){pso_defaults(s->status_order);memset(s->status_pins,0,sizeof s->status_pins);s->status_order_custom=false;status_order_selected=-1;changed=true;}
@@ -91,13 +91,13 @@ static void status_order_action(Shell *s,int a,int arg){
         if(e&&pn_key_valid(e->key)){
             int i=pso_pin_find(s->status_pins,e->key);
             if(i>=0){s->status_pins[i][0]=0;changed=true;}
-            else for(i=0;i<PSO_COUNT-PSO_BASE;i++)if(!s->status_pins[i][0]){
+            else for(i=0;i<PSO_PIN_END-PSO_BASE;i++)if(!s->status_pins[i][0]){
                 memcpy(s->status_pins[i],e->key,strlen(e->key)+1);changed=true;break;
             }
             if(!changed)snprintf(s->message,sizeof s->message,"%s",_("Panel is full"));
         }
     }else if(a==STATUS_ORDER_REMOVE&&status_order_selected>=0){
-        int id=s->status_order[status_order_selected];if(id>=PSO_BASE){s->status_pins[id-PSO_BASE][0]=0;changed=true;}status_order_selected=-1;
+        int id=s->status_order[status_order_selected];if(id>=PSO_BASE&&id<PSO_PIN_END){s->status_pins[id-PSO_BASE][0]=0;changed=true;}status_order_selected=-1;
     }else if(a==STATUS_ORDER_PICK&&arg>=0&&arg<PSO_COUNT){
         if(status_order_selected<0)status_order_selected=arg;
         else{

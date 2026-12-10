@@ -1,0 +1,7 @@
+[Unit]
+Description=Refresh RDP profile after persistent hostname changes
+PartOf=pb626-rdp.service
+
+[Path]
+PathChanged=/etc/hostname
+Unit=pb626-rdp-hostname.service

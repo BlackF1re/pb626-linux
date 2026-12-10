@@ -1,0 +1,11 @@
+[DEFAULT]
+backend = systemd
+banaction = nftables-multiport
+findtime = 900
+usedns = no
+[sshd]
+enabled = false
+port = 22
+[pb626-rdp]
+enabled = false
+port = 3389

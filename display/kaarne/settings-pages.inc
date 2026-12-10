@@ -54,7 +54,7 @@
 
     { .id="pb626.wifi-settings", .group=0, .slot="-", .parent="kaarne.wifi", .icon="preferences-system",
       .en="Wi-Fi settings", .ru="Настройки Wi-Fi", .confirm_en="", .confirm_ru="", .refresh_field=1, .autosave=true,
-      .count=9, .fields=(const FieldDef[]){
+      .count=8, .fields=(const FieldDef[]){
         { .id="adapter", .type=KS_CHOICE, .en="Adapter", .ru="Имя адаптера", .dynamic=true },
         { .id="status", .type=KS_STATUS, .en="Status", .ru="Статус" },
         { .id="monitor", .type=KS_SWITCH, .en="Monitoring", .ru="Мониторинг" },
@@ -65,7 +65,6 @@
         { .id="threshold", .type=KS_NUMBER, .en="Hide at or below (dBm)", .ru="Фильтр (dBm)", .min=-100, .max=-20, .step=1 },
         { .id="macbook", .type=KS_ACTION, .en="MAC addresses", .ru="MAC-адреса" },
         { .id="saved-networks", .type=KS_ACTION, .en="Saved networks", .ru="Сохранённые сети" },
-        { .id="global-ssh", .type=KS_ACTION, .en="SSH service", .ru="Служба SSH" },
       } },
     { .id="pb626.macbook", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="MAC addresses", .ru="MAC-адреса", .refresh_field=1,
@@ -189,11 +188,166 @@
           }, },
       } },
 
-    { .id="pb626.ssh", .group=0, .slot="-", .parent="pb626.wifi-settings", .icon="network-wireless",
-      .en="SSH access", .ru="Доступ по SSH", .confirm_en="Change SSH service availability?", .confirm_ru="Изменить доступность службы SSH?", .autosave=true,
+    { .id="pb626.remote-access", .group=0, .slot="-", .parent="root", .icon="computer",
+      .en="Remote access", .ru="Удалённый доступ", .confirm_en="", .confirm_ru="", .section=true },
+    { .id="pb626.ssh", .group=0, .slot="-", .parent="pb626.remote-access", .icon="utilities-terminal",
+      .en="Terminal (SSH)", .ru="Терминал (SSH)", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=15, .fields=(const FieldDef[]){
+        { .id="status", .type=KS_STATUS, .en="Service", .ru="Служба" },
+        { .id="wanted", .type=KS_STATUS, .en="Requested", .ru="Запрошена" },
+        { .id="start", .type=KS_ACTION, .en="Start", .ru="Запустить" },
+        { .id="stop", .type=KS_ACTION, .en="Stop", .ru="Остановить" },
+        { .id="auto", .type=KS_SWITCH, .en="Start at boot", .ru="Автозапуск при загрузке" },
+        { .id="sleep", .type=KS_SWITCH, .en="Until sleep only", .ru="Только до сна" },
+        { .id="address", .type=KS_STATUS, .en="Connection", .ru="Подключение" },
+        { .id="auth", .type=KS_STATUS, .en="Authentication", .ru="Авторизация" },
+        { .id="count", .type=KS_STATUS, .en="Connections", .ru="Подключения" },
+        { .id="users", .type=KS_STATUS, .en="Users", .ru="Пользователи" },
+        { .id="can-start", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
+        { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
+        { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
+        { .id="indicator", .type=KS_SWITCH, .en="Status bar icon", .ru="Значок в строке состояния" },
+        { .id="count-label", .type=KS_SWITCH, .en="Show connection count", .ru="Число подключений" },
+      } },
+    { .id="pb626.ssh-ban", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Fail2ban", .ru="Fail2ban", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=4, .fields=(const FieldDef[]){
+        { .id="enabled", .type=KS_SWITCH, .en="Enable IP blocking", .ru="Блокировать IP" },
+        { .id="attempts", .type=KS_NUMBER, .en="Failed attempts in 15 min", .ru="Ошибки входа за 15 мин", .min=1,.max=20,.step=1 },
+        { .id="cooldown", .type=KS_CHOICE, .en="Ban duration", .ru="Длительность блокировки", .option_count=7, .options=(const OptionDef[]){
+            {"900","15 minutes","15 минут"},{"1800","30 minutes","30 минут"},{"3600","1 hour","1 час"},{"14400","4 hours","4 часа"},{"86400","1 day","1 день"},{"604800","1 week","1 неделя"},{"-1","Permanent","Бессрочно"},
+          } },
+        { .id="status", .type=KS_STATUS, .en="Status", .ru="Состояние" },
+      } },
+    { .id="pb626.ssh-banned", .group=0, .slot="-", .parent="pb626.ssh-ban", .icon="system-lock-screen",
+      .en="Banned IP addresses", .ru="Заблокированные IP", .confirm_en="Remove this IP from the jail?", .confirm_ru="Разблокировать этот IP?", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="IP address", .ru="IP-адрес", .dynamic=true },
+      } },
+    { .id="pb626.ssh-networks", .group=0, .slot="-", .parent="pb626.ssh", .icon="network-wireless",
+      .en="Allowed Wi-Fi networks", .ru="Разрешённые сети Wi-Fi", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true },
+      } },
+    { .id="pb626.ssh-identity", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Device identity", .ru="Идентификатор устройства", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=3, .fields=(const FieldDef[]){
+        { .id="ed25519", .type=KS_STATUS, .en="ED25519", .ru="ED25519" },
+        { .id="ecdsa", .type=KS_STATUS, .en="ECDSA", .ru="ECDSA" },
+        { .id="rsa", .type=KS_STATUS, .en="RSA", .ru="RSA" },
+      } },
+    { .id="pb626.ssh-sessions", .group=0, .slot="-", .parent="pb626.ssh", .icon="utilities-system-monitor",
+      .en="Active connections", .ru="Активные подключения", .confirm_en="Disconnect this client?", .confirm_ru="Отключить клиента?", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Connection", .ru="Подключение", .dynamic=true },
+      } },
+    { .id="pb626.ssh-log", .group=0, .slot="-", .parent="pb626.ssh", .icon="document-open",
+      .en="Access log", .ru="Журнал доступа", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Event", .ru="Событие", .dynamic=true },
+      } },
+    { .id="pb626.ssh-security", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Authentication settings", .ru="Настройки авторизации", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=3, .fields=(const FieldDef[]){
+        { .id="password", .type=KS_SWITCH, .en="Password authentication", .ru="Вход по паролю" },
+        { .id="root", .type=KS_SWITCH, .en="Allow root login", .ru="Разрешить вход root" },
+        { .id="idle", .type=KS_CHOICE, .en="Idle timeout (SSH channels)", .ru="Таймаут неактивности SSH", .option_count=4, .options=(const OptionDef[]){
+            {"off","Disabled","Выключен"},{"15","15 minutes","15 минут"},{"30","30 minutes","30 минут"},{"60","1 hour","1 час"},
+          } },
+      } },
+    { .id="pb626.ssh-users", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Allowed users", .ru="Разрешённые пользователи", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Account", .ru="Учётная запись", .dynamic=true },
+      } },
+    { .id="pb626.ssh-keys", .group=0, .slot="-", .parent="pb626.ssh", .icon="system-lock-screen",
+      .en="Authorized keys", .ru="Ключи доступа", .confirm_en="Apply key operation?", .confirm_ru="Выполнить операцию с ключом?", .refresh_field=1,
+      .count=6, .fields=(const FieldDef[]){
+        { .id="account", .type=KS_CHOICE, .en="Account", .ru="Учётная запись", .dynamic=true },
+        { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция", .option_count=4, .options=(const OptionDef[]){
+            {"none","No change","Без изменений"},{"add","Import Ed25519 public key","Импорт открытого Ed25519"},{"generate","Generate encrypted key","Создать зашифрованный ключ"},{"remove","Remove managed key","Удалить управляемый ключ"},
+          } },
+        { .id="key", .type=KS_CHOICE, .en="Managed key fingerprint", .ru="Отпечаток ключа", .dynamic=true, .visible_source=2, .visible_value="remove" },
+        { .id="public", .type=KS_TEXT, .en="Public key (ssh-ed25519 ...)", .ru="Открытый ключ (ssh-ed25519 ...)", .visible_source=2, .visible_value="add" },
+        { .id="passphrase", .type=KS_SECRET, .en="Export passphrase (12+ characters)", .ru="Пароль экспорта (от 12 символов)", .visible_source=2, .visible_value="generate" },
+        { .id="export", .type=KS_STATUS, .en="Encrypted private key export", .ru="Экспорт зашифрованного ключа" },
+      } },
+
+    { .id="pb626.rdp", .group=0, .slot="-", .parent="pb626.remote-access", .icon="video-display",
+      .en="Remote desktop (RDP)", .ru="Удалённый рабочий стол (RDP)", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=15, .fields=(const FieldDef[]){
+        { .id="status", .type=KS_STATUS, .en="Service", .ru="Служба" },
+        { .id="wanted", .type=KS_STATUS, .en="Requested", .ru="Запрошена" },
+        { .id="start", .type=KS_ACTION, .en="Start", .ru="Запустить" },
+        { .id="stop", .type=KS_ACTION, .en="Stop", .ru="Остановить" },
+        { .id="auto", .type=KS_SWITCH, .en="Start at boot", .ru="Автозапуск при загрузке" },
+        { .id="sleep", .type=KS_SWITCH, .en="Until sleep only", .ru="Только до сна" },
+        { .id="address", .type=KS_STATUS, .en="Connection", .ru="Подключение" },
+        { .id="auth", .type=KS_STATUS, .en="Authentication", .ru="Авторизация" },
+        { .id="count", .type=KS_STATUS, .en="Connections", .ru="Подключения" },
+        { .id="users", .type=KS_STATUS, .en="Users", .ru="Пользователи" },
+        { .id="can-start", .type=KS_STATUS, .en="Availability", .ru="Доступность" },
+        { .id="lock", .type=KS_SWITCH, .en="Disconnect on lock", .ru="Отключать при блокировке" },
+        { .id="network", .type=KS_STATUS, .en="Current Wi-Fi", .ru="Текущая сеть Wi-Fi" },
+        { .id="indicator", .type=KS_SWITCH, .en="Status bar icon", .ru="Значок в строке состояния" },
+        { .id="count-label", .type=KS_SWITCH, .en="Show connection count", .ru="Число подключений" },
+      } },
+    { .id="pb626.rdp-ban", .group=0, .slot="-", .parent="pb626.rdp", .icon="system-lock-screen",
+      .en="Fail2ban", .ru="Fail2ban", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=4, .fields=(const FieldDef[]){
+        { .id="enabled", .type=KS_SWITCH, .en="Enable IP blocking", .ru="Блокировать IP" },
+        { .id="attempts", .type=KS_NUMBER, .en="Failed attempts in 15 min", .ru="Ошибки входа за 15 мин", .min=1,.max=20,.step=1 },
+        { .id="cooldown", .type=KS_CHOICE, .en="Ban duration", .ru="Длительность блокировки", .option_count=7, .options=(const OptionDef[]){
+            {"900","15 minutes","15 минут"},{"1800","30 minutes","30 минут"},{"3600","1 hour","1 час"},{"14400","4 hours","4 часа"},{"86400","1 day","1 день"},{"604800","1 week","1 неделя"},{"-1","Permanent","Бессрочно"},
+          } },
+        { .id="status", .type=KS_STATUS, .en="Status", .ru="Состояние" },
+      } },
+    { .id="pb626.rdp-banned", .group=0, .slot="-", .parent="pb626.rdp-ban", .icon="system-lock-screen",
+      .en="Banned IP addresses", .ru="Заблокированные IP", .confirm_en="Remove this IP from the jail?", .confirm_ru="Разблокировать этот IP?", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="IP address", .ru="IP-адрес", .dynamic=true },
+      } },
+    { .id="pb626.rdp-networks", .group=0, .slot="-", .parent="pb626.rdp", .icon="network-wireless",
+      .en="Allowed Wi-Fi networks", .ru="Разрешённые сети Wi-Fi", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true },
+      } },
+    { .id="pb626.rdp-identity", .group=0, .slot="-", .parent="pb626.rdp", .icon="system-lock-screen",
+      .en="Device certificate", .ru="Сертификат устройства", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=2, .fields=(const FieldDef[]){
-        { .id="enabled", .type=KS_SWITCH, .en="Enable SSH at startup", .ru="Автозапуск SSH", },
-        { .id="status", .type=KS_STATUS, .en="Current service state", .ru="Текущее состояние службы", },
+        { .id="fingerprint", .type=KS_STATUS, .en="SHA-256", .ru="SHA-256" },
+        { .id="expiry", .type=KS_STATUS, .en="Valid until", .ru="Действителен до" },
+      } },
+    { .id="pb626.rdp-sessions", .group=0, .slot="-", .parent="pb626.rdp", .icon="utilities-system-monitor",
+      .en="Active connections", .ru="Активные подключения", .confirm_en="Disconnect this client?", .confirm_ru="Отключить клиента?", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Connection", .ru="Подключение", .dynamic=true },
+      } },
+    { .id="pb626.rdp-log", .group=0, .slot="-", .parent="pb626.rdp", .icon="document-open",
+      .en="Access log", .ru="Журнал доступа", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=1, .fields=(const FieldDef[]){
+        { .id="entry", .type=KS_CHOICE, .en="Event", .ru="Событие", .dynamic=true },
+      } },
+    { .id="pb626.rdp-password", .group=0, .slot="-", .parent="pb626.rdp", .icon="system-lock-screen",
+      .en="Remote desktop password", .ru="Пароль удалённого рабочего стола", .confirm_en="Change RDP authentication and disconnect existing clients?", .confirm_ru="Изменить авторизацию RDP и отключить текущих клиентов?",
+      .count=2, .fields=(const FieldDef[]){
+        { .id="mode", .type=KS_CHOICE, .en="Authentication", .ru="Авторизация", .option_count=2, .options=(const OptionDef[]){
+            {"pin","Screen lock PIN","PIN блокировки"},{"custom","Separate password","Отдельный пароль"},
+          } },
+        { .id="password", .type=KS_SECRET, .en="New password (8+ characters)", .ru="Новый пароль (от 8 символов)", .visible_source=1,.visible_value="custom" },
+      } },
+    { .id="pb626.rdp-control", .group=0, .slot="-", .parent="pb626.rdp", .icon="preferences-system",
+      .en="Remote control", .ru="Управление", .confirm_en="", .confirm_ru="", .autosave=true,
+      .count=5, .fields=(const FieldDef[]){
+        { .id="view", .type=KS_SWITCH, .en="View only", .ru="Только просмотр" },
+        { .id="clipboard", .type=KS_SWITCH, .en="Clipboard", .ru="Буфер обмена" },
+        { .id="quality", .type=KS_CHOICE, .en="Update speed", .ru="Скорость обновления", .option_count=3, .options=(const OptionDef[]){
+            {"eco","Economy (200 ms)","Экономная (200 мс)"},{"balanced","Balanced (100 ms)","Сбалансированная (100 мс)"},{"responsive","Responsive (40 ms)","Быстрая (40 мс)"},
+          } },
+        { .id="cursor", .type=KS_SWITCH, .en="Remote cursor", .ru="Удалённый курсор" },
+        { .id="idle", .type=KS_CHOICE, .en="Input idle timeout", .ru="Таймаут удалённого ввода", .option_count=4, .options=(const OptionDef[]){
+            {"off","Disabled","Выключен"},{"15","15 minutes","15 минут"},{"30","30 minutes","30 минут"},{"60","1 hour","1 час"},
+          } },
       } },
 
     { .id="pb626.diagnostics", .group=3, .slot="-", .parent="root", .icon="utilities-system-monitor",
@@ -306,15 +460,17 @@
 
     { .id="kaarne.font", .group=1, .slot="font", .parent="personalization", .icon="preferences-desktop-font",
       .en="Font", .ru="Шрифт", .confirm_en="", .confirm_ru="",
-      .count=3, .fields=(const FieldDef[]){
+      .count=4, .fields=(const FieldDef[]){
         { .id="current", .type=KS_STATUS, .en="Interface font", .ru="Шрифт интерфейса", },
         { .id="path", .type=KS_FILE, .en="Font file (TTF or OTF)", .ru="Файл шрифта (TTF или OTF)", .suffixes="ttf,otf", .visible_source=3, .visible_value="import", },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
-          .option_count=3, .options=(const OptionDef[]){
+          .option_count=4, .options=(const OptionDef[]){
             {"none","No change","Без изменений"},
+            {"select","Installed font","Установленный шрифт"},
             {"import","Import font","Импортировать шрифт"},
             {"reset","System default","Системный шрифт"},
           }, },
+        { .id="family", .type=KS_CHOICE, .en="Font family", .ru="Гарнитура", .dynamic=true, .visible_source=3, .visible_value="select" },
       } },
 
     { .id="kaarne.about", .group=3, .slot="about", .parent="root", .icon="dialog-information",
@@ -350,7 +506,7 @@
 
     { .id="pb626.wifi-network", .group=0, .slot="-", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Wi-Fi network", .ru="Сеть Wi-Fi", .confirm_en="Forget this network and remove its saved credentials?", .confirm_ru="Забыть сеть и удалить сохранённые данные подключения?", .refresh_field=1,
-      .count=20, .fields=(const FieldDef[]){
+      .count=22, .fields=(const FieldDef[]){
         { .id="network", .type=KS_CHOICE, .en="Network", .ru="Сеть", .dynamic=true },
         { .id="title", .type=KS_STATUS, .en="Name", .ru="Название" },
         { .id="state", .type=KS_STATUS, .en="State", .ru="Состояние" },
@@ -379,19 +535,22 @@
           } },
         { .id="editable", .type=KS_STATUS, .en="Editable", .ru="Доступность настройки" },
         { .id="ssh", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH" },
+        { .id="rdp", .type=KS_SWITCH, .en="Allow RDP", .ru="Разрешить RDP" },
+        { .id="rdp-eligible", .type=KS_STATUS, .en="RDP availability", .ru="Доступность RDP" },
       } },
 
     { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="pb626.wifi-settings", .icon="network-wireless",
       .en="Saved networks", .ru="Сохранённые сети", .confirm_en="Apply this profile operation? Address changes apply on reconnect.", .confirm_ru="Выполнить операцию с профилем? Адреса изменятся после переподключения.", .refresh_field=1,
-      .count=8, .fields=(const FieldDef[]){
+      .count=11, .fields=(const FieldDef[]){
         { .id="profile", .type=KS_CHOICE, .en="Saved network", .ru="Сохранённая сеть", .dynamic=true, },
         { .id="operation", .type=KS_CHOICE, .en="Operation", .ru="Операция",
-          .option_count=5, .options=(const OptionDef[]){
+          .option_count=6, .options=(const OptionDef[]){
             {"none","No change","Без изменений"},
             {"auto-on","Enable automatic connection","Включить автоподключение"},
             {"auto-off","Disable automatic connection","Отключить автоподключение"},
             {"forget","Forget network","Забыть сеть"},
             {"configure","Configure IPv4 / MAC","Настроить IPv4 / MAC"},
+            {"remote","Remote access","Удалённый доступ"},
           }, },
         { .id="method", .type=KS_CHOICE, .en="IPv4 method", .ru="Метод IPv4", .visible_source=2, .visible_value="configure",
           .option_count=2, .options=(const OptionDef[]){
@@ -410,6 +569,9 @@
           } },
         { .id="mac", .type=KS_CHOICE, .en="Saved MAC address", .ru="MAC из справочника", .dynamic=true,
           .visible_source=7, .visible_value="saved", .enabled_source=2, .enabled_value="configure" },
+        { .id="ssh", .type=KS_SWITCH, .en="Allow SSH", .ru="Разрешить SSH", .visible_source=2, .visible_value="remote" },
+        { .id="rdp", .type=KS_SWITCH, .en="Allow RDP", .ru="Разрешить RDP", .visible_source=2, .visible_value="remote" },
+        { .id="rdp-eligible", .type=KS_STATUS, .en="RDP availability", .ru="Доступность RDP" },
       } },
 
     { .id="kaarne.poweroff", .group=1, .slot="poweroff", .parent="personalization", .icon="video-display",

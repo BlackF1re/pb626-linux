@@ -1,0 +1,94 @@
+name: Remote access preview
+on:
+  push:
+    branches: [feature/remote-access]
+    paths:
+      - '.github/workflows/remote-access-preview.yml'
+      - 'tests/remote-access-preview.py'
+      - 'tests/test-rdp-**'
+      - 'display/**'
+      - 'boot/debian/pb626-wifi-profile.c'
+      - 'boot/debian/pb626-device-ctl'
+      - 'boot/debian/button-actions/catalog.tsv'
+      - 'tests/test-monolithic-settings.c'
+      - 'tests/test-font-settings.sh'
+      - 'tests/test-panel-config.c'
+      - 'patches/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install UI build dependencies
+        run: |
+          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales xserver-xorg-core xserver-xorg-video-dummy x11vnc nftables openbox x11-apps
+          sudo locale-gen ru_RU.UTF-8
+      - name: Prepare and build downstream Kaarne
+        run: |
+          git init -q /tmp/kaarne-preview
+          git -C /tmp/kaarne-preview fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne-preview checkout -q --detach FETCH_HEAD
+          test "$(git -C /tmp/kaarne-preview rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
+          sh scripts/prepare-kaarne.sh /tmp/kaarne-preview
+          make -C /tmp/kaarne-preview -j2 all
+          sudo make -C /tmp/kaarne-preview install
+          bash tests/test-rdp-auth.sh /tmp/kaarne-preview/build/auth_kaarne
+          bash -n display/pb626-rdp
+          sh -n display/pb626-rdp-auth
+          bash -n display/pb626-rdp-profile
+          sudo unshare --net -- bash tests/test-rdp-profile.sh --netns
+          bash -n display/pb626-remote
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
+          /tmp/kaarne-preview/build/settings-backend --pb626-self-test
+          sh tests/test-font-settings.sh /tmp/kaarne-preview/build/settings-backend
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/kaarne-preview/src -I/tmp/kaarne-preview/include tests/test-monolithic-settings.c /tmp/kaarne-preview/src/settings-provider.c -o /tmp/pb626-fixed-pages
+          /tmp/pb626-fixed-pages
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/pb626-wifi-profile
+          /tmp/pb626-wifi-profile --self-test
+          sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
+          sudo unshare --net -- sh -ec 'ip link set lo up; python3 tests/test-rdp-vnc-resize.py /tmp/pb626-rdp-vnc'
+      - name: Exercise installed settings navigation and dock persistence
+        run: |
+          mkdir -p "$PWD/dock-trace"
+          sudo unshare --net -- env PB626_DOCK_TRACE="$PWD/dock-trace" sh tests/run-x11-test.sh python3 /tmp/kaarne-preview/tests/docks.py /usr/bin/openbox
+      - name: Upload dock diagnostic frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb626-dock-trace
+          path: dock-trace/
+          if-no-files-found: ignore
+      - name: Render new settings with real Kaarne controls
+        run: |
+          python3 tests/remote-access-preview.py /tmp/kaarne-preview
+          mkdir -p "$PWD/remote-review/portrait" "$PWD/remote-review/landscape"
+          export OUT="$PWD/remote-review"
+          cd /tmp/kaarne-preview
+          cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 -DKAARNE_HELPER='"/usr/libexec/kaarne/desktop"' -DKAARNE_WIFI_HELPER='"/usr/libexec/kaarne/wifi"' -DLOCALEDIR='"/usr/share/locale"' \
+            $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) \
+            tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c \
+            src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c \
+            $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) -o build/preview
+          export LC_ALL=ru_RU.UTF-8
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/preview --snapshots "$OUT/portrait"
+          xvfb-run -a -s "-screen 0 1024x758x16 -extension Composite -nolisten tcp" build/preview --snapshots "$OUT/landscape"
+      - name: Convert lossless PGM to PNG
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          for p in Path("remote-review").rglob("*.pgm"):
+              Image.open(p).save(p.with_suffix(".png"))
+              p.unlink()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-remote-access-preview
+          path: remote-review
+          if-no-files-found: error

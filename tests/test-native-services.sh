@@ -93,16 +93,24 @@ fi
 # Native SSH is enabled only for normal boot and generates host keys on-device.
 sshconf=boot/native/sshd_config
 sshunit="$unitdir/ssh.service.d/60-pb626.conf"
-for contract in 'PermitRootLogin yes' 'PasswordAuthentication yes' 'PermitEmptyPasswords no' \
+grep -Fxq 'Include /etc/ssh/pb626-policy.conf' "$sshconf"
+grep -Fxq 'PermitEmptyPasswords no' "$sshconf"
+for contract in 'PermitRootLogin yes' 'PasswordAuthentication yes' \
     'AllowUsers *@127.0.0.0/8 *@10.0.0.0/8 *@172.16.0.0/12 *@192.168.0.0/16 *@169.254.0.0/16 *@::1/128 *@fc00::/7 *@fe80::/10'; do
-    grep -Fxq "$contract" "$sshconf"
+    grep -Fxq "$contract" boot/native/pb626-ssh-policy.conf
 done
 for contract in 'Requires=pb626-boot-select.service' 'After=pb626-boot-select.service' \
     'ConditionPathExists=/run/pb626-normal-boot' 'RuntimeDirectory=sshd' \
     'ExecStartPre=' 'ExecStartPre=/usr/bin/ssh-keygen -A' 'ExecStartPre=/usr/sbin/sshd -t'; do
     grep -Fxq "$contract" "$sshunit"
 done
-grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.socket' scripts/build-debian-rootfs.sh
+grep -Fxq '  systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service' scripts/build-debian-rootfs.sh
+# Only the policy initializer is enabled; socket/listeners remain on-demand.
+grep -Fxq 'ExecStart=/usr/libexec/pb626/remote boot' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'ConditionPathExists=/run/pb626-normal-boot' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'WantedBy=multi-user.target' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'ExecStart=/usr/libexec/pb626/remote reconcile' "$unitdir/pb626-remote-reconcile.service"
+grep -Fq 'for unit in iwd.service ssh.service ssh.socket man-db.timer' scripts/build-debian-rootfs.sh
 grep -Fq 'for unit in iwd.service ssh.service nftables.service' scripts/build-debian-rootfs.sh
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
 for unit in pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer; do

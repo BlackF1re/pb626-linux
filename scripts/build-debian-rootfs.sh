@@ -94,6 +94,26 @@ sudo install -D -m 755 boot/native/pb626-usb "$pkg/usr/libexec/pb626-usb"
 sudo install -D -m 755 boot/native/pb626-usb-sleep "$pkg/usr/lib/systemd/system-sleep/pb626-usb"
 sudo install -D -m 755 boot/debian/pb626-usb-tether "$pkg/usr/libexec/pb626-usb-tether"
 sudo install -D -m 755 boot/debian/pb626-usb-mtp "$pkg/usr/libexec/pb626-usb-mtp"
+sudo install -D -m 755 display/pb626-rdp "$pkg/usr/libexec/pb626/rdp"
+sudo install -D -m 755 display/pb626-rdp-auth "$pkg/usr/libexec/pb626/rdp-auth"
+sudo install -m 644 display/pb626-rdp-password.c "$build/tmp/pb626-rdp-password.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rdp-password.c -lcrypt -o /tmp/pb626-rdp-password
+sudo install -D -m 755 "$build/tmp/pb626-rdp-password" "$pkg/usr/libexec/pb626/rdp-password"
+sudo install -D -m 644 display/pb626-rdp-pam.conf "$pkg/usr/libexec/pb626/rdp-pam.conf"
+sudo install -D -m 644 display/pb626-rdp-sesman.ini "$pkg/usr/libexec/pb626/rdp-sesman.ini"
+sudo install -D -m 755 display/pb626-rdp-profile "$pkg/usr/libexec/pb626/rdp-profile"
+sudo install -D -m 755 display/pb626-remote "$pkg/usr/libexec/pb626/remote"
+sudo install -D -m 755 display/pb626-rdp-audit "$pkg/usr/libexec/pb626/rdp-audit"
+sudo install -D -m 755 display/pb626-remote-log "$pkg/usr/libexec/pb626/remote-log"
+sudo install -D -m 755 display/pb626-fail2ban "$pkg/usr/libexec/pb626/fail2ban"
+sudo install -D -m 755 display/pb626-ssh-policy "$pkg/usr/libexec/pb626/ssh-policy"
+sudo install -m 644 display/pb626-ssh-disconnect.c "$build/tmp/pb626-ssh-disconnect.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-ssh-disconnect.c -o /tmp/pb626-ssh-disconnect
+sudo install -D -m 755 "$build/tmp/pb626-ssh-disconnect" "$pkg/usr/libexec/pb626/ssh-disconnect"
+sudo install -D -m 755 display/pb626-copy "$pkg/usr/libexec/pb626/copy"
+sudo install -m 644 display/pb626-rdp-vnc.c "$build/tmp/pb626-rdp-vnc.c"
+in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
+sudo install -D -m 755 "$build/tmp/pb626-rdp-vnc" "$pkg/usr/libexec/pb626/rdp-vnc"
 sudo install -d "$pkg/etc/systemd/system"
 sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
 sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
@@ -169,7 +189,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra
+Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra, xrdp (>= 0.10.7), x11vnc, libpam-modules, openssl, openssh-server, fail2ban, python3-systemd, xclip
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.
@@ -344,6 +364,7 @@ in_root locale-gen
 sudo install -m 600 boot/native/doas.conf "$root/etc/doas.conf"
 sudo install -m 644 boot/native/fstab "$root/etc/fstab"
 sudo install -m 600 boot/native/sshd_config "$root/etc/ssh/sshd_config"
+sudo install -m 644 boot/native/pb626-ssh-policy.conf "$root/etc/ssh/pb626-policy.conf"
 sudo install -D -m 644 display/gtkrc "$root/etc/gtk-2.0/gtkrc"
 for v in 3 4; do sudo install -D -m 644 display/gtk-settings.ini "$root/etc/gtk-$v.0/settings.ini"; done
 printf 'pb626\n' | sudo tee "$root/etc/hostname" >/dev/null
@@ -379,7 +400,7 @@ ctl disable ssh.socket pb626-battery.timer
 # The local ssh.socket replaces the vendor's explicit early ordering.
 test -f "$root/etc/systemd/system/ssh.socket"
 ctl enable pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer pb626-final-frame.service pb626-reboot-marker.service pb626-suspend-test-recover.service \
-  systemd-resolved.service systemd-timesyncd.service ssh.socket
+  systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service
 # iwd starts on demand; user can enable it persistently from Settings.
 # D-Bus activation is permitted for the normal iwd clients.
 for unit in iwd.service ssh.service nftables.service \
@@ -388,6 +409,8 @@ for unit in iwd.service ssh.service nftables.service \
   systemd-networkd.socket systemd-networkd-wait-online.service getty@tty1.service; do
   if ctl is-enabled "$unit" >/dev/null 2>&1; then ctl disable "$unit"; fi
 done
+ctl disable xrdp.service xrdp-sesman.service fail2ban.service
+ctl mask xrdp.service xrdp-sesman.service
 ctl mask tmp.mount systemd-backlight@.service
 sudo rm -f "$root/etc/resolv.conf"
 sudo ln -s /run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
@@ -513,7 +536,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
-    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket \
+    serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service pb626-rdp-hostname.path pb626-rdp-hostname.service pb626-remote-boot.service pb626-remote-reconcile.service pb626-remote-reconcile.timer \
     >"$graph_log" 2>&1 || graph_rc=$?
   cat "$graph_log"
   if [ "$graph_rc" -ne 0 ] ||
@@ -528,20 +551,22 @@ in_root /bin/bash -euo pipefail -c '
   command -v fsck.exfat
 '
 test "$(ctl get-default)" = pb626-boot.target
-for unit in pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service ssh.socket; do
+for unit in pb626-board.service pb626-desktop.service pb626-usb.service pb626-battery.timer systemd-resolved.service pb626-reboot-marker.service pb626-suspend-test-recover.service pb626-remote-boot.service; do
   test "$(ctl is-enabled "$unit")" = enabled
 done
-for unit in ssh.socket pb626-battery.timer; do
+for unit in pb626-battery.timer; do
   test -L "$root/etc/systemd/system/multi-user.target.wants/$unit"
   for dir in etc usr/lib; do
     test ! -L "$root/$dir/systemd/system/sockets.target.wants/$unit"
     test ! -L "$root/$dir/systemd/system/timers.target.wants/$unit"
   done
 done
-for unit in iwd.service ssh.service man-db.timer e2scrub_all.timer e2scrub_reap.service; do
+for unit in iwd.service ssh.service ssh.socket man-db.timer e2scrub_all.timer e2scrub_reap.service; do
   test "$(ctl is-enabled "$unit" || :)" = disabled
 done
 test "$(ctl is-enabled tmp.mount || :)" = masked
+for unit in xrdp.service xrdp-sesman.service; do test "$(ctl is-enabled "$unit" || :)" = masked; done
+for unit in pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service pb626-rdp-hostname.path pb626-rdp-hostname.service pb626-remote-reconcile.service pb626-remote-reconcile.timer; do test "$(ctl is-enabled "$unit" || :)" = static; done
 test ! -e "$root/usr/bin/qemu-arm-static"
 in_root test ! -e /usr/libexec/pb626/settings-provider
 in_root test ! -e /usr/share/pb626/kaarne-settings.tsv

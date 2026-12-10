@@ -116,7 +116,8 @@ static void universal_paint(Shell *s,const PanelCell *c,int edge){
             KuRect q={r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
             int tw=ku_text_width(&s->ui,KU_META,c->label);
             if(!vertical&&r.w>=side+tw+24){q.x=r.x+(r.w-side-tw-8)/2;ku_text(&s->ui,(KuRect){q.x+side+8,r.y,tw,r.h},KU_META,KU_INK,c->label,false);}
-            ku_icon(&s->ui,q,icon,KU_INK);
+            const char *tags[]={"@go-home","@view-app-grid","@preferences-system-windows","@input-keyboard","@preferences-system-windows","@preferences-system","@view-top-panel","@system-shutdown","@view-refresh","","@view-grid"};
+            themed_icon(s,q,tags[c->item],icon,KU_PAPER,KU_INK);
         }
     }
     if(c->on){KuRect mark=nav_mark(r,edge);ku_surface(&s->ui,mark,1,KU_INK,KU_INK,0);}
@@ -131,19 +132,11 @@ static void universal_draw_one(Shell *s,int index,bool force){
     XWindowAttributes a;if(!XGetWindowAttributes(s->d,v->win,&a)||a.map_state!=IsViewable)return;
     bool vertical=p->edge>=2;int length=vertical?a.height:a.width,thick=vertical?a.width:a.height;
     if(length<=0||thick<=0)return;
-    PanelCell next[PN_CELLS]={0};int count=0,flex=0,normal=0;
-    for(int i=0;i<p->count;i++)if(p->items[i]==PN_TABS||p->items[i]==PN_SPACER||p->items[i]==PN_TRAY)flex++;else normal++;
-    int fixed=flex?min(max(64,thick),length/max(1,p->count)):length/max(1,p->count);
-    int remaining=max(0,length-fixed*normal),used=0,fi=0;
-    bool weighted=pn_weighted(p);int weight_total=0,weight_used=0;
-    if(weighted)for(int i=0;i<p->count;i++)weight_total+=pn_weight(p,p->items[i]);
+    PanelCell next[PN_CELLS]={0};int count=0,used=0,extents[PN_ITEMS]={0};
+    pn_extents(p,length,thick,extents);
     Window active=active_window(s);
     for(int i=0;i<p->count;i++){
-        int id=p->items[i];bool grow=id==PN_TABS||id==PN_SPACER||id==PN_TRAY;
-        int extent=grow?(remaining*(fi+1)/max(1,flex)-remaining*fi/max(1,flex)):fixed;
-        if(grow)fi++;
-        if(weighted){int weight=pn_weight(p,id);extent=length*(weight_used+weight)/max(1,weight_total)-length*weight_used/max(1,weight_total);weight_used+=weight;}
-        if(i==p->count-1)extent=length-used;
+        int id=p->items[i],extent=extents[i];
         KuRect rect=universal_rect(vertical,used,extent,thick);used+=extent;
         if(extent<=0)continue;
         if(id==PN_TABS){

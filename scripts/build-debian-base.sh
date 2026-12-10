@@ -25,7 +25,7 @@ runtime=(
   dbus dbus-user-session libpam-systemd opendoas ca-certificates tzdata locales
   iproute2 iw iwd rfkill wireless-regdb firmware-realtek nftables dnsmasq-base umtp-responder
   kmod procps psmisc util-linux util-linux-extra e2fsprogs dosfstools exfatprogs usbutils i2c-tools
-  lm-sensors v4l-utils curl openssh-server nano htop mc evtest iputils-ping
+  lm-sensors v4l-utils curl openssh-server xrdp x11vnc openssl fail2ban python3-systemd xclip nano htop mc evtest iputils-ping
   ncdu less file zip unzip
   libdecor-0-0 libwayland-cursor0 libwayland-egl1
   xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev
@@ -47,7 +47,8 @@ sudo env DEBIAN_FRONTEND=noninteractive mmdebstrap \
   trixie "$root" \
   "deb http://deb.debian.org/debian trixie main non-free-firmware" \
   "deb http://deb.debian.org/debian trixie-updates main non-free-firmware" \
-  "deb http://deb.debian.org/debian-security trixie-security main non-free-firmware"
+  "deb http://deb.debian.org/debian-security trixie-security main non-free-firmware" \
+  "deb http://deb.debian.org/debian trixie-backports main"
 
 in_root() { sudo chroot "$root" "$@"; }
 in_build() { sudo chroot "$build" "$@"; }
@@ -68,6 +69,12 @@ URIs: https://deb.debian.org/debian-security
 Suites: trixie-security
 Components: main non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 SOURCES
 # Some mmdebstrap versions generate an additional legacy list. Remove only
 # bootstrap-managed files; the single Debian sources file is authoritative.
@@ -79,6 +86,13 @@ sudo tee "$root/usr/sbin/policy-rc.d" >/dev/null <<'POLICY'
 exit 101
 POLICY
 sudo chmod 755 "$root/usr/sbin/policy-rc.d"
+
+# Stable XRDP 0.10.1 predates VNC resize fixes, including clients whose
+# geometry differs from the shared screen. Select only XRDP from signed
+# Debian backports; keep the base distribution and its normal priorities.
+in_root apt-get update
+in_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xrdp/trixie-backports
+in_root /bin/sh -ec 'dpkg --compare-versions "$(dpkg-query -W -f=\${Version} xrdp)" ge 0.10.7'
 
 # A disposable build chroot prevents development dependencies, compiler
 # packages and temporary files from leaking into the device rootfs.

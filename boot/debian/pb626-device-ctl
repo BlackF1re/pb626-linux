@@ -682,7 +682,12 @@ hostname)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in ''|-*|*-|*[!a-zA-Z0-9-]*) exit 2 ;; esac
     [ "${#2}" -le 63 ] || exit 2
-    exec hostnamectl hostname "$2"
+    hostnamectl hostname "$2"
+    # Read the live kernel hostname after the change has completed. The
+    # runtime profile is optional and can disappear during service stop.
+    if [ -x /usr/libexec/pb626/rdp-profile ]; then
+        /usr/libexec/pb626/rdp-profile refresh || logger -t pb626 "RDP profile refresh failed"
+    fi
     ;;
 governor)
     [ "$#" -eq 2 ] && valid_governor "$2" || exit 2
@@ -892,11 +897,27 @@ idle-poweroff)
     exec systemctl --no-block --check-inhibitors=yes poweroff
     ;;
 wifi-update|wifi-connect)
-    [ "$#" -eq 9 ] || exit 2
+    [ "$#" -eq 10 ] || exit 2
     if [ "$1" = wifi-connect ]; then verb=--connect; else verb=--update-visible; fi
     lock_state wifi
     shift
-    exec /usr/libexec/pb626/wifi-profile "$verb" "$@"
+    rc=0
+    /usr/libexec/pb626/wifi-profile "$verb" "$@" || rc=$?
+    # Release the Wi-Fi transaction before the remote controller acquires
+    # its own lock and re-reads the committed grants. Reconcile even on a
+    # partial failure, since one permission might have been revoked.
+    exec 9>&-
+    /usr/libexec/pb626/remote reconcile || { [ "$rc" -ne 0 ] || rc=1; }
+    exit "$rc"
+    ;;
+wifi-known-remote)
+    [ "$#" -eq 4 ] || exit 2
+    lock_state wifi
+    rc=0
+    /usr/libexec/pb626/wifi-profile --known-remote "$2" "$3" "$4" || rc=$?
+    exec 9>&-
+    /usr/libexec/pb626/remote reconcile || { [ "$rc" -ne 0 ] || rc=1; }
+    exit "$rc"
     ;;
 wifi-network-read)
     [ "$#" -eq 2 ] || exit 2
@@ -1000,6 +1021,8 @@ usb-lock)
     [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
     rm -f /run/pb626-usb-authenticated
     usb_guard_detach
+    # The existing guarded lock marker also gates the optional remote policy.
+    /usr/libexec/pb626/remote reconcile || echo "Remote lock reconciliation failed" >&2
     exec 8>/run/lock/pb626-usb-mode.lock
     if ! flock -x -w 15 8; then
         # An unbound guarded gadget is safe even if a stale lease has
@@ -1025,6 +1048,7 @@ usb-unlock)
     # Hold the lease through default activation and verified fallback.
     : >/run/pb626-usb-authenticated
     rm -f /run/pb626-usb-locked
+    # Requested services resume via the existing reconcile timer.
     if ! usb_mode_apply "$mode"; then
         if usb_guard_detach && usb_guard_charge; then
             rm -f /run/pb626-usb-locked
@@ -1070,6 +1094,23 @@ wifi-off)
         ip link set dev "${dev##*/}" down
     done
     : > /run/pb626-wifi-disabled
+    ;;
+remote-rdp-audit)
+    [ -e /run/pb626-normal-boot ] || exit 1
+    case "$2" in open|close) ;; *) exit 2;; esac
+    shift;exec /usr/libexec/pb626/rdp-audit "$@" ;;
+remote-quick-toggle|remote-state|remote-policy|remote-manual|remote-networks|remote-network-set|remote-identity|remote-sessions|remote-disconnect|remote-log|remote-control-read|remote-control-set|remote-ssh-policy-read|remote-ssh-policy-set|remote-ssh-users|remote-ssh-user-set|remote-ssh-keys|remote-ssh-key-set|remote-ban-read|remote-ban-set|remote-ban-list|remote-ban-unban|remote-rdp-password-read|remote-rdp-password-set)
+    [ -e /run/pb626-normal-boot ] || exit 1
+    verb=${1#remote-}; shift
+    exec /usr/libexec/pb626/remote "$verb" "$@"
+    ;;
+rdp-access)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in
+        1) [ -e /run/pb626-normal-boot ] && systemctl is-active --quiet pb626-desktop.service && systemctl is-active --quiet iwd.service || exit 1; exec systemctl start pb626-rdp.service ;;
+        0) exec systemctl stop pb626-rdp.service ;;
+        *) exit 2 ;;
+    esac
     ;;
 ssh-access)
     [ "$#" -eq 2 ] || exit 2
