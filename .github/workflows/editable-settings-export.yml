@@ -6,7 +6,7 @@ on:
       - '.github/workflows/editable-settings-export.yml'
       - 'scripts/instrument-settings-export.py'
       - 'scripts/export-settings-drawio.py'
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

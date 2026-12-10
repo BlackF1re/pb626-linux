@@ -8,6 +8,7 @@ on:
       - 'BT0-uncaged/**'
       - 'boot/**'
       - 'board/**'
+      - 'hardware-lab/**'
       - 'display/**'
       - 'patches/**'
       - 'scripts/**'
@@ -35,6 +36,12 @@ permissions:
   contents: read
 
 jobs:
+  dvfs-evidence:
+    name: DVFS evidence
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash hardware-lab/test-profiles.sh
   probe:
     name: Scripts
     runs-on: ubuntu-24.04

@@ -22,7 +22,7 @@ on:
       - 'patches/kaarne-pb626.patch'
       - 'scripts/kaarne-revision'
       - 'scripts/prepare-kaarne.sh'
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

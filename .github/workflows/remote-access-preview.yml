@@ -14,7 +14,7 @@ on:
       - 'tests/test-font-settings.sh'
       - 'tests/test-panel-config.c'
       - 'patches/**'
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:

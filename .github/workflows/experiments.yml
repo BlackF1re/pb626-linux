@@ -1,0 +1,43 @@
+name: Developer experiments
+on:
+  workflow_dispatch:
+    inputs:
+      experiment:
+        description: Select an independent experiment
+        required: true
+        type: choice
+        options:
+          - epd-footprint
+          - xorg-footprint
+          - editable-settings-export
+          - rdp-gateway
+          - remote-access-preview
+          - payload-audit
+permissions:
+  contents: read
+  actions: read
+jobs:
+  epd-footprint:
+    name: EPD footprint
+    if: inputs.experiment == 'epd-footprint'
+    uses: ./.github/workflows/epd-footprint.yml
+  xorg-footprint:
+    name: Xorg footprint
+    if: inputs.experiment == 'xorg-footprint'
+    uses: ./.github/workflows/xorg-footprint.yml
+  editable-settings-export:
+    name: Editable settings export
+    if: inputs.experiment == 'editable-settings-export'
+    uses: ./.github/workflows/editable-settings-export.yml
+  rdp-gateway:
+    name: RDP gateway
+    if: inputs.experiment == 'rdp-gateway'
+    uses: ./.github/workflows/rdp-gateway.yml
+  remote-access-preview:
+    name: Remote access preview
+    if: inputs.experiment == 'remote-access-preview'
+    uses: ./.github/workflows/remote-access-preview.yml
+  payload-audit:
+    name: Payload audit
+    if: inputs.experiment == 'payload-audit'
+    uses: ./.github/workflows/payload-audit.yml

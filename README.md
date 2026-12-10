@@ -31,6 +31,7 @@ qualification markers absent until their tests pass.
 | Cleanup and optimization | [Current status](docs/CLEANUP-STATUS.md), [roadmap and checkpoints](docs/CLEANUP-PLAN.md) |
 | Factory evidence | [Boot](docs/STOCK-BOOT-CHAIN.md), [suspend](docs/FACTORY-SUSPEND.md), [E Ink](docs/STOCK-EINK-UPDATE.md) |
 
+See [Actions](docs/WORKFLOWS.md) for build entry points.
 Full firmware builds use `.github/firmware-build-request` or the manual
 Firmware workflow. [Hardware Lab](https://github.com/BlackF1re/pb626-linux/actions/workflows/hardware-lab.yml)
 builds a separate RAM-only test kit, never an installer. Debian is the only maintained distribution. The former WSL
