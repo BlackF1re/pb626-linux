@@ -1,0 +1,14 @@
+diff --git a/drivers/clk/sunxi-ng/ccu-sun5i.c b/drivers/clk/sunxi-ng/ccu-sun5i.c
+--- a/drivers/clk/sunxi-ng/ccu-sun5i.c
++++ b/drivers/clk/sunxi-ng/ccu-sun5i.c
+@@ -25,7 +25,9 @@
+ 
+ static struct ccu_nkmp pll_core_clk = {
+ 	.enable		= BIT(31),
+-	.n		= _SUNXI_CCU_MULT_OFFSET(8, 5, 0),
++	/* N has zero offset: 32 would wrap to zero in the five-bit field.
++	 * 768 MHz must use N=16, K=2, not N=32, K=1. */
++	.n		= _SUNXI_CCU_MULT_OFFSET_MIN_MAX(8, 5, 0, 1, 31),
+ 	.k		= _SUNXI_CCU_MULT(4, 2),
+ 	.m		= _SUNXI_CCU_DIV(0, 2),
+ 	.p		= _SUNXI_CCU_DIV(16, 2),

@@ -186,7 +186,18 @@ jobs:
           bash "$old/scripts/build-megi-variants.sh" linux "$old/out" "$old"
           for dtb in dtb-stage/pb626-*.dtb; do
             dtc -q -s -I dtb -O dts "$old/out/${dtb##*/}" > "$old/before.dts"
-            dtc -q -s -I dtb -O dts "$dtb" > "$old/after.dts"
+            # Only the native OPP property is intentionally different. The new
+            # table is independently asserted by build-megi-variants.sh.
+            # Normalize a temporary copy, never the artifact being shipped.
+            if [[ ${dtb##*/} == pb626-elan-emmc-native.dtb ]]; then
+              cp "$dtb" "$old/native-compare.dtb"
+              read -r -a original_opps <<< "$(fdtget -t u "$old/out/${dtb##*/}" /cpus/cpu@0 operating-points)"
+              test "${#original_opps[@]}" -eq 12
+              fdtput -t u "$old/native-compare.dtb" /cpus/cpu@0 operating-points "${original_opps[@]}"
+              dtc -q -s -I dtb -O dts "$old/native-compare.dtb" > "$old/after.dts"
+            else
+              dtc -q -s -I dtb -O dts "$dtb" > "$old/after.dts"
+            fi
             diff -u "$old/before.dts" "$old/after.dts"
           done
           (cd dtb-stage && sha256sum pb626-*.dtb > SHA256SUMS)

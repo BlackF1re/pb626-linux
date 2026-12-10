@@ -78,7 +78,10 @@ for dtb in "$out"/pb626-*.dtb; do
       fdtget "$dtb" /chosen pb626,emmc-backup >/dev/null
       ;;
     pb626-elan-display.dtb) sd_status=disabled ;;
-    pb626-elan-emmc-native.dtb) emmc_status=okay; sd_status=okay; fdtget "$dtb" /chosen pb626,emmc-root >/dev/null ;;
+    pb626-elan-emmc-native.dtb)
+      emmc_status=okay; sd_status=okay; fdtget "$dtb" /chosen pb626,emmc-root >/dev/null
+      test "$(fdtget -t u "$dtb" /cpus/cpu@0 operating-points)" = "1008000 1400000 960000 1400000 912000 1350000 864000 1300000 816000 1300000 768000 1300000 744000 1300000 720000 1300000 696000 1300000 672000 1300000 648000 1300000 624000 1200000 600000 1200000 576000 1100000 528000 1100000 480000 1100000 432000 1000000 408000 1000000"
+      ;;
     pb626-elan-charge.dtb)
       host_status=disabled
       usb_status=disabled
@@ -97,6 +100,11 @@ for dtb in "$out"/pb626-*.dtb; do
       test "$(fdtget -t s "$dtb" /leds/led default-state)" = off
       ;;
     *) exit 2 ;;
+  esac
+  # Keep the independently bootable display and backup DTBs at the original OPPs.
+  case "${dtb##*/}" in
+    pb626-elan-display.dtb|pb626-elan-emmc-backup.dtb)
+      test "$(fdtget -t u "$dtb" /cpus/cpu@0 operating-points)" = "1008000 1400000 912000 1350000 864000 1300000 624000 1200000 576000 1200000 432000 1200000" ;;
   esac
   test "$(fdtget -t s "$dtb" '/soc/mmc@1c11000' status)" = "$emmc_status"
   test "$(fdtget -t s "$dtb" '/soc/mmc@1c0f000' status)" = "$sd_status"

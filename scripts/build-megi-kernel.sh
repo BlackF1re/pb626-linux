@@ -28,6 +28,7 @@ test -f linux/drivers/regulator/tps65185.c
 test -f linux/arch/arm/configs/pocketbook_touch_lux_3_defconfig
 test -f linux/arch/arm/boot/dts/allwinner/sun5i-a13-pocketbook-touch-lux-3.dts
 bash scripts/kernel-patches.sh apply "$repo/linux"
+python3 tests/test-a13-pll.py linux
 cp BT0-uncaged/pb626-resume-contract.h linux/arch/arm/mach-sunxi/
 git -C linux diff --check
 ;;

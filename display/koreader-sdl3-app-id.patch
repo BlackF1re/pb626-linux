@@ -1,0 +1,13 @@
+--- a/ffi/SDL3.lua
++++ b/ffi/SDL3.lua
+@@ -100,6 +100,10 @@ function S.open(w, h, x, y)
+     end
+ 
++    -- SDL3 uses the application ID for the X11 window class. Kaarne
++    -- uses that class to leave native touch gestures to KOReader.
++    SDL.SDL_SetHint("SDL_APP_ID", "KOReader")
++
+     if SDL.SDL_Init(bit.bor(SDL.SDL_INIT_VIDEO,
+                             SDL.SDL_INIT_EVENTS,
+                             SDL.SDL_INIT_GAMEPAD)) == 0 then
+         error("Cannot initialize SDL: " .. ffi.string(SDL.SDL_GetError()))

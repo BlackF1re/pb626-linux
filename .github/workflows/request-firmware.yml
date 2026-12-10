@@ -12,6 +12,9 @@ on:
         description: Compare isolated kernel compiler configurations
         type: boolean
         default: false
+      cpu_trial_run:
+        description: Successful firmware run ID to prepare stock and -25 mV RAM recovery DTBs
+        type: string
 
 concurrency:
   group: firmware-request-${{ github.ref }}
@@ -25,6 +28,61 @@ jobs:
     name: Build
     uses: ./.github/workflows/megi-fel.yml
     secrets: inherit
+
+  cpu-trial:
+    if: ${{ inputs.cpu_trial_run != '' && github.event_name == 'workflow_dispatch' }}
+    name: CPU voltage trial (RAM recovery)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the recovery source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.cpu_trial_run }}
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          test "$(gh run view "$SOURCE_RUN" --json workflowName,conclusion --jq '[.workflowName,.conclusion] | join("/")')" = 'Firmware request/success'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pb626-debian-recovery
+          path: cpu-trial-source
+          run-id: ${{ inputs.cpu_trial_run }}
+          github-token: ${{ github.token }}
+      - name: Prepare the paired recovery DTBs
+        run: |
+          set -euo pipefail
+          bash scripts/install-ubuntu-build-tools.sh device-tree-compiler
+          source_dtb=cpu-trial-source/recovery/pb626-elan-emmc-backup.dtb
+          cpu=/cpus/cpu@0
+          test -f "$source_dtb"
+          fdtget "$source_dtb" /chosen pb626,emmc-backup >/dev/null
+          if fdtget "$source_dtb" /chosen pb626,emmc-root >/dev/null 2>&1; then exit 1; fi
+          read -ra opps <<< "$(fdtget -t u "$source_dtb" "$cpu" operating-points)"
+          (("${#opps[@]}" % 2 == 0))
+          changed=0
+          for ((i=0; i<${#opps[@]}; i+=2)); do
+            if [[ ${opps[i]} == 1008000 && ${opps[i+1]} == 1400000 ]]; then
+              opps[i+1]=1375000
+              ((++changed))
+            fi
+          done
+          test "$changed" = 1
+          mkdir -p cpu-trial
+          cp "$source_dtb" cpu-trial/recovery-stock.dtb
+          cp "$source_dtb" cpu-trial/recovery-1375mV.dtb
+          fdtput -t u cpu-trial/recovery-1375mV.dtb "$cpu" operating-points "${opps[@]}"
+          test "$(fdtget -t u cpu-trial/recovery-1375mV.dtb "$cpu" operating-points)" = "${opps[*]}"
+          cp cpu-trial-source/recovery/BUILD-COMMIT cpu-trial/
+          (cd cpu-trial && sha256sum *.dtb BUILD-COMMIT >SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-cpu-voltage-trial
+          path: cpu-trial/
+          if-no-files-found: error
 
   # Experimental builds never feed the production firmware or its caches.
   kernel-size-audit:

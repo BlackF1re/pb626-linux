@@ -53,3 +53,7 @@ Host and installed ARM tests cover settings geometry, both orientations, constra
 The upstream [design system](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/design-system.md) and [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/kaarne.penpot) describe the earlier generic design; compiled code is authoritative.
 
 [Native widgets and independent shutter layouts](kaarne-widgets.md).
+
+## KOReader X11 touch routing
+
+The pinned ARM package `+pb6263` sets `SDL_APP_ID` to `KOReader`, allowing Kaarne to recognize its X11 window class and leave application touch handling intact. The finite-wait patch is retained; XInput2 is not disabled. The owner reports successful physical page taps, swipes and menu activation with the temporary test copy corresponding to commit `9791a97ad6dc7b034cff1d1e3bf86d660332fad4`. Simultaneous physical touches were not tested. The original firmware and installer qualification passed in [run 48509818659](https://github.com/BlackF1re/pb626-linux/actions/runs/48509818659). The ARM X11 regression checks WM_CLASS and pointer contact/release; it does not simulate physical ELAN multitouch. The separate core-pointer fallback is not included in this firmware.
