@@ -27,6 +27,8 @@ it is not a production installer.
 | Lab kernel / DTB | Separate lab patch and build inputs; board changes invalidate the lab DTB, not its kernel |
 | Debian base / recovery payload | Relevant recipes, toolchain where applicable, weekly package refresh |
 | Native compiled binaries | Debian base, relevant C sources, build recipe and kernel UAPI |
+| Kaarne build | Debian base, pinned Kaarne revision, downstream desktop sources/patches and build recipe |
+| KOReader package | Pinned release recipe, KOReader patches and package metadata recipe |
 | Native image | Kernel/DTB and native packaging inputs; unrelated recovery, FEL, audit and lab scripts do not invalidate it |
 | SPL, Linux FEL and Windows FEL tools | Their own source and toolchain fingerprints; SPL also depends on the paired resume address |
 

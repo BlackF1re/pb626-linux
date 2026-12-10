@@ -59,8 +59,9 @@ jobs:
             sh -n "$f"
           done
           for f in display/pb626-desktop \
-              scripts/{build-debian-rootfs,build-debian-base,compile-debian-native,audit-armhf-compiler,build-megi-kernel,kernel-patches,configure-megi-kernel,build-megi-variants,prepare-sunxi-tools,build-debian-recovery,build-direct-image,fel-boot}.sh \
+              scripts/{build-debian-rootfs,build-debian-base,compile-debian-native,build-kaarne-native,build-koreader-package,audit-armhf-compiler,build-megi-kernel,kernel-patches,configure-megi-kernel,build-megi-variants,prepare-sunxi-tools,build-debian-recovery,build-direct-image,fel-boot}.sh \
               BT0-uncaged/{build-from-source,build-fel-host}.sh \
+              hardware-lab/{build-kernel,build-kit,test-profiles}.sh \
               scripts/windows/{build-host,assemble-kit}.sh; do
             bash -n "$f"
           done
