@@ -13,3 +13,4 @@ patches/suspend/pb626-axp209-rtc-wake.patch
 patches/pb626-charge-reboot.patch
 patches/rtl8188e-restore-rf-after-stop.patch
 patches/sun5i-pll-core-n-limit.patch
+patches/pb626-uv-lab.patch

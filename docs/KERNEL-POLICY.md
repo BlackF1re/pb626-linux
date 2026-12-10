@@ -202,3 +202,33 @@ pinned search and checks all 18 field round trips and unchanged tuples
 for the other 17 rates. This establishes encoding, not electrical
 stability. Retest RAM recovery with the native grid, including 768,
 then native cold boot and repeated transitions before undervolting.
+
+### RAM-only undervolt calibration
+
+Physical retest #112 (63c13c2), same BusyBox 8 MiB SHA-256 and USB:
+all 18 OPPs, 36 correct digests, 768 MHz 0.44 s, 14/17 shared means
+identical, maximum difference +1.89%. Native #112 also booted and
+passed a separate GNU SHA-256 trial. No power or endurance claim.
+
+The UV lab is opt-in: Windows FEL modifies the recovery DTB in RAM
+only (native grid plus the string uv-lab-v1 in pb626,emmc-backup).
+The normal native and recovery DTBs do not expose the lab sysfs
+attribute. cpufreq-dt accepts voltage changes only to an inactive OPP
+from the fixed 408 MHz / 1 V anchor under userspace governor, in 25 mV
+steps within nominal limits and >=1 V. Every successful trial restores
+its original voltage before proceeding. No direct PMIC register writes,
+no eMMC writes, no suspend, no deployment of candidate voltages.
+
+In the Windows kit run pb626-uv-lab.py boot under bundled Python from
+cold FEL; then sweep --port COMx with Python + pyserial and no PuTTY
+connection. Each trial times 12 checks of the 8 MiB RAM file, checks a
+separate random RAM file, and requires DCDC2 and frequency readback.
+The host journal records pending before each trial; after a confirmed
+hang cold boot the lab and use --mark-failed, or --retry-pending if
+transport rather than hardware failed. Never repeat SPL in a power cycle.
+Search from nominal downward, 1% time tolerance (minimum 0.02 s),
+recheck slow points, stop at first failure or 1 V, add 25 mV margin
+without exceeding nominal, confirm. Nominal and confirmation power
+samples are separate from timing; USB ADC availability and battery
+charging must be checked before drawing energy conclusions. Results are
+provisional, not lifetime stability or a persistent table.
