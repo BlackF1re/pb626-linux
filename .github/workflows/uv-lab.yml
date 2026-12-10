@@ -1,7 +1,9 @@
 name: UV Lab kit
 on:
   push:
-    branches: [experiment/a13-uv-lab]
+    branches: [experiment/a13-undervolting]
+    paths-ignore:
+      - 'experiments/a13-undervolting/**'
   workflow_dispatch:
 permissions:
   contents: read
