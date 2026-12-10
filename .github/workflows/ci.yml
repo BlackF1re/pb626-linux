@@ -36,7 +36,7 @@ jobs:
       - name: Check build cache boundaries
         run: python3 tests/test-build-cache.py
   probe:
-    name: Scripts
+    name: Scripts and native services
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -48,7 +48,7 @@ jobs:
             bash scripts/install-ubuntu-build-tools.sh shellcheck
           fi
           shellcheck --version
-      - name: Scripts and host tests
+      - name: Scripts and native service tests
         run: |
           # A shell's -n parses only its first script operand; check each file.
           for f in scripts/{probe-device,inspect-live,profile-memory,prepare-kaarne}.sh \
@@ -107,6 +107,45 @@ jobs:
           sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
           /tmp/pb626-power-policy --self-test
+          sh tests/test-usb-recovery.sh
+          sh tests/test-usb-mode.sh
+          sh tests/test-final-frame.sh
+          bash tests/test-debian-package-metadata.sh
+          sh tests/test-installed-packages.sh
+          python3 tests/test-rootfs-inventory.py
+          if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
+            cat /tmp/pb626-native-test.log >&2
+            exit 1
+          fi
+          tail -n 1 /tmp/pb626-native-test.log
+          if ! sh -x tests/test-debian-settings.sh >/tmp/pb626-settings-test.log 2>&1; then
+            cat /tmp/pb626-settings-test.log >&2
+            exit 1
+          fi
+          tail -n 5 /tmp/pb626-settings-test.log
+          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh
+          shellcheck -s bash scripts/fel-boot.sh
+      - name: Parse PowerShell
+        run: |
+          pwsh -NoProfile -Command '
+            foreach ($file in @("scripts/windows/PB626.ps1", "scripts/restore/Backup-PB626Fast.ps1", "scripts/restore/Restore-PB626Fast.ps1")) {
+              $tokens = $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile(
+                "$PWD/$file", [ref]$tokens, [ref]$errors)
+              if ($errors) { $errors; exit 1 }
+            }
+          '
+      - name: Inventory test
+        run: sh tests/probe-smoke.sh
+
+  desktop:
+    name: Desktop and remote access
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desktop and X11 tests
+        run: |
           # Validate the pinned desktop with the downstream patches.
           git init -q /tmp/pb626-kaarne-patch-check
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
@@ -196,36 +235,6 @@ jobs:
             /usr/bin/python3 tests/test-app-osk.py /tmp/pb626-kaarne-patch-check/build/kaarne-keyboard openbox mousepad lxterminal
           rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
           test "$rc" = 7
-          sh tests/test-usb-recovery.sh
-          sh tests/test-usb-mode.sh
-          sh tests/test-final-frame.sh
-          bash tests/test-debian-package-metadata.sh
-          sh tests/test-installed-packages.sh
-          python3 tests/test-rootfs-inventory.py
-          if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
-            cat /tmp/pb626-native-test.log >&2
-            exit 1
-          fi
-          tail -n 1 /tmp/pb626-native-test.log
-          if ! sh -x tests/test-debian-settings.sh >/tmp/pb626-settings-test.log 2>&1; then
-            cat /tmp/pb626-settings-test.log >&2
-            exit 1
-          fi
-          tail -n 5 /tmp/pb626-settings-test.log
-          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh
-          shellcheck -s bash scripts/fel-boot.sh
-      - name: Parse PowerShell
-        run: |
-          pwsh -NoProfile -Command '
-            foreach ($file in @("scripts/windows/PB626.ps1", "scripts/restore/Backup-PB626Fast.ps1", "scripts/restore/Restore-PB626Fast.ps1")) {
-              $tokens = $errors = $null
-              [void][System.Management.Automation.Language.Parser]::ParseFile(
-                "$PWD/$file", [ref]$tokens, [ref]$errors)
-              if ($errors) { $errors; exit 1 }
-            }
-          '
-      - name: Inventory test
-        run: sh tests/probe-smoke.sh
 
   bt0-hook:
     name: BT0 hook

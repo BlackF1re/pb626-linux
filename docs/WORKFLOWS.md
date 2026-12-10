@@ -44,7 +44,11 @@ between production and Hardware Lab. Kernel binaries and kits are never
 shared. The final stage is stamped with the current commit; native image
 content retains its original content-build commit on a cache hit.
 Regression checks and final packaging still run; cache reuse is not a
-substitute for qualification. GitHub caches can be evicted and branch
+substitute for qualification. Independent native/service and desktop CI
+jobs run concurrently. Windows assembly and validation can overlap host
+regressions, but the final Qualification job still requires every check.
+An uploaded installer is a candidate until the workflow concludes
+successfully; never use an artifact from an incomplete or failed run. GitHub caches can be evicted and branch
 scope limits cross-branch reuse. A warm cache on an integration branch does
 not guarantee a hit on main after merge. Weekly Debian package refreshes
 may invalidate dependent ARM builds; final assembly and small helper builds

@@ -54,6 +54,17 @@ for workflow, kind in ((production, "production"), (lab, "lab")):
     # Fallback is allowed only for compiler objects, never for ready binaries.
     for prefix in re.findall(r"restore-keys: \|\n\s+([^\n]+)", workflow):
         assert prefix.startswith("pb626-ccache-" + kind + "-"), prefix
+# Packaging may overlap independent checks, but no successful full build
+# may omit any of them. The SPL model is still an assembly dependency.
+assembly = production.split("\n  windows-kit:\n", 1)[1].split("\n  windows-kit-check:\n", 1)[0]
+gate = production.split("\n  qualification:\n", 1)[1]
+def job_needs(section):
+    return set(re.search(r"^    needs: \[([^\n]+)\]", section, re.M).group(1).split(", "))
+assert job_needs(assembly) == {"debian-native", "recovery", "fel-host", "bootloader", "windows-host"}
+assert {"host-checks", "restore-checks", "windows-powershell51", "windows-kit", "windows-kit-check"} <= job_needs(gate)
+assert 'if: ${{ always() }}' in gate
+assert 'if v != "success"' in gate
+assert "if bad:" in gate and "raise SystemExit" in gate
 # Also parse the script passed to the ARM chroot, not just its outer shell.
 recipe = (ROOT / "scripts/compile-debian-native.sh").read_text()
 body = recipe.split("in_build /bin/bash -euc '", 1)[1].split("\n' bash", 1)[0]

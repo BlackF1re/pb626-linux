@@ -14,7 +14,9 @@ same production kernel. [Hardware Lab](../hardware-lab/README.md) builds
 its own kernel and MMC-disabled RAM kit, independently of this graph.
 The bootloader build compares the cold and resume paths
 with the historical reference before the installer is assembled. The
-installer checks all manifests and exact same-run authorization.
+installer checks all manifests and exact same-run authorization. Assembly
+and Windows validation can overlap independent host tests. The installer
+artifact is a candidate until the final Qualification gate succeeds.
 
 | Artifact | Content |
 | --- | --- |

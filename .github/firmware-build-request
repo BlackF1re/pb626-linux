@@ -1,1 +1,1 @@
-Repeat the qualified firmware build with unchanged inputs to verify warm caches before integration.
+Measure warm firmware build after parallelizing independent tests and installer assembly.

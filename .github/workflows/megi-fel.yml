@@ -520,7 +520,9 @@ jobs:
 
   windows-kit:
     name: Windows installer
-    needs: [debian-native, recovery, fel-host, bootloader, windows-host, host-checks, restore-checks, windows-powershell51]
+    # Start assembly as soon as its actual inputs are ready. Independent
+    # regression checks remain mandatory in the final qualification gate.
+    needs: [debian-native, recovery, fel-host, bootloader, windows-host]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
