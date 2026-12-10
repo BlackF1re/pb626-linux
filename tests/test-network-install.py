@@ -75,6 +75,35 @@ class Tests(unittest.TestCase):
                 bad=dict(m);bad["members"]=dict(m["members"]);bad["members"]["0"]=entry
                 index.write_text(json.dumps(bad))
                 with self.assertRaises(RuntimeError): d.indexed_members(index,archive,p.stat().st_size)
+    def test_zero_member_reuse(self):
+        import gzip, hashlib
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"image"; archive=Path(tmp)/"image.gz"
+            chunk=8192
+            data=bytearray(13*4096)
+            data[3*chunk]=1
+            p.write_bytes(data)
+            # Zero first and allocated chunks must be mapped; nonzero free
+            # data must not be omitted. Include a short final zero member.
+            info="Block size: 4096\nBlock count: 13\nFree blocks: 11\n  Free blocks: 0-7, 10-12\n"
+            expected=b"".join(gzip.compress(data[i:i+chunk],compresslevel=1,mtime=0)
+                              for i in range(0,len(data),chunk))
+            with patch.object(b,"CHUNK",chunk), patch.object(b.subprocess,"check_output",return_value=info):
+                with patch.object(b.gzip,"compress",wraps=gzip.compress) as compress:
+                    m=b.build_map(p,archive)
+                    self.assertEqual(compress.call_count,5)
+                self.assertEqual(m["mapped"],[0,3,4])
+                self.assertEqual(archive.read_bytes(),expected)
+                self.assertEqual(m["archive_bytes"],len(expected))
+                self.assertEqual(m["sha256"],{str(i):hashlib.sha256(data[i*chunk:(i+1)*chunk]).hexdigest()
+                                              for i in m["mapped"]})
+                for i in m["mapped"]:
+                    off,size=m["members"][str(i)]
+                    self.assertEqual(gzip.decompress(expected[off:off+size]),data[i*chunk:(i+1)*chunk])
+                plain=b.build_map(p)
+                self.assertEqual(plain["mapped"],m["mapped"])
+                self.assertEqual(plain["sha256"],m["sha256"])
     def test_batched_scan(self):
         mapped=[0,1,3,*range(10,46),1740]
         self.assertEqual(list(d.scan_ranges(mapped)),[(0,2),(3,1),(10,32),(42,4),(1740,1)])

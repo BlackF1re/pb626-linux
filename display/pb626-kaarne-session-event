@@ -1,2 +1,6 @@
 #!/bin/sh
+# Root's board-to-session adapter deliberately sanitizes the environment.
+# Supply only the fixed board policy capabilities required by the lifecycle.
+export KAARNE_PLATFORM=/usr/libexec/pb626/desktop-platform
+export KAARNE_PLATFORM_OPERATIONS="usb-lock usb-unlock lock-light light-undim suspend"
 exec /usr/bin/kaarne-session-event "$@"

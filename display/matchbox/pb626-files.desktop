@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Files
-Exec=xterm -e mc -b
+Name[ru]=Файлы
+TryExec=mc
+Exec=lxterminal -e "env TERM=pb626-mono mc -b"
 Icon=mbfolder.png
 Categories=System;FileManager;

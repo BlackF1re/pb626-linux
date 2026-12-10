@@ -7,13 +7,17 @@ param(
     [switch]$SD
 )
 $ErrorActionPreference = 'Stop'
+# The emergency kit is independent of the direct-install partition layout.
+# These are the exact extents enforced by the RAM recovery probe.
+$sectorSize = 512
 $blockSize = 4MB
 $remote = '/bin/sh /run/pb626-restore-fast.sh'
 $images = @(
-    @{ Region = 'user'; Name = 'pb626-emmc-user.img'; Blocks = 1864 }
-    @{ Region = 'boot0'; Name = 'pb626-emmc-boot0.img'; Blocks = 1 }
-    @{ Region = 'boot1'; Name = 'pb626-emmc-boot1.img'; Blocks = 1 }
+    @{ Region = 'user'; Name = 'pb626-emmc-user.img'; Bytes = 15269888L * $sectorSize }
+    @{ Region = 'boot0'; Name = 'pb626-emmc-boot0.img'; Bytes = 8192L * $sectorSize }
+    @{ Region = 'boot1'; Name = 'pb626-emmc-boot1.img'; Bytes = 8192L * $sectorSize }
 )
+foreach ($image in $images) { $image.Blocks = [int][Math]::Ceiling($image.Bytes / $blockSize) }
 if (Test-Path -LiteralPath $BackupDir) { throw 'Choose a new backup directory; existing data is never overwritten.' }
 $dest = (New-Item -ItemType Directory -Path $BackupDir).FullName
 $serial = [IO.Ports.SerialPort]::new($Port, 115200)
@@ -154,7 +158,7 @@ try {
         if ($sizes.Count -ne 1) { throw 'Invalid SD geometry' }
         $sectors = [long]$sizes[0].Substring(8)
         if ($sectors -lt 1 -or $sectors -gt 2147483648) { throw 'Unsupported SD capacity' }
-        $size = $sectors * 512
+        $size = $sectors * $sectorSize
         $blocks = [int][Math]::Ceiling($size / $blockSize)
         $images = @(@{Region='sd'; Name='pb626-sd.img'; Blocks=$blocks; Bytes=$size})
         $probeCommand = "$remote sd-info"
@@ -167,7 +171,6 @@ try {
         [IO.File]::WriteAllText((Join-Path $dest 'pb626-emmc-cid.txt'), "$cid`n")
         [IO.File]::WriteAllBytes((Join-Path $dest 'pb626-emmc-ext-csd.bin'), [Convert]::FromHexString($exts[0].Substring(8)))
         $metadata = @('pb626-emmc-ext-csd.bin','pb626-emmc-cid.txt')
-        foreach ($image in $images) { $image.Bytes = [long]$image.Blocks * $blockSize }
     }
     $readOperation = if ($Raw) { 'backup-read' } else { 'backup-read-packed' }
     foreach ($image in $images) {

@@ -38,7 +38,7 @@
 #include <arm_neon.h>
 #endif
 
-enum { LAYOUT_QUIET_US = 180000, QUIET_US = 300000,
+enum { QUIET_US = 300000,
        MAX_PENDING_US = 850000, CAPTURE_COALESCE_US = 24000, WINDOW_COALESCE_US = 64000,
        CLEAN_QUIET_US = 1200000, LARGE_CLEAN_QUIET_US = 5000000,
        LARGE_CLEAN_PIXELS = PIXELS / 16, CLEAN_AFTER = 15, MAX_REGIONS = 8 };
@@ -274,6 +274,21 @@ static struct rect united(struct rect a, struct rect b)
 		a.left < b.left ? a.left : b.left, a.top < b.top ? a.top : b.top,
 		a.right > b.right ? a.right : b.right, a.bottom > b.bottom ? a.bottom : b.bottom,
 	};
+}
+
+/* Damage covers both the erased cursor and its new position. A hidden
+ * cursor is represented by an empty rectangle, not a stale overlay. */
+static int pointer_damage(struct rect areas[MAX_REGIONS], int count,
+			  struct rect old, struct rect next)
+{
+	struct rect area = clipped(united(old, next), 0);
+	if (nonempty(area)) {
+		if (count < MAX_REGIONS)
+			areas[count++] = area;
+		else
+			areas[0] = united(areas[0], area);
+	}
+	return count;
 }
 
 static struct rect pointer_rect(Display *display, Window root, int offset)
@@ -723,6 +738,7 @@ static XImage *read_image(Display *display, Window root, int x, int y, int width
 struct capture_stats {
 	uint64_t read_us, quant_us;
 	unsigned int pixels, changed;
+	int profile;
 };
 
 /* Map the first logical pixel of a row and its unit step once.
@@ -754,7 +770,8 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 	uint16_t contrast[HEIGHT];
 	const int w = logical_width(capture_rotation), h = logical_height(capture_rotation);
 	int uses_contrast = gray_profile != GRAY_UI && gray_profile != GRAY_MONO;
-	int draw_pointer = nonempty(pointer);
+	const int lookahead = uses_contrast ? 1 : 0;
+	const int draw_pointer = nonempty(pointer) && !capture_paused;
 	struct rect area = clipped(dirty, uses_contrast);
 	if (!nonempty(area))
 		return 0;
@@ -763,62 +780,62 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 		strip.top = top;
 		strip.bottom = top + capture_rows < area.bottom ? top + capture_rows : area.bottom;
 		struct rect read_area = clipped(strip, uses_contrast);
-		uint64_t start = now_us();
+		uint64_t start = stats->profile ? now_us() : 0;
 		int mapped;
 		XImage *image = read_image(display, root, read_area.left + offset, read_area.top + capture_y_offset,
 					  read_area.right - read_area.left, read_area.bottom - read_area.top,
 					  shm, &mapped);
 		if (!image)
 			return -1;
-		stats->read_us += now_us() - start;
-		start = now_us();
+		if (stats->profile) {
+			stats->read_us += now_us() - start;
+			start = now_us();
+		}
 		int rgbx = image->bits_per_pixel == 32 && image->byte_order == LSBFirst &&
 			   image->red_mask == 0xff0000 && image->green_mask == 0xff00 &&
 			   image->blue_mask == 0xff;
 		int rgb565 = image->bits_per_pixel == 16 && image->byte_order == LSBFirst &&
 			     image->red_mask == 0xf800 && image->green_mask == 0x07e0 &&
 			     image->blue_mask == 0x001f;
-		/* Decode each input row once into a three-row rolling luminance
-		 * window. Quantize only when the next contrast row is available. */
-		for (int y = read_area.top; y <= read_area.bottom; y++) {
+		/* Only contrast profiles need a rolling three-row window.
+		 * UI and monochrome quantize the decoded row immediately. */
+		for (int y = read_area.top; y < read_area.bottom + lookahead; y++) {
 			if (y < read_area.bottom) {
-			const uint8_t *row = (const uint8_t *)image->data +
-					     (y - read_area.top) * image->bytes_per_line;
-			uint8_t *dest = lightness[y % 3];
-			int count = read_area.right - read_area.left;
-			if (rgb565)
-				rgb565_gray_row(row, dest + read_area.left, count);
-			else if (rgbx)
-				rgbx_gray_row(row, dest + read_area.left, count);
-			else for (int x = read_area.left; x < read_area.right; x++) {
-				int column = x - read_area.left;
-				unsigned long pixel = XGetPixel(image, column, y - read_area.top);
-				dest[x] = gray_value(channel(pixel, image->red_mask),
-						     channel(pixel, image->green_mask),
-						     channel(pixel, image->blue_mask));
+				const uint8_t *row = (const uint8_t *)image->data +
+						     (y - read_area.top) * image->bytes_per_line;
+				uint8_t *dest = lightness[uses_contrast ? y % 3 : 0];
+				int count = read_area.right - read_area.left;
+				if (rgb565)
+					rgb565_gray_row(row, dest + read_area.left, count);
+				else if (rgbx)
+					rgbx_gray_row(row, dest + read_area.left, count);
+				else for (int x = read_area.left; x < read_area.right; x++) {
+					int column = x - read_area.left;
+					unsigned long pixel = XGetPixel(image, column, y - read_area.top);
+					dest[x] = gray_value(channel(pixel, image->red_mask),
+							     channel(pixel, image->green_mask),
+							     channel(pixel, image->blue_mask));
+				}
 			}
-			}
-			int output_y = y - 1;
+			int output_y = y - lookahead;
 			if (output_y < strip.top || output_y >= strip.bottom)
 				continue;
-			if (uses_contrast) {
-				const uint8_t *row = lightness[output_y % 3];
+			const uint8_t *row = lightness[uses_contrast ? output_y % 3 : 0];
+			if (uses_contrast)
 				contrast_row(row, output_y ? lightness[(output_y - 1) % 3] : row,
 					     output_y + 1 < h ? lightness[(output_y + 1) % 3] : row,
 					     contrast, strip.left, strip.right, w);
-			}
 			int px, py, dx, dy;
 			capture_row_coordinates(capture_rotation, strip.left, output_y, &px, &py, &dx, &dy);
 			for (int x = strip.left; x < strip.right; x++, px += dx, py += dy) {
 				size_t i = (size_t)py * WIDTH + px;
-				const uint8_t *pixel = lightness[output_y % 3] + x;
-				unsigned int value = *pixel;
+				unsigned int value = row[x];
 				uint8_t next = value / 17;
 				if (gray_profile == GRAY_MONO)
 					next = value >= 128 ? WHITE : 0;
 				else if (value != 17u * next)
 					next = quantize(value, uses_contrast ? contrast[x] : 0, px, py);
-				if (draw_pointer && !capture_paused)
+				if (draw_pointer)
 					next = pointer_level(pointer, vertical, x, output_y, next);
 				if (nibble_get(frame, i) != next) {
 					stats->changed++;
@@ -828,7 +845,8 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 			}
 		}
 		finish_image(display, image, mapped);
-		stats->quant_us += now_us() - start;
+		if (stats->profile)
+			stats->quant_us += now_us() - start;
 	}
 	stats->pixels += (area.right - area.left) * (area.bottom - area.top);
 	return 0;
@@ -837,19 +855,24 @@ static int capture(Display *display, Window root, int offset, struct rect dirty,
 static int damage_regions(Display *display, Damage damage, XserverRegion region, int offset,
 			  struct rect areas[MAX_REGIONS])
 {
-	uint8_t tiles[TILE_ROWS][TILE_COLS] = {{0}};
+	/* Damage is in logical X coordinates, not native panel coordinates.
+	 * Rotation swaps the tile dimensions; the total tile count is unchanged. */
+	const int cols = (logical_width(capture_rotation) + TILE - 1) / TILE;
+	const int rows = (logical_height(capture_rotation) + TILE - 1) / TILE;
+	uint8_t tiles[TILE_ROWS * TILE_COLS] = {0};
 	int count = 0;
 	XDamageSubtract(display, damage, None, region);
 	XRectangle *rectangles = XFixesFetchRegion(display, region, &count);
 	for (int i = 0; i < count; i++) {
 		XRectangle r = rectangles[i];
 		struct rect area = clipped((struct rect){
-			r.x - offset, r.y, r.x - offset + r.width, r.y + r.height,
+			r.x - offset, r.y - capture_y_offset,
+			r.x - offset + r.width, r.y - capture_y_offset + r.height,
 		}, 0);
 		if (!nonempty(area))
 			continue;
 		for (int y = area.top / TILE; y <= (area.bottom - 1) / TILE; y++)
-			memset(tiles[y] + area.left / TILE, 1,
+			memset(tiles + y * cols + area.left / TILE, 1,
 			       (area.right - 1) / TILE - area.left / TILE + 1);
 	}
 	if (rectangles)
@@ -857,12 +880,12 @@ static int damage_regions(Display *display, Damage damage, XserverRegion region,
 
 	int used = 0;
 	struct rect bounds = {0};
-	for (int y = 0; y < TILE_ROWS; y++)
-		for (int x = 0; x < TILE_COLS;) {
+	for (int y = 0; y < rows; y++)
+		for (int x = 0; x < cols;) {
 			int start = x++;
-			if (!tiles[y][start])
+			if (!tiles[y * cols + start])
 				continue;
-			while (x < TILE_COLS && tiles[y][x])
+			while (x < cols && tiles[y * cols + x])
 				x++;
 			struct rect area = clipped((struct rect){
 				start * TILE, y * TILE, x * TILE, (y + 1) * TILE,
@@ -1034,31 +1057,6 @@ static int submit(struct worker *worker, uint8_t command)
  * Check the committed source levels; preview pixels outside selected tiles
  * may hold stale values in the shared frame.
  */
-static int a2_eligible(const struct shared_frame *frame, const uint8_t *panel)
-{
-    unsigned int changes = 0;
-    for (int ty = 0; ty < TILE_ROWS; ty++)
-        for (int tx = 0; tx < TILE_COLS; tx++) {
-            if (!frame->tiles[ty][tx])
-                continue;
-            int right, bottom;
-            tile_bounds(tx, ty, &right, &bottom);
-            for (int y = ty * TILE; y < bottom; y++)
-                for (int x = tx * TILE; x < right; x++) {
-                    size_t i = y * WIDTH + x;
-                    uint8_t sample = frame->pixels[i];
-                    if (sample == KEEP)
-                        continue;
-                    unsigned int old = nibble_get(panel, i), level = sample & WHITE;
-                    if ((sample & SCRUB) ||
-                        !((old == 0 && level == WHITE) || (old == WHITE && level == 0)))
-                        return 0;
-                    changes++;
-                }
-        }
-    return changes != 0;
-}
-
 enum fast_profile { FAST_DU, FAST_A2, FAST_DU4, FAST_AUTO };
 /* Bridge-local scheduling command; wire protocol remains GC16/CLEAN. */
 enum { SETTLE_CLEAN = 'S', SETTLE_LOCAL_CLEAN = 'H' };
@@ -1233,13 +1231,42 @@ static uint8_t bound_preview(uint8_t command, uint64_t age_us)
 	return command;
 }
 
-static int dirty_tiles_pending(void)
+/* Keep the starvation timer tied to unresolved panel work, regardless of
+ * whether it was discovered during capture or introduced by a gauge ACK. */
+static void update_pending(int different, uint64_t now, int *pending, uint64_t *since)
 {
+	if (!different)
+		*since = 0;
+	else if (!*pending)
+		*since = now;
+	*pending = different;
+}
+
+struct tile_work {
+	int different;
+	unsigned int cleanup;
+};
+
+static struct tile_work scan_tile_work(void)
+{
+	struct tile_work work = {0};
 	for (int y = 0; y < TILE_ROWS; y++)
-		for (int x = 0; x < TILE_COLS; x++)
-			if (dirty_tiles[y][x])
-				return 1;
-	return 0;
+		for (int x = 0; x < TILE_COLS; x++) {
+			work.different |= dirty_tiles[y][x];
+			work.cleanup += cleanup_pixels[y][x];
+		}
+	return work;
+}
+
+/* The tile arrays change only during capture, preparation and successful
+ * ACK. Refresh the scheduler's summary at those boundaries, not on
+ * unrelated X events, deadlines or physical button input. */
+static void refresh_tile_work(uint64_t now, int *pending, uint64_t *since,
+			      unsigned int *cleanup_count)
+{
+	struct tile_work work = scan_tile_work();
+	update_pending(work.different, now, pending, since);
+	*cleanup_count = work.cleanup;
 }
 
 /* The factory DU4 supports arbitrary old levels but only four targets.
@@ -1269,7 +1296,8 @@ static int exact_du4_candidate(const uint8_t *desired, const uint8_t *panel)
 	return gray;
 }
 
-enum { TARGET_GRAY = 1, TARGET_NOT_DU4 = 2, SOURCE_GRAY = 4, SCRUB_NEXT = 8 };
+enum { TARGET_GRAY = 1, TARGET_NOT_DU4 = 2, SOURCE_GRAY = 4, SCRUB_NEXT = 8,
+       PREVIEW_NOT_A2 = 16 };
 
 static int local_scrub_halo(const uint8_t *desired, const uint8_t *panel, int x, int y)
 {
@@ -1341,7 +1369,7 @@ static unsigned int prepare_internal(uint8_t command, const uint8_t *desired, co
 							      local_scrub_halo(desired, panel, x, y)));
 					uint8_t level = target;
 					differs |= target != old;
-					if (classes && target != old) {
+					if (classes && command == SETTLE && target != old) {
 						if (target != 0 && target != WHITE) *classes |= TARGET_GRAY;
 						if (target % 5) *classes |= TARGET_NOT_DU4;
 						if (old != 0 && old != WHITE) *classes |= SOURCE_GRAY;
@@ -1352,6 +1380,10 @@ static unsigned int prepare_internal(uint8_t command, const uint8_t *desired, co
 					else if (command == PREVIEW_DU4)
 						level = target != old ? preview_level4(target) : old;
 					if (scrub || (command != CLEAN && level != old)) {
+						if (classes && command == PREVIEW &&
+						    (scrub || !((old == 0 && level == WHITE) ||
+								(old == WHITE && level == 0))))
+							*classes |= PREVIEW_NOT_A2;
 						frame->pixels[i] = level | (scrub ? SCRUB : 0);
 						frame->tiles[ty][tx] = 1;
 						changes++;
@@ -1407,6 +1439,15 @@ static unsigned int prepare_update(uint8_t *command, const uint8_t *desired,
 		}
 		return changes;
 	}
+	if (approximate && *command == PREVIEW && (fast == FAST_A2 || fast == FAST_AUTO)) {
+		/* Classify actual emitted levels, not requested gray targets.
+		 * Unchanged and deferred pixels do not constrain A2. */
+		unsigned int classes = 0;
+		unsigned int changes = prepare_internal(PREVIEW, desired, panel, frame, &classes);
+		if (changes && !(classes & PREVIEW_NOT_A2))
+			*command = PREVIEW_A2;
+		return changes;
+	}
 	return prepare(*command, desired, panel, frame);
 }
 
@@ -1421,7 +1462,6 @@ static unsigned prepare_gauges(const struct gauge_refresh gauges[2], const uint8
 {
 	unsigned count = 0;
 	memset(frame->tiles, 0, sizeof(frame->tiles));
-	memset(frame->pixels, KEEP, sizeof(frame->pixels));
 	for (int n = 0; n < 2; n++) {
 		if (!gauges[n].phase)
 			continue;
@@ -1433,8 +1473,19 @@ static unsigned prepare_gauges(const struct gauge_refresh gauges[2], const uint8
 				size_t i = (size_t)py * WIDTH + px;
 				unsigned level = gauges[n].phase == 3 ? 0 :
 					gauges[n].phase == 2 ? WHITE : nibble_get(desired, i);
+				int tx = px / TILE, ty = py / TILE;
+				/* The worker reads only marked tiles. Initialize a tile
+				 * on its first use, without clearing the entire screen.
+				 * Overlapping gauges must retain earlier writes. */
+				if (!frame->tiles[ty][tx]) {
+					int right, bottom;
+					tile_bounds(tx, ty, &right, &bottom);
+					for (int row = ty * TILE; row < bottom; row++)
+						memset(frame->pixels + row * WIDTH + tx * TILE,
+						       KEEP, right - tx * TILE);
+					frame->tiles[ty][tx] = 1;
+				}
 				frame->pixels[i] = level | SCRUB;
-				frame->tiles[py / TILE][px / TILE] = 1;
 				count++;
 			}
 		}
@@ -1740,7 +1791,7 @@ int main(int argc, char **argv)
 	unsigned int failures = 0;
 	int dirty = 1, has_frame = 0, pending = 0;
 	unsigned int cleanup_count = 0;
-	uint64_t last_damage = 0, pending_since = 0, next_capture = 0, layout_until = 0;
+	uint64_t last_damage = 0, pending_since = 0, next_capture = 0;
 	uint64_t damage_seen = 0, unlock_hold_until = 0;
 	int capture_retry = 0, window_coalescing = 0;
 
@@ -1827,7 +1878,7 @@ int main(int argc, char **argv)
 					discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 					button_message(display, root, buttons, -1, 0);
 					lock_pending = dirty = 1;
-					next_capture = layout_until = 0;
+					next_capture = 0;
 					sleep_fd = client;
 				} else if (request == 'R') {
 					if (system_sleep == SLEEP_AWAKE) {
@@ -1841,7 +1892,7 @@ int main(int argc, char **argv)
 						discard_power_edges(power_index ? sources[power_index].fd : -1, &power_pressed);
 						lock_pending = dirty = 1;
 						geometry_changed = 1;
-						next_capture = layout_until = 0;
+						next_capture = 0;
 						sleep_fd = client;
 					}
 				} else {
@@ -1869,7 +1920,7 @@ int main(int argc, char **argv)
 			full = (struct rect){0, 0, logical_width(capture_rotation), logical_height(capture_rotation)};
 			if (old != capture_rotation || old_x != offset || old_y != capture_y_offset) {
 				lock_pending = dirty = 1;
-				next_capture = layout_until = 0;
+				next_capture = 0;
 				pointer = (struct rect){0};
 			}
 			geometry_changed = 0;
@@ -1879,7 +1930,7 @@ int main(int argc, char **argv)
 		if (!has_frame || controls.clean_requested)
 			dirty = 1;
 
-		struct capture_stats stats = {0};
+		struct capture_stats stats = { .profile = profile };
 		uint64_t capture_start = now, damage_wait = 0, ack = 0;
 		int captured = 0;
 		if (unlock_hold_until) {
@@ -1893,32 +1944,24 @@ int main(int argc, char **argv)
 		if (capture_paused || lock_pending || !has_frame || controls.clean_requested)
 			gauges[0].phase = gauges[1].phase = 0;
 		if (capture_paused && !lock_pending) {
-			dirty = pending = cleanup_count = 0;
+			dirty = cleanup_count = 0;
+			update_pending(0, now, &pending, &pending_since);
 			goto wait_input;
 		}
-		if ((dirty || !damage) && now >= next_capture && now >= layout_until) {
+		if ((dirty || !damage) && now >= next_capture) {
 			struct rect areas[MAX_REGIONS];
 			int count = 0;
-			if (damage && capture_rotation == PB_ROT_0 && !capture_y_offset)
+			if (damage)
 				count = damage_regions(display, damage, region, offset, areas);
-			else if (damage)
-				XDamageSubtract(display, damage, None, None);
-			if (!has_frame || !damage || controls.clean_requested || lock_pending ||
-			    capture_rotation != PB_ROT_0 || capture_y_offset) {
+			if (!has_frame || !damage || controls.clean_requested || lock_pending) {
 				areas[0] = full;
 				count = 1;
 			}
-			if (system_sleep != SLEEP_AWAKE)
-				pointer = (struct rect){0};
-			else if (controls.pointer_visible) {
-				struct rect next = pointer_rect(display, root, offset);
-				struct rect area = clipped(united(pointer, next), 0);
-				if (nonempty(area) && count < MAX_REGIONS)
-					areas[count++] = area;
-				else if (nonempty(area))
-					areas[0] = united(areas[0], area);
-				pointer = next;
-			}
+			struct rect next = {0};
+			if (system_sleep == SLEEP_AWAKE && controls.pointer_visible)
+				next = pointer_rect(display, root, offset);
+			count = pointer_damage(areas, count, pointer, next);
+			pointer = next;
 			int capture_error = 0;
 			for (int i = 0; i < count && !capture_error; i++)
 				capture_error = capture(display, root, offset, areas[i], frame, pointer,
@@ -1929,7 +1972,7 @@ int main(int argc, char **argv)
 			if (capture_geometry_changed(display, &watch)) {
 				geometry_changed = lock_pending = dirty = 1;
 				capture_retry = window_coalescing = 0;
-				next_capture = layout_until = 0;
+				next_capture = 0;
 				pointer = (struct rect){0};
 				continue;
 			}
@@ -1946,6 +1989,7 @@ int main(int argc, char **argv)
 			next_capture = now + (damage ? 16000 : 250000);
 			if (stats.changed)
 				last_damage = now;
+			refresh_tile_work(now, &pending, &pending_since, &cleanup_count);
 			/* X can repaint while we read separate strips. If damage
 			 * arrived during this capture, prefer one fresh snapshot
 			 * over sending a visibly stale intermediate frame.
@@ -1964,31 +2008,15 @@ int main(int argc, char **argv)
 
 		if (!has_frame && !captured)
 			goto wait_input;
-		int different = 0;
-		cleanup_count = 0;
-		for (int y = 0; y < TILE_ROWS; y++)
-			for (int x = 0; x < TILE_COLS; x++) {
-				different |= dirty_tiles[y][x];
-				cleanup_count += cleanup_pixels[y][x];
-			}
-		if (different) {
-			if (!pending)
-				pending_since = now;
-			pending = 1;
-		} else {
-			pending = 0;
-		}
-
 		uint8_t command = captured && (!has_frame || controls.clean_requested || lock_pending) ? RESET :
-            automatic_command(now - last_damage, dirty || now < layout_until,
-                              captured, different, cleanup_count);
+			automatic_command(now - last_damage, dirty, captured, pending, cleanup_count);
         if (approximate && command == PREVIEW &&
             (fast_mode == FAST_DU4 ||
              (fast_mode == FAST_AUTO && exact_du4_candidate(frame, previous))))
             command = PREVIEW_DU4;
 
 		command = bound_preview(command, pending ? now - pending_since : 0);
-		uint64_t prepare_start = now_us();
+		uint64_t prepare_start = profile ? now_us() : 0;
 		int gauge_update = gauges[0].phase || gauges[1].phase;
 		unsigned int changes;
 		if (gauge_update) {
@@ -1997,11 +2025,7 @@ int main(int argc, char **argv)
 		} else {
 			changes = prepare_update(&command, frame, previous, worker.frame, approximate, fast_mode);
 		}
-		/* A2 only when every changed pixel is an exact binary transition. */
-        if (approximate && changes && command == PREVIEW && (fast_mode == FAST_A2 || fast_mode == FAST_AUTO) &&
-            a2_eligible(worker.frame, previous))
-            command = PREVIEW_A2;
-        uint64_t submit_start = now_us();
+        uint64_t submit_start = profile ? now_us() : 0;
 		if (changes) {
 			uint8_t wire = (command == SETTLE_CLEAN || command == SETTLE_LOCAL_CLEAN) ? CLEAN : command;
 			if (command == RESET && history_frame(system_sleep, lock_pending, has_frame, controls.clean_requested)) {
@@ -2067,9 +2091,11 @@ int main(int argc, char **argv)
 			controls.clean_requested = 0;
 			/* ACK is progress, but only a fully resolved frame clears
 			 * the starvation deadline. Binary-only motion remains fast. */
-			pending = dirty_tiles_pending();
-			if (!pending)
-				pending_since = 0;
+			refresh_tile_work(update_ack, &pending, &pending_since, &cleanup_count);
+		} else if (command) {
+			/* Preparation may discard reverted damage without sending a
+			 * frame. A preview that leaves gray unresolved stays pending. */
+			refresh_tile_work(now, &pending, &pending_since, &cleanup_count);
 		}
 		if (lock_pending && captured && command == RESET && !capture_paused) {
 			lock_pending = 0;
@@ -2137,14 +2163,10 @@ wait_input:
 				deadline = release_due;
 			}
 		}
-		if ((!capture_paused || lock_pending) && (dirty || !damage)) {
-			uint64_t capture_due = next_capture > layout_until ? next_capture : layout_until;
-			if (capture_due < deadline) deadline = capture_due;
-		}
+		if ((!capture_paused || lock_pending) && (dirty || !damage) && next_capture < deadline)
+			deadline = next_capture;
 		if ((pending || cleanup_count) && has_frame && !dirty) {
 			uint64_t settle = last_damage + (pending ? QUIET_US : cleanup_delay(cleanup_count));
-			if (settle < layout_until)
-				settle = layout_until;
 			if (settle < deadline)
 				deadline = settle;
 		}

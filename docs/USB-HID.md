@@ -40,3 +40,23 @@ compatibility still require on-device qualification.
 The full-screen surface intentionally hides the regular desktop panels, avoiding accidental navigation and making room for the controller and keyboard. A muted back control and physical Home/Menu provide exit. The gesture classifier waits for both sequential contact updates before choosing scroll versus pinch.
 
 The USB selector uses native radio controls and a compact conditional device list; only work areas too short for that layout use the general paginated form. Controller controls occupy the lower part of the portrait screen and the available landscape area. Real X11 layout checks run without opening any HID node or USB session, in both orientations, and check bounds, disjoint hit targets and the exit capture rule.
+
+### Optional touchpad trace diagnostics
+
+From the reader's normal graphical session, explicitly launch
+`/usr/libexec/pb626/hid-ui --record-pad /path/to/new-trace.txt` instead of
+starting another HID UI. This uses the ordinary touchpad session lease and
+preferences. Only touchpad contact coordinates, X timestamps, event source,
+pacing ticks and physical button actions are recorded; no keyboard events,
+USB payloads or other application data. The file is created with mode 0600
+and is never overwritten. Recording ends after 20,000 records, on resize,
+or when the session exits. Recording can perturb timing and should only be
+used for diagnosis; regular operation does not open a trace file.
+
+`hid-ui --replay-pad /path/to/trace.txt` reads that versioned text trace and
+prints the generated HID reports in hexadecimal, with no X display, USB
+access, privileges, preferences or actual mouse/keyboard action. It preserves
+the recorded event and tick order, not wall-clock delays. It does not model
+USB backpressure; the existing busy-endpoint self-test covers that separately.
+Initial and final neutral reports from the USB session are not included.
+Keep traces private unless deliberately sharing them for analysis.

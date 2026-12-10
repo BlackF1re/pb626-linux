@@ -36,8 +36,12 @@ post)
     # invokes this again if the first sleep hook failed.
     [ -r "$g/UDC" ] || { echo "PB626: USB gadget missing after resume" >&2; exit 1; }
     for attempt in 1 2 3; do
-        current=$(cat "$g/UDC") || exit 1
-        if [ -f /run/pb626-usb-charge-only ] || { [ -n "$current" ] && [ "$current" != "$udc" ]; }; then
+        IFS= read -r current <"$g/UDC" || exit 1
+        # Idle HID, like charge-only, deliberately has an unbound ACM
+        # configuration. A mode change must not be undone by an old record.
+        if [ -f /run/pb626-usb-locked ] || [ -f /run/pb626-usb-charge-only ] ||
+           { [ -f /run/pb626-hid-mode ] && [ ! -L "$g/configs/c.1/hid.input" ]; } ||
+           { [ -n "$current" ] && [ "$current" != "$udc" ]; }; then
             rm -f "$pending"; exit 0
         fi
         if [ -z "$current" ]; then

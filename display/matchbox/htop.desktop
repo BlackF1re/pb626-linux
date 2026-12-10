@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=System Monitor
-Exec=xterm -name pb626-monitor -e htop -C -d 50
+Name[ru]=Системный монитор
+TryExec=htop
+Exec=lxterminal --title=System-Monitor -e "env TERM=pb626-mono htop -C -d 50"
 Icon=htop
 Categories=System;Monitor;

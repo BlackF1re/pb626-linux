@@ -113,7 +113,7 @@ diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp2
  	unsigned int num_irqs;
  	unsigned int irqs[] __counted_by(num_irqs);
  };
-@@ -864,8 +865,17 @@
+@@ -864,8 +865,19 @@
  	 * As nested threaded IRQs are not automatically disabled during
  	 * suspend, we must explicitly disable the remainder of the IRQs.
  	 */
@@ -127,13 +127,15 @@ diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp2
 +			power->vbus_irq_wake = true;
 +			i++;
 +		} else {
-+			dev_warn(dev, "VBUS wake unavailable: %d\n", ret);
++			dev_err(dev, "VBUS wake unavailable: %d\n", ret);
++			/* Do not silently suspend with requested USB wake disabled. */
++			return ret;
 +		}
 +	}
  	while (i < power->num_irqs)
  		disable_irq(power->irqs[i++]);
  
-@@ -877,8 +887,10 @@
+@@ -877,8 +889,10 @@
  	struct axp20x_usb_power *power = dev_get_drvdata(dev);
  	int i = 0;
  

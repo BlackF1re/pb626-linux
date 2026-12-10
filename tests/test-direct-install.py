@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("direct", ROOT/"scripts/installer/install-direct.py")
 direct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(direct)
+serial_spec = importlib.util.spec_from_file_location('serial_recovery', ROOT/'scripts/installer/serial-recovery.py')
+serial_recovery = importlib.util.module_from_spec(serial_spec)
+serial_spec.loader.exec_module(serial_recovery)
 
 class DirectInstallTests(unittest.TestCase):
     def test_shutdown_follows_final_identity_check(self):
@@ -57,6 +60,14 @@ class DirectInstallTests(unittest.TestCase):
 
     def test_extent(self):
         self.assertEqual(direct.P1_BYTES, 7301234688)
+        self.assertEqual(direct.EMMC_SECTORS, 15269888)
+        self.assertEqual(direct.SECTOR, 512)
+        self.assertEqual(direct.EMMC_BOOT_BYTES, 4194304)
+        self.assertEqual(direct.ROOTFS_CHUNKS, 1741)
+        self.assertEqual(direct.PARTITION_LAYOUT, [
+            "1 1009664 14260224", "2 73728 65536", "8 275456 500736"])
+        self.assertEqual(direct.PARTITIONS[0][1] + direct.PARTITIONS[0][2],
+                         direct.EMMC_SECTORS)
         self.assertEqual(divmod(direct.P1_BYTES, direct.CHUNK), (1740,3145728))
 
     def test_stream_exact(self):
@@ -69,16 +80,40 @@ class DirectInstallTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 list(direct.image_blocks(io.BytesIO(bad), len(data)))
 
+    def test_block_encoding(self):
+        data=b'abc'
+        self.assertEqual(direct.chunk_payload(data), ('raw',data))
+        data=b'x'*4096
+        fmt,packed=direct.chunk_payload(data)
+        self.assertEqual(fmt,'gzip')
+        self.assertEqual(gzip.decompress(packed),data)
+        self.assertEqual(direct.chunk_payload(data,packed),(fmt,packed))
+        self.assertEqual(list(direct.image_blocks(io.BytesIO(b'abcde'),5,2)),
+                         [(0,b'ab'),(1,b'cd'),(2,b'e')])
+
     def test_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/'SHA256SUMS'
             h = '0'*64
             p.write_text(h+'  ./file\n')
             self.assertEqual(direct.manifest(p), {'file':h})
-            for bad in ('../file','/file','./file\n'+h+'  file'):
+            for bad in ('../file','/file','./file\n'+h+'  file','././file',
+                        'a//file','a/./file','file/','./'): 
                 p.write_text(h+'  '+bad+'\n')
                 with self.assertRaises(RuntimeError):
                     direct.manifest(p)
+
+    def test_verified_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/'raw-linux.img'
+            p.write_bytes(b'original')
+            sums = {p.name: direct.sha(b'original')}
+            self.assertEqual(direct.verified_bytes(p, sums), b'original')
+            p.write_bytes(b'changed')
+            with self.assertRaisesRegex(RuntimeError, 'Invalid artifact: raw-linux.img'):
+                direct.verified_bytes(p, sums)
+            with self.assertRaises(RuntimeError):
+                direct.verified_bytes(p, {})
 
     def test_write_frame(self):
         class Mock:
@@ -98,7 +133,7 @@ class DirectInstallTests(unittest.TestCase):
                 self.last = data
                 return len(data)
             def flush(self): pass
-        class Mock(direct.Recovery):
+        class Mock(serial_recovery.Recovery):
             def __init__(self):
                 self.s = Serial()
                 self.rows = None

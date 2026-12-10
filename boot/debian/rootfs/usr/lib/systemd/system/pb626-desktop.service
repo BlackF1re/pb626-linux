@@ -4,9 +4,9 @@ After=pb626-boot-select.service
 ConditionPathExists=/run/pb626-normal-boot
 Description=PocketBook X11 desktop and E Ink renderer
 ConditionPathExists=/proc/device-tree/chosen/pb626,emmc-root
-Wants=pb626-board.service dev-input-pb626_touch.device
+Wants=pb626-board.service dev-input-pb626_touch.device pb626-usb.service
 BindsTo=dev-video0.device
-After=local-fs.target systemd-udev-trigger.service pb626-board.service dev-video0.device dev-input-pb626_touch.device
+After=local-fs.target systemd-udev-trigger.service pb626-board.service dev-video0.device dev-input-pb626_touch.device pb626-usb.service
 StartLimitIntervalSec=120
 StartLimitBurst=3
 

@@ -2,10 +2,9 @@
 """Flash the paired CI artifact over USB NCM without a full eMMC dump.
 
 The Windows console supplies its native host tools. Linux transport requires Python, iproute2, openssl and cdc_ncm.
-The old Recovery class is retained for emergency compatibility tests only.
+Legacy Python serial compatibility is isolated in serial-recovery.py.
 """
 import argparse
-import base64
 import getpass
 import gzip
 import json
@@ -15,7 +14,6 @@ import hashlib
 import importlib
 import os
 import re
-import secrets
 import struct
 import zlib
 import subprocess
@@ -23,8 +21,17 @@ import sys
 import time
 from pathlib import Path
 
-P1_BYTES = 14260224 * 512
-CHUNK = 4194304
+# The same immutable board layout ships with the host installer and is
+# used by the image builder. Recovery independently checks the actual disk.
+LAYOUT = json.loads(Path(__file__).with_name("pb626-layout.json").read_text(encoding="utf-8"))
+SECTOR = LAYOUT["sector_bytes"]
+EMMC_SECTORS = LAYOUT["emmc_sectors"]
+EMMC_BOOT_BYTES = LAYOUT["emmc_boot_sectors"] * SECTOR
+CHUNK = LAYOUT["chunk_bytes"]
+PARTITIONS = LAYOUT["partitions"]
+P1_BYTES = PARTITIONS[0][2] * SECTOR
+ROOTFS_CHUNKS = (P1_BYTES + CHUNK - 1) // CHUNK
+PARTITION_LAYOUT = [" ".join(map(str, row)) for row in PARTITIONS]
 WBF_HASH = 'bc3e0338e3b537dfb69470727cae0bbba3e10aa62f82cc1a47fd7737447cc05f'
 WBF_SLOT = b'PB626_FACTORY_WBF_SLOT_V1\0'.ljust(103662, b'\0')
 REMOTE = '/bin/sh /usr/libexec/pb626-install-direct.sh'
@@ -190,78 +197,17 @@ def manifest(path):
         m = re.fullmatch(r'([0-9a-fA-F]{64})  ([A-Za-z0-9_.+/-]+)', line)
         require(m is not None, 'Malformed native manifest')
         name = m[2][2:] if m[2].startswith('./') else m[2]
-        require(not name.startswith('/') and '..' not in name.split('/') and name not in sums,
+        require(all(part not in ('', '.', '..') for part in name.split('/')) and name not in sums,
                 'Unsafe/duplicate manifest entry')
         sums[name] = m[1].lower()
     return sums
 
 
-class Recovery:
-    def __init__(self, port):
-        import serial
-        self.s = serial.Serial(port, 115200, timeout=0.5, write_timeout=30,
-                               rtscts=False, dsrdtr=False)
-        self.s.dtr = True
-        self.s.rts = True
-        self.buf = bytearray()
-        self.s.reset_input_buffer()
-        self.s.write(b'\n')
-        self.s.flush()
-
-    def close(self):
-        self.s.close()
-
-    def line(self, deadline):
-        while time.monotonic() < deadline:
-            i = self.buf.find(b'\n')
-            if i >= 0:
-                raw = bytes(self.buf[:i])
-                del self.buf[:i+1]
-                return raw.decode('ascii', errors='replace').strip()
-            self.buf.extend(self.s.read(max(1, min(self.s.in_waiting, 65536))))
-            require(len(self.buf) < 1024*1024, 'Missing recovery line delimiter')
-        raise RuntimeError('Recovery response timeout; no automatic write retry')
-
-    def run(self, cmd, payload=None, timeout=90):
-        marker = 'PBEND_' + secrets.token_hex(8)
-        line = "{}; printf '\\n{}=%s\\n' $?\n".format(cmd, marker)
-        require(len(line) < 3500, 'Shell command too long')
-        self.s.write(line.encode('ascii'))
-        self.s.flush()
-        deadline = time.monotonic()+timeout
-        rows, sent = [], False
-        while True:
-            row = self.line(deadline)
-            if row == 'PB626_READY':
-                require(payload is not None and not sent, 'Unexpected binary request')
-                for i in range(0, len(payload), 16384):
-                    piece = payload[i:i+16384]
-                    require(self.s.write(piece) == len(piece), 'Short serial write')
-                self.s.flush()
-                sent = True
-            elif re.fullmatch(re.escape(marker)+r'=[0-9]+', row):
-                require(row == marker+'=0' and (payload is None or sent),
-                        'Recovery command failed: '+cmd+'\n'+'\n'.join(rows[-12:]))
-                return rows
-            elif row:
-                rows.append(row)
-
-    def read_range(self, path, offset, size):
-        # Text-only reads avoid interleaving character buffers and binary CDC frames.
-        require(offset % 512 == 0 and size > 0, 'Invalid read range')
-        out = bytearray()
-        while len(out) < size:
-            n = min(32768, ((size-len(out)+511)//512)*512)
-            begin, end = 'PBDATA_'+secrets.token_hex(6), 'PBSTOP_'+secrets.token_hex(6)
-            rows = self.run(
-                "(set -o pipefail; printf '\\n{}\\n' && dd if={} bs=512 skip={} count={} status=none | base64 && printf '\\n{}\\n')"
-                .format(begin, path, (offset+len(out))//512, n//512, end))
-            require(begin in rows and end in rows, 'Missing text data framing')
-            part = base64.b64decode(''.join(rows[rows.index(begin)+1:rows.index(end)]),
-                                    validate=True)
-            require(min(n, size-len(out)) <= len(part) <= n, 'Short/oversized read')
-            out.extend(part)
-        return bytes(out[:size])
+def verified_bytes(path, sums):
+    """Hash exactly the bytes the caller will consume, without a second read."""
+    data = path.read_bytes()
+    require(sha(data) == sums.get(path.name), 'Invalid artifact: '+path.name)
+    return data
 
 
 class EthernetRecovery:
@@ -545,19 +491,20 @@ def check_windows_recovery(r, kit, ready=True):
 
 def checked_inputs(kit, spl_mode='qualified'):
     native = kit/'native'
-    rev = (native/'BUILD-COMMIT').read_text().strip()
+    sums = manifest(native/'SHA256SUMS')
+    rev = verified_bytes(native/'BUILD-COMMIT', sums).decode('ascii').strip()
     require(re.fullmatch('[0-9a-f]{40}', rev)
             and (kit/'recovery/BUILD-COMMIT').read_text().strip() == rev,
             'Native/recovery commits differ')
-    sums = manifest(native/'SHA256SUMS')
-    for name in ('BUILD-COMMIT', 'KERNELRELEASE', 'raw-linux.img', 'pb626-rootfs.ext4.gz', 'pb626-rootfs.bmap.json',
-                 'pb626-bt0-menu.raw', 'pb626-native-zImage', 'pb626-elan-emmc-native.dtb'):
+    for name in ('KERNELRELEASE', 'pb626-rootfs.ext4.gz', 'pb626-rootfs.bmap.json', 'pb626-bt0-menu.raw'):
         require(filehash(native/name) == sums.get(name), 'Invalid artifact: '+name)
     sys.path.insert(0, str(kit/'source/scripts'))
-    raw = (native/'raw-linux.img').read_bytes()
-    require(0 < len(raw) <= 0x800000+512, 'Kernel too large')
-    validate_native_pair(raw, (native/'pb626-native-zImage').read_bytes(),
-                         (native/'pb626-elan-emmc-native.dtb').read_bytes())
+    raw_path = native/'raw-linux.img'
+    require(0 < raw_path.stat().st_size <= 0x800000+SECTOR, 'Kernel too large')
+    raw = verified_bytes(raw_path, sums)
+    require(0 < len(raw) <= 0x800000+SECTOR, 'Kernel too large')
+    validate_native_pair(raw, verified_bytes(native/'pb626-native-zImage', sums),
+                         verified_bytes(native/'pb626-elan-emmc-native.dtb', sums))
     sys.path.insert(0, str(kit/'source/BT0-uncaged'))
     bt0 = importlib.import_module('build')
     spl = None
@@ -574,21 +521,27 @@ def checked_inputs(kit, spl_mode='qualified'):
     return rev, raw, spl
 
 
-def image_blocks(stream, total):
-    for i in range((total+CHUNK-1)//CHUNK):
-        size = min(CHUNK, total-i*CHUNK)
+def image_blocks(stream, total, chunk=CHUNK):
+    require(total > 0 and chunk > 0, 'Invalid image extent')
+    count = (total+chunk-1)//chunk
+    for i in range(count):
+        size = min(chunk, total-i*chunk)
         data = stream.read(size)
         require(len(data) == size, 'Short uncompressed image')
         # Detect trailing data before the final write.
-        if i == (total+CHUNK-1)//CHUNK-1:
+        if i == count-1:
             require(not stream.read(1), 'Oversized uncompressed image')
         yield i, data
 
 
-def send_block(r, cid, kind, i, data, packed=None):
+def chunk_payload(data, packed=None):
     if packed is None:
         packed = gzip.compress(data, compresslevel=1)
-    fmt, payload = ('gzip', packed) if len(packed) < len(data) else ('raw', data)
+    return ('gzip', packed) if len(packed) < len(data) else ('raw', data)
+
+
+def send_block(r, cid, kind, i, data, packed=None):
+    fmt, payload = chunk_payload(data, packed)
     rows = r.run('{} write {} {} {} {} {} {} {}'.format(
         REMOTE, cid, kind, i, fmt, len(payload), sha(data), len(data)), payload, timeout=240)
     require('PB626_WRITTEN' in rows, 'Missing verified write acknowledgement')
@@ -701,7 +654,7 @@ def main():
                     "spl_only":args.spl_only,"rootfs_only":args.rootfs_only,
                     "kernel_only":args.kernel_only})
         print('Verified reader CID:',cid,flush=True)
-        require(r.lines('layout')==['1 1009664 14260224','2 73728 65536','8 275456 500736'],
+        require(r.lines('layout')==PARTITION_LAYOUT,
                 'Unexpected partition layout')
         if args.spl == 'keep':
             current = r.run('{} bootloader-hash {}'.format(REMOTE,cid))
@@ -719,8 +672,8 @@ def main():
             else:
                 backup = args.bootloader_backup
                 sums = manifest(backup/'SHA256SUMS')
-                sizes = {'pb626-emmc-user.img':15269888*512, 'pb626-emmc-boot0.img':CHUNK,
-                         'pb626-emmc-boot1.img':CHUNK, 'pb626-emmc-ext-csd.bin':512}
+                sizes = {'pb626-emmc-user.img':EMMC_SECTORS*SECTOR, 'pb626-emmc-boot0.img':EMMC_BOOT_BYTES,
+                         'pb626-emmc-boot1.img':EMMC_BOOT_BYTES, 'pb626-emmc-ext-csd.bin':512}
                 require((backup/'pb626-emmc-cid.txt').read_text().strip()==cid
                         and filehash(backup/'pb626-emmc-cid.txt')==sums.get('pb626-emmc-cid.txt'),
                         'Backup belongs to a different card or CID is corrupt')
@@ -793,7 +746,7 @@ def main():
                 r.run('{} file {} {} {} {} {}'.format(REMOTE,cid,name,offset,len(piece),sha(piece)), piece)
         require('PB626_DATA_VERIFIED' in r.run('{} check-data {}'.format(REMOTE,cid)),
                 'Personalization input verification failed')
-        print('Streaming sparse ext4: {} mapped chunks of 1741'.format(len(mapped)),flush=True)
+        print(f'Streaming sparse ext4: {len(mapped)} mapped chunks of {ROOTFS_CHUNKS}',flush=True)
         done = written = sent_bytes = written_bytes = 0
         if args.windows and members is not None:
             # Scan before writes. Offline recovery checks identity and locks

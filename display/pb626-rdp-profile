@@ -1,0 +1,118 @@
+#!/bin/bash
+# Root-owned runtime config, never append to Debian's sample xrdp.ini.
+set -euo pipefail
+umask 077
+runtime=/run/pb626-rdp
+render() {
+    local ip=$1 host=$2 octet clipboard=${3:-0}
+    [[ "$clipboard" =~ ^[01]$ ]] || return 2
+    local channel=false; [[ "$clipboard" == 0 ]] || channel=true
+    [[ "$host" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] || return 2
+    [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 2
+    local -a parts
+    IFS=. read -r -a parts <<<"$ip"
+    for octet in "${parts[@]}"; do (( 10#$octet <= 255 )) || return 2; done
+    cat <<EOF
+[Globals]
+ini_version=1
+fork=true
+port=tcp://$ip:3389
+security_layer=tls
+ssl_protocols=TLSv1.2,TLSv1.3
+certificate=/var/lib/pb626-rdp/cert.pem
+key_file=/var/lib/pb626-rdp/key.pem
+max_bpp=16
+allow_channels=true
+allow_multimon=false
+autorun=pb626-session
+hidelogwindow=true
+ls_title=PocketBook $host
+# Kaarne light palette (canvas.c): paper=ffffff, surface=eeeeee,
+# line=cccccc, control=777777, action=222222, ink=000000.
+# XRDP uses legacy color names even for title and selection rendering.
+black=000000
+white=ffffff
+grey=eeeeee
+dark_grey=777777
+blue=222222
+dark_blue=000000
+red=000000
+green=222222
+background=eeeeee
+ls_top_window_bg_color=eeeeee
+ls_bg_color=ffffff
+ls_width=340
+ls_height=160
+ls_logo_transform=scale
+ls_logo_width=1
+ls_logo_height=1
+ls_logo_x_pos=0
+ls_logo_y_pos=0
+ls_label_x_pos=18
+ls_label_width=85
+ls_input_x_pos=110
+ls_input_width=210
+ls_input_y_pos=32
+ls_btn_ok_x_pos=110
+ls_btn_ok_y_pos=112
+ls_btn_ok_width=100
+ls_btn_ok_height=30
+ls_btn_cancel_x_pos=220
+ls_btn_cancel_y_pos=112
+ls_btn_cancel_width=100
+ls_btn_cancel_height=30
+[Logging]
+LogFile=<stdout>
+LogLevel=WARNING
+EnableSyslog=false
+[Channels]
+rdpdr=false
+rdpsnd=false
+drdynvc=true
+cliprdr=$channel
+rail=false
+xrdpvr=false
+[pb626-session]
+name=$host
+lib=libvnc.so
+port=/run/pb626-rdp/vnc/desktop.sock
+username=reader
+password=ask
+pamusername=same
+pampassword=same
+EOF
+}
+case "${1:-}" in
+render)
+    [[ $# == 3 ]] || exit 2
+    render "$2" "$3"
+    ;;
+init|refresh)
+    [[ $(id -u) == 0 ]] || exit 2
+    if [[ $1 == init ]]; then
+        [[ $# == 2 && -d "$runtime" ]] || exit 2
+    else
+        [[ $# == 1 ]] || exit 2
+        [[ -f "$runtime/bind-address" ]] || exit 0
+    fi
+    exec 9>"$runtime/profile.lock"
+    flock 9
+    if [[ $1 == init ]]; then
+        ip=$2
+    else
+        [[ -f "$runtime/bind-address" ]] || exit 0
+        read -r ip <"$runtime/bind-address"
+    fi
+    tmp=$(mktemp "$runtime/.xrdp.ini.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    view=0; clipboard=0
+    if [[ -r /var/lib/pb626/remote-policy/rdp-control ]]; then read -r view clipboard _ </var/lib/pb626/remote-policy/rdp-control; fi
+    if [[ "$view" == 1 ]]; then clipboard=0; fi
+    render "$ip" "$(hostname)" "$clipboard" >"$tmp"
+    chown root:xrdp "$tmp"
+    chmod 0640 "$tmp"
+    mv -f "$tmp" "$runtime/xrdp.ini"
+    if [[ $1 == init ]]; then printf '%s\n' "$ip" >"$runtime/bind-address"; fi
+    ;;
+*) exit 2 ;;
+esac

@@ -1,0 +1,109 @@
+#!/usr/bin/python3
+"""Read only recognized remote access events from the bounded system journal."""
+import datetime
+import json
+import re
+import subprocess
+import sys
+
+AUTH = re.compile(r"(Accepted|Failed) (password|publickey|keyboard-interactive(?:/pam)?) for (?:invalid user )?([a-zA-Z0-9_.-]{1,64}) from ([0-9a-fA-F:.]{2,45}) port ([0-9]{1,5})\b")
+SSH_CLOSE = re.compile(r"(?:Disconnected from (?:user |authenticating user |invalid user )?|Connection closed by (?:user |authenticating user |invalid user )?|Received disconnect from )(?:(?:[a-zA-Z0-9_.-]{1,64}) )?([0-9a-fA-F:.]{2,45}) port ([0-9]{1,5})\b")
+RDP_AUTH = re.compile(r"(Accepted|Rejected) reader from ([0-9a-fA-F:.]{2,45}|unknown)$")
+RDP_OPEN = re.compile(r"Opened reader from ([0-9a-fA-F:.]{2,64})$")
+RDP_CLOSE = re.compile(r"Closed reader from ([0-9a-fA-F:.]{2,64}); reason=(idle|client|geometry|stopped|marker|replaced); duration=([0-9]{1,12})s$")
+SERVICE = re.compile(r"(Starting|Started|Stopping|Stopped|Failed|Listening|Closed|Deactivated)\b.*")
+
+def duration(seconds):
+    seconds = max(0, int(seconds))
+    return f"{seconds//3600:02}:{seconds%3600//60:02}:{seconds%60:02}"
+
+def parse(records, proto):
+    opened = {}
+    events = []
+    for row in sorted(records, key=lambda x: int(x.get("__REALTIME_TIMESTAMP", "0"))):
+        msg = row.get("MESSAGE")
+        if not isinstance(msg, str) or len(msg) > 2048:
+            continue
+        try:
+            real = int(row["__REALTIME_TIMESTAMP"])
+            mono = int(row["__MONOTONIC_TIMESTAMP"])
+            stamp = datetime.datetime.fromtimestamp(real / 1_000_000).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        except (ValueError, TypeError, KeyError, OverflowError, OSError):
+            continue
+        tag = row.get("SYSLOG_IDENTIFIER")
+        unit = row.get("_SYSTEMD_UNIT")
+        boot = row.get("_BOOT_ID", "")
+        label = None
+        if proto == "ssh" and unit == "ssh.service" and tag in ("sshd", "sshd-session", "sshd-auth"):
+            m = AUTH.match(msg)
+            if m:
+                action,method,user,ip,port = m.groups()
+                label = f"{action} {user} · {ip}:{port} · {method}"
+                if action == "Accepted":
+                    opened[(boot,ip,port)] = (mono,user)
+            else:
+                m = SSH_CLOSE.match(msg)
+                if m:
+                    ip,port = m.groups()
+                    start = opened.pop((boot,ip,port), None)
+                    if start:
+                        label = f"Disconnected {start[1]} · {ip}:{port} · {duration((mono-start[0])/1_000_000)}"
+        elif proto == "rdp" and row.get("_UID") == "0":
+            if tag == "pb626-rdp-auth" and unit == "pb626-rdp.service":
+                m = RDP_AUTH.fullmatch(msg)
+                if m: label = f"{m[1]} reader · {m[2]}"
+            elif tag == "pb626-rdp-session":
+                m = RDP_OPEN.fullmatch(msg)
+                if m: label = f"Connected reader · {m[1]}"
+                m = RDP_CLOSE.fullmatch(msg)
+                if m: label = f"Disconnected reader · {m[1]} · {duration(int(m[3]))} · {m[2]}"
+        if tag == "systemd" and row.get("_PID") == "1" and SERVICE.fullmatch(msg):
+            label = msg
+        if label:
+            # Prevent control characters or oversized records from reaching UI.
+            label = "".join(c if c.isprintable() else " " for c in label)
+            events.append(f"{stamp}  {label}"[:220])
+    return events[-120:]
+
+def journal(args):
+    fields = "MESSAGE,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_PID,_UID,_BOOT_ID,__REALTIME_TIMESTAMP,__MONOTONIC_TIMESTAMP"
+    result = subprocess.run(["journalctl","--no-pager","-n","1800","-o","json","--output-fields="+fields,*args],check=True,capture_output=True,text=True,timeout=10)
+    records=[]
+    for line in result.stdout.splitlines():
+        try:
+            row=json.loads(line)
+            if isinstance(row,dict):records.append(row)
+        except ValueError:pass
+    return records
+
+def self_test():
+    def row(msg, t, **kw):
+        return dict(MESSAGE=msg,__REALTIME_TIMESTAMP=str(1700000000000000+t),__MONOTONIC_TIMESTAMP=str(t),_BOOT_ID="a",**kw)
+    ssh=dict(SYSLOG_IDENTIFIER="sshd-session",_SYSTEMD_UNIT="ssh.service")
+    records=[row("Accepted publickey for root from 192.0.2.3 port 1234 ssh2",1000000,**ssh),
+             row("Disconnected from user root 192.0.2.3 port 1234",62000000,**ssh),
+             row("Failed password for invalid user test from 192.0.2.4 port 1235 ssh2",63000000,**ssh)]
+    out=parse(records,"ssh")
+    assert len(out)==3 and "00:01:01" in out[1] and "192.0.2.4:1235" in out[2]
+    rdp=dict(SYSLOG_IDENTIFIER="pb626-rdp-session",_UID="0")
+    records=[row("Opened reader from 192.0.2.5:1234",1000000,**rdp),
+             row("Closed reader from 192.0.2.5:1234; reason=idle; duration=123s",124000000,**rdp),
+             row("Closed reader from 192.0.2.5:1234; reason=idle; duration=123s",124000000,SYSLOG_IDENTIFIER="pb626-rdp-session",_UID="1000")]
+    out=parse(records,"rdp")
+    assert len(out)==2 and "00:02:03" in out[1] and "idle" in out[1]
+    print("Remote journal: SSH/RDP durations and trusted source filtering OK")
+
+if __name__=="__main__":
+    if sys.argv[1:]==["--self-test"]:
+        self_test()
+    elif len(sys.argv)==2 and sys.argv[1] in ("ssh","rdp"):
+        proto=sys.argv[1]
+        try:
+            if proto=="ssh":
+                records=journal(["-u","ssh.service","-u","ssh.socket"])
+            else:
+                records=journal(["-u","pb626-rdp.service"])+journal(["-t","pb626-rdp-session"])
+            print("\n".join(parse(records,proto)))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            sys.exit(1)
+    else:sys.exit(2)

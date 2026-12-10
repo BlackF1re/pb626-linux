@@ -12,10 +12,12 @@ case "${1:-}" in
         [ -r "$catalog" ] && [ -x /usr/libexec/pb626/button-actions/control ] || exit 1
         printf 'version\t1\n'
         printf 'buttons\t%s\n' "$catalog"
-        printf 'operations\t%s\n' "$(awk -F '	' '$1 == "operation" { printf "%s%s", sep, $2; sep=" " }' "$catalog")"
-        if awk -F '	' '$1 == "action" && ($5 == "settings" || $5 == "confirm") { found=1 } END { exit !found }' "$catalog"; then
-            printf 'settings-actions\t1\n'
-        fi
+        awk -F '\t' '
+            BEGIN { printf "operations\t" }
+            $1 == "operation" { printf "%s%s", sep, $2; sep=" " }
+            $1 == "action" && ($5 == "settings" || $5 == "confirm") { found=1 }
+            END { printf "\n"; if (found) print "settings-actions\t1" }
+        ' "$catalog"
         printf 'physical-buttons\t1\npower-key\t1\nsleep-modes\t1\n'
         extension tether /usr/libexec/pb626/tether-provider
         extension storage /usr/libexec/pb626/storage-provider

@@ -40,6 +40,8 @@ static bool size_valid(const char *s){
     return s&&*s&&strlen(s)<12&&strspn(s,"0123456789")==strlen(s);
 }
 static bool protected_name(const char *name){
+    size_t len=strcspn(name,":");
+    if((len==10&&!strncmp(name,"lxterminal",len))||(len==8&&!strncmp(name,"x11-apps",len)))return true;
     static const char *const prefixes[]={"pb626","kaarne","linux-","libc","systemd","udev","apt","dpkg","doas","opendoas","sudo","openssh","iwd","dbus","xserver","python3","libpython","init","base-","mount","util-linux",NULL};
     for(int i=0;prefixes[i];i++)if(g_str_has_prefix(name,prefixes[i]))return true;
     return false;
@@ -113,6 +115,7 @@ static bool inventory(void){
         }
     }
     bool authorized=group_allowed();
+    bool ru=g_str_has_prefix(g_getenv("LANGUAGE")?g_getenv("LANGUAGE"):"","ru");
     printf("option\tpackage\tnone\t%s\n",g_str_has_prefix(g_getenv("LANGUAGE")?g_getenv("LANGUAGE"):"","ru")?"Выбрать приложение":"Select an application");
     g_auto(GStrv) rows=g_strsplit(installed,"\n",-1);int count=0;
     unsigned long long total=0;
@@ -124,11 +127,16 @@ static bool inventory(void){
         if(count>=1000)continue;
         g_autofree char *token=g_strdup_printf("%s|%s|%s",r[0],r[1],r[2]);
         g_autofree char *label=display_label(name,r[0],r[1],r[2]);
+        bool allowed=authorized&&removable(r);
+        if(!allowed){
+            const char *reason=!authorized?(ru?"Нет прав администратора":"Administrator permission required"):(ru?"Системный пакет":"System package");
+            char *marked=g_strdup_printf("%s — %s",reason,label);g_free(label);label=marked;
+        }
         if(strlen(token)>=256||strlen(label)>=256)continue;
         printf("option\tpackage\t%s\t%s\n",token,label);count++;
-        if(!authorized||!removable(r))printf("disabled\tpackage\t%s\n",token);
+        if(!allowed)printf("disabled\tpackage\t%s\n",token);
     }
-    printf("value\tpackage\tnone\nvalue\ttotal\t%llu KiB\nvalue\tpermission\t%s\n",total,authorized?"Authorized":"Administrator permission required");
+    printf("value\tpackage\tnone\nvalue\ttotal\t%llu KiB\nvalue\tpermission\t%s\n",total,authorized?(ru?"Разрешено":"Authorized"):(ru?"Требуются права администратора":"Administrator permission required"));
     g_hash_table_unref(names);return true;
 }
 static bool parse_token(const char *token,char ***parts){

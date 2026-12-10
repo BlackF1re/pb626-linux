@@ -114,6 +114,32 @@ def main():
             os.close(master)
             os.close(slave)
 
+        # Exercise the last user chunk without allocating a 7.8 GB image.
+        with image.open("wb") as f:
+            f.truncate(15269888 * 512)
+        script.write_text(mock)
+        env = dict(os.environ, PB626_TCP="1")
+        frame = subprocess.run(
+            ["busybox", "sh", str(script), "backup-read-packed", "user", "1863"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=20, check=True,
+        ).stdout
+        digest = hashlib.sha256(bytes(len(data))).hexdigest()
+        assert frame == f"\nPB626_DATA 0 {digest} zero\n\nPB626_DATA_END\n".encode()
+        rejected = subprocess.run(
+            ["busybox", "sh", str(script), "backup-read", "user", "1864"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
+        )
+        assert rejected.returncode != 0 and b"Block index outside region" in rejected.stderr
+        # Pure region bounds on the maximum supported SD geometry. No I/O.
+        geometry = source.split("operation=$1", 1)[0]
+        script.write_text(geometry + """
+sd_identity() { sd_path=/nonexistent; sd_sectors=2147483648; }
+select_region sd
+test "$blocks" = 262144 && test "$tail" = "$chunk"
+""")
+        subprocess.run(["busybox", "sh", str(script)], check=True, timeout=5)
+
         # SD operations on a regular file: use the real region selection,
         # length arithmetic, framing, decoder and readback. Replace only
         # the hardware discovery and lock ioctls, never access real MMC.
@@ -192,6 +218,15 @@ def direct_fixture():
         assert image.read_bytes()[80*512:81*512]==data
         for kind,index,length in (("kernel","3","512"),("rootfs","1741","4194304"),("spl","1","24576"),("kernel","0","513")):
             run(["chunk-hash",cid,kind,index,length],ok=False)
+        # Exercise the exact final partial chunk without allocating a full
+        # image in RAM or writing a real disk.
+        with part.open("r+b") as f:
+            f.truncate(7301234688)
+        tail = bytes(3145728)
+        assert run(["chunk-hash",cid,"rootfs","1740",str(len(tail))]) == (
+            b"BLOCK 1740 " + hashlib.sha256(tail).hexdigest().encode() + b"\n")
+        run(["chunk-hash",cid,"rootfs","1740","4194304"],ok=False)
+        run(["chunk-hash",cid,"rootfs","1739","3145728"],ok=False)
         # An unauthorized candidate is rejected even if header/length match.
         run(["write",cid,"spl-candidate","0","raw","24576","0"*64,"24576"],bytes(24576),False)
 

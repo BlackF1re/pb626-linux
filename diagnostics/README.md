@@ -115,3 +115,56 @@ The last recorded sample bounds observable progress; silence alone does not prov
 which component failed. Deep sleep explicitly refuses an already active hardware
 watchdog, so do not enable RuntimeWatchdogSec on an unqualified image. pstore is
 not assumed available; a reserved-memory ramoops layout requires separate qualification.
+
+### Focused memory report
+
+`pb626-diagnostics --memory` produces the existing focused memory, PSS,
+reclaim, cgroup and power-management report. `pb626-profile-memory` and the
+repository's `scripts/profile-memory.sh` remain compatibility entry points.
+The full diagnostics snapshot and memory report share the process PSS reader.
+No new daemon or sampling interval is introduced. The focused report keeps
+its previous omission of device serial numbers and network addresses.
+
+### Focused power report and inventory boundaries
+
+`pb626-diagnostics --power` reads the same allowlisted power supply, sleep,
+CPU idle and runtime PM fields as the memory report; it does not collect
+PSS, logs or network addresses, wait for a sampling interval, suspend or
+start a benchmark. The full snapshot shares the power-supply field list.
+
+The legacy `inspect-pb626` (`scripts/inspect-live.sh`) intentionally stays
+standalone for FEL/Alpine rescue: it includes potentially identifying kernel
+messages and works without Debian or systemd. `probe-pb626`
+(`scripts/probe-device.sh`) is a smaller public-shareable inventory, with a
+separate explicit allowlist and a synthetic-root privacy test. Do not replace
+it with the detailed diagnostic report, which can include network/boot logs.
+`pb626-suspend-test` is the controlled hardware qualification workflow,
+not an ordinary inventory. `pb626-diag-clock` is a small on-demand timing
+helper; active benchmarks remain opt-in and never run in focused reports.
+No additional resident services or required dependencies are introduced.
+
+### Focused display/inspect decision
+
+Do not add a separate `--display` or `--inspect` command at this stage.
+The full read-only report already includes the renderer's journal, V4L2
+identity, input, backlight, device PM and boot timings. For a short targeted
+check, the existing `journalctl -b -u pb626-desktop.service`, `v4l2-ctl -D`
+and `--power` interfaces suffice; `--panel` is intentionally an active,
+stopped-desktop qualification test, not a display inventory. Rescue and
+public-shareable inventories have distinct portability/privacy contracts.
+Adding another mode would duplicate these interfaces without a documented
+consumer. Reconsider only if a concrete support workflow requires a stable
+additional report format.
+
+### Overnight soak stage evidence
+
+Each sample in `pb626-soak` records begin/end markers for watchdog,
+services, device telemetry, memory, interrupts, tasks and journal sync,
+with the exit status of each probe. Nonzero userspace failures do not end
+sampling. A missing end marker can narrow investigation to the last begun
+stage if that marker survived; it is not proof of the failing kernel driver.
+The liveness marker and completed sample retain the existing filesystem
+sync cadence. No extra per-stage sync is added, so a hard power loss may
+lose buffered markers. A timeout cannot guarantee interruption of kernel
+D-state I/O. Preserve the raw log and journal before rebooting or running
+another test, when feasible.

@@ -9,7 +9,10 @@ usage() {
 Usage: pb626-diagnostics [--output FILE] [--interval SECONDS]
        [--bench] [--panel ROUNDS] [--input EVENT SECONDS]
        [--ping HOST] [--suspend] [--trace-suspend]
+       pb626-diagnostics --memory | --power
 Default: read-only inventory and battery/idle snapshots.
+--memory: focused memory, PSS, reclaim and power-management report.
+--power: read-only power supply, sleep, CPU idle and runtime-PM report.
 --bench: SHA256 and 32 MiB direct MMC reads (no writes).
 --panel: INIT, DU, A2, DU4, GL16, GC16; root, stopped desktop required.
 --input: operator exercises one /dev/input/eventN; evtest required.
@@ -24,6 +27,133 @@ pgm() {
     levels=$1; target=$2
     awk -v n="$levels" 'BEGIN {printf "P5\n758 1024\n255\n"; row=""; for(x=0;x<758;x++) row=row sprintf("%c",n==1?0:int(x*n/758)*255/(n-1)); for(y=0;y<1024;y++) printf "%s",row}' >"$target"
     [ "$(wc -c <"$target")" -eq 776208 ]
+}
+# Both the full snapshot and memory report use the same PSS enumeration.
+# Processes can exit between reads; omit them rather than failing the report.
+process_pss() {
+    for proc in "$1"/[0-9]*; do
+        [ -r "$proc/smaps_rollup" ] || continue
+        IFS= read -r pname 2>/dev/null <"$proc/comm" || continue
+        # Read only through the first Pss line. No awk process per PID.
+        while read -r key amount unit rest; do
+            [ "$key" = Pss: ] || continue
+            case "$amount" in ''|*[!0-9]*) break ;; esac
+            [ "$unit" = kB ] && [ -z "$rest" ] || break
+            printf '%s %s %s\n' "$amount" "${proc##*/}" "$pname"
+            break
+        done 2>/dev/null <"$proc/smaps_rollup" || :
+    done | sort -nr
+}
+# Same allowlisted power fields for the focused report and full snapshots.
+readonly power_supply_fields='type present online status capacity voltage_now current_now power_now charge_now energy_now'
+# Focused reports use newline-terminated scalar sysfs attributes. Keep
+# the full snapshot's generic file reader for multiline counters.
+emit_scalar() {
+    IFS= read -r value 2>/dev/null <"$1" || return 0
+    printf '%s%s\n' "$2" "$value"
+}
+power_report() (
+    root=$1
+    # Read-only device PM telemetry in the same report; do not wake devices
+    # with raw I2C/USB accesses. sysfs battery samples may be instantaneous.
+    printf '\nPower supplies (kernel units: uA, uV, uAh, uWh):\n'
+    for supply in "$root"/sys/class/power_supply/*; do
+        [ -d "$supply" ] || continue
+        printf '%s:\n' "${supply##*/}"
+        for field in $power_supply_fields; do
+            [ -r "$supply/$field" ] || continue
+            emit_scalar "$supply/$field" "  $field="
+        done
+    done
+    printf '\nSystem sleep capabilities:\n'
+    for field in state mem_sleep pm_test wakeup_count; do
+        [ -r "$root/sys/power/$field" ] || continue
+        emit_scalar "$root/sys/power/$field" "$field="
+    done
+    printf '\nCPU idle counters (microseconds):\n'
+    for state in "$root"/sys/devices/system/cpu/cpu0/cpuidle/state*; do
+        [ -d "$state" ] || continue
+        printf '%s:\n' "${state##*/}"
+        for field in name latency residency usage time disable; do
+            [ -r "$state/$field" ] || continue
+            emit_scalar "$state/$field" "  $field="
+        done
+    done
+    printf '\nE-Ink and USB power management (no serial numbers or network addresses):\n'
+    for dev in "$root"/sys/class/video4linux/video0/device "$root"/sys/bus/usb/devices/*; do
+        [ -d "$dev/power" ] || continue
+        if [ -r "$dev/idVendor" ] && [ -r "$dev/idProduct" ]; then
+            IFS= read -r vendor 2>/dev/null <"$dev/idVendor" || continue
+            IFS= read -r product 2>/dev/null <"$dev/idProduct" || continue
+            case "$vendor:$product" in
+                [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+                *) continue ;;
+            esac
+            printf 'usb %s:%s (%s):\n' "$vendor" "$product" "${dev##*/}"
+        elif [ "$dev" = "$root/sys/class/video4linux/video0/device" ]; then
+            printf 'E-Ink video0:\n'
+        else
+            continue
+        fi
+        for field in control runtime_status runtime_active_time runtime_suspended_time autosuspend_delay_ms wakeup; do
+            [ -r "$dev/power/$field" ] || continue
+            emit_scalar "$dev/power/$field" "  $field="
+        done
+    done
+)
+# Print the selected fields and derived total from a single coherent read.
+memory_accounting() {
+    awk '
+        BEGIN {print "\nMemory (KiB):"}
+        /^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapCached|AnonPages|Mapped|Shmem|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables|CmaTotal|CmaFree|SwapTotal|SwapFree|Unevictable|Mlocked|VmallocUsed):/ {print}
+        /^MemTotal:/ {t=$2; total=1}
+        /^MemAvailable:/ {a=$2; available=1}
+        END {
+            print "\nMemory accounting (KiB):"
+            if (total && available) printf "Unavailable (MemTotal - MemAvailable): %d\n", t-a
+            else print "Unavailable (MemTotal - MemAvailable): unknown"
+        }' "$1"
+}
+memory_report() {
+    printf 'Kernel: '; uname -r
+    memory_accounting /proc/meminfo
+    printf 'Uptime: '; cat /proc/uptime
+    printf '\nProcess PSS (KiB, root sees all processes):\n'
+    process_pss /proc | awk '{sum+=$1; print} END {printf "Total observed PSS: %d KiB\n",sum}'
+    printf '\nActive services (read-only):\n'
+    systemctl --no-pager --plain list-units --type=service --state=running || :
+    printf '\nMemory reclaim counters (cumulative):\n'
+    grep -E '^(pgmajfault|pswpin|pswpout|pgscan_[^ ]+|pgsteal_[^ ]+|allocstall[^ ]*|compact_[^ ]+|oom_kill) ' /proc/vmstat || :
+    printf '\nMemory policy:\n'
+    for field in swappiness page-cluster; do
+        printf '%s=' "$field"
+        cat "/proc/sys/vm/$field"
+    done
+    if [ -r /sys/kernel/mm/lru_gen/enabled ]; then
+        printf 'lru_gen='
+        cat /sys/kernel/mm/lru_gen/enabled
+    fi
+    printf '\nLoaded modules:\n'
+    cat /proc/modules
+    printf '\nZram mm_stat:\n'
+    cat /sys/block/zram0/mm_stat 2>/dev/null || :
+    for pressure in cpu memory io; do
+        printf '\nPSI %s:\n' "$pressure"
+        cat "/proc/pressure/$pressure" 2>/dev/null || :
+    done
+    
+    # Optional cgroup v2 diagnostics: no writes and no background monitoring.
+    for group in /sys/fs/cgroup/pb626.slice /sys/fs/cgroup/pb626.slice/pb626-desktop.service /sys/fs/cgroup/pb626.slice/pb626-renderer-*.scope; do
+        [ -d "$group" ] || continue
+        printf '\nCgroup %s:\n' "${group##*/}"
+        for field in memory.current memory.low memory.events memory.pressure cpu.weight cpu.pressure io.pressure; do
+            [ -r "$group/$field" ] || continue
+            printf '%s:\n' "$field"
+            cat "$group/$field" 2>/dev/null || :
+        done
+    done
+    
+    power_report ''
 }
 self_test() (
     tmp=$(mktemp -d)
@@ -43,7 +173,53 @@ self_test() (
             }} END {if(count!=776192) exit 1}'
     done
     echo 'PGM self-test passed'
+    mkdir -p "$tmp/proc/2" "$tmp/proc/11" "$tmp/proc/17" "$tmp/proc/18" "$tmp/proc/19" "$tmp/proc/20"
+    printf '%s\n' 'worker one' >"$tmp/proc/2/comm"
+    printf '%s\n' 'worker two' >"$tmp/proc/11/comm"
+    printf '%s\n' 'vanished' >"$tmp/proc/17/comm"
+    printf '%s\n' 'Pss: 15 kB' 'Pss_Anon: 3 kB' >"$tmp/proc/2/smaps_rollup"
+    printf '%s\n' 'Pss: 90 kB' >"$tmp/proc/11/smaps_rollup"
+    printf '%s\n' 'Pss: 100 kB' >"$tmp/proc/18/smaps_rollup"
+    printf '%s\n' 'bad data' >"$tmp/proc/19/comm"
+    printf '%s\n' 'Pss: invalid kB' >"$tmp/proc/19/smaps_rollup"
+    printf '%s\n' 'no Pss' >"$tmp/proc/20/comm"
+    printf '%s\n' 'Rss: 200 kB' >"$tmp/proc/20/smaps_rollup"
+    printf '%s\n' '90 11 worker two' '15 2 worker one' >"$tmp/pss-expected"
+    process_pss "$tmp/proc" >"$tmp/pss"
+    cmp "$tmp/pss-expected" "$tmp/pss"
+    echo 'PSS self-test passed'
+    printf '%s\n' 'MemTotal: 1000 kB' 'MemFree: 50 kB' 'MemAvailable: 300 kB' 'Active: 600 kB' >"$tmp/meminfo"
+    printf '\nMemory (KiB):\nMemTotal: 1000 kB\nMemFree: 50 kB\nMemAvailable: 300 kB\n\nMemory accounting (KiB):\nUnavailable (MemTotal - MemAvailable): 700\n' >"$tmp/memory-expected"
+    memory_accounting "$tmp/meminfo" >"$tmp/memory"
+    cmp "$tmp/memory-expected" "$tmp/memory"
+    printf 'MemTotal: 1000 kB\n' >"$tmp/meminfo"
+    memory_accounting "$tmp/meminfo" | grep -Fx 'Unavailable (MemTotal - MemAvailable): unknown'
+    echo 'Memory accounting self-test passed'
+    mkdir -p "$tmp/sys/class/power_supply/battery" "$tmp/sys/power" \
+        "$tmp/sys/devices/system/cpu/cpu0/cpuidle/state0" "$tmp/sys/bus/usb/devices/1-1/power"
+    printf 'Battery\n' >"$tmp/sys/class/power_supply/battery/type"
+    printf '81\n' >"$tmp/sys/class/power_supply/battery/capacity"
+    printf 'PRIVATE-CANARY\n' >"$tmp/sys/class/power_supply/battery/serial_number"
+    printf 'freeze mem\n' >"$tmp/sys/power/state"
+    printf 'WFI\n' >"$tmp/sys/devices/system/cpu/cpu0/cpuidle/state0/name"
+    printf '1234\n' >"$tmp/sys/bus/usb/devices/1-1/idVendor"
+    printf '5678\n' >"$tmp/sys/bus/usb/devices/1-1/idProduct"
+    printf 'suspended\n' >"$tmp/sys/bus/usb/devices/1-1/power/runtime_status"
+    printf 'PRIVATE-CANARY\n' >"$tmp/sys/bus/usb/devices/1-1/serial"
+    power_report "$tmp" >"$tmp/power"
+    grep -Fx '  capacity=81' "$tmp/power"
+    grep -Fx 'state=freeze mem' "$tmp/power"
+    grep -Fx 'usb 1234:5678 (1-1):' "$tmp/power"
+    grep -Fx '  runtime_status=suspended' "$tmp/power"
+    if grep -Fq PRIVATE-CANARY "$tmp/power"; then exit 1; fi
+    echo 'Power report self-test passed'
 )
+case "${1:-}" in
+    --memory|--power)
+        [ "$#" -eq 1 ] || die "focused reports are standalone modes"
+        case "$1" in --memory) memory_report;; --power) power_report '';; esac
+        exit $?;;
+esac
 out= interval=10 bench=0 rounds=0 input= input_seconds=0 host= suspend=0 trace_suspend=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -102,7 +278,7 @@ stamp() { if [ -n "$clock_helper" ]; then "$clock_helper" stamp; else echo 'unav
 snapshot() {
     section "snapshot $1"
     for f in /proc/uptime /proc/meminfo /proc/stat /proc/interrupts /proc/diskstats /proc/swaps /proc/modules /proc/net/dev /proc/pressure/* /sys/block/zram0/mm_stat /sys/power/state /sys/power/mem_sleep /sys/power/pm_test /sys/kernel/debug/wakeup_sources; do read_file "$f"; done
-    for d in /sys/class/power_supply/*; do fields "$d" type present online status capacity voltage_now current_now power_now charge_now energy_now; done
+    for d in /sys/class/power_supply/*; do fields "$d" $power_supply_fields; done
     for d in /sys/class/thermal/thermal_zone* /sys/class/hwmon/hwmon*; do fields "$d" type name temp temp1_input; done
     for d in /sys/class/backlight/* /sys/class/leds/*; do fields "$d" brightness actual_brightness max_brightness bl_power trigger; done
     for d in /sys/class/rtc/rtc*; do fields "$d" name date time since_epoch wakealarm; done
@@ -118,12 +294,7 @@ snapshot() {
     fields /sys/power/suspend_stats success fail failed_freeze failed_prepare failed_suspend failed_resume last_failed_dev last_failed_errno
     for d in /sys/fs/cgroup/pb626.slice /sys/fs/cgroup/pb626.slice/*; do fields "$d" memory.current memory.low memory.events cpu.stat; done
     section 'process PSS KiB (root needed for complete results)'
-    for f in /proc/[0-9]*/smaps_rollup; do
-        [ -r "$f" ] || continue
-        p=${f%/*}
-        name=$(cat "$p/comm" 2>/dev/null) || continue
-        awk -v name="$name" -v pid="${p##*/}" '/^Pss:/ {print $2, pid, name}' "$f" 2>/dev/null || :
-    done | sort -nr
+    process_pss /proc
 }
 panel() (
     section 'physical E-Ink scanout (not optical latency)'

@@ -17,7 +17,8 @@ controls board state. No stock firmware binaries are distributed.
   another network manager alongside iwd. [USB sharing](USB-TETHERING.md)
   is optional. OpenSSH listens through ssh.socket in normal boot (not charger mode),
   generating unique missing host keys on first connection. The stock
-  Debian Accept=no socket starts ssh.service once; the daemon may remain
+  Debian-compatible Accept=no socket (local late-boot unit) starts
+  ssh.service once; the daemon may remain
   resident after the first connection. The per-network ingress guard remains
   active while SSH is enabled. Password
   and public-key login are allowed for root and any login-capable user
@@ -58,7 +59,7 @@ critical shutdown (3% default). [Charge-only boot](CHARGING.md) is opt-in.
 ## Storage and experiments
 
 Native root is ext4 p1; do not export mounted eMMC as USB mass storage.
-MTP intentionally exposes the reader home as one writable storage. Treat
+MTP exposes the reader home and, when mounted at service startup, the memory card as separate writable storages. A card inserted while MTP is active is mounted according to the automount policy but is not exported until switching to Charge and back to MTP; finish transfers first. Treat
 connected MTP hosts as trusted; user configuration and credentials may be
 accessible to the host. KOReader is installed as a patched package, not
 as locally diverted Lua files. A later upstream upgrade replaces the

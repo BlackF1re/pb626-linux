@@ -23,3 +23,5 @@ Only differing blocks are written (gzip if smaller); each payload is verified be
 Legacy backups without a CID file require -ExpectedCid ORIGINAL_CID. -AllowOtherCard overrides CID only and copies device-specific data; it is unsupported on unverified boards. Never bypass geometry, identity or checksum failures.
 
 Do not publish dumps, CID, credentials or proprietary calibration.
+
+The legacy Python `Recovery` class is retained in `scripts/installer/serial-recovery.py` (also included in the Windows kit for compatibility testing). The normal TCP installer no longer imports its serial-specific helpers. The documented emergency PowerShell workflow above is unchanged and does not depend on this module.

@@ -23,14 +23,14 @@ for variant in elan-display elan-emmc-backup elan-emmc-native elan-charge; do
   cat "$repo/board/megi/common.fragment" >> "$src"
   case "$variant" in
     elan-display|elan-emmc-native|elan-charge)
-      for fragment in elan elan-display elan-ektf2227; do
+      for fragment in elan elan-display; do
         cat "$repo/board/megi/$fragment.fragment" >> "$src"
       done
       if [[ $variant != elan-display ]]; then cat "$repo/board/megi/elan-emmc-native.fragment" >> "$src"; fi
       if [[ $variant == elan-charge ]]; then cat "$repo/board/megi/elan-charge.fragment" >> "$src"; fi
       ;;
     elan-emmc-backup)
-      for fragment in elan elan-ektf2227 elan-emmc-backup; do
+      for fragment in elan elan-emmc-backup; do
         cat "$repo/board/megi/$fragment.fragment" >> "$src"
       done
       ;;

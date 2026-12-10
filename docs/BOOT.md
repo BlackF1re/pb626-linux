@@ -4,7 +4,7 @@ BROM → source-built Uncaged SPL (eMMC user area LBA 16–63, 24 KiB)
 → legacy uImage at LBA 80 → wrapper at 0x40008000
 → zImage 0x46000000, DTB 0x47000000 → Debian ext4 p1.
 BT1 and factory FAT partitions remain on disk, not executed.
-The native DTB enables MMC2, disables MMC0 and passes
+The native DTB enables MMC2 for eMMC and MMC0 for removable SD; it passes
 `root=/dev/mmcblk2p1 rootfstype=ext4 rootwait ro init=/sbin/init`.
 PID 1 is systemd; desktop, charging and USB login are separate services.
 The E Ink worker overlaps INIT with Xorg and acknowledges its first frame.
@@ -13,7 +13,7 @@ SPL gives early Menu/FEL priority, checks the PMIC resume contract before
 cold PMIC setup, then either restores retained DRAM or performs cold
 initialization. See [resume ABI](../BT0-uncaged/RESUME.md),
 [LED codes](BOOTLOADER-ERRORS.md) and [SPL](../BT0-uncaged/README.md).
-Deep resume is not yet physically qualified.
+Deep resume and RTC wake have passed individual physical trials on earlier revisions (see [qualification history](PB626_FULL_QUALIFICATION.md)). This is not complete qualification of the current image.
 
 ## Why MBUS patch is retained
 

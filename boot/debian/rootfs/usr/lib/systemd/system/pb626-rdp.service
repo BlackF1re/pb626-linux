@@ -1,0 +1,32 @@
+[Unit]
+Description=On-demand PocketBook remote desktop
+Requisite=pb626-desktop.service iwd.service
+Requires=pb626-ssh-guard.service
+BindsTo=pb626-desktop.service iwd.service pb626-ssh-guard.service
+Wants=pb626-rdp-revoke.path pb626-rdp-hostname.path
+After=pb626-desktop.service iwd.service pb626-rdp-revoke.path pb626-rdp-hostname.path pb626-ssh-guard.service
+Conflicts=sleep.target
+Before=sleep.target
+ConditionPathExists=/run/pb626-normal-boot
+
+[Service]
+Type=notify
+NotifyAccess=all
+RuntimeDirectory=pb626-rdp
+RuntimeDirectoryMode=0755
+ExecStart=/usr/libexec/pb626/rdp
+# Only this service sees the dedicated gateway PAM/session-manager config.
+BindReadOnlyPaths=/usr/libexec/pb626/rdp-sesman.ini:/etc/xrdp/sesman.ini
+BindReadOnlyPaths=/usr/libexec/pb626/rdp-pam.conf:/etc/pam.d/xrdp-sesman
+ExecStopPost=/usr/libexec/pb626/rdp cleanup
+KillMode=control-group
+Restart=no
+TimeoutStartSec=45s
+TimeoutStopSec=5s
+MemoryAccounting=yes
+MemoryHigh=32M
+MemoryMax=64M
+MemorySwapMax=8M
+TasksMax=20
+OOMPolicy=stop
+Slice=pb626.slice

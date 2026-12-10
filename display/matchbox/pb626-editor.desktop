@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Editor
-Exec=nedit %F
+Exec=mousepad %F
 Icon=pb626-text-editor
 Categories=Utility;TextEditor;
 MimeType=text/plain;

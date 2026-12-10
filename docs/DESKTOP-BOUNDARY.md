@@ -30,13 +30,16 @@ Use `scripts/kaarne-revision` to select the newest qualified release commit. The
 
 Obsolete Matchbox Desktop/Panel launcher metadata, the PB626 taskbar and its test, the panel patch and combined panel smoke test are removed. Only the window-manager theme and keyboard integration remain active, together with generic application launchers.
 
+The checked-in PB626 window-manager theme is the shipped default. Alternate
+decoration sizes and their host-only generator have been retired.
+
 Firmware artifacts record `KAARNE-REVISION`; the SHA256 manifest covers the independent Kaarne package and the revision pin. Runtime package version 0.2 marks the split package layout. The legacy keyboard diversion is removed only if owned by pb626-runtime; its old symlink is removed only if it points to the exact former private executable.
 
 The fresh reader image seeds user-owned Kaarne bindings: left/right keys, home tap/hold = desktop/applications windows, menu tap/hold/double = installed applications/full refresh/light switch, power tap/double = deep sleep/poweroff. Hold is 500 ms, double interval 350 ms; the ordinary Kaarne default remains unchanged. The image merges a 16-point DejaVu Sans Mono xterm resource. The optional connectivity provider uses the Debian HTTP connectivity endpoint on the associated interface, no redirects or credentials; Kaarne checks healthy connections every five minutes, retries failed probes after 5 and 10 seconds, and requires three consecutive failures before reporting limited connectivity. Portal responses are distinct; foreground cancellation is not a failed probe. It is an indication, not proof of Internet reachability. Disable external checks by creating `~/.config/kaarne/disable-connectivity-check` and restarting the session.
 
 Touch power is an optional device capability (`KAARNE_TOUCH_POWER_STATE`, read-only state, and `touch-toggle` platform operation). The ELAN driver releases all contacts, drains IRQ, asserts reset and disables its regulator without removing the input device. Disabling touch is temporary: the driver restores touch on every system resume and fresh probe. Sleep, shutdown and reboot remain available regardless of touch state. Other input devices and physical keys are unaffected. The board helper accepts no arbitrary path or GPIO argument.
 
-The packaged Matchbox adapter honors single-edge `_NET_WM_STRUT_PARTIAL` geometry and avoids its legacy incremental dock resizing for those clients. Kaarne reserves horizontal edges first; side panels occupy only the remaining height. Legacy docks without partial struts retain their original policy. The native client build checks actual dock rectangles with the patched WM on Xvfb.
+The packaged Matchbox adapter honors single-edge `_NET_WM_STRUT_PARTIAL` geometry and avoids its legacy incremental dock resizing for those clients. Kaarne reserves the statusbar's entire edge first, including both corners. Remaining navigation and application-tab docks yield to it, with horizontal reservations preceding vertical ones. Legacy docks without partial struts retain their original policy. The native client build checks actual dock rectangles with the patched WM on Xvfb.
 
 ## Touch gesture policy
 
@@ -59,3 +62,12 @@ No kinetic animation. On-device testing of XI2 ownership, selection,
 rotation, lock, wheel behavior and application compatibility remains required.
 
 The optional touch-off status icon follows actual controller state. Status indicators pack the visible glyph and label bounds; the battery bolt only consumes space while visible. Wi-Fi signal refresh is independent of HTTP reachability. The storage page invokes the existing validated mount/unmount provider directly.
+
+The desktop creates one hostname-independent Xauthority record (FamilyWild,
+empty address, display :0) with a fresh 128-bit MIT-MAGIC-COOKIE-1 at each
+startup. Changing the device hostname does not require restarting the X
+session or updating credentials in running clients. Xorg remains local-only
+(`-nolisten tcp`); the credential is root-owned and readable only by the
+reader group (0640, runtime directory 0750). No access-control bypass is
+introduced. The host Xvfb test exercises a stale hostname record with the
+same cookie, the valid record, missing/incorrect credentials and renewal.

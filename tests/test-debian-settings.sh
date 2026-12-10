@@ -110,6 +110,27 @@ cat >"$tmp/bin/ip" <<'MOCK'
 #!/bin/sh
 test "$1" = link && test "$2" = set && test "$3" = dev && test "$4" = wlan-test
 MOCK
+# Check the real session event dispatcher without starting a graphical session
+# or running any session-owned program as root.
+cat >"$tmp/bin/runuser" <<'MOCK'
+#!/bin/sh
+set -eu
+[ "$1" = -u ] && [ "$2" = reader ] && [ "$3" = -- ] && [ "$4" = env ] && [ "$5" = -i ] || exit 1
+shift 5
+[ "$1" = PATH=/usr/bin:/bin ] && [ "$2" = HOME=/home/reader ] && [ "$3" = USER=reader ] &&
+[ "$4" = LOGNAME=reader ] && [ "$5" = DISPLAY=:0 ] &&
+[ "$6" = XAUTHORITY=/run/pb626-desktop/Xauthority ] && [ "$7" = XDG_RUNTIME_DIR=/run/pb626-desktop/session ] || exit 1
+shift 7
+[ "$1" = "$PB626_TEST_SESSION_HANDLER" ]
+shift
+printf '%s\n' "$*" >>"$PB626_TEST_SESSION_LOG"
+MOCK
+export PB626_TEST_SESSION_HANDLER="$tmp/session-handler" PB626_TEST_SESSION_LOG="$tmp/session-events"
+sed -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
+    -e "s|/etc/pb626/session-event|$tmp/session-handler|g" \
+    display/pb626-session-event >"$tmp/session-event"
+printf '%s\n' '#!/bin/sh' 'exit 99' >"$tmp/session-handler"
+chmod 755 "$tmp/session-event" "$tmp/session-handler"
 chmod 755 "$tmp/bin/"*
 # Compile the native helper against the disposable sysfs fixture only.
 sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
@@ -120,8 +141,17 @@ sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
     -e 's/O_WRONLY|O_CLOEXEC/O_WRONLY|O_CLOEXEC|O_TRUNC/' \
     -e 's/if(geteuid()!=0||argc<2)/if(argc<2)/' \
     boot/debian/pb626-power-policy.c >"$tmp/power-policy.c"
-cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy"
+cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy-native"
+export PB626_TEST_POWER_POLICY="$tmp/power-policy-native" PB626_TEST_POWER_LOG="$tmp/power-policy.log"
+cat >"$tmp/power-policy" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >>"$PB626_TEST_POWER_LOG"
+exec "$PB626_TEST_POWER_POLICY" "$@"
+MOCK
+chmod 755 "$tmp/power-policy"
 sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
+    -e "s|/usr/libexec/pb626/session-event|$tmp/session-event|g" \
+    -e "s|/run/pb626-governor\.|$tmp/run/pb626-governor.|g" \
     -e "s|/run/pb626-solar-phase|$tmp/run/pb626-solar-phase|g" \
     -e "s|export PATH=/sbin:/bin:/usr/sbin:/usr/bin|export PATH=$tmp/bin:/sbin:/bin:/usr/sbin:/usr/bin|" \
     -e "s|/sys/class/power_supply|$tmp/power_supply|g" \
@@ -139,22 +169,31 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-light-dim|$tmp/light-dim|g" \
     -e "s|/run/pb626-normal-boot|$tmp/run/pb626-normal-boot|g" \
     -e "s|/run/pb626-hid-mode|$tmp/run/pb626-hid-mode|g" \
+    -e "s|/run/pb626-usb-locked|$tmp/run/pb626-usb-locked|g" \
     -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
     -e "s|/run/lock/pb626-sd.lock|$tmp/run/lock/pb626-sd.lock|g" \
     -e "s|/run/pb626-sleep-indicator|$tmp/indicator|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
     -e "s|/sys/power/mem_sleep|$tmp/mem_sleep|g" \
+    -e "s|/sys/class/rtc/rtc0|$tmp/rtc|g" \
     -e "s|/sys/class/block|$tmp/block|g" \
     -e "s|/media/sdcard|$tmp/media/sdcard|g" \
     -e "s|/dev/mmcblk|$tmp/dev/mmcblk|g" \
     -e "s|/dev/%s|$tmp/dev/%s|g" \
     -e "s|-b \"/dev/\(\$name\)|-f \"$tmp/dev/\1|g" \
     boot/debian/pb626-device-ctl >"$tmp/admin"
+chmod 700 "$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
 admin wifi-mode wlan-test monitor
 test "$(cat "$PB626_TEST_MODE")" = monitor
 admin wifi-mode wlan-test managed
+test "$(cat "$PB626_TEST_MODE")" = managed
+# Independent network and board operations must not contend on settings.lock.
+flock -n "$tmp/state/settings.lock" sh "$tmp/admin" wifi-mode wlan-test managed
+flock -n "$tmp/state/wifi.lock" sh "$tmp/admin" battery-settings 10 3
+# A held USB lease prevents concurrent Wi-Fi mode transitions.
+if flock -n "$tmp/run/lock/pb626-usb-mode.lock" sh "$tmp/admin" wifi-mode wlan-test monitor; then exit 1; fi
 test "$(cat "$PB626_TEST_MODE")" = managed
 if PB626_TEST_FAIL_MODE=monitor admin wifi-mode wlan-test monitor; then exit 1; fi
 test "$(cat "$PB626_TEST_MODE")" = managed
@@ -165,6 +204,11 @@ admin touch-toggle
 test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 0
 admin touch-toggle
 test "$(cat "$tmp/touch/1-0010/touch_enabled")" = 1
+# Refuse malformed live state instead of toggling from a partial read.
+printf '1\n0\n' >"$tmp/touch/1-0010/touch_enabled"
+if admin touch-toggle; then exit 1; fi
+test "$(wc -l <"$tmp/touch/1-0010/touch_enabled")" -eq 2
+printf '1\n' >"$tmp/touch/1-0010/touch_enabled"
 if admin touch-set 0; then exit 1; fi
 if admin touch-set 2; then exit 1; fi
 admin frontlight 95
@@ -194,9 +238,31 @@ if grep -q 'final-frame' "$tmp/capabilities"; then exit 1; fi
 for invocation in 'final-frame' 'locale' 'button-action sys-../control' 'button-action sys-unknown'; do
     if platform $invocation; then exit 1; fi
 done
-printf '#!/bin/sh\nprintf "%%s\\n" dispatched\n' >"$tmp/actions/sys-reboot"
-chmod +x "$tmp/actions/sys-reboot"
-test "$(platform button-action sys-reboot)" = dispatched
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+platform button-action sys-reboot
+grep -Fxq -- '--no-block reboot' "$PB626_TEST_SYSTEMCTL_LOG"
+# Exercise all catalog action mappings without touching the test sysfs or PID 1.
+printf '#!/bin/sh\nprintf "%%s\\n" "$*"\n' >"$tmp/record-action"
+sed "s|sh $tmp/admin|sh $tmp/record-action|g" "$tmp/control" >"$tmp/action-control"
+while IFS='|' read -r action expected; do
+    test "$(sh "$tmp/action-control" button-action "$action")" = "$expected"
+    if sh "$tmp/action-control" button-action "$action" extra; then exit 1; fi
+done <<'ACTION_CASES'
+sys-touch-power|touch-toggle
+sys-reboot|reboot
+sys-wifi-on|wifi-on
+sys-wifi-off|wifi-off
+sys-light-on|light-on
+sys-light-off|light-off
+sys-light-toggle|light-toggle
+sys-poweroff|poweroff
+sys-light-up|light-up
+sys-light-down|light-down
+sys-usb-charge|usb-mode Charge
+sys-usb-console|usb-mode Console
+sys-usb-mtp|usb-mode MTP
+sys-usb-tether|usb-mode Tethering
+ACTION_CASES
 if platform button-action sys-reboot unexpected; then exit 1; fi
 platform locale ru_RU.UTF-8
 test "$(cat "$tmp/locale.conf")" = 'LANG=ru_RU.UTF-8'
@@ -208,6 +274,29 @@ test "$(cat "$tmp/locale.conf")" = 'LANG=C.UTF-8'
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test ! -e "$tmp/mounted"
+# Persistent automount preference controls only future automatic insertions.
+test "$(admin sd-automount-read)" = 1
+admin sd-automount-set 0
+test "$(admin sd-automount-read)" = 0
+admin sd-automount "$tmp/dev/mmcblk0p1"
+test ! -e "$tmp/mounted"
+admin sd-automount-set 1
+admin sd-automount "$tmp/dev/mmcblk0p1"
+test -e "$tmp/mounted"
+admin sd-unmount
+test ! -e "$tmp/mounted"
+rm -f "$tmp/unmount.log"
+# Public storage aliases must use the same validated, locked transaction.
+if admin storage-mount || admin storage-unmount ||
+   admin storage-mount "$tmp/dev/mmcblk2p1" ||
+   admin storage-mount "$tmp/dev/mmcblk0p1" extra; then exit 1; fi
+admin storage-mount "$tmp/dev/mmcblk0p1"
+test "$(admin sd-status)" = mounted
+if admin storage-unmount "$tmp/dev/mmcblk2p1"; then exit 1; fi
+test -e "$tmp/mounted"
+admin storage-unmount "$tmp/dev/mmcblk0p1"
+test ! -e "$tmp/mounted"
+rm -f "$tmp/unmount.log"
 admin sd-mount "$tmp/dev/mmcblk0p1"
 test "$(admin sd-status)" = mounted
 admin sd-autounmount "$tmp/dev/mmcblk2p1"
@@ -263,6 +352,20 @@ if admin usb-tether-on || admin usb-mtp-on; then exit 1; fi
 test "$(admin light-status)" = '0 50'
 admin restore-light
 test "$(cat "$tmp/backlight/panel/brightness")" = 0
+# Lock before any saved preference: snapshot actual hardware and restore it.
+: >"$tmp/run/pb626-usb-locked"
+printf '37\n' >"$tmp/backlight/panel/brightness"
+printf '0\n' >"$tmp/backlight/panel/bl_power"
+platform lock-light 0
+test "$(admin light-status)" = '1 37'
+test "$(cat "$tmp/backlight/panel/bl_power")" = 4
+platform light-undim
+test "$(cat "$tmp/backlight/panel/brightness")" = 37
+test "$(cat "$tmp/backlight/panel/bl_power")" = 0
+platform lock-light 70
+test "$(cat "$tmp/backlight/panel/brightness")" = 37
+platform light-undim
+rm "$tmp/run/pb626-usb-locked"
 admin frontlight 37
 test "$(admin light-status)" = '1 37'
 test "$(cat "$tmp/backlight/panel/brightness")" = 37
@@ -287,10 +390,17 @@ test "$(cat "$tmp/backlight/panel/brightness")" = 37
 admin light-off
 test "$(admin light-status)" = '0 37'
 test "$(cat "$tmp/backlight/panel/bl_power")" = 4
+: >"$PB626_TEST_POWER_LOG"
 admin restore-board
+# CPUFreq iteration must not replace the executable used by power policy.
+printf '%s\n' 'light-transition 0 37' charge-apply battery-tick wake-restore schedule-restore >"$tmp/expected-power-log"
+cmp "$tmp/expected-power-log" "$PB626_TEST_POWER_LOG"
 test "$(cat "$tmp/cpufreq/policy0/scaling_min_freq")" = 120000
 test "$(cat "$tmp/cpufreq/policy0/scaling_max_freq")" = 1008000
 test "$(cat "$tmp/cpufreq/policy0/scaling_governor")" = ondemand
+# The transient rollback snapshot is removed on success.
+test -z "$(find "$tmp/run" -name 'pb626-governor.*' -print)"
+test -z "$(find "$tmp/state" -name '.governor.*' -print)"
 test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_rate")" = 50000
 test "$(cat "$tmp/cpufreq/policy0/ondemand/up_threshold")" = 75
 test "$(admin light-status)" = '0 37'
@@ -319,6 +429,15 @@ admin restore-board
 test "$(admin led-status)" = off
 admin led on
 test "$(admin led-status)" = on
+printf '1\n2\n' >"$tmp/leds/led/brightness"
+test "$(admin led-status)" = unavailable
+printf '1\n' >"$tmp/leds/led/brightness"
+printf '0\n' >"$tmp/leds/led/max_brightness"
+printf 'heartbeat\n' >"$tmp/leds/led/trigger"
+if admin led on; then exit 1; fi
+test "$(cat "$tmp/leds/led/trigger")" = heartbeat
+printf '1\n' >"$tmp/leds/led/max_brightness"
+admin led on
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/brightness")" = 1
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/trigger")" = none
 # If the PE8 node is absent, do not fall back to the Wi-Fi driver's LED.
@@ -349,6 +468,8 @@ admin desktop-status | grep -qx PB626_XORG_DEPTH=24
 admin desktop-display photo 24 auto srgb 1.0 0 1
 if admin desktop-display photo 24 auto srgb 1.0 1 1; then exit 1; fi
 if admin desktop-display photo 24 auto srgb 9.0 0 0; then exit 1; fi
+if admin desktop-display invalid 24 auto srgb 1.0 0 0; then exit 1; fi
+if admin desktop-display photo 32 auto srgb 1.0 0 0; then exit 1; fi
 admin desktop-status | grep -qx PB626_EPD_MIXED=1
 for legacy in 'desktop-settings pages keyboard escape mono 16 0 auto' 'desktop-buttons arrows home menu' 'desktop-idle 0' 'desktop-taskbar 1 56' 'desktop-appearance 56 48' 'desktop-dpi 144' 'desktop-hold 750' 'button-bindings-status' 'button-bindings-reset'; do
     if admin $legacy; then echo "Removed policy accepted: $legacy" >&2; exit 1; fi
@@ -373,6 +494,28 @@ admin sleep-indicator awake
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 test "$(cat "$tmp/backlight/panel/bl_power")" = 0
 test ! -e "$tmp/indicator"
+# Settings changed during the serialized sleep transaction update preferences,
+# not the physical light/indicator. Repeated identical saves retain the inode.
+admin sleep-indicator sleep
+admin frontlight 42
+test "$(admin light-status)" = '1 42'
+inode=$(stat -c %i "$tmp/state/frontlight")
+admin light-level 42
+test "$(stat -c %i "$tmp/state/frontlight")" = "$inode"
+admin led on
+test "$(cat "$tmp/state/led")" = on
+admin restore-light
+platform light-dim 50
+platform light-undim
+test "$(cat "$tmp/backlight/panel/bl_power")" = 4
+test "$(cat "$tmp/leds/led/brightness")" = 0
+test "$(cat "$tmp/leds/led/trigger")" = none
+admin sleep-indicator awake
+test "$(cat "$tmp/backlight/panel/brightness")" = 42
+test "$(cat "$tmp/backlight/panel/bl_power")" = 0
+test "$(cat "$tmp/leds/led/brightness")" = 1
+admin frontlight 72
+admin led heartbeat
 # A failed frontlight restoration must not skip restoring the LED.
 admin sleep-indicator sleep
 rm "$tmp/backlight/panel/brightness"
@@ -404,16 +547,32 @@ printf 'Discharging\n' >"$tmp/power_supply/battery/status"
 printf '60\n' >"$tmp/power_supply/battery/capacity"
 printf 'USB\n' >"$tmp/power_supply/usb/type"
 printf '0\n' >"$tmp/power_supply/usb/online"
+printf '100.00 0.00\n' >"$tmp/uptime"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 admin suspend-idle
 grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
+test "$(cat "$tmp/run/pb626-sleep-request")" = 's2idle 0 sleep-idle 100'
+admin system-sleep-prepare
+admin system-sleep-finish
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 printf '1\n' >"$tmp/power_supply/usb/online"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+# A partial or contradictory scalar must not permit unattended suspend.
+for invalid in '0' '0\n1\n' '0 \n' 'unknown\n'; do
+    printf '%b' "$invalid" >"$tmp/power_supply/usb/online"
+    admin suspend-idle
+    test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+done
 printf '0\n' >"$tmp/power_supply/usb/online"
 for link in up dormant unknown testing; do
     printf '%s\n' "$link" >"$tmp/net/wlan0/operstate"
+    admin suspend-idle
+    test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+done
+# Reject incomplete, whitespace-modified and contradictory link samples.
+for invalid in 'down' 'down \n' ' down\n' 'down\nup\n' 'down\n\n'; do
+    printf '%b' "$invalid" >"$tmp/net/wlan0/operstate"
     admin suspend-idle
     test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 done
@@ -421,22 +580,130 @@ printf 'down\n' >"$tmp/net/wlan0/operstate"
 printf 'up\n' >"$tmp/net/usb0/operstate"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+# A malformed preference cannot disable the unattended link gate.
+for invalid in '0' '0\n\n' '0\n1\n' '0 \n'; do
+    printf '%b' "$invalid" >"$tmp/state/idle-network"
+    admin suspend-idle
+    test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
+done
+admin idle-network 0
+admin suspend-idle
+grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
+admin system-sleep-prepare
+admin system-sleep-finish
+admin idle-network 1
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 # Explicit suspend does not inherit the conservative automatic link gate.
 admin suspend
 grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_LOG"
+test "$(cat "$tmp/run/pb626-sleep-request")" = 's2idle 0 sleep-now 100'
+admin system-sleep-prepare
+admin system-sleep-finish
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/usb0/operstate"
 rm "$tmp/net/wlan0/operstate"
 admin suspend-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
+# Sleep transition owns sleep -> settings; a busy settings lock must not
+# consume the request or claim an active transition.
+admin sleep-now s2idle 0
+if flock -n "$tmp/state/settings.lock" sh "$tmp/admin" system-sleep-prepare; then exit 1; fi
+test "$(cat "$tmp/run/pb626-sleep-request")" = 's2idle 0 sleep-now 100'
+test ! -e "$tmp/run/pb626-sleep-active"
+admin system-sleep-prepare
+admin system-sleep-finish
+# A preference operation does not acquire the sleep lock. A second sleep
+# request, on the other hand, must be rejected while that lock is held.
+flock -n "$tmp/run/pb626-sleep.lock" sh "$tmp/admin" light-level 42
+if flock -n "$tmp/run/pb626-sleep.lock" sh "$tmp/admin" sleep-now s2idle 0; then exit 1; fi
+test ! -e "$tmp/run/pb626-sleep-request"
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+# Timed idle sleep: verify the actual RTC transaction and the conservative
+# wake attribution, including already armed/unreadable alarms and bad samples.
+rtc="$tmp/rtc"
+mkdir -p "$rtc/device/power" "$rtc/device/wakeup/wakeup0"
+printf 'enabled\n' >"$rtc/device/power/wakeup"
+for outcome in confirmed early late no-event service-failure usb; do
+    : >"$rtc/wakealarm"
+    printf '1001\n' >"$rtc/since_epoch"
+    printf '7\n' >"$rtc/device/wakeup/wakeup0/event_count"
+    admin sleep-idle deep 3
+    admin system-sleep-prepare
+    test "$(cat "$rtc/wakealarm")" = 1200
+    test "$(cat "$tmp/run/pb626-sleep-alarm")" = '1200 3 7'
+    test "$(cat "$tmp/mem_sleep")" = deep
+    printf '1201\n' >"$rtc/since_epoch"
+    printf '8\n' >"$rtc/device/wakeup/wakeup0/event_count"
+    result=success
+    case "$outcome" in
+        early) printf '1199\n' >"$rtc/since_epoch";;
+        late) printf '1216\n' >"$rtc/since_epoch";;
+        no-event) printf '7\n' >"$rtc/device/wakeup/wakeup0/event_count";;
+        service-failure) result=exit-code;;
+        usb) printf '1\n' >"$tmp/power_supply/usb/online";;
+    esac
+    SERVICE_RESULT="$result" admin system-sleep-finish
+    test "$(cat "$rtc/wakealarm")" = 0
+    test ! -e "$tmp/run/pb626-sleep-alarm"
+    test ! -e "$tmp/run/pb626-sleep-active"
+    if [ "$outcome" = confirmed ]; then
+        test "$(cat "$tmp/run/pb626-idle-resume")" = 3
+        rm "$tmp/run/pb626-idle-resume"
+    else
+        test ! -e "$tmp/run/pb626-idle-resume"
+    fi
+    printf '0\n' >"$tmp/power_supply/usb/online"
+done
+for invalid in occupied unreadable bad-count bad-epoch disabled; do
+    : >"$rtc/wakealarm"
+    printf '1001\n' >"$rtc/since_epoch"
+    printf '7\n' >"$rtc/device/wakeup/wakeup0/event_count"
+    printf 'enabled\n' >"$rtc/device/power/wakeup"
+    case "$invalid" in
+        occupied) printf '1800\n' >"$rtc/wakealarm";;
+        unreadable) rm "$rtc/wakealarm"; mkdir "$rtc/wakealarm";;
+        bad-count) printf '7\n8\n' >"$rtc/device/wakeup/wakeup0/event_count";;
+        bad-epoch) printf 'invalid\n' >"$rtc/since_epoch";;
+        disabled) printf 'disabled\n' >"$rtc/device/power/wakeup";;
+    esac
+    admin sleep-idle deep 3
+    if admin system-sleep-prepare; then echo "Accepted RTC $invalid" >&2; exit 1; fi
+    admin system-sleep-finish
+    test ! -e "$tmp/run/pb626-sleep-alarm"
+    test ! -e "$tmp/run/pb626-idle-resume"
+    case "$invalid" in
+        occupied) test "$(cat "$rtc/wakealarm")" = 1800;;
+        unreadable) rmdir "$rtc/wakealarm";;
+        *) test ! -s "$rtc/wakealarm";;
+    esac
+done
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 # Explicit sleep allows USB; unattended sleep enforces the live VBUS gate.
 if admin power-gestures s2idle light 500; then exit 1; fi
 if admin power-gestures-status; then exit 1; fi
 if admin power-key suspend; then exit 1; fi
 if admin power-key-status; then exit 1; fi
-if admin session-event power-tap 3; then exit 1; fi
-if admin session-event power-tap 1 extra; then exit 1; fi
+: >"$PB626_TEST_SESSION_LOG"
+admin session-event power-tap 1
+admin session-event power-tap 2
+admin session-event sleep
+admin session-event wake
+admin session-event wake --wait-frame
+admin session-event wake-presented
+printf '%s\n' 'power-tap 1' 'power-tap 2' sleep wake 'wake --wait-frame' wake-presented >"$tmp/expected-events"
+cmp "$tmp/expected-events" "$PB626_TEST_SESSION_LOG"
+for invalid in 'power-tap 3' 'power-tap 1 extra' 'sleep extra' 'wake --other' 'wake-presented extra' 'unknown' ''; do
+    rc=0; admin session-event $invalid || rc=$?
+    test "$rc" = 2
+done
+cmp "$tmp/expected-events" "$PB626_TEST_SESSION_LOG"
+rm "$tmp/session-handler"
+admin session-event sleep
+admin session-event wake --wait-frame
+admin session-event wake-presented
+if admin session-event power-tap 1; then exit 1; fi
+cmp "$tmp/expected-events" "$PB626_TEST_SESSION_LOG"
 # Removed policy commands must not silently save unused preferences.
 if admin idle-policy 35 2 0 8 12 20 2 4 8 12 20; then exit 1; fi
 if admin idle-policy-status; then exit 1; fi
@@ -541,6 +808,15 @@ printf '0\n' >"$tmp/power_supply/usb/online"
 admin battery-check
 test ! -e "$tmp/run/pb626-battery-critical"
 printf '1\n' >"$tmp/power_supply/battery/present"
+# Malformed critical-capacity and charger samples must not be interpreted
+# as valid discharge or cause an unconfirmed poweroff.
+printf '4\n99\n' >"$tmp/power_supply/battery/capacity"
+admin battery-check
+test ! -e "$tmp/run/pb626-battery-critical"
+printf '4\n' >"$tmp/power_supply/battery/capacity"
+printf '0\n1\n' >"$tmp/power_supply/usb/online"
+admin battery-check
+test ! -e "$tmp/run/pb626-battery-critical"
 # Missing charger telemetry also fails closed.
 rm "$tmp/power_supply/usb/online"
 admin battery-check
@@ -561,6 +837,16 @@ test "$(stat -c %a "$tmp/run/pb626-battery-sample")" = 644
 test "$(cut -d' ' -f3-6 "$tmp/run/pb626-battery-sample")" = '10000 100 1500000 99000'
 "$tmp/power-policy" charge-reset
 test "$(cut -d' ' -f3-6 "$tmp/state/battery-sample")" = '10000 100 1500000 99000'
+cp "$tmp/run/pb626-battery-sample" "$tmp/valid-sample"
+printf 'bad counter\n' >"$tmp/power_supply/battery/axp209_coulomb"
+if "$tmp/power-policy" battery-tick; then exit 1; fi
+cmp "$tmp/valid-sample" "$tmp/run/pb626-battery-sample"
+printf '10000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+"$tmp/power-policy" battery-tick
+printf '0\n' >"$tmp/power_supply/battery/present"
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-sample"
+test ! -e "$tmp/state/battery-sample"
 
 # Session appearance is no longer part of the privileged board interface.
 if admin shutdown-image-status; then exit 1; fi

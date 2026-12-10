@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #define _GNU_SOURCE
 #include <gio/gio.h>
+#include <gio/gdesktopappinfo.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <fontconfig/fontconfig.h>
 #include <X11/Xlib.h>
@@ -17,6 +18,7 @@
 #include "buttons.h"
 #include "settings-provider.h"
 #include "settings-network.h"
+#include "pb626-battery-sample.h"
 
 bool plain(const char *s){
     if(!s||strlen(s)>=256||!g_utf8_validate(s,-1,NULL))return false;
@@ -80,9 +82,14 @@ static bool integer(const char *s,int lo,int hi,int *out){
     *out=(int)z;return true;
 }
 static bool listed(const char *list,const char *word){
-    if(!list||!*word)return false;
-    g_auto(GStrv) items=g_strsplit_set(list," \t\r\n",-1);
-    for(int i=0;items[i];i++)if(!strcmp(items[i],word))return true;
+    if(!list||!word||!*word)return false;
+    const char *separators=" \t\r\n";size_t len=strlen(word);
+    for(const char *p=list;*p;){
+        p+=strspn(p,separators);
+        size_t n=strcspn(p,separators);
+        if(n==len&&!memcmp(p,word,n))return true;
+        p+=n;
+    }
     return false;
 }
 const char *platform(void){const char *p=getenv("KAARNE_PLATFORM");return p&&p[0]=='/'?p:NULL;}
@@ -96,10 +103,22 @@ static bool system_set(const char *op,const char *val){
 }
 static char *property(const char *data,const char *key,char separator){
     if(!data)return g_strdup("");
-    g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
-    for(int i=0;lines[i];i++){
-        char *p=strchr(lines[i],separator);if(!p)continue;
-        *p++=0;if(!strcmp(g_strstrip(lines[i]),key))return g_strdup(g_strstrip(p));
+    size_t len=strlen(key);
+    for(const char *line=data;*line;){
+        const char *end=line+strcspn(line,"\n");
+        const char *p=memchr(line,separator,(size_t)(end-line));
+        if(p){
+            const char *start=line,*last=p;
+            while(start<last&&g_ascii_isspace(*start))start++;
+            while(last>start&&g_ascii_isspace(last[-1]))last--;
+            if((size_t)(last-start)==len&&!memcmp(start,key,len)){
+                start=p+1;last=end;
+                while(start<last&&g_ascii_isspace(*start))start++;
+                while(last>start&&g_ascii_isspace(last[-1]))last--;
+                return g_strndup(start,(size_t)(last-start));
+            }
+        }
+        line=*end?end+1:end;
     }
     return g_strdup("");
 }
@@ -124,6 +143,32 @@ static bool restore_xkb(void){
     }
     return true;
 }
+static void layout_options(void){
+    g_autofree char *data=file("/usr/share/X11/xkb/rules/evdev.lst");
+    g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
+    bool section=false;unsigned count=0;
+    for(unsigned i=0;lines[i]&&count<KS_OPTIONS;i++){
+        char *p=g_strstrip(lines[i]);
+        if(*p=='!'){section=!strcmp(g_strstrip(p+1),"layout");continue;}
+        if(!section||!*p)continue;
+        char *end=p+strcspn(p," \t");if(!*end)continue;
+        *end++=0;end=g_strstrip(end);
+        if(strspn(p,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(p))continue;
+        option("layouts",p,end);count++;
+    }
+}
+static void gesture_options(void){
+    GList *apps=g_app_info_get_all();GHashTable *seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+    unsigned count=0;
+    for(GList *p=apps;p&&count<KS_OPTIONS;p=p->next){
+        if(!G_IS_DESKTOP_APP_INFO(p->data)||!g_app_info_should_show(p->data))continue;
+        const char *id=g_desktop_app_info_get_startup_wm_class(G_DESKTOP_APP_INFO(p->data));
+        if(!id||!*id||!plain(id)||strspn(id,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")!=strlen(id))continue;
+        if(!g_hash_table_add(seen,g_ascii_strdown(id,-1)))continue;
+        option("exceptions",id,g_app_info_get_display_name(p->data));count++;
+    }
+    g_hash_table_unref(seen);g_list_free_full(apps,g_object_unref);
+}
 static bool keyboard_read(void){
     int a[]={450,320,32,1,6,100};g_autofree char *p=pref("keyboard.conf");
     (void)sscanf(p,"%d %d %d %d %d %d",&a[0],&a[1],&a[2],&a[3],&a[4],&a[5]);
@@ -132,7 +177,7 @@ static bool keyboard_read(void){
     for(int i=0;i<6;i++)number(names[i],CLAMP(a[i],lo[i],hi[i]));
     g_autofree char *out=RUN("setxkbmap","-query");if(!out)return false;
     g_autofree char *l=property(out,"layout",':'),*v=property(out,"variant",':');
-    value("layouts",*l?l:"us");value("variants",v);return true;
+    layout_options();value("layouts",*l?l:"us");value("variants",v);return true;
 }
 static bool keyboard_write(int n,char **v){
     if(!EXACT("hold","double","height","numbers","gap","repeat","layouts","variants"))return false;
@@ -207,12 +252,15 @@ static bool identity_read(void){
 }
 static bool cpu(bool write,const char *requested){
     glob_t g={0};if(glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_available_governors",0,NULL,&g)){globfree(&g);return false;}
-    g_autofree char *first=file(g.gl_pathv[0]);g_auto(GStrv) all=g_strsplit_set(first," \n\t",-1);
+    /* One capability snapshot per policy, not one sysfs read per candidate. */
+    g_auto(GStrv) available=g_new0(char *,g.gl_pathc+1);
+    for(size_t i=0;i<g.gl_pathc;i++)available[i]=file(g.gl_pathv[i]);
+    g_auto(GStrv) all=g_strsplit_set(available[0]," \n\t",-1);
     bool success=false;char *current=NULL;
     for(int j=0;all[j];j++){
         if(!*all[j])continue;
         bool common=true;
-        for(size_t i=1;i<g.gl_pathc;i++){g_autofree char *s=file(g.gl_pathv[i]);if(!listed(s,all[j]))common=false;}
+        for(size_t i=1;i<g.gl_pathc&&common;i++)common=listed(available[i],all[j]);
         if(common){
             if(!write)option("governor",all[j],all[j]);
             if(write&&!strcmp(all[j],requested))success=true;
@@ -289,8 +337,48 @@ static bool icon_write(const char *name){
     if(!ok)return false;
     g_autofree char *v=g_strdup_printf("%s\n",!strcmp(name,"default")?"":name);return save("icon-theme",v);
 }
-static bool font_write(const char *path,const char *op){
-    if(!strcmp(op,"reset"))return clear_pref("ui-font");
+static GHashTable *font_families(void){
+    GHashTable *families=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+    FcPattern *pat=FcPatternCreate();
+    FcObjectSet *os=FcObjectSetBuild(FC_FAMILY,FC_FILE,NULL);
+    FcFontSet *set=pat&&os?FcFontList(NULL,pat,os):NULL;
+    if(set)for(int i=0;i<set->nfont;i++){
+        FcChar8 *f=NULL,*path=NULL;
+        if(FcPatternGetString(set->fonts[i],FC_FAMILY,0,&f)==FcResultMatch&&
+           FcPatternGetString(set->fonts[i],FC_FILE,0,&path)==FcResultMatch&&
+           plain((char *)f)&&strlen((char *)f)<128&&!g_hash_table_contains(families,f))
+            g_hash_table_insert(families,g_strdup((char *)f),g_strdup((char *)path));
+    }
+    if(set)FcFontSetDestroy(set);
+    if(os)FcObjectSetDestroy(os);
+    if(pat)FcPatternDestroy(pat);
+    return families;
+}
+static bool font_alias(const char *family){
+    g_autofree char *dir=g_build_filename(g_get_user_config_dir(),"fontconfig","conf.d",NULL);
+    g_autofree char *path=g_build_filename(dir,"99-kaarne-ui.conf",NULL);
+    if(!family)return unlink(path)==0||errno==ENOENT;
+    g_autofree char *escaped=g_markup_escape_text(family,-1);
+    g_autofree char *xml=g_strdup_printf("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig><match target=\"pattern\"><test name=\"family\" qual=\"any\"><string>sans-serif</string></test><edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>%s</string></edit></match></fontconfig>\n",escaped);
+    return g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(path,xml,-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL);
+}
+static bool font_read(void){
+    GHashTable *t=font_families();
+    GList *keys=g_hash_table_get_keys(t);keys=g_list_sort(keys,(GCompareFunc)g_strcmp0);
+    g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;
+    option("family","none","—");
+    for(GList *l=keys;l;l=l->next)option("family",l->data,l->data);
+    value("family",g_hash_table_contains(t,p)?p:"none");
+    value("current",*p?p:"System default");value("path","");value("operation","none");
+    g_list_free(keys);g_hash_table_unref(t);return true;
+}
+static bool font_write(const char *path,const char *op,const char *selected){
+    if(!strcmp(op,"reset"))return font_alias(NULL)&&clear_pref("ui-font");
+    if(!strcmp(op,"select")){
+        GHashTable *t=font_families();const char *f=g_hash_table_lookup(t,selected);
+        bool ok=false;if(f){g_autofree char *conf=g_strdup_printf("%s\n%s\n",selected,f);ok=font_alias(selected)&&save("ui-font",conf);}
+        g_hash_table_unref(t);return ok;
+    }
     if(strcmp(op,"import")||path[0]!='/'||(!g_str_has_suffix(path,".ttf")&&!g_str_has_suffix(path,".otf")))return false;
     struct stat st;if(stat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<=0||st.st_size>16*1024*1024)return false;
     int count=0;FcPattern *pattern=FcFreeTypeQuery((const FcChar8 *)path,0,NULL,&count);if(!pattern)return false;
@@ -303,7 +391,7 @@ static bool font_write(const char *path,const char *op){
             g_autofree char *name=g_strconcat(digest,g_str_has_suffix(path,".ttf")?".ttf":".otf",NULL);
             g_autofree char *target=g_build_filename(dir,name,NULL);
             g_autofree char *conf=g_strdup_printf("%s\n%s\n",(char *)family,target);
-            ok=g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(target,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)&&save("ui-font",conf);
+            ok=g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(target,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)&&font_alias((char *)family)&&save("ui-font",conf);
         }
     }
     FcPatternDestroy(pattern);return ok;
@@ -388,15 +476,46 @@ static bool buttons_write(int n,char **v,bool power_only){
     for(int i=0;i<KA_MAX_KEYS;i++)g_string_append_printf(out,"%d %s %s %s\n",i,b.action[i][0],b.action[i][1],b.action[i][2]);
     bool ok=save("button-bindings.conf",out->str);g_string_free(out,TRUE);return ok;
 }
-static void storage_meta(const char *device){
-    g_autofree char *mount=RUN("lsblk","-dn","-o","MOUNTPOINT",device);
-    if(!mount){printf("disabled\tdevice\t%s\n",device);return;}
-    printf("storage-meta\tdevice\t%s\t%d\n",device,*g_strstrip(mount)!=0);
+/* lsblk --raw separates columns with one space, retaining empty columns
+ * and hex-escaping unsafe bytes in names and mountpoints. Read the last
+ * column before trimming the display label; it belongs to the same sample. */
+static const char *storage_mountpoint(const char *line,unsigned columns){
+    if(!line)return NULL;
+    while(columns--){
+        line=strchr(line,' ');
+        if(!line)return NULL;
+        line++;
+    }
+    return line;
+}
+static void storage_meta(const char *device,bool known,bool mounted){
+    if(!known){printf("disabled\tdevice\t%s\n",device);return;}
+    printf("storage-meta\tdevice\t%s\t%d\n",device,mounted);
+}
+static void storage_unescape(char *line){
+    char *out=line;
+    while(*line){
+        if(line[0]=='\\'&&line[1]=='x'&&g_ascii_isxdigit(line[2])&&g_ascii_isxdigit(line[3])){
+            int byte=g_ascii_xdigit_value(line[2])*16+g_ascii_xdigit_value(line[3]);
+            if(byte){*out++=(char)byte;line+=4;continue;}
+        }
+        *out++=*line++;
+    }
+    *out=0;
 }
 static bool storage_read(void){
     option("device","none","Select a device");
     const char *provider=getenv("KAARNE_STORAGE_COMMAND");
     if(provider&&provider[0]=='/'){
+        /* The root filesystem is informational only, never passed to the
+         * removable-device mount/unmount API. */
+        struct statvfs fs;
+        if(!statvfs("/",&fs)){
+            char label[128];unsigned long long total=(unsigned long long)fs.f_blocks*fs.f_frsize/1048576;
+            unsigned long long available=(unsigned long long)fs.f_bavail*fs.f_frsize/1048576;
+            snprintf(label,sizeof label,"%llu MiB / %llu MiB · /",available,total);
+            option("device","internal",label);puts("disabled\tdevice\tinternal");
+        }
         /* The adapter returns a bounded JSON array with a validated device
          * path. Extract just its path; the privileged provider revalidates it. */
         g_autofree char *out=RUN(provider,"list");
@@ -406,8 +525,18 @@ static bool storage_read(void){
         GMatchInfo *mi=NULL;g_regex_match(re,out,0,&mi);
         for(int i=0;i<64&&g_match_info_matches(mi);i++){
             g_autofree char *path=g_match_info_fetch(mi,1);
-            g_autofree char *label=RUN("lsblk","-dn","-o","NAME,SIZE,FSTYPE,MOUNTPOINT",path);
-            option("device",path,label&&*label?g_strstrip(label):path);storage_meta(path);g_match_info_next(mi,NULL);
+            g_autofree char *label=RUN("lsblk","-drn","-o","NAME,SIZE,FSTYPE,MOUNTPOINT",path);
+            const char *mount=NULL;
+            if(label){
+                char *end=strchr(label,'\n');
+                if(end&&!end[1])*end=0;
+                if(!strchr(label,'\n'))mount=storage_mountpoint(label,3);
+            }
+            bool known=mount!=NULL,mounted=known&&*mount;
+            if(known)storage_unescape(label);
+            option("device",path,known&&*label?g_strstrip(label):path);
+            storage_meta(path,known,mounted);
+            g_match_info_next(mi,NULL);
         }
         g_match_info_free(mi);g_regex_unref(re);
     }else{
@@ -419,14 +548,20 @@ static bool storage_read(void){
             if(sscanf(lines[i],"%127s %15s %7s %7s",dev,type,rm,hot)!=4||strncmp(dev,"/dev/",5))continue;
             option("device",dev,lines[i]);
             if((strcmp(type,"part")&&strcmp(type,"disk"))||(strcmp(rm,"1")&&strcmp(hot,"1")))printf("disabled\tdevice\t%s\n",dev);
-            else storage_meta(dev);
+            else{
+                const char *mount=storage_mountpoint(lines[i],6);
+                storage_meta(dev,mount!=NULL,mount&&*mount);
+            }
         }
     }
-    value("device","none");value("operation","none");return true;
+    value("device","none");
+    const char *adapter=getenv("KAARNE_PLATFORM");
+    g_autofree char *automount=adapter&&*adapter?RUN(adapter,"sd-automount-read"):NULL;
+    value("automount",automount&&!strcmp(g_strstrip(automount),"0")?"0":"1");return true;
 }
 static bool storage_write(const char *path,const char *op){
     if(strcmp(op,"mount")&&strcmp(op,"unmount"))return false;
-    if(strncmp(path,"/dev/",5)||strspn(path+5,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=strlen(path+5))return false;
+    if(strncmp(path,"/dev/",5)||!path[5]||strspn(path+5,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=strlen(path+5))return false;
     const char *provider=getenv("KAARNE_STORAGE_COMMAND");
     if(provider&&provider[0]=='/')return DO(provider,op,path);
     g_autofree char *out=RUN("lsblk","-dn","-o","TYPE,RM,HOTPLUG",path);
@@ -513,7 +648,20 @@ static bool pb_usb_read(void){
     g_autofree char *mode=pb_usb_mode();
     const char *actual=mode&&listed("Charge Console MTP Tethering HID",g_strstrip(mode))?mode:"Unknown";
     value("mode",actual);
+    g_autofree char *def=PB_READ("usb-default-read");
+    value("default-mode",def&&listed("Charge Console MTP Tethering HID",g_strstrip(def))?def:"Console");
     value("tablet","Not implemented / Не реализован");
+    value("console-parameters","COM / /dev/ttyACM* · 115200 8N1 · flow control off");
+    value("tether-parameters",!strcmp(actual,"Tethering")?"RNDIS · 192.168.77.1/24 · DHCP":"—");
+    /* The responder binds a snapshot of its exports when it starts; do not
+     * infer a second export solely from the present card mount state. */
+    gchar *conf=NULL;gsize length=0;
+    bool known=!strcmp(actual,"MTP")&&g_file_get_contents("/run/pb626-usb-mtp/umtprd.conf",&conf,&length,NULL)&&length<16384;
+    value("mtp-home",known&&strstr(conf,"storage \"/internal\"")?"/home/reader":"—");
+    bool exported=known&&strstr(conf,"storage \"/sdcard\"");
+    g_autofree char *mounted=known&&!exported?RUN("/usr/bin/mountpoint","-q","/media/sdcard"):NULL;
+    value("mtp-card",exported?"/media/sdcard":mounted?"Charge → MTP / Зарядка → MTP":"—");
+    g_free(conf);
     puts("disabled\tmode\tUnknown");
     if(strcmp(actual,"Tethering")&&!pb_uplink())puts("disabled\tmode\tTethering");
     return true;
@@ -586,36 +734,166 @@ static bool pb_led_read(void){
     if(!mode)return false;
     value("mode",mode);return true;
 }
-static bool pb_ssh_read(void){
-    /* is-enabled prints disabled/masked with a nonzero exit status. */
-    const char *units[]={"ssh.service","ssh.socket"};
-    bool enabled=false;int inactive=0;
-    for(int i=0;i<2;i++){
-        const char *args[]={"/usr/bin/systemctl","is-enabled",units[i],NULL};
-        GSubprocess *p=g_subprocess_newv(args,G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_SILENCE,NULL);
-        if(!p)return false;
-        char *out=NULL;bool ok=g_subprocess_communicate_utf8(p,NULL,NULL,&out,NULL,NULL);
-        g_object_unref(p);
-        if(!ok||!out){g_free(out);return false;}
-        g_strstrip(out);
-        if(!strcmp(out,"enabled"))enabled=true;
-        else if(!strcmp(out,"disabled")||!strcmp(out,"masked"))inactive++;
-        g_free(out);
+static const char *remote_proto(const char *page){
+    if(!strcmp(page,"pb626.ssh")||g_str_has_prefix(page,"pb626.ssh-"))return "ssh";
+    if(!strcmp(page,"pb626.rdp")||g_str_has_prefix(page,"pb626.rdp-"))return "rdp";
+    return NULL;
+}
+static const char *remote_label(const char *en,const char *ru){
+    const char *const *langs=g_get_language_names();
+    return langs&&langs[0]&&g_str_has_prefix(langs[0],"ru")?ru:en;
+}
+static bool ssh_account_name(const char *s){
+    return s&&*s&&strlen(s)<=64&&strspn(s,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")==strlen(s);
+}
+static bool ssh_keys_read(const char *selected){
+    g_autofree char *out=PB_READ("remote-ssh-keys",selected);if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);
+    option("account","none",remote_label("Select account","Выбрать учётную запись"));
+    option("key","none","—");
+    bool valid=false;int count=0;
+    for(int i=0;lines[i];i++){
+        g_auto(GStrv) p=g_strsplit(lines[i],"\t",3);guint n=g_strv_length(p);
+        if(n==2&&!strcmp(p[0],"account")&&ssh_account_name(p[1]))option("account",p[1],p[1]);
+        else if(n==2&&!strcmp(p[0],"selected")&&ssh_account_name(p[1])){value("account",p[1]);valid=strcmp(p[1],"none")!=0;}
+        else if(n==3&&!strcmp(p[0],"key")&&strlen(p[1])==64&&strspn(p[1],"0123456789abcdef")==64){option("key",p[1],p[2]);count++;}
     }
-    if(!enabled&&inactive!=2)return false;
-    value("enabled",enabled?"1":"0");
-    bool active=false, pending=false, failed=false, unknown=false;
-    for(int i=0;i<2;i++){
-        g_autofree char *state=RUN("/usr/bin/systemctl","show","-p","ActiveState","--value",units[i]);
-        if(!state){unknown=true;continue;}
-        g_strstrip(state);
-        if(!strcmp(state,"active")||!strcmp(state,"reloading"))active=true;
-        else if(!strcmp(state,"activating")||!strcmp(state,"deactivating"))pending=true;
-        else if(!strcmp(state,"failed"))failed=true;
-        else if(strcmp(state,"inactive"))unknown=true;
-    }
-    value("status",active?"Active / Активен":pending?"Pending / Переход":failed?"Failed / Ошибка":unknown?"Unknown / Неизвестно":"Inactive / Неактивен");
+    value("operation","none");value("key","none");value("public","");
+    value("export",remote_label("Internal storage / SSH-exports","Внутреннее хранилище / SSH-exports"));
+    if(!valid)printf("disabled\toperation\tadd\ndisabled\toperation\tgenerate\n");
+    if(!valid||!count)printf("disabled\toperation\tremove\n");
     return true;
+}
+static bool ssh_extra_read(const char *page){
+    bool users=!strcmp(page,"pb626.ssh-users");
+    g_autofree char *out=users?PB_READ("remote-ssh-users"):PB_READ("remote-ssh-policy-read");if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);
+    if(users)option("entry","none","—");
+    int seen=0;
+    for(int i=0;lines[i];i++){
+        g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);if(g_strv_length(p)!=2)continue;
+        if(users&&ssh_account_name(p[0])&&listed("0 1",p[1])){
+            g_autofree char *id=g_strdup_printf("%c:%s",p[1][0]=='1'?'0':'1',p[0]);option("entry",id,p[0]);
+        }else if(!users&&(((!strcmp(p[0],"root")||!strcmp(p[0],"password"))&&listed("0 1",p[1]))||(!strcmp(p[0],"idle")&&listed("off 15 30 60",p[1])))){value(p[0],p[1]);seen++;}
+    }
+    if(users){value("entry","none");return true;}
+    return seen==3;
+}
+static bool remote_ip_literal(const char *s){
+    return s&&*s&&strlen(s)<=45&&strspn(s,"0123456789abcdefABCDEF:.")==strlen(s);
+}
+static bool remote_ban_read(const char *proto,bool list){
+    g_autofree char *out=list?PB_READ("remote-ban-list",proto):PB_READ("remote-ban-read",proto);if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);int seen=0;
+    if(list)option("entry","none","—");
+    for(int i=0;lines[i];i++){
+        if(list){if(remote_ip_literal(lines[i]))option("entry",lines[i],lines[i]);continue;}
+        g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);int n;
+        if(g_strv_length(p)!=2)continue;
+        if((!strcmp(p[0],"enabled")&&listed("0 1",p[1]))||(!strcmp(p[0],"attempts")&&integer(p[1],1,20,&n))||(!strcmp(p[0],"cooldown")&&listed("900 1800 3600 14400 86400 604800 -1",p[1]))){value(p[0],p[1]);seen++;}
+        else if(!strcmp(p[0],"status")&&listed("off active error",p[1])){
+            value("status",!strcmp(p[1],"active")?remote_label("Active","Активна"):!strcmp(p[1],"error")?remote_label("Error","Ошибка"):remote_label("Disabled","Выключена"));seen++;
+        }
+    }
+    if(list){value("entry","none");return true;}
+    return seen==4;
+}
+static bool remote_read(const char *page){
+    if(!strcmp(page,"pb626.rdp-password")){
+        g_autofree char *out=PB_READ("remote-rdp-password-read");
+        if(!out||!listed("pin custom",g_strstrip(out)))return false;
+        value("mode",out);return true;
+    }
+    if(!strcmp(page,"pb626.ssh-security")||!strcmp(page,"pb626.ssh-users"))return ssh_extra_read(page);
+    const char *proto=remote_proto(page);if(!proto)return false;
+    const char *suffix=page+strlen("pb626.")+strlen(proto);
+    if(!strcmp(suffix,"-ban")||!strcmp(suffix,"-banned"))return remote_ban_read(proto,!strcmp(suffix,"-banned"));
+    const char *verb=!*suffix?"remote-state":!strcmp(suffix,"-networks")?"remote-networks":
+        !strcmp(suffix,"-identity")?"remote-identity":!strcmp(suffix,"-sessions")?"remote-sessions":
+        !strcmp(suffix,"-log")?"remote-log":!strcmp(suffix,"-control")?"remote-control-read":NULL;
+    if(!verb)return false;
+    g_autofree char *out=PB_READ(verb,proto);if(!out)return false;
+    g_auto(GStrv) lines=g_strsplit(out,"\n",-1);
+    if(!*suffix){
+        int seen=0;
+        for(int i=0;lines[i];i++){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);if(g_strv_length(p)!=2)continue;
+            const char *k=p[0],*v=p[1];
+            if(!strcmp(k,"auto")||!strcmp(k,"sleep")||!strcmp(k,"wanted")||!strcmp(k,"lock")||!strcmp(k,"indicator")||!strcmp(k,"count-label")){
+                if(strcmp(v,"0")&&strcmp(v,"1"))return false;
+                value(k,v);seen++;
+            }else if(!strcmp(k,"status")){
+                const char *label=!strcmp(v,"active")?remote_label("Active","Активна"):
+                    !strcmp(v,"off")?remote_label("Stopped","Остановлена"):
+                    !strcmp(v,"waiting")?remote_label("Waiting for allowed Wi-Fi","Ожидание разрешённой сети"):
+                    !strcmp(v,"no-pin")?remote_label("Set a lock PIN","Не настроен PIN"):
+                    !strcmp(v,"blocked")?remote_label("Login blocked","Вход заблокирован"):
+                    !strcmp(v,"locked")?remote_label("Paused while locked","Приостановлена при блокировке"):
+                    !strcmp(v,"failed")?remote_label("Error","Ошибка"):remote_label("Starting","Запуск");
+                value(k,label);seen++;
+            }else if(!strcmp(k,"auth")){
+                bool pin=!strcmp(v,"pin"),system=!strcmp(v,"system"),password=!strcmp(v,"password");
+                value("auth",pin?remote_label("Screen lock PIN","PIN блокировки"):password?remote_label("Separate password","Отдельный пароль"):system?remote_label("System account","Системная учётная запись"):remote_label("Set a lock PIN","Настроить PIN блокировки"));
+                value("can-start",pin||system||password?"1":"0");seen++;
+            }else if(!strcmp(k,"count")||!strcmp(k,"address")||!strcmp(k,"users")||!strcmp(k,"network")){
+                value(k,*v?v:"—");seen++;
+            }
+        }
+        return seen==12;
+    }
+    if(!strcmp(suffix,"-identity")){
+        const char *ids[3];int count;
+        if(!strcmp(proto,"ssh")){ids[0]="ed25519";ids[1]="ecdsa";ids[2]="rsa";count=3;}
+        else{ids[0]="fingerprint";ids[1]="expiry";count=2;}
+        for(int j=0;j<count;j++){
+            const char *v="—";
+            for(int i=0;lines[i];i++){
+                size_t n=strlen(ids[j]);if(!strncmp(lines[i],ids[j],n)&&lines[i][n]=='\t'){v=lines[i]+n+1;break;}
+            }
+            value(ids[j],v);
+        }
+        return true;
+    }
+    if(!strcmp(suffix,"-control")){
+        int seen=0;
+        for(int i=0;lines[i];i++){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",2);
+            if(g_strv_length(p)!=2)continue;
+            if((!strcmp(p[0],"view")||!strcmp(p[0],"clipboard")||!strcmp(p[0],"cursor"))&&(!strcmp(p[1],"0")||!strcmp(p[1],"1"))){value(p[0],p[1]);seen++;}
+            else if(!strcmp(p[0],"quality")&&(!strcmp(p[1],"eco")||!strcmp(p[1],"balanced")||!strcmp(p[1],"responsive"))){value(p[0],p[1]);seen++;}
+            else if(!strcmp(p[0],"idle")&&listed("off 15 30 60",p[1])){value(p[0],p[1]);seen++;}
+        }
+        return seen==5;
+    }
+    option("entry","none","—");
+    int count=0;
+    for(int i=0;lines[i]&&count<256;i++){
+        if(!*lines[i])continue;
+        if(!strcmp(suffix,"-networks")){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",4);
+            if(g_strv_length(p)!=4||strlen(p[0])!=64||strspn(p[0],"0123456789abcdef")!=64||
+                (strcmp(p[1],"0")&&strcmp(p[1],"1"))||(strcmp(p[2],"0")&&strcmp(p[2],"1")))continue;
+            g_autofree char *id=g_strdup_printf("%c:%s",p[1][0]=='1'?'0':'1',p[0]);
+            g_autofree char *label=p[2][0]=='1'?g_strdup_printf("%s (%s)",p[3],remote_label("Open","Открытая")):g_strdup(p[3]);
+            option("entry",id,label);
+            if(p[2][0]=='1')printf("disabled\tentry\t%s\n",id);
+        }else if(!strcmp(suffix,"-sessions")){
+            g_auto(GStrv) p=g_strsplit(lines[i],"\t",3);
+            if(g_strv_length(p)!=3||!*p[0]||strlen(p[0])>64||strspn(p[0],"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")!=strlen(p[0]))continue;
+            g_autofree char *id=g_strdup_printf("s:%s",p[0]);
+            /* RDP has at most one accepted desktop client. Ignore duplicate
+               transport entries; no arbitrary PID or address reaches root. */
+            if(!strcmp(proto,"rdp")&&count)continue;
+            g_autofree char *label=g_strdup_printf("%s — %s",p[1],p[2]);
+            option("entry",id,label);
+        }else if(!strcmp(suffix,"-log")){
+            char id[32];snprintf(id,sizeof id,"log-%d",count);
+            option("entry",id,lines[i]);printf("disabled\tentry\t%s\n",id);
+        }else return false;
+        count++;
+    }
+    if(count&&!strcmp(suffix,"-sessions"))option("entry","s:all",remote_label("Disconnect all","Отключить всех"));
+    value("entry","none");return true;
 }
 /* Thermal and hwmon indices are not stable; identify the SoC sensor
  * by its kernel-exported type/name, never by hwmon0 or thermal_zone0. */
@@ -682,29 +960,14 @@ static bool pb_read_int64(const char *path,long long *out){
 #define PB_BAT "/sys/class/power_supply/axp20x-battery/"
 #define PB_VBUS "/sys/class/power_supply/axp20x-usb/online"
 
-typedef struct {
-    int full, soc, average, window, flow, usb;
-} PbBatterySample;
-
 static bool pb_battery_sample(PbBatterySample *sample)
 {
     g_autofree char *text = file("/run/pb626-battery-sample");
-    struct timespec now;
-    long long boot, active;
-    unsigned int counter;
-    int rate;
-    char extra;
-
-    return sscanf(text, "%lld %lld %u %d %d %d %d %d %d %d %c",
-                  &boot, &active, &counter, &rate, &sample->full, &sample->soc,
-                  &sample->average, &sample->window, &sample->flow, &sample->usb, &extra) == 10 &&
-           !clock_gettime(CLOCK_BOOTTIME, &now) && boot >= active && active >= 0 &&
-           now.tv_sec >= boot && now.tv_sec - boot <= 150 &&
-           sample->full >= 50000 && sample->full <= 10000000 &&
-           sample->soc >= 0 && sample->soc <= 100000 &&
-           sample->average >= -2000000 && sample->average <= 2000000 &&
-           sample->window >= 45 && sample->window <= 180 &&
-           sample->flow >= -1 && sample->flow <= 1 && (sample->usb == 0 || sample->usb == 1);
+    struct timespec now, awake;
+    return pb626_sample_parse(text, sample) &&
+           !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
+           pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, false) &&
+           sample->window >= 45;
 }
 
 static void pb_battery_duration(const char *field, const PbBatterySample *sample,
@@ -816,11 +1079,35 @@ static bool pb_schedule_read(void){
 }
 static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **args){
     args[0]=PB_DOAS;args[1]="-n";args[2]=PB_CONTROL;args[3]="operation";
+    const char *proto=remote_proto(page);
+    if(proto){
+        const char *suffix=page+strlen("pb626.")+strlen(proto);
+        int attempts;
+        if(!invoke&&!strcmp(page,"pb626.rdp-password")&&EXACT("mode","password")&&listed("pin custom",v[1])&&!strcmp(v[3],"-")){
+            args[4]="remote-rdp-password-set";args[5]=v[1];args[6]=NULL;return true;}
+        if(!invoke&&!strcmp(suffix,"-ban")&&EXACT("enabled","attempts","cooldown")&&listed("0 1",v[1])&&integer(v[3],1,20,&attempts)&&listed("900 1800 3600 14400 86400 604800 -1",v[5])){
+            args[4]="remote-ban-set";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=NULL;return true;}
+        if(!invoke&&!strcmp(suffix,"-banned")&&EXACT("entry")&&remote_ip_literal(v[1])){
+            args[4]="remote-ban-unban";args[5]=(char *)proto;args[6]=v[1];args[7]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.ssh-security")&&EXACT("password","root","idle")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("off 15 30 60",v[5])){
+            args[4]="remote-ssh-policy-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.ssh-users")&&EXACT("entry")&&strlen(v[1])>2&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&ssh_account_name(v[1]+2)){
+            args[4]="remote-ssh-user-set";args[5]=v[1]+2;args[6]=v[1][0]=='1'?"1":"0";args[7]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.ssh-keys")&&EXACT("account","operation","key","public","passphrase")&&ssh_account_name(v[1])&&listed("add generate remove",v[3])&&!strcmp(v[9],"-")){
+            args[4]="remote-ssh-key-set";args[5]=v[1];args[6]=v[3];args[7]=v[5];args[8]=v[7];args[9]=NULL;return true;}
+        if(!*suffix&&invoke&&n==1&&listed("start stop",v[0])){args[4]="remote-manual";args[5]=(char *)proto;args[6]=v[0];args[7]=NULL;return true;}
+        if(!*suffix&&!invoke&&EXACT("auto","sleep","lock","indicator","count-label")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("0 1",v[5])&&listed("0 1",v[7])&&listed("0 1",v[9])){args[4]="remote-policy";args[5]=(char *)proto;args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=v[7];args[10]=v[9];args[11]=NULL;return true;}
+        if(!invoke&&!strcmp(suffix,"-networks")&&EXACT("entry")&&strlen(v[1])==66&&v[1][1]==':'&&(v[1][0]=='0'||v[1][0]=='1')&&strspn(v[1]+2,"0123456789abcdef")==64){args[4]="remote-network-set";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=v[1][0]=='1'?"1":"0";args[8]=NULL;return true;}
+        if(!invoke&&!strcmp(suffix,"-sessions")&&EXACT("entry")&&g_str_has_prefix(v[1],"s:")&&strlen(v[1])>2&&strlen(v[1])<=66&&strspn(v[1]+2,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")==strlen(v[1]+2)){args[4]="remote-disconnect";args[5]=(char *)proto;args[6]=v[1]+2;args[7]=NULL;return true;}
+        if(!invoke&&!strcmp(page,"pb626.rdp-control")&&EXACT("view","clipboard","quality","cursor","idle")&&listed("0 1",v[1])&&listed("0 1",v[3])&&listed("eco balanced responsive",v[5])&&listed("0 1",v[7])&&listed("off 15 30 60",v[9])){args[4]="remote-control-set";args[5]="rdp";args[6]=v[1];args[7]=v[3];args[8]=v[5];args[9]=v[7];args[10]=v[9];args[11]=NULL;return true;}
+        return false;
+    }
     if(invoke){
         if(strcmp(page,"pb626.eink")||n!=1||strcmp(v[0],"restart"))return false;
         args[4]="restart-desktop";args[5]=NULL;return true;
     }
     if(!strcmp(page,"pb626.usb")&&EXACT("mode")&&listed("Charge Console MTP Tethering HID",v[1])){args[4]="usb-mode";args[5]=v[1];args[6]=NULL;}
+    else if(!strcmp(page,"pb626.usb")&&EXACT("default-mode")&&listed("Charge Console MTP Tethering HID",v[1])){args[4]="usb-default-set";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.wifi-mode")&&EXACT("adapter","mode")&&pb_name(v[1])&&strcmp(v[1],"none")&&listed("managed monitor",v[3])){args[4]="wifi-mode";args[5]=v[1];args[6]=v[3];args[7]=NULL;}
     else if(!strcmp(page,"pb626.battery")&&EXACT("warning","critical")){
         int w,c;if(!integer(v[1],5,30,&w)||!integer(v[3],2,10,&c)||c>=w)return false;
@@ -846,7 +1133,6 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         args[4]="poweroff-schedule-set";args[5]=v[1];args[6]=v[3];args[7]=NULL;
     }
     else if(!strcmp(page,"pb626.led")&&EXACT("mode")&&listed("heartbeat on off",v[1])){args[4]="led";args[5]=v[1];args[6]=NULL;}
-    else if(!strcmp(page,"pb626.ssh")&&EXACT("enabled")&&listed("0 1",v[1])){args[4]="ssh-access";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.applications")&&EXACT("package")&&*v[1]&&strcmp(v[1],"none")){
         args[2]=PB_PACKAGES;args[3]="remove";args[4]=v[1];args[5]=NULL;
     }else return false;
@@ -967,8 +1253,21 @@ bool pb_mac_profile_options(const char *hardware){
     value("mac",key);
     return true;
 }
+static bool pb_profiles_read(const char *requested){
+    if(!profiles_read(requested))return false;
+    g_autofree char *out=requested&&g_str_has_prefix(requested,"iwd:")?PB_READ("wifi-network-read",requested+4):NULL;
+    g_auto(GStrv) parts=out?g_strsplit(out,"\n",-1):NULL;
+    bool valid=parts&&g_strv_length(parts)>=8&&listed("0 1",parts[5])&&listed("0 1",parts[6])&&listed("0 1",parts[7]);
+    if(!valid)printf("disabled\toperation\tremote\n");
+    value("ssh",valid?parts[5]:"0");value("rdp",valid?parts[6]:"0");value("rdp-eligible",valid?parts[7]:"0");
+    return true;
+}
 static bool pb_profiles_write(int n,char **v){
-    if(!EXACT("profile","operation","method","address","gateway","dns","mac-mode","mac"))return false;
+    if(!EXACT("profile","operation","method","address","gateway","dns","mac-mode","mac","ssh","rdp"))return false;
+    if(!strcmp(v[3],"remote")){
+        if(!g_str_has_prefix(v[1],"iwd:")||!listed("0 1",v[17])||!listed("0 1",v[19]))return false;
+        return DO(PB_DOAS,"-n",PB_CONTROL,"operation","wifi-known-remote",v[1]+4,v[17],v[19]);
+    }
     const char *mode=v[13],*address=v[15],*hardware=mode;
     if(!strcmp(mode,"saved")){
         if(!pb_mac_address(address)){
@@ -1107,7 +1406,7 @@ static int pb_gesture_settings(const char *verb,int n,char **v){
         PgConfig c=pg_config();
         number("enabled",c.enabled);number("pages",c.pages);number("scroll",c.scroll);
         number("select",c.select);number("menu",c.menu);number("handles",c.handles);
-        number("hold",c.hold);number("step",c.step);value("exceptions",c.exceptions);
+        number("hold",c.hold);number("step",c.step);gesture_options();value("exceptions",c.exceptions);
         return fflush(stdout)==0?0:1;
     }
     PgConfig c=pg_defaults();
@@ -1122,6 +1421,10 @@ static int pb_gesture_settings(const char *verb,int n,char **v){
 }
 static int pb_settings(const char *verb,const char *page,int n,char **v){
     if(!strcmp(page,"pb626.gestures"))return pb_gesture_settings(verb,n,v);
+    if(!strcmp(page,"pb626.ssh-keys")&&!strcmp(verb,"settings-read")){
+        if(n==0)return ssh_keys_read("none")&&fflush(stdout)==0?0:1;
+        return EXACT("account")&&ssh_account_name(v[1])&&ssh_keys_read(v[1])&&fflush(stdout)==0?0:1;
+    }
     if(!strcmp(page,"pb626.wifi-network")){
         if(!strcmp(verb,"settings-read")&&EXACT("network"))return pb_network_read(v[1])&&fflush(stdout)==0?0:1;
         if(!strcmp(verb,"settings-write"))return pb_network_write(n,v)?0:1;
@@ -1146,7 +1449,7 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
     else if(!strcmp(page,"pb626.power-schedule"))ok=pb_schedule_read();
     else if(!strcmp(page,"pb626.eink"))ok=pb_eink_read();
     else if(!strcmp(page,"pb626.led"))ok=pb_led_read();
-    else if(!strcmp(page,"pb626.ssh"))ok=pb_ssh_read();
+    else if(remote_proto(page))ok=remote_read(page);
     else if(!strcmp(page,"pb626.diagnostics"))ok=pb_diagnostics_read();
     else if(!strcmp(page,"pb626.applications")){
         char *args[]={PB_PACKAGES,"inventory",NULL};execv(args[0],args);return 1;
@@ -1184,6 +1487,15 @@ static bool pb_sensor_self_test(void){
 }
 static int pb_self_test(void){
     if(!pb_sensor_self_test())return 1;
+    if(!listed("  one\ttwo\r\nthree  ","two")||listed("one two","tw")||
+       listed("one two","one two")||listed("one","")||listed(NULL,"one")||
+       listed("one\vtwo","two")||!listed("one\vtwo","one\vtwo"))return 1;
+    const char *data="ignored\n\t key \r=  first = value \r\nkey=second\nempty= \t\nother: value";
+    g_autofree char *first=property(data,"key",'='),*empty=property(data,"empty",'='),
+        *absent=property(data,"missing",'='),*other=property(data,"other",':'),
+        *null=property(NULL,"key",'='),*prefix=property("key2=no\nkey=yes","key",'=');
+    if(strcmp(first,"first = value")||*empty||*absent||strcmp(other,"value")||
+       *null||strcmp(prefix,"yes"))return 1;
     if(strcmp(dpi_value(""),"96")||strcmp(dpi_value("auto"),"96")||
        strcmp(dpi_value("invalid"),"96")||strcmp(dpi_value("144"),"144"))return 1;
     char *args[13]={0};
@@ -1197,7 +1509,9 @@ static int pb_self_test(void){
     if(!pb_write_args("pb626.wifi-mode",4,wifi,false,args)||strcmp(args[4],"wifi-mode")||strcmp(args[6],"monitor"))return 1;
     if(!pb_write_args("pb626.battery",4,battery,false,args)||strcmp(args[4],"battery-settings")||strcmp(args[6],"5"))return 1;
     if(!pb_write_args("pb626.eink",12,eink,false,args)||strcmp(args[4],"desktop-display")||strcmp(args[10],"0")||strcmp(args[11],"1")||args[12])return 1;
-    if(!pb_write_args("pb626.ssh",2,ssh,false,args)||strcmp(args[4],"ssh-access"))return 1;
+    char *remote_policy[]={"auto","1","sleep","0","lock","1","indicator","1","count-label","0"},*remote_start[]={"start"};
+    if(!pb_write_args("pb626.ssh",10,remote_policy,false,args)||strcmp(args[4],"remote-policy")||strcmp(args[5],"ssh"))return 1;
+    if(!pb_write_args("pb626.rdp",1,remote_start,true,args)||strcmp(args[4],"remote-manual")||strcmp(args[5],"rdp"))return 1;
     if(!pb_write_args("pb626.applications",2,package,false,args)||strcmp(args[2],PB_PACKAGES)||strcmp(args[3],"remove"))return 1;
     if(!pb_write_args("pb626.eink",1,restart,true,args)||strcmp(args[4],"restart-desktop")||args[5])return 1;
     touch[1]="unknown";battery[3]="20";wifi[1]="../wlan0";eink[11]="unknown";usb[1]="invalid";
@@ -1205,6 +1519,13 @@ static int pb_self_test(void){
        pb_write_args("pb626.wifi-mode",4,wifi,false,args)||pb_write_args("pb626.eink",12,eink,false,args)||
        pb_write_args("pb626.usb",2,usb,false,args)||pb_write_args("pb626.restart",1,restart,true,args)||
        pb_write_args("pb626.diagnostics",2,ssh,false,args))return 1;
+    char raw[]="mmcblk0p1 1G ext4 /media/My\\x20card";
+    const char *mount=storage_mountpoint(raw,3);
+    if(!mount||strcmp(mount,"/media/My\\x20card")||storage_mountpoint("incomplete",3))return 1;
+    storage_unescape(raw);
+    if(strcmp(raw,"mmcblk0p1 1G ext4 /media/My card"))return 1;
+    mount=storage_mountpoint("mmcblk0p1 1G  ",3);
+    if(!mount||*mount)return 1;
     puts("PB626 fixed settings commands: OK");return 0;
 }
 
@@ -1241,17 +1562,17 @@ int main(int argc,char **argv){
             ok=true;
         }
         else if(!strcmp(page,"kaarne.icons"))ok=icon_read();
-        else if(!strcmp(page,"kaarne.font")){g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;value("current",*p?p:"System default");value("path","");value("operation","none");ok=true;}
+        else if(!strcmp(page,"kaarne.font"))ok=font_read();
         else if(!strcmp(page,"kaarne.about"))ok=about();
         else if(!strcmp(page,"kaarne.actions")){option("action","none","No action");system_options("action",true);value("action","none");ok=true;}
         else if(!strcmp(page,"kaarne.wifi"))ok=pb_wifi_read(NULL,false);
-        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_read(NULL);
+        else if(!strcmp(page,"kaarne.profiles"))ok=pb_profiles_read(NULL);
         else if(!strcmp(page,"kaarne.buttons"))ok=buttons_read(false);
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_read(true);
         else if(!strcmp(page,"kaarne.poweroff")){value("path","");value("rotation","0");number("zoom",100);number("x",50);number("y",50);value("operation","none");ok=true;}
     }else if(read&&n==2){
         if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=pb_wifi_read(v[1],false);
-        else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=profiles_read(v[1]);
+        else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=pb_profiles_read(v[1]);
     }else if(read&&!strcmp(page,"kaarne.wifi")&&EXACT("station","scan")&&!strcmp(v[3],"1")){
         ok=pb_wifi_read(v[1],true);
     }else if(write){
@@ -1260,6 +1581,7 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.identity")&&EXACT("hostname")&&*v[1]&&strlen(v[1])<=63&&v[1][0]!='-'&&v[1][strlen(v[1])-1]!='-'&&strspn(v[1],"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")==strlen(v[1]))ok=system_set("hostname",v[1]);
         else if(!strcmp(page,"kaarne.cpu")&&EXACT("governor"))ok=cpu(true,v[1]);
         else if(!strcmp(page,"kaarne.storage")&&EXACT("device","operation"))ok=storage_write(v[1],v[3]);
+        else if(!strcmp(page,"kaarne.storage")&&EXACT("automount")&&listed("0 1",v[1])){const char *adapter=getenv("KAARNE_PLATFORM");ok=adapter&&*adapter&&DO(adapter,"sd-automount-set",v[1]);}
         else if(!strcmp(page,"kaarne.dpi")&&EXACT("dpi")&&(dpi_valid(v[1])||!strcmp(v[1],"auto"))){
             const char *dpi=dpi_value(v[1]);
             g_autofree char *old=RUN("xrdb","-query"),*p=g_strdup_printf("%s\n",dpi);
@@ -1269,7 +1591,7 @@ int main(int argc,char **argv){
             }
         }
         else if(!strcmp(page,"kaarne.icons")&&EXACT("theme"))ok=icon_write(v[1]);
-        else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation"))ok=font_write(v[1],v[3]);
+        else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation","family"))ok=font_write(v[1],v[3],v[5]);
         else if(!strcmp(page,"kaarne.actions")&&EXACT("action")&&platform()&&allowed_system(v[1],true))ok=DO(platform(),"button-action",v[1]);
         else if(!strcmp(page,"kaarne.wifi"))ok=wifi_write(n,v);
         else if(!strcmp(page,"kaarne.profiles"))ok=pb_profiles_write(n,v);

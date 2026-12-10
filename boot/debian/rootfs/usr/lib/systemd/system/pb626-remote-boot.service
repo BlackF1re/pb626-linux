@@ -1,0 +1,12 @@
+[Unit]
+Description=Initialize PocketBook remote access boot preferences
+Requires=pb626-boot-select.service
+After=pb626-boot-select.service
+ConditionPathExists=/run/pb626-normal-boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pb626/remote boot
+
+[Install]
+WantedBy=multi-user.target

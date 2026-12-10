@@ -2,6 +2,7 @@
 Type=Application
 Name=Disk Usage
 Name[ru]=Использование диска
-Exec=xterm -name pb626-disk-usage -e ncdu -r -x
+TryExec=ncdu
+Exec=lxterminal --title=Disk-Usage -e "env TERM=pb626-mono ncdu -r -x"
 Icon=pb626-disk-usage
 Categories=System;FileTools;

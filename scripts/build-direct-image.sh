@@ -17,11 +17,19 @@ sudo bash -euo pipefail -c 'cd "$1/usr/lib/modules"; export LC_ALL=C; find . -ty
 test -s "$work/modules.manifest"
 sha256sum <"$work/modules.manifest" | cut -d' ' -f1 >"$out/pb626-modules.sha256"
 echo 'Creating exact-size flashable ext4 image (generic, locked root)...'
-truncate -s $((14260224*512)) "$work/p1.ext4"
+image_bytes=$(python3 - "$repo/scripts/installer/pb626-layout.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    layout = json.load(f)
+p1 = next(row for row in layout["partitions"] if row[0] == 1)
+print(p1[2] * layout["sector_bytes"])
+PY
+)
+truncate -s "$image_bytes" "$work/p1.ext4"
 # Explicit 4 KiB block size and initialized metadata, as in the offline builder.
 sudo mke2fs -q -F -t ext4 -b 4096 -E lazy_itable_init=0,lazy_journal_init=0 -d "$root" "$work/p1.ext4"
 sudo e2fsck -fn "$work/p1.ext4"
-test "$(stat -c %s "$work/p1.ext4")" = 7301234688
+test "$(stat -c %s "$work/p1.ext4")" = "$image_bytes"
 python3 "$repo/scripts/build-rootfs-bmap.py" "$work/p1.ext4" "$out/pb626-rootfs.bmap.json" "$work/p1.ext4.gz"
 mv "$work/p1.ext4.gz" "$out/pb626-rootfs.ext4.gz.partial"
 gzip -t "$out/pb626-rootfs.ext4.gz.partial"

@@ -5,6 +5,32 @@
 
 #include <assert.h>
 
+/* Independent reference: the former second pass over prepared pixels. */
+static int a2_eligible(const struct shared_frame *frame, const uint8_t *panel)
+{
+    unsigned int changes = 0;
+    for (int ty = 0; ty < TILE_ROWS; ty++)
+        for (int tx = 0; tx < TILE_COLS; tx++) {
+            if (!frame->tiles[ty][tx])
+                continue;
+            int right, bottom;
+            tile_bounds(tx, ty, &right, &bottom);
+            for (int y = ty * TILE; y < bottom; y++)
+                for (int x = tx * TILE; x < right; x++) {
+                    size_t i = y * WIDTH + x;
+                    uint8_t sample = frame->pixels[i];
+                    if (sample == KEEP)
+                        continue;
+                    unsigned int old = nibble_get(panel, i), level = sample & WHITE;
+                    if ((sample & SCRUB) ||
+                        !((old == 0 && level == WHITE) || (old == WHITE && level == 0)))
+                        return 0;
+                    changes++;
+                }
+        }
+    return changes != 0;
+}
+
 static void test_dma_idle_blockers(void)
 {
 	assert(parse_capture_rows(NULL) == PB626_CAPTURE_ROWS);
@@ -19,6 +45,29 @@ static void test_dma_idle_blockers(void)
 	assert(dma_idle_blockers(1, 0, 0, 0, 1, 1) == DMA_LOCK);
 	assert(dma_idle_blockers(1, 0, 0, 0, 0, 0) == DMA_NO_DAMAGE);
 	assert(dma_idle_blockers(0, 1, 1, 1, 1, 0) == 63);
+}
+
+static void test_tile_work_summary(void)
+{
+	int pending = 0;
+	uint64_t since = 0;
+	unsigned int cleanup = 0;
+	dirty_tiles[0][0] = 1;
+	dirty_tiles[TILE_ROWS-1][TILE_COLS-1] = 1;
+	cleanup_pixels[0][0] = 2;
+	cleanup_pixels[TILE_ROWS-1][TILE_COLS-1] = 3;
+	refresh_tile_work(100, &pending, &since, &cleanup);
+	assert(pending && since == 100 && cleanup == 5);
+	dirty_tiles[0][0] = 0;
+	cleanup_pixels[0][0] = 0;
+	refresh_tile_work(200, &pending, &since, &cleanup);
+	assert(pending && since == 100 && cleanup == 3);
+	dirty_tiles[TILE_ROWS-1][TILE_COLS-1] = 0;
+	refresh_tile_work(300, &pending, &since, &cleanup);
+	assert(!pending && !since && cleanup == 3);
+	cleanup_pixels[TILE_ROWS-1][TILE_COLS-1] = 0;
+	refresh_tile_work(400, &pending, &since, &cleanup);
+	assert(!pending && !since && !cleanup);
 }
 
 static void test_worker_deadlines(void)
@@ -341,6 +390,23 @@ static void test_sleep_power_edges(void)
 	close(fds[1]);
 }
 
+static void test_pointer_damage(void)
+{
+	struct rect areas[MAX_REGIONS] = {0};
+	struct rect empty = {0}, old = {-3, 8, 8, 19}, next = {20, 30, 31, 41};
+	assert(pointer_damage(areas, 0, empty, empty) == 0);
+	assert(pointer_damage(areas, 0, old, empty) == 1);
+	assert(areas[0].left == 0 && areas[0].top == 8 &&
+	       areas[0].right == 8 && areas[0].bottom == 19);
+	assert(pointer_damage(areas, 0, old, next) == 1);
+	assert(areas[0].left == 0 && areas[0].top == 8 &&
+	       areas[0].right == 31 && areas[0].bottom == 41);
+	areas[0] = (struct rect){50, 50, 60, 60};
+	assert(pointer_damage(areas, MAX_REGIONS, old, empty) == MAX_REGIONS);
+	assert(areas[0].left == 0 && areas[0].top == 8 &&
+	       areas[0].right == 60 && areas[0].bottom == 60);
+}
+
 static void test_capture_coordinates(void)
 {
 	for (int r = PB_ROT_0; r <= PB_ROT_270; r++) {
@@ -500,7 +566,36 @@ static void test_x11_capture(void)
 		memset(candidate, 0, sizeof(candidate));
 		assert(!capture(display, root, offset, full, candidate, pointer, 1, &stats, &shm));
 		assert(stats.pixels == PIXELS);
+		assert(!stats.read_us && !stats.quant_us);
 		assert(!memcmp(reference, candidate, sizeof(reference)));
+		/* Re-reading the same screen must not mark any new tiles or pixels.
+		 * The no-contrast row path also has to suppress the fallback pointer
+		 * while capture is paused, exactly as the contrast path does. */
+		memset(dirty_tiles, 0, sizeof(dirty_tiles));
+		struct capture_stats repeat = {0};
+		assert(!capture(display, root, offset, full, candidate, pointer, 1, &repeat, &shm));
+		assert(!repeat.changed && !scan_tile_work().different);
+		capture_paused = 1;
+		assert(!capture(display, root, offset, full, candidate, pointer, 1, &repeat, &shm));
+		for (int y = pointer.top; y < pointer.bottom; y++)
+			for (int x = pointer.left; x < pointer.right; x++) {
+				size_t i = (size_t)y * WIDTH + x;
+				unsigned int v = full_luma[i], contrast = 0;
+				if (profile != GRAY_UI && profile != GRAY_MONO)
+					contrast = abs((int)v - (int)full_luma[i - 1]) +
+						abs((int)v - (int)full_luma[i + 1]) +
+						abs((int)v - (int)full_luma[i - WIDTH]) +
+						abs((int)v - (int)full_luma[i + WIDTH]);
+				uint8_t level = (profile == GRAY_MONO || v % 17) ?
+					quantize_reference(v, contrast, x, y) : v / 17;
+				assert(nibble_get(candidate, i) == level);
+			}
+		capture_paused = 0;
+		stats.profile = 1;
+		assert(!capture(display, root, offset, full, candidate, pointer, 1, &stats, &shm));
+		assert(!memcmp(reference, candidate, sizeof(reference)));
+		assert(stats.read_us || stats.quant_us);
+		stats.profile = 0;
 		memset(candidate, 0, sizeof(candidate));
 		for (int top = 0; top < HEIGHT; top += 173)
 			for (int left = 0; left < WIDTH; left += 181) {
@@ -534,6 +629,91 @@ static void test_x11_capture(void)
 	XCloseDisplay(display);
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
 	puts("X11 strip capture matches full-frame reference in the server visual");
+}
+
+/* Real XDamage -> clipped logical tiles -> rotated physical frame. Compare
+ * incremental capture against a full capture, including the far edge of the
+ * landscape display and the centered two-pixel Xorg padding. */
+static void test_x11_damage_capture(void)
+{
+	Display *display = XOpenDisplay(NULL);
+	assert(display);
+	int screen = DefaultScreen(display);
+	Window root = RootWindow(display, screen);
+	int sw = DisplayWidth(display, screen), sh = DisplayHeight(display, screen);
+	int landscape = sw > sh;
+	int event, error;
+	assert(XDamageQueryExtension(display, &event, &error));
+	assert(XFixesQueryExtension(display, &event, &error));
+	GC gc = XCreateGC(display, root, 0, NULL);
+	Damage damage = XDamageCreate(display, root, XDamageReportNonEmpty);
+	XserverRegion region = XFixesCreateRegion(display, NULL, 0);
+	static uint8_t candidate[PACKED_PIXELS], reference[PACKED_PIXELS];
+	XShmSegmentInfo fallback = {0};
+	capture_rows = parse_capture_rows(getenv("PB626_EPD_CAPTURE_ROWS"));
+	assert(capture_rows);
+	setup_gray(GRAY_BALANCED, 0, 1.0);
+	setup_quantization();
+	for (int turn = 0; turn < 2; turn++) {
+		capture_rotation = landscape ? (turn ? PB_ROT_270 : PB_ROT_90) :
+					      (turn ? PB_ROT_180 : PB_ROT_0);
+		int w = logical_width(capture_rotation), h = logical_height(capture_rotation);
+		int offset = (sw - w) / 2;
+		capture_y_offset = (sh - h) / 2;
+		struct rect full = {0, 0, w, h}, pointer = {0};
+		struct capture_stats stats = {0};
+		XSetForeground(display, gc, WhitePixel(display, screen));
+		XFillRectangle(display, root, gc, 0, 0, sw, sh);
+		XSync(display, False);
+		XDamageSubtract(display, damage, None, None);
+		assert(!capture(display, root, offset, full, candidate, pointer, 0, &stats, &fallback));
+		XSetForeground(display, gc, BlackPixel(display, screen));
+		XRectangle draws[] = {
+			{offset + w - 13, capture_y_offset + h - 9, 13, 9},
+			{offset + 31, capture_y_offset + 31, 4, 4},
+		};
+		struct rect areas[MAX_REGIONS];
+		/* Xvfb may report the bounding rectangle of multiple drawing
+		 * requests. Check each small damage event independently. */
+		for (size_t i = 0; i < sizeof draws / sizeof draws[0]; i++) {
+			XRectangle r = draws[i];
+			XFillRectangle(display, root, gc, r.x, r.y, r.width, r.height);
+			XSync(display, False);
+			int count = damage_regions(display, damage, region, offset, areas);
+			assert(count > 0 && count <= MAX_REGIONS);
+			stats = (struct capture_stats){0};
+			for (int j = 0; j < count; j++)
+				assert(!capture(display, root, offset, areas[j], candidate, pointer, 0, &stats, &fallback));
+			assert(stats.changed && stats.pixels < PIXELS / 4);
+			assert(!capture(display, root, offset, full, reference, pointer, 0, &stats, &fallback));
+			assert(!memcmp(candidate, reference, sizeof candidate));
+			assert(!damage_regions(display, damage, region, offset, areas));
+		}
+		/* Supply an explicit multi-rectangle damage region to exercise
+		 * MAX_REGIONS overflow even on servers that coalesce drawing. */
+		XRectangle disjoint[MAX_REGIONS + 1];
+		for (int i = 0; i <= MAX_REGIONS; i++) {
+			disjoint[i] = (XRectangle){offset + 2 * TILE * i, capture_y_offset + 2 * TILE, 1, 1};
+			XFillRectangle(display, root, gc, disjoint[i].x, disjoint[i].y, 1, 1);
+		}
+		XDamageSubtract(display, damage, None, None);
+		XserverRegion separate = XFixesCreateRegion(display, disjoint, MAX_REGIONS + 1);
+		XDamageAdd(display, root, separate);
+		XFixesDestroyRegion(display, separate);
+		XSync(display, False);
+		int count = damage_regions(display, damage, region, offset, areas);
+		assert(count == 1);
+		assert(!capture(display, root, offset, areas[0], candidate, pointer, 0, &stats, &fallback));
+		assert(!capture(display, root, offset, full, reference, pointer, 0, &stats, &fallback));
+		assert(!memcmp(candidate, reference, sizeof candidate));
+	}
+	XFixesDestroyRegion(display, region);
+	XDamageDestroy(display, damage);
+	XFreeGC(display, gc);
+	XCloseDisplay(display);
+	capture_rotation = PB_ROT_0;
+	capture_y_offset = 0;
+	memset(dirty_tiles, 0, sizeof dirty_tiles);
 }
 
 static void test_rotation_mapping(void)
@@ -629,7 +809,7 @@ static void test_combined_cleanup(void)
 	acknowledge_test(SETTLE_CLEAN, &frame, desired, panel);
 	assert(!cleanup_pixels[0][0] && !ghost_debt(ghost));
 	assert(!ghost_debt(changed) && nibble_get(panel, changed) == 7);
-	assert(!dirty_tiles_pending());
+	assert(!scan_tile_work().different);
 	clean_halo = old_halo;
 }
 
@@ -661,7 +841,7 @@ static void test_prospective_local_cleanup(void)
 	acknowledge_test(command, &frame, desired, panel);
 	assert(!ghost_debt(p) && nibble_get(panel, p) == 7);
 	assert(cleanup_pixels[0][4] == 1 && ghost_debt(unrelated) == CLEAN_AFTER);
-	assert(!dirty_tiles_pending());
+	assert(!scan_tile_work().different);
 
 	/* Absorb an overdue stationary pixel in the same dirty tile. */
 	const size_t stationary = p - 3;
@@ -788,36 +968,107 @@ static void test_exact_preview_policy(void)
 	memset(dirty_tiles, 0, sizeof(dirty_tiles));
 }
 
+static void test_approximate_preview_policy(void)
+{
+	static uint8_t desired[PACKED_PIXELS], panel[PACKED_PIXELS];
+	static struct shared_frame actual, expected;
+	const enum fast_profile profiles[] = { FAST_A2, FAST_AUTO };
+	const size_t pixel = WIDTH + 1;
+	/* Compare the old emitted-frame predicate against the fused one.
+	 * Repeat with a second binary transition, including mixed tiles. */
+	for (unsigned int m = 0; m < sizeof(profiles)/sizeof(profiles[0]); m++)
+		for (unsigned int mixed = 0; mixed < 2; mixed++)
+			for (unsigned int old = 0; old <= WHITE; old++)
+				for (unsigned int target = 0; target <= WHITE; target++) {
+					memset(desired, 0xff, sizeof desired);
+					memset(panel, 0xff, sizeof panel);
+					memset(dirty_tiles, 0, sizeof dirty_tiles);
+					nibble_set(desired, pixel, target);
+					nibble_set(panel, pixel, old);
+					/* Unchanged gray must not prevent an A2 preview. */
+					nibble_set(desired, pixel + 1, 7);
+					nibble_set(panel, pixel + 1, 7);
+					if (mixed)
+						nibble_set(desired, pixel + 2, 0);
+					dirty_tiles[0][0] = 1;
+					unsigned int count = prepare(PREVIEW, desired, panel, &expected);
+					int eligible = a2_eligible(&expected, panel);
+					int remains = dirty_tiles[0][0];
+					dirty_tiles[0][0] = 1;
+					uint8_t command = PREVIEW;
+					assert(prepare_update(&command, desired, panel, &actual, 1, profiles[m]) == count);
+					assert(command == (eligible ? PREVIEW_A2 : PREVIEW));
+					assert(!memcmp(actual.tiles, expected.tiles, sizeof actual.tiles));
+					assert(dirty_tiles[0][0] == remains);
+					for (int y = 0; y < TILE; y++)
+						for (int x = 0; x < TILE; x++)
+							assert(actual.pixels[y * WIDTH + x] == expected.pixels[y * WIDTH + x]);
+				}
+	memset(dirty_tiles, 0, sizeof dirty_tiles);
+}
+
 static void test_gauge_refresh(void)
 {
-	static struct shared_frame output;
+	static struct shared_frame output, expected;
 	static uint8_t desired[PACKED_PIXELS];
-	struct gauge_refresh gauges[2] = {{{7, 12, 10, 14}, 3}, {{32, 41, 36, 42}, 0}};
 	enum pb_rotation rotations[] = {PB_ROT_0, PB_ROT_90, PB_ROT_180, PB_ROT_270};
 	memset(desired, 0x77, sizeof desired);
 	for (size_t r = 0; r < sizeof rotations / sizeof rotations[0]; r++) {
 		capture_rotation = rotations[r];
+		int w = logical_width(capture_rotation), h = logical_height(capture_rotation);
+		struct gauge_refresh gauges[2] = {
+			{{w - 39, h - 37, w - 3, h - 2}, 3},
+			{{w - 30, h - 10, w, h}, 2},
+		};
+		/* Overlap, clipped edge tiles, different phases and an inactive
+		 * gauge. Compare to the former full-frame initialization. */
 		for (int phase = 3; phase > 0; phase--) {
-			gauges[0].phase = gauges[1].phase = phase;
-			assert(prepare_gauges(gauges, desired, &output) == 10);
-			unsigned changed = 0;
-			for (size_t i = 0; i < PIXELS; i++)
-				changed += output.pixels[i] != KEEP;
-			assert(changed == 10);
+			gauges[0].phase = phase;
+			gauges[1].phase = phase - 1;
+			memset(&output, 0xa5, sizeof output);
+			memset(expected.tiles, 0, sizeof expected.tiles);
+			memset(expected.pixels, KEEP, sizeof expected.pixels);
+			unsigned count = 0;
 			for (int n = 0; n < 2; n++) {
+				if (!gauges[n].phase)
+					continue;
 				struct rect a = gauges[n].area;
 				for (int y = a.top; y < a.bottom; y++)
 					for (int x = a.left; x < a.right; x++) {
-						int px, py, dx, dy;
-						capture_row_coordinates(capture_rotation, x, y, &px, &py, &dx, &dy);
-						assert(output.tiles[py / TILE][px / TILE]);
-						assert(output.pixels[py * WIDTH + px] ==
-						       (SCRUB | (phase == 3 ? 0 : phase == 2 ? WHITE : 7)));
+						size_t i = panel_index(capture_rotation, x, y);
+						expected.tiles[i / WIDTH / TILE][i % WIDTH / TILE] = 1;
+						expected.pixels[i] = SCRUB | (gauges[n].phase == 3 ? 0 :
+							gauges[n].phase == 2 ? WHITE : 7);
+						count++;
 					}
 			}
+			assert(prepare_gauges(gauges, desired, &output) == count);
+			assert(!memcmp(output.tiles, expected.tiles, sizeof output.tiles));
+			for (size_t i = 0; i < PIXELS; i++)
+				assert(output.pixels[i] == (expected.tiles[i / WIDTH / TILE][i % WIDTH / TILE] ?
+					expected.pixels[i] : 0xa5));
 		}
 	}
 	capture_rotation = PB_ROT_0;
+
+	/* A scrub ACK can create unresolved work even without X damage.
+	 * Its first ACK starts the age, subsequent phases preserve it, and
+	 * restoring the desired shade clears it. */
+	static uint8_t panel[PACKED_PIXELS];
+	memcpy(panel, desired, sizeof panel);
+	struct gauge_refresh single[2] = { [0] = { .area = {0, 0, 1, 1} } };
+	int pending = 0;
+	uint64_t since = 0;
+	for (unsigned int phase = 3; phase; phase--) {
+		single[0].phase = phase;
+		assert(prepare_gauges(single, desired, &output) == 1);
+		acknowledge_test(CLEAN, &output, desired, panel);
+		update_pending(scan_tile_work().different, 1000 + (3 - phase) * 100,
+			       &pending, &since);
+		assert(pending == (phase != 1));
+		assert(since == (phase != 1 ? 1000u : 0u));
+	}
+	assert(!memcmp(panel, desired, sizeof panel));
 }
 
 int main(void)
@@ -825,6 +1076,10 @@ int main(void)
 	test_gauge_refresh();
 	if (getenv("PB626_BENCH_RGB565")) {
 		bench_rgb565_candidate();
+		return 0;
+	}
+	if (getenv("PB626_TEST_DAMAGE")) {
+		test_x11_damage_capture();
 		return 0;
 	}
 	if (getenv("PB626_TEST_X11")) {
@@ -837,11 +1092,13 @@ int main(void)
 	test_sleep_frame_history();
 	test_worker_deadlines();
 	test_dma_idle_blockers();
+	test_tile_work_summary();
 	test_packed_rgb565();
 	test_rgb565_candidate();
 	test_gray_rows();
 	test_ddx_layout();
 	test_capture_coordinates();
+	test_pointer_damage();
 	assert(damage_capture_due(0, 1000) == 1000 + CAPTURE_COALESCE_US);
 	assert(damage_capture_due(100000, 1000) == 100000);
 	int window_coalescing = 0;
@@ -860,6 +1117,7 @@ int main(void)
 	test_rotation_mapping();
 	test_optional_halo_filters();
 	test_exact_preview_policy();
+	test_approximate_preview_policy();
 	test_mixed_cleanup_history();
 	test_combined_cleanup();
 	test_prospective_local_cleanup();
@@ -882,13 +1140,21 @@ int main(void)
 	assert(nibble_get(panel, pixel) == WHITE);
 	acknowledge_test(PREVIEW, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 0 && dirty_tiles[ty][tx]);
-	assert(dirty_tiles_pending());
+	assert(scan_tile_work().different);
+	int pending = 0;
+	uint64_t since = 0;
+	update_pending(scan_tile_work().different, 100, &pending, &since);
+	assert(pending && since == 100);
 	assert(prepare(PREVIEW, desired, panel, &frame) == 0);
 	assert(dirty_tiles[ty][tx]);
+	update_pending(scan_tile_work().different, 200, &pending, &since);
+	assert(pending && since == 100);
 	assert(prepare(SETTLE, desired, panel, &frame) == 1);
 	acknowledge_test(SETTLE, &frame, desired, panel);
 	assert(nibble_get(panel, pixel) == 6 && !dirty_tiles[ty][tx]);
-	assert(!dirty_tiles_pending());
+	assert(!scan_tile_work().different);
+	update_pending(scan_tile_work().different, 300, &pending, &since);
+	assert(!pending && !since);
 
 	for (int i = 0; i < CLEAN_AFTER + 2; i++) {
 		nibble_set(desired, pixel, nibble_get(desired, pixel) ? 0 : WHITE);
@@ -934,7 +1200,11 @@ int main(void)
 	assert(!ghost_debt(edge) && !ghost_debt(edge + WIDTH));
 
 	dirty_tiles[ty][tx] = 1; /* Damage that reverted before the next capture. */
+	update_pending(scan_tile_work().different, 400, &pending, &since);
+	assert(pending && since == 400);
 	assert(prepare(SETTLE, desired, panel, &frame) == 0 && !dirty_tiles[ty][tx]);
+	update_pending(scan_tile_work().different, 500, &pending, &since);
+	assert(!pending && !since);
     /* Fast-mode semantics: no fake gray->A2 conversion, exact DU4 levels. */
     static struct shared_frame ff;
     static uint8_t fd[PACKED_PIXELS], fp[PACKED_PIXELS];

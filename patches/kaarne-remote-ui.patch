@@ -1,0 +1,70 @@
+diff --git a/src/shell.c b/src/shell.c
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -1457,7 +1457,26 @@
+         KsPage *p=s->extensions->pages[ids[i]];
+         v[count_rows++]=(struct SettingRow){p->label,p->icon_tag,KU_SETTINGS,EXT_OPEN,ids[i],p->group,true};
+     }
+-    const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
++    /* Keep the device group ordered by the user-facing workflow. The
++       Network action already opens the existing Wi-Fi slot directly. */
++    int remote_idx=ks_find(s->extensions,"pb626.remote-access");
++    int usb_idx=ks_slot(s->extensions,"usb");
++    for(int i=1;i<count_rows;i++)if(v[i].group==0){
++        int rank=v[i].action==GO&&v[i].arg==NETWORK_SETTINGS?0:
++            v[i].action==EXT_OPEN&&v[i].arg==remote_idx?1:
++            (v[i].action==EXT_OPEN&&v[i].arg==usb_idx)||(v[i].action==GO&&v[i].arg==USB_SETTINGS)?2:
++            v[i].action==GO&&v[i].arg==DISPLAY_SETTINGS?3:4;
++        int j=i;
++        while(j>0){
++            int prior=v[j-1].action==GO&&v[j-1].arg==NETWORK_SETTINGS?0:
++                v[j-1].action==EXT_OPEN&&v[j-1].arg==remote_idx?1:
++                (v[j-1].action==EXT_OPEN&&v[j-1].arg==usb_idx)||(v[j-1].action==GO&&v[j-1].arg==USB_SETTINGS)?2:
++                v[j-1].action==GO&&v[j-1].arg==DISPLAY_SETTINGS?3:4;
++            if(v[j-1].group==0&&prior<=rank)break;
++            struct SettingRow tmp=v[j-1];v[j-1]=v[j];v[j]=tmp;j--;
++        }
++    }
++    const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
+     int cols=s->w>=920?2:1,w=(s->w-48-(cols-1)*8)/cols;
+     int row_height=max(44,64*s->font_percent/100),gap=max(4,8*s->font_percent/100),step=row_height+gap;
+     int group_height=max(24,32*s->font_percent/100);
+@@ -3855,8 +3874,13 @@
+         }
+         p->fields[i].draft=arg;ks_apply_conditions(p);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};extension_save(s);}break;}
+     case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v)){f->draft=v;ks_apply_conditions(p);extension_save(s);}}break;}
+-    case EXT_INVOKE:{
+-        KsPage *p=extension_page(s);
++    case REMOTE_COPY:{
++        KsPage *p=extension_page(s);
++        if(p&&pb_remote_page(p)&&p->loaded&&arg>=0&&arg<pb_remote_copy_count)
++            spawn_command(s,"/usr/libexec/pb626/copy",pb_remote_copies[arg]);
++        break;}
++    case EXT_INVOKE:{
++        KsPage *p=extension_page(s);
+         if(p&&!strcmp(p->id,"pb626.usb")&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>0&&arg<p->count&&ks_interactive(p,arg)&&!ks_changed(p)){
+             const char *id=p->fields[arg].id;
+             if(!strcmp(id,"hid-settings")){open_extension(s,ks_find(s->extensions,"pb626.hid-settings"));break;}
+diff --git a/src/settings-view.h b/src/settings-view.h
+--- a/src/settings-view.h
++++ b/src/settings-view.h
+@@ -284,7 +284,8 @@
+     }
+     if(np>1&&py+KU_NAV_TARGET<=s->body_h)pagination(s,py,s->app_page,np);
+ }
+-static void extension_view(Shell *s){
++#include "pb626-remote-view.inc"
++static void extension_view(Shell *s){
+     KsPage *p=extension_page(s);if(!p)return;
+     KsCatalog *c=s->extensions;
+     if(p->section){provider_section(s,p);return;}
+@@ -294,7 +295,8 @@
+     bool wifi_known=wifi_detail&&p->loaded&&(!strcmp(p->fields[2].status,"connected")||!strcmp(p->fields[2].status,"saved"));
+     bool wifi_connected=wifi_known&&!strcmp(p->fields[2].status,"connected");
+     bool busy=(extension_busy(s)&&!s->settings_poll)||p->refresh,ready=p->loaded&&!busy;
+-    if(!strcmp(p->id,"pb626.macbook")){wifi_book_view(s,p,busy);return;}
++    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&pb_remote_view(s,p,busy))return;
++    if(!strcmp(p->id,"pb626.macbook")){wifi_book_view(s,p,busy);return;}
+     if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&storage_page(s,p,busy))return;
+     if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&wifi_page(s,p,busy))return;
+     if(!strcmp(p->id,"pb626.usb")&&(c->choice<0||c->choice==9)&&c->gesture_key<0){

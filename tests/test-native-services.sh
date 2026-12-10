@@ -52,6 +52,8 @@ if grep -q '^ExecStartPost=/bin/sleep' "$unitdir/pb626-final-frame.service"; the
     echo "Unexpected forbidden match in $0" >&2
     exit 1
 fi
+# The installed-rootfs check resolves target transactions, rather than
+# relying on these source-level policy assertions to prove acyclicity.
 grep -Fq 'systemd-analyze --man=no --generators=no --recursive-errors=one verify' scripts/build-debian-rootfs.sh
 # Udev-activated native services must wait for the boot-mode decision.
 for unit in pb626-board.service pb626-desktop.service pb626-battery.service pb626-battery-warning.service pb626-usb.service; do
@@ -61,6 +63,7 @@ for unit in pb626-board.service pb626-desktop.service pb626-battery.service pb62
 done
 grep -Fxq 'ConditionPathExists=/run/pb626-charge-mode' "$unitdir/pb626-charge.service"
 grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-final-frame.service"
+grep -Fxq 'WantedBy=poweroff.target reboot.target' "$unitdir/pb626-final-frame.service"
 grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
 # The board launches a complete DE session, never an alternative desktop.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
@@ -74,17 +77,13 @@ if grep -Eq 'KAARNE_|kaarne|matchbox' display/pb626-xsession display/pb626-sessi
 grep -Fq 'display/pb626-kaarne-session "$root/etc/pb626/session"' scripts/build-debian-rootfs.sh
 grep -Fq 'display/pb626-kaarne-session-event "$root/etc/pb626/session-event"' scripts/build-debian-rootfs.sh
 if grep -Eq 'matchbox-desktop|matchbox-panel|pb626-taskbar|supervise_client' display/pb626-xsession; then exit 1; fi
-# The launcher uses a non-layout-affecting monochrome focus outline.
-grep -Fq 'display/gtk.css' scripts/build-debian-rootfs.sh
-grep -Fq '/home/reader/.config/gtk-3.0/gtk.css' scripts/build-debian-rootfs.sh
-grep -Fq 'display/gtk.css' scripts/apply-live-desktop-fixes.sh
-grep -Fxq '    box-shadow: inset 0 0 0 2px #000000;' display/gtk.css
-grep -Fxq '    -gtk-icon-effect: none;' display/gtk.css
-grep -Fxq '    opacity: 1;' display/gtk.css
-if grep -Fq '    border: 2px solid' display/gtk.css; then
-    echo "Unexpected forbidden match in $0" >&2
-    exit 1
-fi
+# Keep GTK4 E Ink styling; the retired Taku launcher stylesheet must not be shipped.
+grep -Fq 'display/gtk4.css' scripts/build-debian-rootfs.sh
+test ! -e display/gtk.css
+test ! -e scripts/apply-live-desktop-fixes.sh
+test ! -e scripts/pb626-network.sh
+test "$(head -n 1 display/pb626-desktop)" = '#!/bin/bash'
+test "$(head -n 1 display/pb626-xsession)" = '#!/bin/sh'
 # The physical PE8 power LED is the DTS node named "led"; ignore USB LEDs.
 grep -Fq 'led=/sys/class/leds/led' boot/debian/pb626-device-ctl
 if grep -Fq 'for led in /sys/class/leds/*' boot/debian/pb626-device-ctl; then
@@ -94,16 +93,24 @@ fi
 # Native SSH is enabled only for normal boot and generates host keys on-device.
 sshconf=boot/native/sshd_config
 sshunit="$unitdir/ssh.service.d/60-pb626.conf"
-for contract in 'PermitRootLogin yes' 'PasswordAuthentication yes' 'PermitEmptyPasswords no' \
+grep -Fxq 'Include /etc/ssh/pb626-policy.conf' "$sshconf"
+grep -Fxq 'PermitEmptyPasswords no' "$sshconf"
+for contract in 'PermitRootLogin yes' 'PasswordAuthentication yes' \
     'AllowUsers *@127.0.0.0/8 *@10.0.0.0/8 *@172.16.0.0/12 *@192.168.0.0/16 *@169.254.0.0/16 *@::1/128 *@fc00::/7 *@fe80::/10'; do
-    grep -Fxq "$contract" "$sshconf"
+    grep -Fxq "$contract" boot/native/pb626-ssh-policy.conf
 done
 for contract in 'Requires=pb626-boot-select.service' 'After=pb626-boot-select.service' \
     'ConditionPathExists=/run/pb626-normal-boot' 'RuntimeDirectory=sshd' \
     'ExecStartPre=' 'ExecStartPre=/usr/bin/ssh-keygen -A' 'ExecStartPre=/usr/sbin/sshd -t'; do
     grep -Fxq "$contract" "$sshunit"
 done
-grep -Fxq '  systemd-resolved.service systemd-timesyncd.service ssh.socket' scripts/build-debian-rootfs.sh
+grep -Fxq '  systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service' scripts/build-debian-rootfs.sh
+# Only the policy initializer is enabled; socket/listeners remain on-demand.
+grep -Fxq 'ExecStart=/usr/libexec/pb626/remote boot' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'ConditionPathExists=/run/pb626-normal-boot' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'WantedBy=multi-user.target' "$unitdir/pb626-remote-boot.service"
+grep -Fxq 'ExecStart=/usr/libexec/pb626/remote reconcile' "$unitdir/pb626-remote-reconcile.service"
+grep -Fq 'for unit in iwd.service ssh.service ssh.socket man-db.timer' scripts/build-debian-rootfs.sh
 grep -Fq 'for unit in iwd.service ssh.service nftables.service' scripts/build-debian-rootfs.sh
 grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
 for unit in pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer; do
@@ -143,15 +150,94 @@ grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' .github/workflows/
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 printf '%s\n' '#!/bin/sh' 'exit 0' >"$fixture/xset"
-printf '%s\n' '#!/bin/sh' 'printf "%s\n" ok > "$TEST_SESSION_RESULT"' >"$fixture/session"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" ok > "$TEST_SESSION_RESULT"' 'printf "%s\n" "$$" > "$TEST_SESSION_PID"' >"$fixture/session"
 chmod +x "$fixture/xset" "$fixture/session"
 sed "s|^session=/etc/pb626/session$|session=$fixture/session|" display/pb626-xsession >"$fixture/dispatcher"
-PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" TEST_SESSION_RESULT="$fixture/result" sh "$fixture/dispatcher"
+PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" TEST_SESSION_RESULT="$fixture/result" TEST_SESSION_PID="$fixture/session-pid" sh "$fixture/dispatcher" &
+dispatcher_pid=$!
+wait "$dispatcher_pid"
 test "$(cat "$fixture/result")" = ok
+test "$(cat "$fixture/session-pid")" = "$dispatcher_pid"
 test -f "$fixture/ready"
+# An alternative DE's exit status must survive dispatcher cleanup.
+printf '%s\n' '#!/bin/sh' 'exit 7' >"$fixture/session"
+rc=0
+PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" sh "$fixture/dispatcher" || rc=$?
+test "$rc" = 7
+# Manual rescue owns a separate bridge, and must stop it when the DE exits.
+cat >"$fixture/pb626-x11-epd" <<'EOF'
+#!/bin/sh
+trap 'printf "%s\n" stopped >"$TEST_BRIDGE_STOP"; exit 0' TERM
+: >"$TEST_BRIDGE_READY"
+while :; do sleep 0.05; done
+EOF
+cat >"$fixture/session" <<'EOF'
+#!/bin/sh
+i=0
+while [ ! -e "$TEST_BRIDGE_READY" ] && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i+1)); done
+test -e "$TEST_BRIDGE_READY"
+EOF
+chmod +x "$fixture/pb626-x11-epd"
+export TEST_BRIDGE_READY="$fixture/bridge-ready" TEST_BRIDGE_STOP="$fixture/bridge-stop"
+PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID= sh "$fixture/dispatcher" waveform ready
+# Cleanup is synchronous: the bridge has exited before the dispatcher returns.
+test "$(cat "$TEST_BRIDGE_STOP")" = stopped
 rm -f "$fixture/session"
 if PATH="$fixture:$PATH" DISPLAY=:99 PB626_EPD_BRIDGE_PID=1 PB626_EPD_SESSION_STARTED="$fixture/ready" sh "$fixture/dispatcher"; then exit 1; fi
 test ! -e boot/debian/rootfs/usr/share/applications/pb626-wifi.desktop
+
+# Exercise the actual launcher with fake device files and no X server.
+mkdir -p "$fixture/desktop-work" "$fixture/chosen" "$fixture/input" "$fixture/dev" "$fixture/config"
+printf '%s\n' waveform >"$fixture/wave"
+touch "$fixture/chosen/pb626,display-bringup" "$fixture/debian_version"
+cp display/xorg-debian.conf "$fixture/config/xorg.conf"
+printf '%s\n' '#!/bin/sh' 'exit 0' >"$fixture/xauth"
+cat >"$fixture/xinit" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$PB626_BUTTON_DEVICES" "${PB626_POWER_DEVICE:-}" "${PB626_POINTER_FALLBACK:-}" >"$TEST_DESKTOP_ENV"
+EOF
+chmod +x "$fixture/xauth" "$fixture/xinit"
+sed -e "s|^work=/run/pb626-desktop$|work=$fixture/desktop-work|" \
+    -e "s|/proc/device-tree/chosen|$fixture/chosen|g" \
+    -e "s|/sys/class/input|$fixture/input|g" \
+    -e "s|\[ -c \"/dev/input/|[ -f \"$fixture/dev/|g" \
+    -e "s|/etc/pb626/|$fixture/config/|g" \
+    -e "s|/etc/debian_version|$fixture/debian_version|g" \
+    display/pb626-desktop >"$fixture/desktop"
+launch_fixture() {
+    PATH="$fixture:$PATH" RUNTIME_DIRECTORY="$fixture/desktop-work" \
+        PB626_POWER_DEVICE= PB626_POINTER_FALLBACK= PB626_XORG_DEPTH= \
+        TEST_DESKTOP_ENV="$fixture/desktop-env" bash "$fixture/desktop" "$fixture/wave"
+}
+for entry in '0:GPIO Keys' '1:ELAN touchscreen' '2:axp20x-pek' '3:1c22800.lradc' '4:unknown' '5:elan second'; do
+    id=${entry%%:*}
+    mkdir -p "$fixture/input/event$id/device"
+    printf '%s\n' "${entry#*:}" >"$fixture/input/event$id/device/name"
+    touch "$fixture/dev/event$id"
+done
+printf '%s\n' stale >"$fixture/desktop-work/xorg.conf"
+launch_fixture
+{
+    for pair in '1:1' '2:5'; do
+        printf 'Section "InputDevice"\n    Identifier "input%s"\n    Driver "evdev"\n    Option "Device" "/dev/input/event%s"\nEndSection\n' "${pair%%:*}" "${pair#*:}"
+    done
+    cat display/xorg-debian.conf
+    printf 'Section "ServerLayout"\n    Identifier "PocketBook"\n    Screen "PocketBook"\n    InputDevice "input1" "CorePointer"\n    InputDevice "input2" "CorePointer"\nEndSection\n'
+} >"$fixture/expected-xorg"
+cmp "$fixture/expected-xorg" "$fixture/desktop-work/xorg.conf"
+printf '%s\n' ' /dev/input/event0 /dev/input/event3' /dev/input/event2 '' >"$fixture/expected-env"
+cmp "$fixture/expected-env" "$fixture/desktop-env"
+test ! -e "$fixture/desktop-work/layout"
+# A missing touch device must leave exactly the base config and enable fallback.
+rm "$fixture/dev/event1" "$fixture/dev/event5"
+launch_fixture
+{
+    cat display/xorg-debian.conf
+    printf 'Section "ServerLayout"\n    Identifier "PocketBook"\n    Screen "PocketBook"\nEndSection\n'
+} >"$fixture/expected-xorg"
+cmp "$fixture/expected-xorg" "$fixture/desktop-work/xorg.conf"
+printf '%s\n' ' /dev/input/event0 /dev/input/event3' /dev/input/event2 1 >"$fixture/expected-env"
+cmp "$fixture/expected-env" "$fixture/desktop-env"
 
 # Hardware bridge forwards raw edges; it cannot choose user actions.
 if grep -Eq 'dispatch_binding|default_button_bindings|load_button_bindings|keyboard_focus\(|XTestFake' display/pb626-x11-epd.c; then exit 1; fi
@@ -170,7 +256,13 @@ EOF
 cmp "$fixture/expected-bindings" display/reader-buttons.conf
 test ! -e display/reader-power-button.conf
 grep -Fxq 'sleep_mode=2' display/reader-desktop.conf
-grep -Fxq 'XTerm*faceSize: 16' display/reader.Xresources
+grep -Fxq 'fontname=DejaVu Sans Mono 16' display/lxterminal.conf
+test ! -e display/reader.Xresources
+# The common emulator is a hard dependency; optional utilities declare TryExec.
+grep -Eq '^Depends: .* lxterminal,' scripts/build-debian-rootfs.sh
+grep -Fxq 'TryExec=mc' display/matchbox/pb626-files.desktop
+grep -Fxq 'TryExec=htop' display/matchbox/htop.desktop
+grep -Fxq 'TryExec=ncdu' display/native/pb626-disk-usage.desktop
 sh -n display/pb626-connectivity
 grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"' scripts/build-debian-rootfs.sh
 
@@ -182,6 +274,44 @@ grep -Fq 'regulator_disable(ts->vcc)' patches/ektf2227-pocketbook-touch.patch
 grep -Fq '/sys/bus/i2c/drivers/ektf2227/*/touch_enabled' boot/debian/pb626-device-ctl
 grep -Fq "printf 'touch-state" display/pb626-desktop-platform
 for script in boot/debian/pb626-device-ctl display/pb626-desktop-platform display/pb626-kaarne-session; do sh -n "$script"; done
+
+# Discovery is a read-only platform contract. Check the full response, not
+# only whether the implementation contains particular strings.
+platform="$fixture/platform"
+mkdir -p "$platform/button-actions" "$platform/touch/one" "$platform/touch/two"
+sed -e "s|/usr/libexec/pb626|$platform|g" \
+    -e "s|/sys/bus/i2c/drivers/ektf2227|$platform/touch|g" \
+    display/pb626-desktop-platform >"$fixture/discover"
+printf '#!/bin/sh\nexit 99\n' >"$platform/button-actions/control"
+chmod +x "$platform/button-actions/control"
+catalog="$platform/button-actions/catalog.tsv"
+printf 'action\tplain\tLabel\tTranslation\noperation\tzeta\t0\t0\noperation\talpha\t1\t1\n' >"$catalog"
+{
+    printf 'version\t1\nbuttons\t%s\noperations\tzeta alpha\n' "$catalog"
+    printf 'physical-buttons\t1\npower-key\t1\nsleep-modes\t1\n'
+} >"$fixture/discover.expected"
+sh "$fixture/discover" discover >"$fixture/discover.actual"
+cmp "$fixture/discover.expected" "$fixture/discover.actual"
+for kind in settings confirm; do
+    printf 'action\tflagged\tLabel\tTranslation\t%s\n' "$kind" >>"$catalog"
+    printf '1\n' >"$platform/touch/one/touch_enabled"
+    cp "$platform/button-actions/control" "$platform/storage-provider"
+    {
+        printf 'version\t1\nbuttons\t%s\noperations\tzeta alpha\nsettings-actions\t1\n' "$catalog"
+        printf 'physical-buttons\t1\npower-key\t1\nsleep-modes\t1\n'
+        printf 'storage\t%s\ntouch-state\t%s\n' "$platform/storage-provider" "$platform/touch/one/touch_enabled"
+    } >"$fixture/discover.expected"
+    sh "$fixture/discover" discover >"$fixture/discover.actual"
+    cmp "$fixture/discover.expected" "$fixture/discover.actual"
+    printf '1\n' >"$platform/touch/two/touch_enabled"
+    sh "$fixture/discover" discover >"$fixture/discover.actual"
+    sed '/^touch-state/d' "$fixture/discover.expected" | cmp - "$fixture/discover.actual"
+    rm "$platform/touch/two/touch_enabled"
+    sed -i '/^action.*flagged/d' "$catalog"
+done
+if sh "$fixture/discover" discover extra; then exit 1; fi
+rm "$platform/button-actions/control"
+if sh "$fixture/discover" discover; then exit 1; fi
 
 # Exercise the actual privileged dispatcher on a private mock sysfs.
 mkdir -p "$fixture/touch-driver/0-0010"
@@ -209,3 +339,11 @@ grep -Fq 'storage "/internal" "Internal storage" "rw"' boot/debian/pb626-usb-mtp
 grep -Fq 'storage "/sdcard" "Memory card" "rw"' boot/debian/pb626-usb-mtp
 ! grep -Fq 'for folder in Books Documents Downloads' boot/debian/pb626-usb-mtp
 sh -n boot/debian/pb626-usb-mtp
+
+# A drop-in cannot delete the vendor Before=sockets.target ordering edge.
+ssh_socket=boot/debian/rootfs/etc/systemd/system/ssh.socket
+test ! -e "$unitdir/ssh.socket.d/60-pb626.conf"
+for contract in 'DefaultDependencies=no' 'Requires=pb626-boot-select.service pb626-ssh-guard.service' 'After=pb626-boot-select.service pb626-ssh-guard.service' 'ConditionPathExists=/run/pb626-normal-boot' 'ConditionPathExists=!/etc/ssh/sshd_not_to_be_run' 'ListenStream=22' 'Accept=no' 'WantedBy=multi-user.target'; do
+    grep -Fxq "$contract" "$ssh_socket"
+done
+if grep -Eq '^Before=.*sockets\.target|^WantedBy=.*sockets\.target' "$ssh_socket"; then exit 1; fi

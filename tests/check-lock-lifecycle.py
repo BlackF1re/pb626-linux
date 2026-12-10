@@ -192,11 +192,33 @@ def exercise(root, idle_shell):
         wm.write_text("#!/bin/sh\nexec /bin/sleep 600\n")
         wm.chmod(0o755)
         env["KAARNE_WM"] = str(wm)
+        # Exercise the real Kaarne lifecycle against a disposable board
+        # adapter. No USB hardware or system suspend is used in the fixture.
+        policy_log = root / "usb-policy"
+        policy = shim / "board-policy"
+        policy.write_text(
+            '#!/bin/sh\n'
+            'case "$1" in\n'
+            'discover) printf "version\\t1\\noperations\\tusb-lock usb-unlock lock-light light-undim suspend\\n";;\n'
+            'suspend) printf "%s\\n" "$*" >>"$LOCK_POLICY_LOG"; '
+            'test "$(grep -c "^suspend " "$LOCK_POLICY_LOG")" -gt 1;;\n'
+            'usb-lock|usb-unlock|lock-light|light-undim) printf "%s\\n" "$*" >>"$LOCK_POLICY_LOG";;\n'
+            '*) exit 1;;\nesac\n')
+        policy.chmod(0o755)
+        env.update(KAARNE_PLATFORM=str(policy), LOCK_POLICY_LOG=str(policy_log))
+        (config / "lock-idle.conf").write_text("1 0 1\n")
         startup = start("kaarne-session")
         ready("Kaarne Unlock")
         wait_for(started.exists, "Desktop autostart waited for the credential")
         ready("Kaarne")
         assert locker_pid.exists(), "Desktop did not start behind the lock"
+        assert policy_log.read_text().splitlines()[0] == "usb-lock"
+        wait_for(lambda: "lock-light 0" in policy_log.read_text().splitlines(),
+                 "Locked inactivity did not dim the frontlight")
+        wait_for(lambda: policy_log.read_text().splitlines().count("suspend s2idle") >= 2,
+                 "Failed locked idle suspend was not retried")
+        assert locker_pid.exists(), "Idle suspend attempt removed the locker"
+        assert "usb-unlock" not in policy_log.read_text().splitlines()
         gesture(correct[:2])
         time.sleep(0.45)
         assert locker_pid.exists(), "Wrong pattern unlocked the session"
@@ -204,6 +226,13 @@ def exercise(root, idle_shell):
         gesture(correct)
         unlocked()
         assert startup.poll() is None, "Unlock ended the desktop session"
+        wait_for(lambda: "usb-unlock" in policy_log.read_text().splitlines(),
+                 "Authenticated unlock did not restore the default USB mode")
+        log = policy_log.read_text().splitlines()
+        assert log.index("usb-lock") < log.index("light-undim") < log.index("usb-unlock")
+        env.pop("KAARNE_PLATFORM", None)
+        env.pop("LOCK_POLICY_LOG", None)
+        (config / "lock-idle.conf").unlink()
         assert refresh.read_text().splitlines() == ["refresh", "refresh"]
         startup.terminate()
         assert startup.wait(timeout=10) == 1

@@ -4,11 +4,28 @@ set -eu
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 umask 077
 state=/var/lib/pb626
-policy=/usr/libexec/pb626/power-policy
+readonly power_policy=/usr/libexec/pb626/power-policy
 valid_percent() {
     case "$1" in 0|[1-9]|[1-9][0-9]|100) return 0 ;; *) return 2 ;; esac
 }
 valid_level() { valid_percent "$1" && [ "$1" -gt 0 ]; }
+# Sysfs scalar attributes used below are single newline-terminated values. Use
+# shell reads rather than a process per attribute; reject incomplete or
+# multi-line samples rather than interpreting a partial value as offline.
+read_scalar() {
+    {
+        IFS= read -r scalar || return 1
+        scalar_extra=
+        if IFS= read -r scalar_extra || [ -n "$scalar_extra" ]; then return 1; fi
+    } 2>/dev/null <"$1"
+}
+# RTC sysfs counters and epochs are canonical unsigned decimal. Bound the
+# input before shell arithmetic; a read failure must never arm an alarm.
+read_rtc_uint() {
+    read_scalar "$1" || return 1
+    case "$scalar" in ''|*[!0-9]*|0[0-9]*) return 1 ;; esac
+    [ "${#scalar}" -le 10 ]
+}
 read_light() {
     enabled=0
     level=50
@@ -20,15 +37,42 @@ read_light() {
         fi
     fi
 }
+# Adopt readable hardware state if the first lock precedes a saved preference.
+ensure_light_preference() {
+    [ ! -e "$state/frontlight" ] || return 0
+    set -- /sys/class/backlight/*/max_brightness
+    [ "$#" -eq 1 ] && [ -r "$1" ] || return 1
+    read_scalar "$1" || return 1
+    maximum=$scalar
+    read_scalar "${1%/*}/brightness" || return 1
+    actual=$scalar
+    case "$maximum:$actual" in *[!0-9:]*|:*|*:) return 1;; esac
+    [ "${#maximum}" -le 7 ] && [ "${#actual}" -le 7 ] || return 1
+    [ "$maximum" -gt 0 ] && [ "$actual" -le "$maximum" ] || return 1
+    read_scalar "${1%/*}/bl_power" || return 1
+    case "$scalar" in 0) enabled=1;; 1|2|3|4) enabled=0;; *) return 1;; esac
+    level=$(( (actual * 100 + maximum / 2) / maximum ))
+    [ "$level" -gt 0 ] || { level=1; enabled=0; }
+    atomic_save frontlight "$enabled $level"
+}
 apply_light() {
-    "$policy" light-transition "$enabled" "$level"
+    "$power_policy" light-transition "$enabled" "$level"
+}
+# The preference may change while the session is entering sleep; only
+# the explicit awake transaction may restore hardware while this marker exists.
+apply_preferred_light() {
+    if [ -e /run/pb626-sleep-indicator ]; then
+        "$power_policy" light-transition 0 "$level"
+    else
+        apply_light
+    fi
 }
 # Use the existing battery timer/uevents, not another resident process.
 solar_tick() {
     [ -r "$state/solar-light" ] || return 0
     [ ! -e /run/pb626-sleep-indicator ] && [ ! -e /run/pb626-light-dim ] || return 0
-    phase=$("$policy" solar-phase) || return 0
-    [ ! -r /run/pb626-solar-phase ] || [ "$(cat /run/pb626-solar-phase)" != "$phase" ] || return 0
+    phase=$("$power_policy" solar-phase) || return 0
+    if read_scalar /run/pb626-solar-phase && [ "$scalar" = "$phase" ]; then return 0; fi
     read_light
     previous_enabled=$enabled; previous_level=$level
     enabled=${phase% *}
@@ -40,47 +84,110 @@ solar_tick() {
     fi
     printf '%s\n' "$phase" >/run/pb626-solar-phase
 }
-atomic_save() {
+atomic_save() (
+    # Local temporary paths and scalar scratch variables must not overwrite
+    # the caller's transaction state. Avoid eMMC writes for identical scalars.
     file=$1; shift
+    if [ "$#" -eq 1 ] && [ -r "$state/$file" ] &&
+       read_scalar "$state/$file" && [ "$scalar" = "$1" ]; then
+        return 0
+    fi
     tmp=$(mktemp "$state/.settings.XXXXXX")
     if ! printf '%s\n' "$@" >"$tmp" || ! mv -f "$tmp" "$state/$file"; then
         rm -f "$tmp"
         return 1
     fi
-}
+)
 valid_timer() {
     case "$1" in 0|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]) return 0 ;; *) return 2 ;; esac
 }
 usb_unplugged() {
     seen=0
     for supply in /sys/class/power_supply/*; do
-        [ -r "$supply/type" ] && [ "$(cat "$supply/type")" = USB ] || continue
+        [ -r "$supply/type" ] || continue
+        read_scalar "$supply/type" || return 1
+        [ "$scalar" = USB ] || continue
         seen=1
-        for attr in present online; do
-            [ -r "$supply/$attr" ] || continue
-            [ "$(cat "$supply/$attr")" = 0 ] || return 1
-        done
-        [ -r "$supply/online" ] || return 1
+        if [ -r "$supply/present" ]; then
+            read_scalar "$supply/present" && [ "$scalar" = 0 ] || return 1
+        fi
+        read_scalar "$supply/online" && [ "$scalar" = 0 ] || return 1
     done
     [ "$seen" = 1 ]
 }
 idle_allowed() {
     battery_capacity >/dev/null || return 1
-    if [ -r "$state/idle-network" ] && [ "$(cat "$state/idle-network")" = 0 ]; then return 0; fi
+    # An explicit, complete preference may bypass the link gate.
+    # Malformed preferences fall back to conservative live link checks.
+    if [ -r "$state/idle-network" ] && read_scalar "$state/idle-network" && [ "$scalar" = 0 ]; then return 0; fi
     for iface in /sys/class/net/*; do
         [ -d "$iface" ] && [ "${iface##*/}" != lo ] || continue
-        read -r link <"$iface/operstate" || return 1
-        case "$link" in down|lowerlayerdown|notpresent) ;; *) return 1 ;; esac
+        read_scalar "$iface/operstate" || return 1
+        case "$scalar" in down|lowerlayerdown|notpresent) ;; *) return 1 ;; esac
     done
 }
 lock_state() {
     mkdir -p "$state"
-    exec 9>"$state/settings.lock"
+    # Network transactions can wait on iwd; never block battery/light policy.
+    exec 9>"$state/${1:-settings}.lock"
     flock -x -w 5 9 || { echo "Board settings are busy; retry" >&2; exit 1; }
 }
+# Every USB writer uses this lock; Wi-Fi callers acquire wifi.lock first.
+# fd 8 remains open through the HID lease and synchronous systemd jobs.
+lock_usb() {
+    exec 8>/run/lock/pb626-usb-mode.lock
+    flock -x "$@" 8 || exit 1
+}
+# Caller owns the USB lease. Explicit checks are required because this
+# function is also called in a conditional during default restoration.
+usb_mode_apply() {
+    target=$1
+    gadget=/usr/libexec/pb626-usb
+    current=$("$gadget" mode) || current=Unknown
+    case "$current" in Charge|Console|MTP|Tethering|HID) ;; *) current=Unknown ;; esac
+    [ "$current" != "$target" ] || return 0
+    if [ "$target" = Tethering ]; then
+        uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
+        case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) return 1;; esac
+        [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ] || return 1
+    fi
+    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service || return 1
+    if [ "$current" = Unknown ]; then
+        systemctl start pb626-usb.service || return 1
+        "$gadget" start || return 1
+    fi
+    case "$target" in
+        HID) "$gadget" hid-select || return 1 ;;
+        Charge) "$gadget" charge-only || return 1 ;;
+        Console) "$gadget" console || return 1 ;;
+        MTP|Tethering)
+            "$gadget" console || return 1
+            service=pb626-usb-mtp.service
+            [ "$target" = MTP ] || service=pb626-usb-tether.service
+            if ! systemctl start "$service"; then
+                systemctl stop "$service" || :
+                "$gadget" console || :
+                return 1
+            fi
+            ;;
+    esac
+    [ "$("$gadget" mode)" = "$target" ]
+}
+# Set the guard before detaching: service cleanup must not bind ACM.
+# The immediate detach also makes an active HID lease observe disconnect.
+usb_guard_detach() {
+    : >/run/pb626-usb-locked || return 1
+    /usr/libexec/pb626-usb lock-detach || return 1
+}
+usb_guard_charge() {
+    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service || return 1
+    /usr/libexec/pb626-usb charge-only || return 1
+    [ "$(/usr/libexec/pb626-usb mode)" = Charge ]
+}
+
 # Called under settings.lock. Merge only the validated section's keys;
 # never source EnvironmentFile data or overwrite unrelated preferences.
-desktop_patch() {
+desktop_patch() (
     keys=$1; shift
     old=
     if [ -r "$state/desktop.conf" ]; then
@@ -91,19 +198,21 @@ desktop_patch() {
     else
         atomic_save desktop.conf "$@"
     fi
-}
+)
 valid_governor() {
     case "$1" in ondemand|conservative|powersave|performance|schedutil) return 0 ;; *) return 2 ;; esac
 }
 apply_governor() {
     valid_governor "$1"
-    snapshot=$(mktemp "$state/.governor.XXXXXX") || return 1
+    # Rollback is local to this transaction, not persistent policy.
+    snapshot=$(mktemp /run/pb626-governor.XXXXXX) || return 1
     for policy in /sys/devices/system/cpu/cpufreq/policy*; do
         [ -r "$policy/scaling_available_governors" ] || continue
         if ! grep -qw "$1" "$policy/scaling_available_governors" || [ ! -w "$policy/scaling_governor" ]; then
             rm -f "$snapshot";return 1
         fi
-        old=$(cat "$policy/scaling_governor") || { rm -f "$snapshot";return 1; }
+        read_scalar "$policy/scaling_governor" || { rm -f "$snapshot";return 1; }
+        old=$scalar
         case "$old" in ''|*[!a-zA-Z0-9_-]*) rm -f "$snapshot";return 1;; esac
         printf '%s %s\n' "$policy" "$old" >>"$snapshot" || { rm -f "$snapshot";return 1; }
     done
@@ -111,12 +220,12 @@ apply_governor() {
     rc=0
     while read -r policy old; do
         if ! printf '%s\n' "$1" >"$policy/scaling_governor" ||
-           [ "$(cat "$policy/scaling_governor")" != "$1" ]; then rc=1;break;fi
+           ! read_scalar "$policy/scaling_governor" || [ "$scalar" != "$1" ]; then rc=1;break;fi
     done <"$snapshot"
     if [ "$rc" != 0 ]; then
         while read -r policy old; do
             if ! printf '%s\n' "$old" >"$policy/scaling_governor" ||
-               [ "$(cat "$policy/scaling_governor")" != "$old" ]; then rc=3;fi
+               ! read_scalar "$policy/scaling_governor" || [ "$scalar" != "$old" ]; then rc=3;fi
         done <"$snapshot"
     fi
     rm -f "$snapshot";return "$rc"
@@ -128,8 +237,10 @@ restore_cpu_policy() {
     if [ -r "$state/governor" ]; then read -r governor <"$state/governor" || :; fi
     for policy in /sys/devices/system/cpu/cpufreq/policy*; do
         [ -r "$policy/cpuinfo_min_freq" ] && [ -r "$policy/cpuinfo_max_freq" ] || continue
-        low=$(cat "$policy/cpuinfo_min_freq")
-        high=$(cat "$policy/cpuinfo_max_freq")
+        read_scalar "$policy/cpuinfo_min_freq" || continue
+        low=$scalar
+        read_scalar "$policy/cpuinfo_max_freq" || continue
+        high=$scalar
         case "$low:$high" in *[!0-9:]*|:|:*|*:) continue ;; esac
         # Raise max first, then lower min; avoid an invalid transient range.
         printf '%s\n' "$high" >"$policy/scaling_max_freq" || :
@@ -143,8 +254,10 @@ tune_ondemand() {
         [ -w "$knobs/sampling_rate" ] || continue
         rate=30000
         if [ -r "$knobs/sampling_rate_min" ]; then
-            minimum=$(cat "$knobs/sampling_rate_min")
-            case "$minimum" in ''|*[!0-9]*) ;; *) [ "$minimum" -le "$rate" ] || rate=$minimum ;; esac
+            # A readable minimum is authoritative; do not guess after a failed read.
+            read_scalar "$knobs/sampling_rate_min" || continue
+            minimum=$scalar
+            case "$minimum" in ''|*[!0-9]*) continue ;; *) [ "$minimum" -le "$rate" ] || rate=$minimum ;; esac
         fi
         printf '%s\n' "$rate" >"$knobs/sampling_rate" || :
         if [ -w "$knobs/up_threshold" ]; then printf '75\n' >"$knobs/up_threshold" || :; fi
@@ -156,25 +269,33 @@ tune_ondemand() {
 led_path() {
     led=/sys/class/leds/led
     [ -d "$led" ] && [ -r "$led/max_brightness" ] || return 1
-    printf '%s\n' "$led"
-}
+    }
 apply_led() {
     case "$1" in on|off|heartbeat) ;; *) return 2 ;; esac
-    led=$(led_path) || return 1
+    led_path || return 1
     if [ "$1" = heartbeat ]; then printf 'heartbeat\n' >"$led/trigger"; return; fi
-    if [ -w "$led/trigger" ]; then printf 'none\n' >"$led/trigger" || return 1; fi
     raw=0
-    if [ "$1" = on ]; then raw=$(cat "$led/max_brightness") || return 1; fi
+    if [ "$1" = on ]; then
+        read_scalar "$led/max_brightness" || return 1
+        raw=$scalar
+        case "$raw" in ''|*[!0-9]*) return 1 ;; esac
+        [ "$raw" -gt 0 ] || return 1
+    fi
+    if [ -w "$led/trigger" ]; then printf 'none\n' >"$led/trigger" || return 1; fi
     printf '%s\n' "$raw" >"$led/brightness"
+}
+apply_preferred_led() {
+    if [ -e /run/pb626-sleep-indicator ]; then apply_led off
+    else apply_led "$1"; fi
 }
 # Only an SD card physically attached to external MMC0 is eligible.
 # The soldered MMC2 root cannot match this check.
 sd_device() {
     for sys in /sys/class/block/mmcblk*; do
         [ -r "$sys/device/type" ] || continue
-        [ "$(cat "$sys/device/type")" = SD ] || continue
+        read_scalar "$sys/device/type" && [ "$scalar" = SD ] || continue
         case "$(readlink -f "$sys/device")" in */1c0f000.mmc/*) ;; *) continue ;; esac
-        name=$(basename "$sys")
+        name=${sys##*/}
         case "$name" in mmcblk[0-9]|mmcblk[0-9][0-9]) ;; *) continue ;; esac
         if [ -b "/dev/$name"p1 ]; then
             printf '/dev/%sp1\n' "$name"
@@ -191,15 +312,6 @@ sd_device() {
     done
     return 1
 }
-valid_desktop() {
-    case "$1" in arrows|pages) ;; *) return 2 ;; esac
-    case "$2" in keyboard|home) ;; *) return 2 ;; esac
-    case "$3" in menu|escape) ;; *) return 2 ;; esac
-    case "$4" in balanced|ui|photo|legacy|mono) ;; *) return 2 ;; esac
-    case "$5" in 16|24) ;; *) return 2 ;; esac
-    case "$6" in 0|5|10|15|30|60) ;; *) return 2 ;; esac
-    return 0
-}
 # Idle/scheduled policy requires unplugged power. The low-battery guard
 # also handles significant, independently confirmed discharge on weak USB.
 battery_capacity() {
@@ -208,10 +320,12 @@ battery_capacity() {
     charger_online=0
     for p in /sys/class/power_supply/*; do
         [ -r "$p/type" ] || continue
-        case "$(cat "$p/type")" in
+        read_scalar "$p/type" || return 1
+        case "$scalar" in
             Battery) [ -z "$battery" ] || return 1; battery=$p ;;
             *) if [ -r "$p/online" ]; then
-                   case "$(cat "$p/online")" in
+                   read_scalar "$p/online" || return 1
+                   case "$scalar" in
                        0) ;;
                        1) [ "${1:-}" = guard ] || return 1; charger_online=1 ;;
                        *) return 1 ;;
@@ -221,10 +335,11 @@ battery_capacity() {
         esac
     done
     [ "$charger_seen" = 1 ] && [ -n "$battery" ] &&
-        [ "$(cat "$battery/present" 2>/dev/null)" = 1 ] &&
-        [ "$(cat "$battery/status")" = Discharging ] || return 1
+        read_scalar "$battery/present" && [ "$scalar" = 1 ] &&
+        read_scalar "$battery/status" && [ "$scalar" = Discharging ] || return 1
     if [ "$charger_online" = 1 ]; then
-        discharge=$(cat "$battery/current_now" 2>/dev/null) || return 1
+        read_scalar "$battery/current_now" || return 1
+        discharge=$scalar
         case "$discharge" in
             -*) discharge=${discharge#-};;
             *) return 1;;
@@ -233,9 +348,8 @@ battery_capacity() {
         [ "${#discharge}" -le 7 ] && [ "$discharge" -ge 50000 ] &&
             [ "$discharge" -le 2000000 ] || return 1
     fi
-    capacity=$(cat "$battery/capacity") || return 1
-    valid_percent "$capacity" || return 1
-    printf '%s\n' "$capacity"
+    read_scalar "$battery/capacity" && valid_percent "$scalar" || return 1
+    printf '%s\n' "$scalar"
 }
 valid_battery() {
     valid_percent "$1" && valid_percent "$2" &&
@@ -260,53 +374,69 @@ touch_control() {
         touch_attr=$candidate
     done
     [ -n "$touch_attr" ] || { echo "Touch power control unavailable" >&2; return 1; }
-    case "$(cat "$touch_attr")" in 0|1) ;; *) return 1 ;; esac
+    read_scalar "$touch_attr" || return 1
+    case "$scalar" in 0|1) ;; *) return 1 ;; esac
 }
+# Legacy root callers use the same sleep transaction as the desktop.
+case "${1:-}" in
+    suspend|suspend-idle)
+        [ "$#" -eq 1 ] || exit 2
+        if [ "$1" = suspend ]; then set -- sleep-now s2idle 0
+        else set -- sleep-idle s2idle 0; fi
+        ;;
+    storage-mount|storage-unmount)
+        # The explicit device remains mandatory; validate it once in the
+        # shared SD transaction under its resource lock.
+        [ "$#" -eq 2 ] || exit 2
+        set -- "sd-${1#storage-}" "$2"
+        ;;
+esac
 case "${1:-}" in
 charge-policy-read|usb-wake-read|solar-light-read|poweroff-schedule-read)
     [ "$#" -eq 1 ] || exit 2
     case "$1" in
-        charge-policy-read) exec "$policy" charge-read;;
-        usb-wake-read) exec "$policy" wake-read;;
-        solar-light-read) exec "$policy" solar-read;;
-        poweroff-schedule-read) exec "$policy" schedule-read;;
+        charge-policy-read) exec "$power_policy" charge-read;;
+        usb-wake-read) exec "$power_policy" wake-read;;
+        solar-light-read) exec "$power_policy" solar-read;;
+        poweroff-schedule-read) exec "$power_policy" schedule-read;;
     esac
     ;;
 charge-policy-set|usb-wake-set|solar-light-set|poweroff-schedule-set)
     lock_state
     case "$1" in
-        charge-policy-set) [ "$#" -eq 4 ] || exit 2; shift; exec "$policy" charge-set "$@";;
-        usb-wake-set) [ "$#" -eq 2 ] || exit 2; shift; exec "$policy" wake-set "$@";;
+        charge-policy-set) [ "$#" -eq 4 ] || exit 2; shift; exec "$power_policy" charge-set "$@";;
+        usb-wake-set) [ "$#" -eq 2 ] || exit 2; shift; exec "$power_policy" wake-set "$@";;
         solar-light-set)
             [ "$#" -eq 5 ] || exit 2; shift
-            "$policy" solar-set "$@" || exit $?
+            "$power_policy" solar-set "$@" || exit $?
             rm -f /run/pb626-solar-phase
             solar_tick || exit 3
             ;;
-        poweroff-schedule-set) [ "$#" -eq 3 ] || exit 2; shift; exec "$policy" schedule-set "$@";;
+        poweroff-schedule-set) [ "$#" -eq 3 ] || exit 2; shift; exec "$power_policy" schedule-set "$@";;
     esac
     ;;
 bypass-toggle)
     [ "$#" -eq 1 ] || exit 2
     lock_state
-    exec "$policy" bypass-toggle
+    exec "$power_policy" bypass-toggle
     ;;
 reset-charge-policy)
     [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
     lock_state
-    exec "$policy" charge-reset
+    exec "$power_policy" charge-reset
     ;;
 touch-toggle)
     [ "$#" -eq 1 ] || exit 2
     lock_state
     touch_control
-    case "$(cat "$touch_attr")" in
+    # touch_control has just validated the live scalar under settings.lock.
+    case "$scalar" in
         1) next=0 ;;
         0) next=1 ;;
         *) exit 1 ;;
     esac
     printf '%s\n' "$next" >"$touch_attr"
-    [ "$(cat "$touch_attr")" = "$next" ]
+    read_scalar "$touch_attr" && [ "$scalar" = "$next" ]
     ;;
 frontlight|light-level|light-on|light-off|light-toggle|light-up|light-down)
     if [ "$1" = frontlight ]; then
@@ -328,9 +458,9 @@ frontlight|light-level|light-on|light-off|light-toggle|light-up|light-down)
         light-up) level=$((level+10)); [ "$level" -le 100 ] || level=100 ;;
         light-down) level=$((level-10)); [ "$level" -ge 1 ] || level=1 ;;
     esac
-    if ! apply_light || ! atomic_save frontlight "$enabled $level"; then
+    if ! apply_preferred_light || ! atomic_save frontlight "$enabled $level"; then
         enabled=$previous_enabled;level=$previous_level
-        apply_light || exit 3
+        apply_preferred_light || exit 3
         exit 1
     fi
     rm -f /run/pb626-light-dim
@@ -353,16 +483,27 @@ light-dim)
         level=$(( (level * (100 - $2) + 50) / 100 ))
         [ "$level" -gt 0 ] || level=1
     fi
-    [ ! -e /run/pb626-sleep-indicator ] || enabled=0
-    apply_light
+    apply_preferred_light
+    ;;
+lock-light)
+    [ "$#" -eq 2 ] && valid_percent "$2" || exit 2
+    [ -e /run/pb626-usb-locked ] || exit 1
+    lock_state
+    ensure_light_preference || exit 1
+    read_light
+    [ "$enabled" = 1 ] || exit 0
+    : >/run/pb626-light-dim
+    if [ "$2" = 0 ]; then enabled=0
+    elif [ "$2" -lt "$level" ]; then level=$2
+    fi
+    apply_preferred_light
     ;;
 light-undim)
     [ "$#" -eq 1 ] || exit 2
     lock_state
     [ -e /run/pb626-light-dim ] || exit 0
     read_light
-    [ ! -e /run/pb626-sleep-indicator ] || enabled=0
-    apply_light
+    apply_preferred_light
     rm -f /run/pb626-light-dim
     ;;
 restore-board|restore-light)
@@ -371,39 +512,52 @@ restore-board|restore-light)
     # First boot has no saved preference: leave the kernel's safe default.
     if [ -r "$state/frontlight" ]; then
         read_light
-        if apply_light; then rm -f /run/pb626-light-dim; else echo "Frontlight restore failed" >&2; fi
+        if apply_preferred_light; then rm -f /run/pb626-light-dim; else echo "Frontlight restore failed" >&2; fi
     fi
     if [ "$1" = restore-board ]; then
         restore_cpu_policy
         tune_ondemand
-        "$policy" charge-apply || echo "Charge policy restore failed" >&2
-        "$policy" battery-tick || echo "Battery telemetry update failed" >&2
-        "$policy" wake-restore || echo "USB wake restore failed" >&2
-        "$policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
+        "$power_policy" charge-apply || echo "Charge policy restore failed" >&2
+        "$power_policy" battery-tick || echo "Battery telemetry update failed" >&2
+        "$power_policy" wake-restore || echo "USB wake restore failed" >&2
+        "$power_policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
         solar_tick || echo "Solar frontlight restore failed" >&2
-    fi
-    if [ "$1" = restore-board ]; then
         led_mode=heartbeat
         if [ -r "$state/led" ]; then read -r led_mode <"$state/led"; fi
-        apply_led "$led_mode" || echo "LED restore failed" >&2
+        apply_preferred_led "$led_mode" || echo "LED restore failed" >&2
     fi
     ;;
 led)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in on|off|heartbeat) ;; *) exit 2 ;; esac
     lock_state
-    apply_led "$2"
+    apply_preferred_led "$2"
     atomic_save led "$2"
     ;;
 led-status)
     [ "$#" -eq 1 ] || exit 2
-    if led=$(led_path); then
+    if led_path; then
         if grep -q '\[heartbeat\]' "$led/trigger"; then echo heartbeat; exit 0; fi
-        raw=$(cat "$led/brightness")
+        if ! read_scalar "$led/brightness"; then echo unavailable; exit 0; fi
+        raw=$scalar
+        case "$raw" in ''|*[!0-9]*) echo unavailable; exit 0 ;; esac
         if [ "$raw" -gt 0 ]; then echo on; else echo off; fi
     else
         echo unavailable
     fi
+    ;;
+sd-automount-read)
+    [ "$#" -eq 1 ] || exit 2
+    if [ -r "$state/sd-automount" ]; then
+        read_scalar "$state/sd-automount" || exit 1
+        case "$scalar" in 0|1) printf '%s\n' "$scalar";; *) exit 1;; esac
+    else echo 1; fi
+    ;;
+sd-automount-set)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in 0|1) ;; *) exit 2;; esac
+    lock_state
+    atomic_save sd-automount "$2"
     ;;
 storage-list)
     [ "$#" -eq 1 ] || exit 2
@@ -413,16 +567,6 @@ storage-list)
         printf '[{"path":"%s","label":"SD","size":"","mountpoints":["/media/sdcard"]}]\n' "$device"
     else
         printf '[{"path":"%s","label":"SD","size":"","mountpoints":[]}]\n' "$device"
-    fi
-    ;;
-storage-mount|storage-unmount)
-    [ "$#" -eq 2 ] || exit 2
-    device=$(sd_device) || exit 1
-    [ "$2" = "$device" ] || exit 1
-    if [ "$1" = storage-mount ]; then
-        exec "$0" sd-mount "$device"
-    else
-        exec "$0" sd-unmount "$device"
     fi
     ;;
 sd-status)
@@ -448,6 +592,13 @@ sd-check)
         *) echo "Unsupported SD filesystem" >&2; exit 1;;
     esac
     ;;
+sd-automount)
+    [ "$#" -eq 2 ] && [ -z "${DOAS_USER:-}" ] || exit 2
+    if [ -r "$state/sd-automount" ]; then
+        read_scalar "$state/sd-automount" && [ "$scalar" = 1 ] || exit 0
+    fi
+    exec "$0" sd-mount "$2"
+    ;;
 sd-mount|sd-unmount|sd-autounmount)
     case "$1:$#" in
         sd-mount:1|sd-unmount:1) ;;
@@ -462,8 +613,7 @@ sd-mount|sd-unmount|sd-autounmount)
     # Keep slow storage I/O out of the battery/board settings lock.
     # Manual eject also serializes with USB mode changes.
     if [ "$1" = sd-unmount ]; then
-        exec 8>/run/lock/pb626-usb-mode.lock
-        flock -x -w 10 8 || exit 1
+        lock_usb -w 10
     fi
     exec 9>/run/lock/pb626-sd.lock
     flock -x -w 30 9 || exit 1
@@ -532,7 +682,12 @@ hostname)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in ''|-*|*-|*[!a-zA-Z0-9-]*) exit 2 ;; esac
     [ "${#2}" -le 63 ] || exit 2
-    exec hostnamectl hostname "$2"
+    hostnamectl hostname "$2"
+    # Read the live kernel hostname after the change has completed. The
+    # runtime profile is optional and can disappear during service stop.
+    if [ -x /usr/libexec/pb626/rdp-profile ]; then
+        /usr/libexec/pb626/rdp-profile refresh || logger -t pb626 "RDP profile refresh failed"
+    fi
     ;;
 governor)
     [ "$#" -eq 2 ] && valid_governor "$2" || exit 2
@@ -546,7 +701,9 @@ desktop-status)
     if [ -r "$state/desktop.conf" ]; then cat "$state/desktop.conf"; fi
     ;;
 desktop-display)
-    [ "$#" -eq 8 ] && valid_desktop arrows keyboard menu "$2" "$3" 0 || exit 2
+    [ "$#" -eq 8 ] || exit 2
+    case "$2" in balanced|ui|photo|legacy|mono) ;; *) exit 2 ;; esac
+    case "$3" in 16|24) ;; *) exit 2 ;; esac
     case "$4" in du|auto|a2|du4) ;; *) exit 2 ;; esac
     case "$5" in srgb|cie-lstar) ;; *) exit 2 ;; esac
     case "$6" in 0.5|0.6|0.7|0.8|0.9|1.0|1.1|1.2|1.3|1.4|1.5|1.6|1.7|1.8|1.9|2.0) ;; *) exit 2 ;; esac
@@ -602,15 +759,8 @@ idle-network-status)
     if [ -r "$state/idle-network" ]; then cat "$state/idle-network"; else echo 1; fi
     ;;
 session-event)
-    case "${2:-}" in
-        power-tap)
-            [ "$#" -eq 3 ] || exit 2
-            case "$3" in 1|2) ;; *) exit 2 ;; esac
-            ;;
-        sleep|wake-presented) [ "$#" -eq 2 ] || exit 2 ;;
-        wake) [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ "$3" = --wait-frame ]; } || exit 2 ;;
-        *) exit 2 ;;
-    esac
+    # The installed dispatcher validates the event before crossing into the
+    # unprivileged session; keep that contract in one trusted entry point.
     shift
     exec /usr/libexec/pb626/session-event "$@"
     ;;
@@ -678,19 +828,24 @@ system-sleep-prepare|system-sleep-finish)
     [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
     exec 8>/run/pb626-sleep.lock
     flock -x -w 5 8 || exit 1
+    # Sleep -> settings lock order: exclude battery/charge and solar writes
+    # during prepare/finish. No synchronous systemd job while holding both.
+    lock_state
     rtc=/sys/class/rtc/rtc0
     alarm=$rtc/wakealarm
     if [ "$1" = system-sleep-finish ]; then
         rm -f /run/pb626-sleep-request /run/pb626-sleep-active
-        "$policy" charge-apply || echo "Charge policy resume failed" >&2
+        "$power_policy" charge-apply || echo "Charge policy resume failed" >&2
         systemctl --no-block start pb626-battery.service || :
         if [ -r /run/pb626-sleep-alarm ]; then
             read -r target delay before < /run/pb626-sleep-alarm
             rm -f /run/pb626-sleep-alarm
             if current=$(cat "$alarm") && [ "$current" = "$target" ]; then printf '0\n' >"$alarm"; fi
             for count in "$rtc"/device/wakeup/wakeup*/event_count; do
-                events=$(cat "$count" 2>/dev/null) || continue
-                now=$(cat "$rtc/since_epoch") || continue
+                read_rtc_uint "$count" || continue
+                events=$scalar
+                read_rtc_uint "$rtc/since_epoch" || continue
+                now=$scalar
                 if [ "$events" -gt "$before" ] && [ "$now" -ge "$target" ] && [ "$now" -le "$((target + 15))" ] &&
                    [ "${SERVICE_RESULT:-success}" = success ] && usb_unplugged; then
                     printf '%s\n' "$delay" >/run/pb626-idle-resume
@@ -711,24 +866,29 @@ system-sleep-prepare|system-sleep-finish)
     rm -f /run/pb626-idle-resume
     if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged || exit 1; fi
     : >/run/pb626-sleep-active
-    "$policy" charge-suspend || exit 1
+    "$power_policy" wake-restore || exit 1
+    "$power_policy" charge-suspend || exit 1
     printf '%s\n' "$mode" >/sys/power/mem_sleep
     if [ "$delay" -gt 0 ]; then
         mkdir -p "$state/suspend-test"
         exec 7>>"$state/suspend-test/lock"
         flock -n 7 || exit 1
-        [ -r "$alarm" ] && [ -z "$(cat "$alarm")" ] || exit 1
-        [ "$(cat "$rtc/device/power/wakeup")" = enabled ] || exit 1
+        # An unused wakealarm legitimately returns EOF without a newline.
+        # Unlike a scalar attribute, it must be read with status preserved.
+        current=$(cat "$alarm") && [ -z "$current" ] || exit 1
+        read_scalar "$rtc/device/power/wakeup" && [ "$scalar" = enabled ] || exit 1
         for count in "$rtc"/device/wakeup/wakeup*/event_count; do
-            before=$(cat "$count") || exit 1
+            read_rtc_uint "$count" || exit 1
+            before=$scalar
             break
         done
-        now=$(cat "$rtc/since_epoch")
+        read_rtc_uint "$rtc/since_epoch" || exit 1
+        now=$scalar
         # PCF8563 alarms have minute resolution. Round up to the next minute.
         target=$(( (now + delay * 60 + 59) / 60 * 60 ))
         printf '%s %s %s\n' "$target" "$delay" "$before" >/run/pb626-sleep-alarm
         printf '%s\n' "$target" >"$alarm"
-        [ "$(cat "$alarm")" = "$target" ] || exit 1
+        read_rtc_uint "$alarm" && [ "$scalar" = "$target" ] || exit 1
     fi
     if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged; fi
     ;;
@@ -736,52 +896,42 @@ idle-poweroff)
     [ "$#" -eq 1 ] && idle_allowed && usb_unplugged || exit 1
     exec systemctl --no-block --check-inhibitors=yes poweroff
     ;;
-suspend|suspend-idle)
-    [ "$#" -eq 1 ] || exit 2
-    if [ "$1" = suspend-idle ]; then
-        # The factory policy checks charging, USB and active networking
-        # before unattended sleep. Use modern kernel state, not BSP IPC.
-        # Unknown power/link state also blocks automatic sleep. Explicit
-        # suspend remains available subject to logind inhibitors.
-        if ! battery_capacity >/dev/null; then
-            echo "Idle suspend skipped: not confirmed on battery" >&2
-            exit 0
-        fi
-        for iface in /sys/class/net/*; do
-            [ -d "$iface" ] || continue
-            [ "${iface##*/}" != lo ] || continue
-            if ! read -r link <"$iface/operstate"; then
-                echo "Idle suspend skipped: unknown link state" >&2
-                exit 0
-            fi
-            case "$link" in
-                down|lowerlayerdown|notpresent) ;;
-                *) echo "Idle suspend skipped: network link ${iface##*/} is $link" >&2; exit 0 ;;
-            esac
-        done
-    fi
-    exec systemctl --no-block --check-inhibitors=yes suspend
-    ;;
 wifi-update|wifi-connect)
-    [ "$#" -eq 9 ] || exit 2
+    [ "$#" -eq 10 ] || exit 2
     if [ "$1" = wifi-connect ]; then verb=--connect; else verb=--update-visible; fi
-    lock_state
+    lock_state wifi
     shift
-    exec /usr/libexec/pb626/wifi-profile "$verb" "$@"
+    rc=0
+    /usr/libexec/pb626/wifi-profile "$verb" "$@" || rc=$?
+    # Release the Wi-Fi transaction before the remote controller acquires
+    # its own lock and re-reads the committed grants. Reconcile even on a
+    # partial failure, since one permission might have been revoked.
+    exec 9>&-
+    /usr/libexec/pb626/remote reconcile || { [ "$rc" -ne 0 ] || rc=1; }
+    exit "$rc"
+    ;;
+wifi-known-remote)
+    [ "$#" -eq 4 ] || exit 2
+    lock_state wifi
+    rc=0
+    /usr/libexec/pb626/wifi-profile --known-remote "$2" "$3" "$4" || rc=$?
+    exec 9>&-
+    /usr/libexec/pb626/remote reconcile || { [ "$rc" -ne 0 ] || rc=1; }
+    exit "$rc"
     ;;
 wifi-network-read)
     [ "$#" -eq 2 ] || exit 2
-    lock_state
+    lock_state wifi
     exec /usr/libexec/pb626/wifi-profile --read-network "$2"
     ;;
 wifi-profile-read)
     [ "$#" -eq 2 ] || exit 2
-    lock_state
+    lock_state wifi
     exec /usr/libexec/pb626/wifi-profile --read "$2"
     ;;
 wifi-profile)
     [ "$#" -eq 7 ] || exit 2
-    lock_state
+    lock_state wifi
     exec /usr/libexec/pb626/wifi-profile "$2" "$3" "$4" "$5" "$6" "$7"
     ;;
 wifi-mode)
@@ -791,7 +941,9 @@ wifi-mode)
     [ "${#iface}" -le 15 ] || exit 2
     case "$mode" in managed|monitor) ;; *) exit 2;; esac
     [ -e "/sys/class/net/$iface/phy80211" ] || exit 1
-    lock_state
+    lock_state wifi
+    # Lock order: Wi-Fi, then USB. Serialize tether stop/start with mode changes.
+    lock_usb -w 5
     systemctl is-active --quiet pb626-usb-tether.service && exit 1
     previous=$(iw dev "$iface" info | awk '$1=="type"{print $2;exit}')
     case "$previous" in managed|monitor) ;; *) exit 1;; esac
@@ -813,7 +965,7 @@ wifi-mode)
     ;;
 wifi-on)
     [ "$#" -eq 1 ] || exit 2
-    lock_state
+    lock_state wifi
     rfkill unblock wifi
     # An explicit radio-on returns to managed mode. If monitor was active
     # when the radio was switched off, do not start iwd over that interface.
@@ -837,21 +989,75 @@ usb-tether-on|usb-tether-off|usb-mtp-on|usb-mtp-off)
     [ -e /run/pb626-normal-boot ] || exit 1
     # Legacy provider calls share the same lease as usb-mode and HID.
     # Wait for systemd to finish the job before releasing the lock.
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -n -x 8 || exit 1
+    lock_usb -n
     case "$1" in
         usb-tether-*) service=pb626-usb-tether.service; other=pb626-usb-mtp.service ;;
         usb-mtp-*) service=pb626-usb-mtp.service; other=pb626-usb-tether.service ;;
     esac
     case "$1" in
         *-on)
-            [ ! -e /run/pb626-hid-mode ] || exit 1
+            [ ! -e /run/pb626-usb-locked ] && [ ! -e /run/pb626-hid-mode ] || exit 1
             mode=$(systemctl show -p ActiveState --value "$other") || exit 1
             [ "$mode" = inactive ] || { echo "Disable the other USB data mode first." >&2; exit 1; }
             systemctl start "$service"
             ;;
         *-off) systemctl stop "$service" ;;
     esac
+    ;;
+usb-default-read)
+    [ "$#" -eq 1 ] || exit 2
+    if [ -r "$state/usb-default" ]; then
+        read_scalar "$state/usb-default" || exit 1
+        case "$scalar" in Charge|Console|MTP|Tethering|HID) printf '%s\n' "$scalar";; *) exit 1;; esac
+    else echo Console; fi
+    ;;
+usb-default-set)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in Charge|Console|MTP|Tethering|HID) ;; *) exit 2;; esac
+    lock_state
+    atomic_save usb-default "$2"
+    ;;
+usb-lock)
+    [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
+    rm -f /run/pb626-usb-authenticated
+    usb_guard_detach
+    # The existing guarded lock marker also gates the optional remote policy.
+    /usr/libexec/pb626/remote reconcile || echo "Remote lock reconciliation failed" >&2
+    exec 8>/run/lock/pb626-usb-mode.lock
+    if ! flock -x -w 15 8; then
+        # An unbound guarded gadget is safe even if a stale lease has
+        # not finished cleanup. Never prevent screen locking for that.
+        rm -f /run/pb626-usb-authenticated
+        usb_guard_detach || exit 1
+        echo "USB detached; mode cleanup deferred until lease releases" >&2
+        exit 0
+    fi
+    # An older transaction may have completed while the guard was being set.
+    rm -f /run/pb626-usb-authenticated
+    usb_guard_detach
+    if ! usb_guard_charge; then
+        usb_guard_detach || exit 1
+        echo "USB detached and guarded; charge-mode cleanup incomplete" >&2
+    fi
+    ;;
+usb-unlock)
+    [ "$#" -eq 1 ] && [ -e /run/pb626-normal-boot ] || exit 2
+    mode=$("$0" usb-default-read) || mode=Charge
+    lock_usb -w 15
+    # The graphical session has authenticated (or requires no credential).
+    # Hold the lease through default activation and verified fallback.
+    : >/run/pb626-usb-authenticated
+    rm -f /run/pb626-usb-locked
+    # Requested services resume via the existing reconcile timer.
+    if ! usb_mode_apply "$mode"; then
+        if usb_guard_detach && usb_guard_charge; then
+            rm -f /run/pb626-usb-locked
+            echo "USB default mode unavailable; retaining charge-only mode" >&2
+        else
+            echo "USB default mode and charge-only recovery failed; retaining USB guard" >&2
+        fi
+        exit 1
+    fi
     ;;
 usb-mode-status)
     [ "$#" -eq 1 ] || exit 2
@@ -861,50 +1067,23 @@ hid-session)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in keyboard|touchpad|controller) ;; *) exit 2 ;; esac
     [ -e /run/pb626-normal-boot ] || exit 1
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -n -x 8 || exit 1
+    lock_usb -n
+    [ ! -e /run/pb626-usb-locked ] || exit 1
     exec /usr/libexec/pb626-usb hid-session "$2"
     ;;
 usb-mode)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in Charge|Console|MTP|Tethering|HID) ;; *) exit 2 ;; esac
     [ -e /run/pb626-normal-boot ] || exit 1
-    exec 8>/run/lock/pb626-usb-mode.lock
-    flock -n -x 8 || exit 1
-    gadget=/usr/libexec/pb626-usb
-    # A missing/unbound gadget is recoverable on explicit user action.
-    current=$("$gadget" mode) || current=Unknown
-    [ "$current" != "$2" ] || exit 0
-    if [ "$2" = Tethering ]; then
-        uplink=$(ip -4 route get 1.1.1.1 | awk 'NR==1 {for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}')
-        case "$uplink" in ''|*[!a-zA-Z0-9_.-]*) exit 1;; esac
-        [ -e "/sys/class/net/$uplink/phy80211" ] || [ -d "/sys/class/net/$uplink/wireless" ] || exit 1
-    fi
-    systemctl stop pb626-usb-mtp.service pb626-usb-tether.service
-    if [ "$current" = Unknown ]; then
-        systemctl start pb626-usb.service || exit 1
-        "$gadget" start || exit 1
-    fi
-    case "$2" in
-        HID) "$gadget" hid-select ;;
-        Charge) "$gadget" charge-only ;;
-        Console) "$gadget" console ;;
-        MTP|Tethering)
-            "$gadget" console
-            service=pb626-usb-mtp.service
-            [ "$2" = MTP ] || service=pb626-usb-tether.service
-            if ! systemctl start "$service"; then
-                systemctl stop "$service" || :
-                "$gadget" console || :
-                exit 1
-            fi
-            ;;
-    esac
-    [ "$("$gadget" mode)" = "$2" ]
+    lock_usb -n
+    [ "$2" = Charge ] || [ ! -e /run/pb626-usb-locked ] || exit 1
+    usb_mode_apply "$2"
     ;;
 wifi-off)
     [ "$#" -eq 1 ] || exit 2
-    lock_state
+    lock_state wifi
+    # Lock order: Wi-Fi, then USB. Serialize tether stop/start with mode changes.
+    lock_usb -w 5
     systemctl stop pb626-usb-tether.service
     systemctl disable --now iwd.service
     # Block after stopping iwd, then explicitly lower wireless interfaces.
@@ -915,6 +1094,23 @@ wifi-off)
         ip link set dev "${dev##*/}" down
     done
     : > /run/pb626-wifi-disabled
+    ;;
+remote-rdp-audit)
+    [ -e /run/pb626-normal-boot ] || exit 1
+    case "$2" in open|close) ;; *) exit 2;; esac
+    shift;exec /usr/libexec/pb626/rdp-audit "$@" ;;
+remote-quick-toggle|remote-state|remote-policy|remote-manual|remote-networks|remote-network-set|remote-identity|remote-sessions|remote-disconnect|remote-log|remote-control-read|remote-control-set|remote-ssh-policy-read|remote-ssh-policy-set|remote-ssh-users|remote-ssh-user-set|remote-ssh-keys|remote-ssh-key-set|remote-ban-read|remote-ban-set|remote-ban-list|remote-ban-unban|remote-rdp-password-read|remote-rdp-password-set)
+    [ -e /run/pb626-normal-boot ] || exit 1
+    verb=${1#remote-}; shift
+    exec /usr/libexec/pb626/remote "$verb" "$@"
+    ;;
+rdp-access)
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in
+        1) [ -e /run/pb626-normal-boot ] && systemctl is-active --quiet pb626-desktop.service && systemctl is-active --quiet iwd.service || exit 1; exec systemctl start pb626-rdp.service ;;
+        0) exec systemctl stop pb626-rdp.service ;;
+        *) exit 2 ;;
+    esac
     ;;
 ssh-access)
     [ "$#" -eq 2 ] || exit 2
@@ -945,9 +1141,9 @@ battery-check)
     lock_state
     if [ ! -e /run/pb626-sleep-active ]; then
         if [ -r "$state/charge-policy" ]; then
-            "$policy" charge-apply || echo "Charge policy update failed" >&2
+            "$power_policy" charge-apply || echo "Charge policy update failed" >&2
         fi
-        "$policy" battery-tick || echo "Battery telemetry update failed" >&2
+        "$power_policy" battery-tick || echo "Battery telemetry update failed" >&2
         solar_tick || echo "Solar frontlight update failed" >&2
     fi
     read_battery
@@ -1006,7 +1202,18 @@ final-frame)
         [ ! -w "$light/bl_power" ] || printf '4\n' >"$light/bl_power" || :
     done
     apply_led off || :
-    exec /usr/bin/pb626-epd /lib/firmware/pb626/default.wbf reset
+    # Decode user data as reader, never as root. The root-owned temporary
+    # file is passed to the existing strictly sized PGM parser.
+    frame=$(mktemp /run/pb626-final-frame.XXXXXX)
+    trap 'rm -f "$frame"' EXIT
+    if [ -s /home/reader/.config/kaarne/poweroff.png ] &&
+       timeout 5 runuser -u reader -- env HOME=/home/reader XDG_CONFIG_HOME=/home/reader/.config \
+           /usr/bin/kaarne-poweroff-frame 758 1024 >"$frame" &&
+       [ "$(stat -c %s "$frame")" -eq 776208 ]; then
+        if /usr/bin/pb626-epd /lib/firmware/pb626/default.wbf full "$frame"; then exit 0; fi
+        echo 'PB626: custom final frame failed, restoring white' >&2
+    fi
+    /usr/bin/pb626-epd /lib/firmware/pb626/default.wbf reset
     ;;
 reboot|poweroff)
     [ "$#" -eq 1 ] || exit 2

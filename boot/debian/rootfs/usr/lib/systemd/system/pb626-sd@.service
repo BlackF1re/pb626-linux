@@ -12,5 +12,5 @@ ConditionPathExists=/run/pb626-normal-boot
 Type=oneshot
 RemainAfterExit=yes
 TimeoutStopSec=90s
-ExecStart=/usr/sbin/pb626-device-ctl sd-mount /dev/%I
+ExecStart=/usr/sbin/pb626-device-ctl sd-automount /dev/%I
 ExecStop=/usr/sbin/pb626-device-ctl sd-autounmount /dev/%I

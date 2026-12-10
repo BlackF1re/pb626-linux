@@ -12,13 +12,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# The emergency kit is independent of the direct-install partition layout.
+# These are the exact extents enforced by the RAM recovery probe.
+$sectorSize = 512
 $blockSize = 4MB
 $remote = '/bin/sh /run/pb626-restore-fast.sh'
 $images = @(
-    @{ Region = 'user'; Name = 'pb626-emmc-user.img'; Blocks = 1864 }
-    @{ Region = 'boot0'; Name = 'pb626-emmc-boot0.img'; Blocks = 1 }
-    @{ Region = 'boot1'; Name = 'pb626-emmc-boot1.img'; Blocks = 1 }
+    @{ Region = 'user'; Name = 'pb626-emmc-user.img'; Bytes = 15269888L * $sectorSize }
+    @{ Region = 'boot0'; Name = 'pb626-emmc-boot0.img'; Bytes = 8192L * $sectorSize }
+    @{ Region = 'boot1'; Name = 'pb626-emmc-boot1.img'; Bytes = 8192L * $sectorSize }
 )
+foreach ($image in $images) { $image.Blocks = [int][Math]::Ceiling($image.Bytes / $blockSize) }
 
 function Read-Checksums([string]$Path) {
     $checksums = @{}
@@ -80,7 +84,7 @@ function Invoke-Device {
                     ($timer.Elapsed.TotalSeconds -ge $nextUpdate -or $done -eq $Total)) {
                     $nextUpdate = $timer.Elapsed.TotalSeconds + 1
                     $remaining = [int]($timer.Elapsed.TotalSeconds * ($Total - $done) / $done)
-                    Write-Progress -Activity $Activity -Status "$($done * 4) / $($Total * 4) MiB" `
+                    Write-Progress -Activity $Activity -Status "$($done * ($blockSize / 1MB)) / $($Total * ($blockSize / 1MB)) MiB" `
                         -PercentComplete (100 * $done / $Total) -SecondsRemaining $remaining
                 }
             }
@@ -164,8 +168,8 @@ if ((Get-Sha256 $scanner) -ne $tools[$scannerName]) {
 if ($SD) {
     if (!(Test-Path -LiteralPath $cidPath -PathType Leaf)) { throw 'SD backup must contain its verified CID' }
     $size = (Get-Item -LiteralPath (Join-Path $BackupDir 'pb626-sd.img')).Length
-    if ($size -lt 512 -or $size % 512 -ne 0 -or $size -gt 1TB) { throw 'Invalid SD image size' }
-    $sectors = [long]($size / 512)
+    if ($size -lt 512 -or $size % $sectorSize -ne 0 -or $size -gt 1TB) { throw 'Invalid SD image size' }
+    $sectors = [long]($size / $sectorSize)
     $images = @(@{ Region='sd'; Name='pb626-sd.img'; Blocks=[int][Math]::Ceiling($size / $blockSize); Bytes=$size })
 } else {
     $extName = 'pb626-emmc-ext-csd.bin'
@@ -174,7 +178,6 @@ if ($SD) {
         (Get-FileHash -LiteralPath $extPath).Hash -ne $manifest[$extName]) {
         throw 'EXT_CSD snapshot checksum or size mismatch.'
     }
-    foreach ($image in $images) { $image.Bytes = [long]$image.Blocks * $blockSize }
 }
 
 $serial = [IO.Ports.SerialPort]::new($Port, 115200)

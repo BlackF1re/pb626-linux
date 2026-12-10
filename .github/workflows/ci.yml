@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, optimization/debian-runtime]
+    branches: [main]
     paths:
       - '.github/workflows/**'
       - 'BT0-uncaged/**'
@@ -38,7 +38,7 @@ jobs:
   probe:
     name: Scripts
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,28 +50,27 @@ jobs:
           shellcheck --version
       - name: Scripts and host tests
         run: |
-          sh -n scripts/probe-device.sh
-          sh -n tests/probe-smoke.sh
-          sh -n scripts/inspect-live.sh
-          sh -n scripts/pb626-network.sh
-          for f in boot/pb626-native-desktop boot/native/pb626-usb display/pb626-{desktop,xsession,session-event,kaarne-session,kaarne-session-event}; do sh -n "$f"; done
-          bash -n scripts/build-debian-rootfs.sh
-          bash -n scripts/build-debian-base.sh
+          # A shell's -n parses only its first script operand; check each file.
+          for f in scripts/{probe-device,inspect-live,profile-memory,prepare-kaarne}.sh \
+              scripts/restore/{pb626-install-direct,pb626-net-dispatch}.sh \
+              tests/{probe-smoke,run-x11-test,run-chroot-x11-test,test-chroot-pty,check-installed-packages,test-installed-packages,test-soak}.sh \
+              boot/{pb626-native-desktop,recovery/init,native/pb626-usb,native/pb626-usb-sleep} \
+              boot/debian/{pb626-device-ctl,pb626-user-session,pb626-usb-tether,pb626-usb-mtp,button-actions/control} \
+              display/pb626-{xsession,session-event,kaarne-session,kaarne-session-event,kaarne-wm,desktop-platform,storage-provider,tether-provider,connectivity,open-document} \
+              diagnostics/pb626-{diagnostics,soak}; do
+            sh -n "$f"
+          done
+          for f in display/pb626-desktop \
+              scripts/{build-debian-rootfs,build-debian-base,compile-debian-native,audit-armhf-compiler,build-megi-kernel,kernel-patches,configure-megi-kernel,build-megi-variants,prepare-sunxi-tools,build-debian-recovery,build-direct-image,fel-boot}.sh \
+              BT0-uncaged/{build-from-source,build-fel-host}.sh \
+              scripts/windows/{build-host,assemble-kit}.sh; do
+            bash -n "$f"
+          done
           # Retired build/install entry points must not reappear or be referenced.
           if git grep -nE 'build-alpine-rootfs[.]sh|build-native-rootfs[.]sh|build-desktop-base[.]sh|build-megi-desktop[.]sh|assemble-megi-ram[.]sh|Start-PB626(Desktop)?[.]ps1|prepare-install[.]sh|build-native-image[.]py|boot/init-megi|boot/native/init[.]d/|scripts/installer/PB626[.](ps1|cmd)|pb626-native-alpine-openrc' -- scripts boot display tests .github/workflows ':!.github/workflows/ci.yml'; then exit 1; fi
           test -z "$(git ls-files boot/native/init.d boot/init-megi scripts/installer/PB626.ps1 scripts/installer/PB626.cmd scripts/Start-PB626.ps1 scripts/Start-PB626Desktop.ps1)"
-          bash -n scripts/compile-debian-native.sh
-          bash -n scripts/audit-armhf-compiler.sh
-          bash -n scripts/build-megi-kernel.sh
-          bash -n BT0-uncaged/build-from-source.sh
-          bash -n BT0-uncaged/build-fel-host.sh
+          bash scripts/kernel-patches.sh fingerprint
           python3 -m py_compile scripts/prepare-fel-inputs.py
-          python3 scripts/build-matchbox-themes.py /tmp/pb626-test-themes
-          for size in 32 48 56 64; do
-            test -s /tmp/pb626-test-themes/PB626-$size/matchbox/theme.xml
-            test -s /tmp/pb626-test-themes/PB626-$size/matchbox/close.png
-            test -s /tmp/pb626-test-themes/PB626-$size/matchbox/menu.png
-          done
           python3 -m py_compile BT0-uncaged/prepare-source-resume.py BT0-uncaged/prepare-source-hook.py
           gcc -O2 -Wall -Wextra -Werror diagnostics/pb626-diag-clock.c -o /tmp/pb626-diag-clock
           /tmp/pb626-diag-clock resolution
@@ -79,29 +78,24 @@ jobs:
           /tmp/pb626-diag-clock memory
           /tmp/pb626-diag-clock run sleep 0.05
           rc=0; /tmp/pb626-diag-clock run sh -c 'exit 7' || rc=$?; test "$rc" = 7
-          sh -n diagnostics/pb626-diagnostics
           sh diagnostics/pb626-diagnostics --self-test
+          sh tests/test-soak.sh
           sh diagnostics/pb626-diagnostics --help
+          if sh diagnostics/pb626-diagnostics --memory --bench; then exit 1; fi
+          if sh diagnostics/pb626-diagnostics --bench --memory; then exit 1; fi
+          if sh diagnostics/pb626-diagnostics --power --suspend; then exit 1; fi
+          if sh diagnostics/pb626-diagnostics --interval 1 --power; then exit 1; fi
           python3 diagnostics/pb626-suspend-test --help
           if sh diagnostics/pb626-diagnostics --interval 0; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --input /dev/sda 1; then exit 1; fi
-          bash -n scripts/build-debian-recovery.sh
-          bash -n scripts/build-direct-image.sh
-          sh -n scripts/restore/pb626-install-direct.sh
-          sh -n scripts/apply-live-desktop-fixes.sh
           python3 -m py_compile scripts/installer/install-direct.py
           python3 tests/test-direct-install.py
-          sh -n scripts/restore/pb626-net-dispatch.sh
           python3 -m py_compile scripts/installer/dump-network.py scripts/build-rootfs-bmap.py
           python3 tests/test-network-install.py
           python3 -m py_compile scripts/windows/windows-fel.py
-          bash -n scripts/windows/build-host.sh scripts/windows/assemble-kit.sh
           python3 tests/test-windows-flasher.py
-          sh -n boot/recovery/init
           gcc -O2 -Wall -Wextra -Werror boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
           /tmp/test-pb626-charge --self-test
-          sh -n boot/debian/pb626-device-ctl
-          sh -n scripts/profile-memory.sh
           python3 tests/test-storage-policy.py
           if ! pkg-config --exists glib-2.0; then bash scripts/install-ubuntu-build-tools.sh libglib2.0-dev; fi
           gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror display/pb626-package-control.c $(pkg-config --cflags --libs glib-2.0) -o /tmp/pb626-package-control
@@ -110,42 +104,16 @@ jobs:
           /tmp/pb626-wifi-profile --self-test
           bash scripts/install-ubuntu-build-tools.sh nftables
           sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
-          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
           /tmp/pb626-power-policy --self-test
           # Validate the pinned desktop with the downstream patches.
           git init -q /tmp/pb626-kaarne-patch-check
           git -C /tmp/pb626-kaarne-patch-check fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
           git -C /tmp/pb626-kaarne-patch-check checkout -q --detach FETCH_HEAD
-          git -C /tmp/pb626-kaarne-patch-check apply "$PWD/patches/kaarne-wifi-status.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-battery-capacity.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-app-lists-toggle.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-rotation.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-lock-lifecycle.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-personalization-live.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-signal.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-macbook.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-scan.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-network.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-dialog-view.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-dialog-shell.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-list-dividers.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-list-polish.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-wifi-device-feedback.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-bypass.patch"
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-power-panel.patch"
+          test "$(git -C /tmp/pb626-kaarne-patch-check rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
+          sh scripts/prepare-kaarne.sh /tmp/pb626-kaarne-patch-check
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I/tmp/pb626-kaarne-patch-check/src tests/test-pb626-battery-ui.c /tmp/pb626-kaarne-patch-check/src/battery.c -o /tmp/pb626-battery-ui
           /tmp/pb626-battery-ui
-          cp /tmp/pb626-kaarne-patch-check/src/keyboard.c /tmp/pb626-kaarne-patch-check/src/hid-keyboard.c
-          git -C /tmp/pb626-kaarne-patch-check apply --whitespace=error "$PWD/patches/kaarne-hid-keyboard.patch"
-          cp display/hid/pb626-hid-ui.c /tmp/pb626-kaarne-patch-check/src/
-          cat display/hid/Makefile.inc >> /tmp/pb626-kaarne-patch-check/Makefile
-          cp display/kaarne/settings-pages.inc /tmp/pb626-kaarne-patch-check/src/settings-pages.inc
-          cp display/kaarne/settings-backend.c /tmp/pb626-kaarne-patch-check/src/settings-backend.c
-          cp display/kaarne/pb626-wifi-network.inc /tmp/pb626-kaarne-patch-check/src/pb626-wifi-network.inc
-          python3 scripts/apply-kaarne-gestures.py /tmp/pb626-kaarne-patch-check
-          python3 scripts/apply-kaarne-runtime-fixes.py /tmp/pb626-kaarne-patch-check
-          python3 scripts/apply-kaarne-ui-review.py /tmp/pb626-kaarne-patch-check
           gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-runtime-policy.c -o /tmp/pb626-runtime-policy
           /tmp/pb626-runtime-policy
           python3 /tmp/pb626-kaarne-patch-check/tests/check-provider-icons.py "$PWD/display/kaarne/settings-pages.inc"
@@ -161,39 +129,78 @@ jobs:
             src/settings-backend.c src/settings-network.c src/settings-provider.c \
             $(pkg-config --cflags --libs gio-unix-2.0 gdk-pixbuf-2.0 fontconfig x11) -o /tmp/pb626-fixed-backend)
           /tmp/pb626-fixed-backend --pb626-self-test
+          sh tests/test-storage-backend.sh /tmp/pb626-fixed-backend
           # Compile and link the actual specialized shell, not only the patches
           # and settings backend; catches C declaration/ABI/link failures here.
-          if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0; then
+          if ! pkg-config --exists x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0; then
             bash scripts/install-ubuntu-build-tools.sh libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev
           fi
-          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi
+          make -C /tmp/pb626-kaarne-patch-check -j2 build/kaarne build/auth_kaarne build/test-render build/wifi build/desktop build/test-idle-shell
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections -I/tmp/pb626-kaarne-patch-check/src -I/tmp/pb626-kaarne-patch-check/include $(pkg-config --cflags x11 xft fontconfig xext) tests/test-panel-config.c /tmp/pb626-kaarne-patch-check/src/config.c -o /tmp/pb626-panel-config
+          /tmp/pb626-panel-config
+          # Match the target's SVG loader rather than relying on runner packages.
+          bash scripts/install-ubuntu-build-tools.sh librsvg2-common
+          KAARNE_DEBUG_ICONS=1 python3 tests/test-icon-raster-cache.py /tmp/pb626-kaarne-patch-check/build/desktop
           /tmp/pb626-kaarne-patch-check/build/auth_kaarne --self-test
           test -x /tmp/pb626-kaarne-patch-check/build/kaarne
+          (cd /tmp/pb626-kaarne-patch-check && cc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 \
+            -DKAARNE_HELPER='"/usr/libexec/kaarne/desktop"' -DKAARNE_WIFI_HELPER='"/usr/libexec/kaarne/wifi"' \
+            $(pkg-config --cflags x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) \
+            tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c \
+            src/canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c \
+            $(pkg-config --libs x11 xft fontconfig xext xtst xrender libnl-genl-3.0 gio-2.0) -o build/audit-compiled)
+          timeout 15 /tmp/pb626-kaarne-patch-check/build/audit-compiled --audit-jobs
           if ! pkg-config --exists atspi-2 gio-2.0 xi xkbcommon; then
             bash scripts/install-ubuntu-build-tools.sh libatspi2.0-dev libglib2.0-dev libxi-dev libxkbcommon-dev
           fi
           make -C /tmp/pb626-kaarne-patch-check -j2 build/pb626-hid-ui build/kaarne-keyboard build/kaarne-file-picker
           timeout 10 /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --self-test
+          timeout 10 sh tests/test-hid-replay.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-hid-descriptor.c -o /tmp/pb626-hid-descriptor
           for profile in keyboard touchpad controller; do /tmp/pb626-hid-descriptor "$profile" >/tmp/hid-descriptor; test -s /tmp/hid-descriptor; done
           # Check the same authenticated, isolated X11 runner used by the ARM
           # package integration tests. Keep a failed command's exit status.
-          sh -n tests/run-x11-test.sh
           python3 -m py_compile tests/check-app-lists-toggle.py tests/check-lock-lifecycle.py
-          bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils
+          bash scripts/install-ubuntu-build-tools.sh xvfb xauth x11-xserver-utils \
+            x11-utils xdotool openbox xfonts-base libxres1 dbus-daemon \
+            at-spi2-core python3-gi gir1.2-gtk-3.0 mousepad lxterminal gir1.2-atspi-2.0
+          sudo sh tests/test-chroot-pty.sh
           sudo unshare --net -- sh tests/run-x11-test.sh xset q
+          sudo unshare --net -- bash tests/test-x11-authority.sh
+          bash -n display/pb626-rdp
+          sh -n display/pb626-rdp-auth
+          sudo unshare --net -- bash tests/test-rdp-profile.sh --netns
+          gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
+          bash scripts/install-ubuntu-build-tools.sh xserver-xorg-core xserver-xorg-video-dummy x11vnc
+          sudo unshare --net -- sh -ec 'ip link set lo up; python3 tests/test-rdp-vnc-resize.py /tmp/pb626-rdp-vnc'
+          bash tests/test-rdp-auth.sh /tmp/pb626-kaarne-patch-check/build/auth_kaarne
+          gcc -std=c11 -Wall -Wextra -Werror -I display/kaarne tests/test-touch-gestures.c -lX11 -o /tmp/pb626-touch-gestures-test
+          sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-touch-gestures-test
+          gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -I display/kaarne tests/test-tray-xembed.c -lX11 -o /tmp/pb626-test-tray
+          sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-test-tray
+          gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -I display/kaarne tests/test-tray-sni.c $(pkg-config --cflags --libs gio-2.0 x11) -o /tmp/pb626-test-sni
+          dbus-run-session -- /tmp/pb626-test-sni
+          gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -I display/kaarne tests/test-panel-protocols.c $(pkg-config --cflags --libs gio-2.0 x11) -o /tmp/pb626-panel-protocols
+          dbus-run-session -- /tmp/pb626-panel-protocols
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/test-render
+          sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/audit-compiled --audit-panel-damage
           sudo unshare --net -- sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
           sudo unshare --net -- env PB626_TEST_SCREEN=1024x760 sh tests/run-x11-test.sh /tmp/pb626-kaarne-patch-check/build/pb626-hid-ui --layout-test
+          # Exercise the normal keyboard with GTK/AT-SPI and real applications
+          # on the host as well as the packaged ARM/Matchbox build.
+          sudo unshare --net -- sh tests/run-x11-test.sh dbus-run-session -- \
+            /usr/bin/python3 /tmp/pb626-kaarne-patch-check/tests/keyboard.py \
+            /tmp/pb626-kaarne-patch-check/build/kaarne-keyboard openbox
+          sudo unshare --net -- sh tests/run-x11-test.sh dbus-run-session -- \
+            /usr/bin/python3 tests/test-app-osk.py /tmp/pb626-kaarne-patch-check/build/kaarne-keyboard openbox mousepad lxterminal
           rc=0; sudo unshare --net -- sh tests/run-x11-test.sh sh -c 'exit 7' || rc=$?
           test "$rc" = 7
-          sh -n boot/debian/pb626-usb-tether
-          sh -n boot/debian/pb626-usb-mtp
-          sh -n boot/native/pb626-usb
-          sh -n boot/native/pb626-usb-sleep
-          sh -n diagnostics/pb626-soak
           sh tests/test-usb-recovery.sh
-          sh -n boot/debian/pb626-user-session
+          sh tests/test-usb-mode.sh
+          sh tests/test-final-frame.sh
+          bash tests/test-debian-package-metadata.sh
+          sh tests/test-installed-packages.sh
+          python3 tests/test-rootfs-inventory.py
           if ! sh -x tests/test-native-services.sh >/tmp/pb626-native-test.log 2>&1; then
             cat /tmp/pb626-native-test.log >&2
             exit 1
@@ -204,14 +211,7 @@ jobs:
             exit 1
           fi
           tail -n 5 /tmp/pb626-settings-test.log
-          sh -n display/pb626-open-document
-          bash -n scripts/fel-boot.sh
-          bash -n scripts/build-megi-kernel.sh
-          bash -n scripts/build-debian-rootfs.sh
-          bash -n scripts/configure-megi-kernel.sh
-          bash -n display/pb626-xsession
-          bash -n scripts/build-megi-variants.sh
-          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh scripts/pb626-network.sh
+          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh
           shellcheck -s bash scripts/fel-boot.sh
       - name: Parse PowerShell
         run: |
@@ -229,7 +229,7 @@ jobs:
   bt0-hook:
     name: BT0 hook
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install ARM assembly tools
@@ -268,19 +268,17 @@ jobs:
         id: kernel-paths
         run: |
           set -euo pipefail
-          {
-            for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source,axp209-battery-telemetry}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore,pb626-pcf8563-irq}.patch; do
-              sed -n 's|^--- a/||p' "$patch"
-            done
-            printf '%s\n' include/uapi/linux/sun5i-eink.h
-          } | sort -u > /tmp/pb626-kernel-paths
+          bash scripts/kernel-patches.sh paths > /tmp/pb626-kernel-paths
+          pin=$(cat scripts/kernel-revision)
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
           echo "fingerprint=$(sha256sum /tmp/pb626-kernel-paths | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Restore kernel sources
         id: kernel-source
         uses: actions/cache/restore@v4
         with:
           path: /tmp/pb626-pinned-kernel
-          key: pb626-ci-kernel-files-v2-facc87117511221-${{ steps.kernel-paths.outputs.fingerprint }}
+          key: pb626-ci-kernel-files-v2-${{ steps.kernel-paths.outputs.pin }}-${{ steps.kernel-paths.outputs.fingerprint }}
       - name: Fetch pinned kernel files
         if: steps.kernel-source.outputs.cache-hit != 'true'
         env:
@@ -288,7 +286,7 @@ jobs:
         run: |
           set -euo pipefail
           root=/tmp/pb626-pinned-kernel
-          pin=facc87117511221bb61410e3f92ad8579697f736
+          pin=$(cat scripts/kernel-revision)
           rm -rf "$root"
           mkdir -p "$root"
           # Fetch only the exact blobs required for the patch and UAPI checks.
@@ -324,11 +322,8 @@ jobs:
           set -euo pipefail
           root=/tmp/pb626-pinned-kernel
           mkdir -p /tmp/pb626-uapi/linux
+          bash scripts/kernel-patches.sh apply "$root"
           cp "$root/include/uapi/linux/sun5i-eink.h" /tmp/pb626-uapi/linux/sun5i-eink.h
-          for patch in patches/{pwm-backlight-disconnect-when-off,ektf2227-pocketbook-touch,a13-mbus-dma-devlink,sun5i-eink-runtime-pm,sun4i-lradc-system-pm,axp209-boot-source,axp209-battery-telemetry}.patch patches/suspend/{sun5i-pm-twi-read,sun5i-pm-sram-abort,sun5i-pm-prepare-rollback,sun5i-pm-watchdog,sun5i-pm-axp-cache,sun5i-pm-axp-diagnostic,sun5i-usb-phy-restore,pb626-pcf8563-irq}.patch; do
-            git -C "$root" apply --check "$GITHUB_WORKSPACE/$patch"
-            git -C "$root" apply "$GITHUB_WORKSPACE/$patch"
-          done
       - name: Test renderer
         run: |
           set -euo pipefail
@@ -341,6 +336,9 @@ jobs:
           # for every visual/strip size, including the default strip size.
           for depth in 16 24; do
             sudo unshare --net -- env PB626_TEST_X11=1 PB626_TEST_DEPTH="$depth" sh tests/run-x11-test.sh /tmp/test-pb626-x11-epd
+            for screen in 760x1024 1024x760; do
+              sudo unshare --net -- env PB626_TEST_DAMAGE=1 PB626_TEST_SCREEN="$screen" PB626_TEST_DEPTH="$depth" sh tests/run-x11-test.sh /tmp/test-pb626-x11-epd
+            done
             for rows in 32 64 256; do
               sudo unshare --net -- env PB626_TEST_X11=1 PB626_TEST_DEPTH="$depth" PB626_EPD_CAPTURE_ROWS="$rows" sh tests/run-x11-test.sh /tmp/test-pb626-x11-epd
             done
@@ -351,7 +349,7 @@ jobs:
   shared-ddx:
     name: Shared DDX
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install test dependencies
@@ -394,7 +392,7 @@ jobs:
         run: |
           set -euo pipefail
           root=/tmp/pb626-audit-kernel
-          pin=facc87117511221bb61410e3f92ad8579697f736
+          pin=$(cat scripts/kernel-revision)
           git init -q "$root"
           git -C "$root" fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
           test "$(git -C "$root" rev-parse FETCH_HEAD)" = "$pin"

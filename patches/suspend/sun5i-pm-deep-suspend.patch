@@ -1,0 +1,488 @@
+diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
+--- a/arch/arm/mach-sunxi/pm-sun5i.c
++++ b/arch/arm/mach-sunxi/pm-sun5i.c
+@@ -9,22 +9,9 @@
+  * DRAM pads (SDR_DPCR bit 0, retained in the DRAM pad power domain) and
+  * then cutting the SoC power rails via the AXP209 PMIC. Waking up is a
+  * PMIC power-on event: the SoC boots through BROM into the SPL, which
+- * recognizes the pending resume (RTC general purpose registers + the pad
+- * hold flag), recovers the DRAM from self-refresh without destroying its
+- * contents and jumps to cpu_resume. This mirrors the "super standby"
+- * mechanism of the vendor BSP, with U-Boot SPL taking the role of boot0.
+- *
+- * Everything on the SoC loses state, so the critical always-on blocks
+- * (CCU, INTC, PIO, timers, SRAM controller) are saved and restored raw
+- * here. Peripherals are expected to reinitialize their hardware in their
+- * driver resume callbacks.
+- *
+- * The handoff protocol with the SPL uses the battery backed RTC general
+- * purpose registers:
+- *   GP0: DRAM ZQ calibration result (SDR_ZQSR & 0xfffff)
+- *   GP1: physical address of cpu_resume
+- *   GP2: 0x53555350 ("SUSP") when a resume image is armed
+- *   GP3: SDR_DCR value (DRAM geometry)
++ * recognizes the pending resume (AXP209 data cache and pad hold),
++ * recovers DRAM from self-refresh and jumps to the paired cpu_resume.
++ * See pb626-resume-contract.h for the shared one-shot handoff ABI.
+  */
+ 
+ #include <linux/cpu_pm.h>
+@@ -39,6 +26,7 @@
+ #include <asm/cacheflush.h>
+ #include <asm/fncpy.h>
+ #include <asm/suspend.h>
++#include "pb626-resume-contract.h"
+ 
+ #define SUN5I_SRAM_A1_BASE		0x00000000
+ #define SUN5I_DRAMC_BASE		0x01c01000
+@@ -51,18 +39,19 @@
+ #define SUN5I_HSTIMER_BASE		0x01c60000
+ #define SUN5I_DRAM_BASE			0x40000000
+ 
+-/* battery backed general purpose registers in the RTC block */
+-#define SUN5I_RTC_GP_REG(n)		(0x120 + 4 * (n))
+-#define SUN5I_STANDBY_GP_ZQ		SUN5I_RTC_GP_REG(0)
+-#define SUN5I_STANDBY_GP_RESUME		SUN5I_RTC_GP_REG(1)
+-#define SUN5I_STANDBY_GP_MAGIC		SUN5I_RTC_GP_REG(2)
+-#define SUN5I_STANDBY_GP_DCR		SUN5I_RTC_GP_REG(3)
+-#define SUN5I_STANDBY_MAGIC		0x53555350
++/* Timer1 is the 24 MHz down-counting clocksource. */
++#define SUN5I_TIMER1_CTL		0x020
++#define SUN5I_TIMER1_INTERVAL		0x024
+ 
+ #define SUN5I_DRAMC_SDR_DCR		0x004
+ #define SUN5I_DRAMC_SDR_ZQSR		0x0b0
+ 
++#define SUN5I_TIMER_WDOG_CTL		0x090
+ #define SUN5I_TIMER_WDOG_MODE		0x094
++#define SUN5I_WDOG_ENABLE		BIT(0)
++#define SUN5I_WDOG_RESET		BIT(1)
++#define SUN5I_WDOG_10S		(8 << 3)
++#define SUN5I_WDOG_RELOAD		((0x0a57 << 1) | 1)
+ 
+ /* register file sizes for the raw state save/restore */
+ #define SUN5I_CCU_WORDS			(0x164 / 4)
+@@ -115,13 +104,17 @@
+ 	u32 training_save[SUN5I_TRAINING_WORDS];
+ 
+ 	u32 axp_sleep_val;
+-	int (*standby)(void __iomem *dramc, void __iomem *twi, u32 axp_val);
++	u8 axp_voff_saved;
++	bool axp_voff_valid;
++	bool watchdog_armed;
++	int (*standby)(void __iomem *dramc, void __iomem *twi, u32 axp_val,
++		       void __iomem *timer);
+ };
+ 
+ static struct sun5i_pm pm;
+ 
+ extern int sun5i_standby_blob(void __iomem *dramc, void __iomem *twi,
+-			      u32 axp_val);
++			      u32 axp_val, void __iomem *timer);
+ extern u32 sun5i_standby_blob_sz;
+ 
+ /*
+@@ -152,7 +145,8 @@
+ 
+ 	if (start) {
+ 		val = readl(pm.twi + SUN5I_TWI_CNTR);
+-		writel(val | SUN5I_TWI_CNTR_M_STA, pm.twi + SUN5I_TWI_CNTR);
++		writel((val & ~SUN5I_TWI_CNTR_INT_FLAG) |
++		       SUN5I_TWI_CNTR_M_STA, pm.twi + SUN5I_TWI_CNTR);
+ 	} else {
+ 		writel(data, pm.twi + SUN5I_TWI_DATA);
+ 		val = readl(pm.twi + SUN5I_TWI_CNTR);
+@@ -202,9 +196,18 @@
+ 	ret = sun5i_twi_step((AXP209_I2C_ADDR << 1) | 1, false, 0x40);
+ 	if (ret)
+ 		goto out;
+-	ret = sun5i_twi_step(0, false, 0x58);
+-	if (ret == -EIO)
+-		ret = 0;
++	/* Receive exactly one byte with NAK. Do not write TWI_DATA
++	 * during a read, or turn an unexpected bus state into success.
++	 * The A13 controller clears IFLG on a zero write.
++	 */
++	writel(SUN5I_TWI_CNTR_BUS_EN, pm.twi + SUN5I_TWI_CNTR);
++	{
++		u8 stat;
++
++		ret = sun5i_twi_wait_flag(&stat);
++		if (!ret && stat != 0x58)
++			ret = -EIO;
++	}
+ 	if (!ret)
+ 		*val = readl(pm.twi + SUN5I_TWI_DATA);
+ out:
+@@ -212,11 +215,50 @@
+ 	return ret;
+ }
+ 
++/* PMIC bus is exclusively owned by this late suspend path. */
++static int sun5i_axp_write_checked(u8 reg, u8 value)
++{
++	u8 readback;
++	int ret;
++
++	ret = sun5i_twi_xfer(reg, &value, true);
++	if (ret)
++		return ret;
++	ret = sun5i_twi_xfer(reg, &readback, false);
++	if (ret)
++		return ret;
++	return readback == value ? 0 : -EIO;
++}
++
++static int sun5i_axp_resume_prepare(void)
++{
++	u8 record[PB626_CACHE_SIZE];
++	u32 addr = virt_to_phys(cpu_resume);
++	u32 dcr = readl(pm.dramc + SUN5I_DRAMC_SDR_DCR) & ~(0x1fU << 27);
++	u32 zq = readl(pm.dramc + SUN5I_DRAMC_SDR_ZQSR) & 0xfffff;
++	int i, ret;
++
++	if (!pb626_resume_metadata_valid(addr, dcr, zq)) {
++		pr_err("sun5i-pm: bad resume metadata addr=%08x dcr=%08x zq=%05x\n",
++		       addr, dcr, zq);
++		return -EINVAL;
++	}
++	pb626_cache_pack(record, addr, dcr, zq);
++	for (i = 0; i < PB626_CACHE_SIZE; i++) {
++		ret = sun5i_axp_write_checked(PB626_CACHE_BASE + i, record[i]);
++		if (ret)
++			return ret;
++	}
++	return 0;
++}
++
+ static int sun5i_axp_prepare(void)
+ {
+ 	u8 val;
+ 	int ret;
+ 
++	pm.axp_voff_valid = false;
++
+ 	/* APB1 to OSC24M and TWI0 clocked, to get a known 400kHz setup */
+ 	writel(0, pm.ccu + 0x58);
+ 	writel(readl(pm.ccu + 0x6c) | BIT(0), pm.ccu + 0x6c);
+@@ -227,10 +269,16 @@
+ 	writel(0, pm.twi + SUN5I_TWI_EFR);
+ 	writel(SUN5I_TWI_CNTR_BUS_EN, pm.twi + SUN5I_TWI_CNTR);
+ 
++	ret = sun5i_axp_write_checked(PB626_CACHE_BASE, 0);
++	if (ret)
++		return ret;
++
+ 	/* arm the PMIC wakeup: outputs come back on the next power event */
+ 	ret = sun5i_twi_xfer(AXP209_VOFF_CTRL, &val, false);
+ 	if (ret)
+ 		return ret;
++	pm.axp_voff_saved = val;
++	pm.axp_voff_valid = true;
+ 	val |= AXP209_VOFF_SLEEP_ARM;
+ 	ret = sun5i_twi_xfer(AXP209_VOFF_CTRL, &val, true);
+ 	if (ret)
+@@ -241,9 +289,34 @@
+ 		return ret;
+ 	pm.axp_sleep_val = val & ~AXP209_SLEEP_OFF_MASK;
+ 
+-	return 0;
++	return sun5i_axp_resume_prepare();
+ }
+ 
++/* On abort, undo only the clock changes made by preparation. Do not
++ * replay the full CCU register file while the original SoC is running.
++ */
++static void sun5i_axp_abort(void)
++{
++	int ret;
++
++	/* Invalidate before restoring the TWI clock/gate. */
++	ret = sun5i_axp_write_checked(PB626_CACHE_BASE, 0);
++	if (ret)
++		pr_err("sun5i-pm: failed to invalidate PMIC resume record (%d)\n", ret);
++	else
++		sun5i_axp_write_checked(PB626_CACHE_DIAG,
++				PB626_RESUME_DIAG_TAG | PB626_DIAG_KERNEL_ABORT);
++
++	if (pm.axp_voff_valid) {
++		ret = sun5i_twi_xfer(AXP209_VOFF_CTRL, &pm.axp_voff_saved, true);
++		if (ret)
++			pr_err("sun5i-pm: failed to restore PMIC wake flag (%d)\n", ret);
++	}
++	writel(pm.ccu_save[0x58 / 4], pm.ccu + 0x58);
++	writel(pm.ccu_save[0x6c / 4], pm.ccu + 0x6c);
++	pm.axp_voff_valid = false;
++}
++
+ static void save_regs(void __iomem *base, u32 *buf, int words)
+ {
+ 	int i;
+@@ -346,13 +419,25 @@
+ 
+ static int sun5i_pm_finish(unsigned long arg)
+ {
+-	/* mark the resume image as armed */
+-	writel(SUN5I_STANDBY_MAGIC, pm.timer + SUN5I_STANDBY_GP_MAGIC);
+-
++	/* Existing timer1 clocksource: enabled, OSC24M, continuous, /1. */
++	if ((readl(pm.timer + SUN5I_TIMER1_CTL) & 0xfd) != 5 ||
++	    readl(pm.timer + SUN5I_TIMER1_INTERVAL) != ~0U) {
++		pr_err("sun5i-pm: timer1 unavailable for SRAM power-cut guard\n");
++		return 1;
++	}
++	/* Payload readback succeeded before cpu_suspend; commit last. */
++	if (sun5i_axp_write_checked(PB626_CACHE_DIAG,
++				   PB626_RESUME_DIAG_TAG | PB626_DIAG_KERNEL_ARMED) ||
++	    sun5i_axp_write_checked(PB626_CACHE_BASE, PB626_CACHE_MAGIC)) {
++		pr_err("sun5i-pm: PMIC resume commit failed\n");
++		return 1;
++	}
++	pm.watchdog_armed = true;
++	writel(SUN5I_WDOG_10S | SUN5I_WDOG_RESET | SUN5I_WDOG_ENABLE,
++	       pm.timer + SUN5I_TIMER_WDOG_MODE);
++	writel(SUN5I_WDOG_RELOAD, pm.timer + SUN5I_TIMER_WDOG_CTL);
+ 	flush_cache_all();
+-
+-	/* never returns unless the PMIC write failed */
+-	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val);
++	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
+ }
+ 
+ static int sun5i_pm_enter(suspend_state_t state)
+@@ -361,6 +446,9 @@
+ 
+ 	if (state != PM_SUSPEND_MEM)
+ 		return -EINVAL;
++	if (readl(pm.timer + SUN5I_TIMER_WDOG_MODE) & SUN5I_WDOG_ENABLE)
++		return -EBUSY;
++	pm.watchdog_armed = false;
+ 
+ 	save_regs(pm.ccu, pm.ccu_save, SUN5I_CCU_WORDS);
+ 	save_regs(pm.sramc, pm.sramc_save, SUN5I_SRAMC_WORDS);
+@@ -370,32 +458,28 @@
+ 	save_regs(pm.hstimer, pm.hstimer_save, SUN5I_HSTIMER_WORDS);
+ 	memcpy(pm.training_save, pm.dram_start, sizeof(pm.training_save));
+ 
+-	writel(readl(pm.dramc + SUN5I_DRAMC_SDR_ZQSR) & 0xfffff,
+-	       pm.timer + SUN5I_STANDBY_GP_ZQ);
+-	writel(virt_to_phys(cpu_resume), pm.timer + SUN5I_STANDBY_GP_RESUME);
+-	writel(readl(pm.dramc + SUN5I_DRAMC_SDR_DCR),
+-	       pm.timer + SUN5I_STANDBY_GP_DCR);
+-
+ 	ret = sun5i_axp_prepare();
+ 	if (ret) {
+ 		pr_err("sun5i-pm: PMIC not reachable (%d)\n", ret);
++		sun5i_axp_abort();
+ 		return ret;
+ 	}
+ 
+ 	pm.standby = fncpy(pm.sram, &sun5i_standby_blob,
+ 			   sun5i_standby_blob_sz);
+ 
+-	cpu_pm_enter();
++	ret = cpu_pm_enter();
++	if (ret) {
++		sun5i_axp_abort();
++		return ret;
++	}
+ 	ret = cpu_suspend(0, sun5i_pm_finish);
+ 	cpu_pm_exit();
+ 
+-	/* back from the SPL (or a failed power-down) */
+-	writel(0, pm.timer + SUN5I_STANDBY_GP_MAGIC);
++	/* SPL consumed the record; abort invalidates it via TWI. */
+ 
+ 	if (!ret) {
+-		/* stop the rescue watchdog armed by the SPL */
+-		writel(0, pm.timer + SUN5I_TIMER_WDOG_MODE);
+-
++		/* Keep the SPL rescue watchdog running until restoration ends. */
+ 		sun5i_ccu_restore();
+ 		restore_regs(pm.sramc, pm.sramc_save, SUN5I_SRAMC_WORDS);
+ 		restore_regs(pm.intc, pm.intc_save, SUN5I_INTC_WORDS);
+@@ -406,8 +490,13 @@
+ 		       sizeof(pm.training_save));
+ 	} else {
+ 		pr_err("sun5i-pm: power-down failed, suspend aborted\n");
++		sun5i_axp_abort();
+ 		ret = -EIO;
+ 	}
++	if (pm.watchdog_armed) {
++		writel(0, pm.timer + SUN5I_TIMER_WDOG_MODE);
++		pm.watchdog_armed = false;
++	}
+ 
+ 	return ret;
+ }
+@@ -426,7 +515,7 @@
+ {
+ 	struct device_node *np;
+ 
+-	if (!of_machine_is_compatible("allwinner,sun5i-a13"))
++	if (!of_machine_is_compatible("pocketbook,touch-lux-3"))
+ 		return 0;
+ 
+ 	/* without the PMIC there is no way to power down or wake up */
+diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i.S
+--- a/arch/arm/mach-sunxi/sleep-sun5i.S
++++ b/arch/arm/mach-sunxi/sleep-sun5i.S
+@@ -14,6 +14,7 @@
+  *   r0 - DRAM controller registers (virtual)
+  *   r1 - TWI0 registers (virtual), controller set up by the caller
+  *   r2 - value for the AXP209 power output control register
++ *   r3 - timer/RTC mapping; watchdog already armed by the caller
+  *
+  * Puts the DRAM into self-refresh, latches the DRAM pads and tells the
+  * PMIC to cut the SoC power rails - which ends execution here. If the
+@@ -31,21 +32,31 @@
+ #define TWI_DATA	0x08
+ #define TWI_CNTR	0x0c
+ #define TWI_STAT	0x10
++#define TIMER1_COUNT	0x028
++#define AXP_CACHE_MARKER 0x04
+ 
+ 	.arm
+ 	.align	3
+ 
+ ENTRY(sun5i_standby_blob)
+-	mov	r11, lr
++	/* Save the caller's callee-saved registers before touching DRAM. */
++	push	{r4-r11, r12, lr}
+ 
+-	/* preload the TLB with the two device mappings */
++	/* Preload every device mapping before DRAM becomes inaccessible. */
++	mov	r10, r3
+ 	ldr	r3, [r0]
+ 	ldr	r3, [r1]
++	ldr	r3, [r10, #TIMER1_COUNT]
+ 
+-	/* disable all DRAM host ports */
++	/* Keep the original port-enable mask in registers for abort. */
+ 	add	r3, r0, #SDR_HPCR
+ 	mov	r4, #31
++	mov	r8, #0
++	mov	r9, #1
+ 1:	ldr	r5, [r3]
++	tst	r5, #1
++	orrne	r8, r8, r9
++	lsl	r9, r9, #1
+ 	bic	r5, r5, #1
+ 	str	r5, [r3], #4
+ 	subs	r4, r4, #1
+@@ -88,16 +99,35 @@
+ 	str	r5, [r1, #TWI_CNTR]
+ 
+ 	dsb
+-2:	wfi
+-	b	2b
++	/* One second grace from the verified 24 MHz down-counter.
++	 * The watchdog bounds a timer stall. */
++	ldr	r11, [r10, #TIMER1_COUNT]
++	movw	r6, #0x3600
++	movt	r6, #0x016e
++2:	ldr	r7, [r10, #TIMER1_COUNT]
++	sub	r7, r11, r7
++	cmp	r7, r6
++	blo	2b
++	b	fatal
+ 
+ abort:
+-	/* release the pads, exit self-refresh, refresh, ports back on */
++	/* Terminate the failed bus transaction before restoring DRAM. */
++	ldr	r5, [r1, #TWI_CNTR]
++	and	r5, r5, #0xc0
++	orr	r5, r5, #0x10
++	str	r5, [r1, #TWI_CNTR]
++
++	/* release the pads, exit self-refresh, refresh, restore ports */
+ 	mov	r5, #0
+ 	str	r5, [r0, #SDR_DPCR]
++	mov	r7, #0x100000
+ 4:	ldr	r5, [r0, #SDR_DPCR]
+ 	tst	r5, #1
++	beq	5f
++	subs	r7, r7, #1
+ 	bne	4b
++	b	fatal
++5:
+ 	mov	r6, #0x17
+ 	bl	dcr_command
+ 	mov	r6, #0x13
+@@ -106,13 +136,17 @@
+ 	add	r3, r0, #SDR_HPCR
+ 	mov	r4, #31
+ 3:	ldr	r5, [r3]
+-	orr	r5, r5, #1
++	bic	r5, r5, #1
++	and	r9, r8, #1
++	orr	r5, r5, r9
++	lsr	r8, r8, #1
+ 	str	r5, [r3], #4
+ 	subs	r4, r4, #1
+ 	bne	3b
+ 
++	dsb
+ 	mov	r0, #1
+-	bx	r11
++	pop	{r4-r11, r12, pc}
+ 
+ 	/* execute a DRAM controller command (r6) and wait for completion */
+ dcr_command:
+@@ -120,10 +154,14 @@
+ 	bic	r5, r5, #(0x1f << 27)
+ 	orr	r5, r5, r6, lsl #27
+ 	str	r5, [r0, #SDR_DCR]
++	mov	r7, #0x100000
+ 1:	ldr	r5, [r0, #SDR_DCR]
+ 	tst	r5, #(1 << 31)
++	beq	3f
++	subs	r7, r7, #1
+ 	bne	1b
+-	mov	r7, #0x1000
++	b	fatal
++3:	mov	r7, #0x1000
+ 2:	subs	r7, r7, #1
+ 	bne	2b
+ 	bx	lr
+@@ -147,6 +185,40 @@
+ 	bx	lr
+ 2:	ldr	r5, [r1, #TWI_STAT]
+ 	bx	lr
++/* No DRAM/stack access. Best-effort PMIC invalidation before watchdog.
++ * If the bus is dead, the SPL still consumes and checks the record/DPCR. */
++fatal:
++	mov	r5, #0x50
++	str	r5, [r1, #TWI_CNTR]
++	mov	r7, #0x100000
++1:	ldr	r5, [r1, #TWI_CNTR]
++	tst	r5, #0x10
++	beq	2f
++	subs	r7, r7, #1
++	bne	1b
++	b	fatal_wait
++2:	mov	r5, #0x60
++	str	r5, [r1, #TWI_CNTR]
++	bl	twi_wait
++	cmp	r5, #0x08
++	bne	fatal_stop
++	mov	r5, #0x68
++	bl	twi_send
++	cmp	r5, #0x18
++	bne	fatal_stop
++	mov	r5, #AXP_CACHE_MARKER
++	bl	twi_send
++	cmp	r5, #0x28
++	bne	fatal_stop
++	mov	r5, #0
++	bl	twi_send
++fatal_stop:
++	mov	r5, #0x50
++	str	r5, [r1, #TWI_CNTR]
++	dsb
++fatal_wait:
++	wfi
++	b	fatal_wait
+ ENDPROC(sun5i_standby_blob)
+ 
+ 	.globl	sun5i_standby_blob_sz

@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenBSD Secure Shell server socket (PB626 normal boot)
+# Debian's vendor unit explicitly orders itself before sockets.target.
+# Ordering dependencies cannot be removed by a drop-in. A complete local
+# unit keeps the socket late, after boot selection and the ingress guard.
+DefaultDependencies=no
+Requires=pb626-boot-select.service pb626-ssh-guard.service
+After=pb626-boot-select.service pb626-ssh-guard.service
+ConditionPathExists=/run/pb626-normal-boot
+ConditionPathExists=!/etc/ssh/sshd_not_to_be_run
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Socket]
+ListenStream=22
+Accept=no
+
+[Install]
+WantedBy=multi-user.target

@@ -71,26 +71,34 @@ jobs:
           )
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
           echo "Toolchain fingerprint: $fingerprint"
+      - name: Fingerprint ordered kernel inputs
+        id: kernel-inputs
+        run: |
+          set -euo pipefail
+          pin=$(cat scripts/kernel-revision)
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+          echo "patches=$(bash scripts/kernel-patches.sh fingerprint)" >> "$GITHUB_OUTPUT"
       - name: Restore full kernel cache
         id: complete
         uses: actions/cache@v4
         with:
           path: kernel-complete
-          key: pb626-megi-complete-v1-facc87117511221-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'board/**', 'scripts/build-megi-variants.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/axp209-battery-telemetry.patch', 'patches/pb626-charge-reboot.patch', 'patches/rtl8188e-restore-rf-after-stop.patch', 'patches/suspend/**', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
+          key: pb626-megi-complete-v1-${{ steps.kernel-inputs.outputs.pin }}-${{ steps.kernel-inputs.outputs.patches }}-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'board/**', 'scripts/build-megi-variants.sh', 'scripts/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
       - name: Restore kernel cache
         if: steps.complete.outputs.cache-hit != 'true'
         id: cache
         uses: actions/cache@v4
         with:
           path: kernel-cache
-          key: pb626-megi-kernel-v3-facc87117511221-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/axp209-battery-telemetry.patch', 'patches/pb626-charge-reboot.patch', 'patches/rtl8188e-restore-rf-after-stop.patch', 'patches/suspend/**', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
+          key: pb626-megi-kernel-v3-${{ steps.kernel-inputs.outputs.pin }}-${{ steps.kernel-inputs.outputs.patches }}-${{ runner.os }}-${{ runner.arch }}-tool${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'scripts/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
       - name: Restore pinned source cache
         if: steps.complete.outputs.cache-hit != 'true'
         id: linux-source
         uses: actions/cache/restore@v4
         with:
           path: linux/.git
-          key: pb626-linux-git-v1-facc87117511221bb61410e3f92ad8579697f736-${{ runner.os }}
+          key: pb626-linux-git-v1-${{ steps.kernel-inputs.outputs.pin }}-${{ runner.os }}
       - name: Fetch and verify kernel
         if: steps.complete.outputs.cache-hit != 'true'
         run: bash scripts/build-megi-kernel.sh prepare
@@ -154,7 +162,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dtb-stage
-          key: pb626-dtbs-v1-facc87117511221-${{ runner.os }}-${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'kernel-cache/pb626-megi.config', 'board/**', 'scripts/build-megi-variants.sh', 'patches/pwm-backlight-disconnect-when-off.patch', 'patches/ektf2227-pocketbook-touch.patch', 'patches/a13-mbus-dma-devlink.patch', 'patches/sun5i-eink-runtime-pm.patch', 'patches/sun4i-lradc-system-pm.patch', 'patches/axp209-boot-source.patch', 'patches/axp209-battery-telemetry.patch', 'patches/pb626-charge-reboot.patch', 'patches/rtl8188e-restore-rf-after-stop.patch', 'patches/suspend/**', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
+          key: pb626-dtbs-v1-${{ steps.kernel-inputs.outputs.pin }}-${{ steps.kernel-inputs.outputs.patches }}-${{ runner.os }}-${{ steps.compiler.outputs.fingerprint }}-${{ hashFiles('scripts/build-megi-kernel.sh', 'kernel-cache/pb626-megi.config', 'board/**', 'scripts/build-megi-variants.sh', 'scripts/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'scripts/pb626-resume-address.py') }}
       - name: Build DTBs
         if: steps.complete.outputs.cache-hit != 'true' && steps.dtbs.outputs.cache-hit != 'true'
         run: |
@@ -169,6 +177,18 @@ jobs:
           fi
           mkdir -p dtb-stage
           bash scripts/build-megi-variants.sh linux dtb-stage "$PWD"
+          # Migration gate: compare the effective DTs with the previously built
+          # board description on the same pinned kernel and configuration.
+          old=$(mktemp -d)
+          trap 'rm -rf "$old"' EXIT
+          git fetch --no-tags --depth 1 origin 7ccf052acecf39f040d1f69be1ef59c049ff5a44
+          git archive FETCH_HEAD board/megi scripts/build-megi-variants.sh | tar -x -C "$old"
+          bash "$old/scripts/build-megi-variants.sh" linux "$old/out" "$old"
+          for dtb in dtb-stage/pb626-*.dtb; do
+            dtc -q -s -I dtb -O dts "$old/out/${dtb##*/}" > "$old/before.dts"
+            dtc -q -s -I dtb -O dts "$dtb" > "$old/after.dts"
+            diff -u "$old/before.dts" "$old/after.dts"
+          done
           (cd dtb-stage && sha256sum pb626-*.dtb > SHA256SUMS)
       - name: Verify DTB cache
         if: steps.complete.outputs.cache-hit != 'true'
@@ -384,8 +404,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-native-debian13-armhf
-          path: debian-dist/
+          path: |
+            debian-dist/
+            !debian-dist/review/**
           compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pb626-ui-package-review
+          path: debian-dist/review/
           if-no-files-found: error
           retention-days: 14
 

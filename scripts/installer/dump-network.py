@@ -22,12 +22,12 @@ def info(r,sd):
         return cid[0],sectors[0],None
     ext = [bytes.fromhex(x[8:]) for x in rows if re.fullmatch("EXT_CSD=[0-9a-fA-F]{1024}",x)]
     d.require(len(ext)==1,"Invalid EXT_CSD")
-    return cid[0],15269888,ext[0]
+    return cid[0],d.EMMC_SECTORS,ext[0]
 
 def regions(sd,sectors):
     if sd:
-        return [("sd","pb626-sd.img",sectors*512)]
-    return [(x,"pb626-emmc-"+x+".img",sectors*512 if x=="user" else CHUNK)
+        return [("sd","pb626-sd.img",sectors*d.SECTOR)]
+    return [(x,"pb626-emmc-"+x+".img",sectors*d.SECTOR if x=="user" else d.EMMC_BOOT_BYTES)
             for x in ("user","boot0","boot1")]
 
 def read_block(r,cid,sectors,region,i,length):
@@ -50,10 +50,10 @@ def read_block(r,cid,sectors,region,i,length):
     return data
 
 def write_block(r,cid,sectors,region,i,data):
-    packed=gzip.compress(data,compresslevel=1)
-    fmt,payload=("gzip",packed) if len(packed)<len(data) else ("raw",data)
-    rows=r.lines("dump",cid,sectors,"write",region,i,fmt,len(payload),d.sha(data),payload=payload)
-    d.require(rows==[f"PB626_WRITTEN {i} {d.sha(data)}"],"Missing verified restore acknowledgement")
+    fmt,payload=d.chunk_payload(data)
+    checksum=d.sha(data)
+    rows=r.lines("dump",cid,sectors,"write",region,i,fmt,len(payload),checksum,payload=payload)
+    d.require(rows==[f"PB626_WRITTEN {i} {checksum}"],"Missing verified restore acknowledgement")
 
 def digest(r,cid,sectors,region,op):
     rows=r.lines("dump",cid,sectors,op,region,timeout=3600)
@@ -67,13 +67,9 @@ def verified_source(path,size,wanted):
     full=hashlib.sha256()
     hashes={}
     with path.open("rb") as f:
-        for i,offset in enumerate(range(0,size,CHUNK)):
-            length=min(CHUNK,size-offset)
-            data=f.read(length)
-            d.require(len(data)==length,"Short dump source")
+        for i,data in d.image_blocks(f,size,CHUNK):
             full.update(data)
             hashes[i]=d.sha(data)
-        d.require(not f.read(1),"Oversized dump source")
     d.require(full.hexdigest()==wanted,"Invalid dump file "+path.name)
     return hashes
 
@@ -113,12 +109,17 @@ def backup_region(r,cid,sectors,region,size,partial,finished):
     h=hashlib.sha256()
     started=time.monotonic()
     reused=0
+    # Only the prefix present before the transfer can be reused. Do not
+    # seek/read empty chunks on a fresh backup or beyond an interrupted prefix.
+    saved_size=partial.stat().st_size if mode=="r+b" else 0
     with partial.open(mode) as f:
         for i,offset in enumerate(range(0,size,CHUNK)):
             length=min(CHUNK,size-offset)
-            f.seek(offset)
-            data=f.read(length)
-            if len(data)==length and actual.get(i)==d.sha(data):
+            data=None
+            if offset+length<=saved_size:
+                f.seek(offset)
+                data=f.read(length)
+            if data is not None and len(data)==length and actual.get(i)==d.sha(data):
                 reused+=1
             else:
                 data=read_block(r,cid,sectors,region,i,length)

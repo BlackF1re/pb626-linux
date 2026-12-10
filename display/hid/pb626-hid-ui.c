@@ -15,13 +15,16 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 static bool pb_keyboard_key(int fd,unsigned code,bool shift,bool altgr);
+#define PB626_HID_KEYBOARD
 #define main pb_local_keyboard_main
-#include "hid-keyboard.c"
+#include "keyboard.c"
 #undef main
+#undef PB626_HID_KEYBOARD
 
 enum { MODE_KEYBOARD, MODE_PAD, MODE_GAME };
 enum { AREA_EXIT=-2, AREA_NONE=-1, AREA_PAD=0, AREA_LEFT=1, AREA_RIGHT=2,
@@ -59,19 +62,72 @@ typedef struct {
 typedef struct {
     Display *d; Window root,win; KuCanvas ui; Keyboard keyboard;
     Atom physical,active; Window old_focus;
-    int mode,w,h,fd,lease,guard_status;pid_t guard;
-    char state[256];bool ready,configured,quit,failed,direct;
+    int mode,w,h,fd,lease;pid_t guard;
+    char state[256];bool configured,quit,failed,direct;
     uint64_t deadline;int xi;
     KuRect exit,pad,left,right,dpad,game[8]; Contact t[2];
     int sensitivity,acceleration,scroll,pinch,pages,map[10];
     unsigned phys,mouse_buttons,game_buttons; int gx,gy;
     Touchpad motion;
+    FILE *trace;unsigned trace_records;
 } Hid;
 static volatile sig_atomic_t stopped;
 static bool write_failed;
 static uint64_t now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+t.tv_nsec/1000000;}
 static void stop_signal(int sig){(void)sig;stopped=1;}
 static int bound(int x,int lo,int hi){return x<lo?lo:x>hi?hi:x;}
+/* Poll only until the next scheduled HID operation. GLib supplies its own
+ * timeout and descriptors when the shared keyboard is active. */
+static int poll_wait(const Hid *h,uint64_t at,uint64_t check){
+    uint64_t deadline=check;
+    for(int i=0;i<2;i++)
+        if(h->t[i].active&&h->t[i].area==AREA_EXIT)
+            deadline=MIN(deadline,h->t[i].at+650);
+    if(h->mode==MODE_PAD&&h->configured){
+        if(h->motion.frame_pending)deadline=MIN(deadline,h->motion.frame_at+FRAME_WAIT_MS);
+        if(h->motion.cursor.next)deadline=MIN(deadline,h->motion.cursor.next);
+    }
+    return deadline<=at?0:(int)MIN(deadline-at,(uint64_t)INT_MAX);
+}
+/* Merge the shared keyboard's GLib sources into the X11 wait. The
+ * context is owned only across prepare/query/check/dispatch, never across
+ * an unrelated HID operation. A ready source must not delay X events. */
+static bool hid_wait(Hid *h,int timeout){
+    if(h->mode!=MODE_KEYBOARD){
+        struct pollfd p={ConnectionNumber(h->d),POLLIN,0};
+        return !(poll(&p,1,timeout)>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)));
+    }
+    GMainContext *context=g_main_context_default();
+    if(!g_main_context_acquire(context)){
+        struct pollfd p={ConnectionNumber(h->d),POLLIN,0};
+        return !(poll(&p,1,MIN(timeout,20))>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)));
+    }
+    GPollFD local[16],*fds=local;
+    gint priority,glib_timeout,n,capacity=15;
+    gboolean ready=g_main_context_prepare(context,&priority);
+    while((n=g_main_context_query(context,priority,&glib_timeout,fds,capacity))>capacity){
+        if(fds!=local)g_free(fds);
+        capacity=n;fds=g_new(GPollFD,(gsize)capacity+1);
+    }
+    if(ready)timeout=0;
+    else if(glib_timeout>=0)timeout=MIN(timeout,glib_timeout);
+    fds[n]=(GPollFD){.fd=ConnectionNumber(h->d),.events=G_IO_IN};
+    gint rc=g_poll(fds,(guint)n+1,timeout);
+    bool ok=rc<=0||!(fds[n].revents&(G_IO_ERR|G_IO_HUP|G_IO_NVAL));
+    if(rc>=0&&g_main_context_check(context,priority,fds,n))g_main_context_dispatch(context);
+    if(fds!=local)g_free(fds);
+    g_main_context_release(context);return ok;
+}
+enum { TRACE_LIMIT=20000 };
+static void trace_close(Hid *h){
+    if(h->trace){if(fclose(h->trace))fprintf(stderr,"HID trace close failed\n");h->trace=NULL;}
+}
+static void trace_event(Hid *h,const char *format,...){
+    if(!h->trace)return;
+    va_list args;va_start(args,format);
+    int rc=vfprintf(h->trace,format,args);va_end(args);
+    if(rc<0||++h->trace_records>=TRACE_LIMIT)trace_close(h);
+}
 static bool report(int fd,const unsigned char *data,size_t size){
     if(fd<0)return false;
     struct pollfd p={fd,POLLOUT,0};int rc;
@@ -235,26 +291,39 @@ static int take_delta(double *delta){
     return step;
 }
 
-static void cursor_emit(Hid *h,bool wait){
-    PadCursor *c=&h->motion.cursor;
-    int x=take_delta(&c->fraction_x),y=take_delta(&c->fraction_y);
-    if((x||y)&&!mouse_write(h,h->mouse_buttons,x,y,0,0,wait)){
-        c->fraction_x+=x;
-        c->fraction_y+=y;
-    }
-}
+typedef struct { int x,y; } CursorDelta;
 
-static void cursor_tick(Hid *h,uint64_t at){
-    PadCursor *c=&h->motion.cursor;
-    if(!c->next||at<c->next)return;
+/* Motion accounting is independent of the endpoint. Failed writes put
+ * exactly the consumed integer motion back, including its sign. */
+static CursorDelta cursor_take(PadCursor *c){
+    return (CursorDelta){take_delta(&c->fraction_x),take_delta(&c->fraction_y)};
+}
+static void cursor_restore(PadCursor *c,CursorDelta d){
+    c->fraction_x+=d.x;c->fraction_y+=d.y;
+}
+static bool cursor_pending(const PadCursor *c){
+    return c->steps||fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1;
+}
+static bool cursor_advance(PadCursor *c,uint64_t at){
+    if(!c->next||at<c->next)return false;
     if(c->steps){
         double x=c->x/c->steps,y=c->y/c->steps;
         c->x-=x;c->y-=y;c->steps--;
         c->fraction_x+=x;c->fraction_y+=y;
     }
+    return true;
+}
+static void cursor_emit(Hid *h,bool wait){
+    PadCursor *c=&h->motion.cursor;
+    CursorDelta d=cursor_take(c);
+    if((d.x||d.y)&&!mouse_write(h,h->mouse_buttons,d.x,d.y,0,0,wait))
+        cursor_restore(c,d);
+}
+static void cursor_tick(Hid *h,uint64_t at){
+    PadCursor *c=&h->motion.cursor;
+    if(!cursor_advance(c,at))return;
     cursor_emit(h,false);
-    bool pending=c->steps||fabs(c->fraction_x)>=1||fabs(c->fraction_y)>=1;
-    c->next=pending?at+CURSOR_STEP_MS:0;
+    c->next=cursor_pending(c)?at+CURSOR_STEP_MS:0;
 }
 
 static void cursor_finish(Hid *h){
@@ -264,12 +333,12 @@ static void cursor_finish(Hid *h){
     *c=(PadCursor){0};
 }
 
-static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
-    PadCursor *c=&h->motion.cursor;
+static void cursor_accumulate(PadCursor *c,double dx,double dy,Time stamp,uint64_t at,
+                              int sensitivity,int acceleration){
     /* X11 preserves input timing when several events arrive in one batch. */
     uint32_t elapsed=(uint32_t)(stamp-c->sample_time);
     double speed=hypot(dx,dy)*16/fmax(elapsed,CURSOR_STEP_MS);
-    double scale=h->sensitivity/100.0*(1+h->acceleration/100.0*fmin(speed/40,1));
+    double scale=sensitivity/100.0*(1+acceleration/100.0*fmin(speed/40,1));
     /* Limit the motion carried forward after a gap between sensor samples. */
     unsigned spread=(unsigned)fmin(elapsed,CURSOR_SPREAD_MS);
     unsigned steps=(spread+CURSOR_STEP_MS/2)/CURSOR_STEP_MS;
@@ -278,9 +347,14 @@ static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
     if(!c->next)c->next=at;
     c->steps=MAX(c->steps,MAX(steps,1u));
 }
+static void cursor_motion(Hid *h,double dx,double dy,Time stamp,uint64_t at){
+    cursor_accumulate(&h->motion.cursor,dx,dy,stamp,at,h->sensitivity,h->acceleration);
+}
 
-static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
-    Touchpad *p=&h->motion;
+/* Gesture interpretation is independent of X11 and USB I/O. The report
+ * adapter below consumes the signed relative scroll/pinch deltas. */
+typedef struct { int wheel,pan; bool pinch; } PadScroll;
+static PadScroll pair_delta(Touchpad *p,PadPosition before,PadPosition pos,int pinch,int scroll){
     double dx=pos.x-before.x,dy=pos.y-before.y,span=pos.span-before.span;
     if(p->gesture==PAD_UNDECIDED){
         dx=pos.x-p->origin.x;
@@ -296,9 +370,9 @@ static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
         /* Don't resolve a gesture from the first finger's update alone. */
         bool separating=lesser_travel>=3&&alignment<0;
         bool anchored=lesser_travel<3&&fabs(span)>=28&&fabs(span)>=travel*1.8;
-        if(h->pinch&&fabs(span)>=8&&fabs(span)>travel*1.8&&(separating||anchored))
+        if(pinch&&fabs(span)>=8&&fabs(span)>travel*1.8&&(separating||anchored))
             p->gesture=PAD_PINCH;
-        else if(travel<8||lesser_travel<3||alignment<=0)return;
+        else if(travel<8||lesser_travel<3||alignment<=0)return (PadScroll){0};
         else if(fabs(dx)>fabs(dy)*1.6)p->gesture=PAD_SCROLL_X;
         else if(fabs(dy)>fabs(dx)*1.6)p->gesture=PAD_SCROLL_Y;
         else p->gesture=PAD_SCROLL_BOTH;
@@ -314,12 +388,16 @@ static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
             p->wheel=0;
         }
     }
-    if(p->gesture==PAD_PINCH)p->wheel+=span*h->scroll/56.0;
-    if(p->gesture==PAD_SCROLL_Y||p->gesture==PAD_SCROLL_BOTH)p->wheel-=dy*h->scroll/40.0;
-    if(p->gesture==PAD_SCROLL_X||p->gesture==PAD_SCROLL_BOTH)p->pan+=dx*h->scroll/40.0;
-    int wheel=take_delta(&p->wheel),pan=take_delta(&p->pan);
+    if(p->gesture==PAD_PINCH)p->wheel+=span*scroll/56.0;
+    if(p->gesture==PAD_SCROLL_Y||p->gesture==PAD_SCROLL_BOTH)p->wheel-=dy*scroll/40.0;
+    if(p->gesture==PAD_SCROLL_X||p->gesture==PAD_SCROLL_BOTH)p->pan+=dx*scroll/40.0;
+    return (PadScroll){take_delta(&p->wheel),take_delta(&p->pan),p->gesture==PAD_PINCH};
+}
+static void pair_motion(Hid *h,PadPosition before,PadPosition pos){
+    PadScroll delta=pair_delta(&h->motion,before,pos,h->pinch,h->scroll);
+    int wheel=delta.wheel,pan=delta.pan;
     if(!wheel&&!pan)return;
-    if(p->gesture==PAD_PINCH){
+    if(delta.pinch){
         unsigned char mod[9]={2,1},zero[9]={2};
         if(report(h->fd,mod,sizeof mod))mouse(h,h->mouse_buttons,0,0,wheel,0);
         report(h->fd,zero,sizeof zero);
@@ -340,6 +418,8 @@ static void flush_pad_frame(Hid *h){
 
 static void pad_tick(Hid *h,uint64_t at){
     Touchpad *p=&h->motion;
+    if(h->trace&&(p->frame_pending||p->cursor.next))
+        trace_event(h,"tick %llu\n",(unsigned long long)at);
     if(p->frame_pending&&at-p->frame_at>=FRAME_WAIT_MS)flush_pad_frame(h);
     cursor_tick(h,at);
 }
@@ -445,6 +525,9 @@ static void touch_end(Hid *h,Contact *t,uint64_t at){
 }
 
 static void touch(Hid *h,unsigned id,int kind,double x,double y,Time stamp,int source,uint64_t at){
+    if(h->trace&&h->configured)
+        trace_event(h,"touch %llu %u %d %u %d %.17g %.17g\n",
+                    (unsigned long long)at,id,kind,(uint32_t)stamp,source,x,y);
     Touchpad *p=&h->motion;
     if(p->frame_pending&&(p->frame_time!=stamp||p->frame_source!=source))flush_pad_frame(h);
     int j=-1;
@@ -484,6 +567,7 @@ static void touch(Hid *h,unsigned id,int kind,double x,double y,Time stamp,int s
     else sync_buttons(h);
 }
 static void physical(Hid *h,long k,long v){
+    if(h->trace&&h->configured)trace_event(h,"physical %ld %ld\n",k,v);
     if(k==-1){
         if(h->mode==MODE_PAD&&h->configured&&h->phys&&(h->pages==1||h->pages==3))finish_pad_motion(h);
         h->phys=0;sync_buttons(h);return;
@@ -605,6 +689,8 @@ static void events(Hid *h){
         XEvent e;XNextEvent(h->d,&e);
         if(e.type==ConfigureNotify&&e.xconfigure.window==h->root){
             if(e.xconfigure.width!=h->w||e.xconfigure.height!=h->h){
+                /* A trace describes one fixed layout. End it before a resize. */
+                trace_close(h);
                 neutral(h);memset(h->t,0,sizeof h->t);h->motion=(Touchpad){0};h->phys=h->mouse_buttons=h->game_buttons=0;h->gx=h->gy=0;
                 h->w=e.xconfigure.width;h->h=e.xconfigure.height;
                 if(h->w<360||h->h<360){h->quit=true;continue;}
@@ -612,7 +698,15 @@ static void events(Hid *h){
                 XMoveResizeWindow(h->d,h->win,0,0,(unsigned)h->w,(unsigned)h->h);layout(h);render(h);
             }
         }else if(e.type==ClientMessage&&e.xclient.message_type==h->physical&&e.xclient.format==32)physical(h,e.xclient.data.l[0],e.xclient.data.l[1]);
-        else if(e.type==FocusOut&&e.xfocus.window==h->win)h->quit=true;
+        else if(e.type==FocusOut&&e.xfocus.window==h->win){
+            /* Transient grabs and queued focus events are not a real loss. */
+            if(e.xfocus.mode==NotifyNormal&&e.xfocus.detail!=NotifyInferior){
+                Window focus;int revert;XGetInputFocus(h->d,&focus,&revert);
+                if(focus!=h->win&&(!h->keyboard.window||focus!=h->keyboard.window)){
+                    fprintf(stderr,"PB626 HID: lost input focus\n");h->quit=true;
+                }
+            }
+        }
         else if(e.type==UnmapNotify&&e.xunmap.window==h->win)h->quit=true;
         else if(e.type==KeyPress){KeySym sym=XLookupKeysym(&e.xkey,0);
             if(sym==XK_Escape||sym==XK_Home||sym==XK_Menu)h->quit=true;
@@ -637,6 +731,7 @@ static void events(Hid *h){
     }
 }
 static void cleanup(Hid *h){
+    trace_close(h);
     if(h->mode==MODE_KEYBOARD)clear_press(&h->keyboard);
     neutral(h);
     if(h->fd>=0)close(h->fd);
@@ -656,6 +751,19 @@ static void cleanup(Hid *h){
     }
 }
 static bool within(KuRect r,int w,int h){return r.x>=0&&r.y>=0&&r.w>=64&&r.h>=64&&r.x+r.w<=w&&r.y+r.h<=h;}
+static gboolean hid_test_timer(gpointer data){
+    *(bool *)data=true;return G_SOURCE_REMOVE;
+}
+static bool hid_wait_test(Hid *h){
+    bool ready=false;guint timer=g_timeout_add(5,hid_test_timer,&ready);
+    uint64_t deadline=now()+500;
+    while(!ready&&now()<deadline){
+        while(XPending(h->d)){XEvent e;XNextEvent(h->d,&e);}
+        if(!hid_wait(h,50))break;
+    }
+    if(!ready)g_source_remove(timer);
+    return ready;
+}
 static int layout_test(void){
     for(int mode=0;mode<3;mode++){
         Hid h={.fd=-1,.lease=-1,.mode=mode};
@@ -676,6 +784,7 @@ static int layout_test(void){
             Keyboard *k=&h.keyboard;
             ok=ok&&k->count>0&&k->bounds.h<=h.h-80&&k->bounds.w==h.w;
             if(h.w>h.h)ok=ok&&k->bounds.h==h.h-80;
+            ok=ok&&hid_wait_test(&h);
         }
         /* The exit target must not arm on a slide into it. */
         touch(&h,99,TOUCH_BEGIN,h.exit.x+h.exit.w+5,h.exit.y+8,100,0,100);
@@ -699,7 +808,70 @@ static bool expect_reports(int fd,const unsigned char *expected,size_t size,cons
     return false;
 }
 
+static bool cursor_model_test(void){
+    PadCursor c={.sample_time=(Time)UINT32_C(0xfffffff0)};
+    /* Server timestamps wrap at 32 bits; wall clock remains monotonic. */
+    cursor_accumulate(&c,32,-16,16,1000,100,0);
+    if(c.steps!=4||c.next!=1000||c.x!=32||c.y!=-16)return false;
+    if(cursor_advance(&c,999)||!cursor_advance(&c,1000))return false;
+    CursorDelta d=cursor_take(&c);
+    if(d.x!=8||d.y!=-4||c.steps!=3)return false;
+    cursor_restore(&c,d);
+    d=cursor_take(&c);
+    if(d.x!=8||d.y!=-4)return false;
+    for(int i=1;i<4;i++){
+        if(!cursor_advance(&c,1000+(uint64_t)i*CURSOR_STEP_MS))return false;
+        d=cursor_take(&c);
+        if(d.x!=8||d.y!=-4)return false;
+    }
+    if(cursor_pending(&c))return false;
+    c=(PadCursor){.fraction_x=-300.75,.fraction_y=200.5};
+    d=cursor_take(&c);
+    if(d.x!=-127||d.y!=127||!cursor_pending(&c))return false;
+    cursor_restore(&c,d);
+    if(c.fraction_x!=-300.75||c.fraction_y!=200.5)return false;
+    c=(PadCursor){.sample_time=100};
+    cursor_accumulate(&c,40,0,116,2000,150,100);
+    return c.x==120&&c.y==0&&c.steps==2&&c.next==2000;
+}
+
+static bool pair_delta_test(void){
+    PadPosition start={.count=2,.x=100,.y=130,.span=60,
+        .contact_x={100,100},.contact_y={100,160}};
+    Touchpad p={.origin=start,.pair_tap=true};
+    PadPosition moved=start;
+    moved.contact_y[0]+=20;moved.y+=10;moved.span-=20;
+    PadScroll d=pair_delta(&p,start,moved,0,4);
+    if(d.wheel||d.pan||p.gesture!=PAD_UNDECIDED||!p.pair_tap)return false;
+    PadPosition both=moved;
+    both.contact_y[1]+=20;both.y+=10;both.span=60;
+    d=pair_delta(&p,moved,both,0,4);
+    if(d.wheel!=-2||d.pan||d.pinch||p.gesture!=PAD_SCROLL_Y||p.pair_tap)return false;
+    p=(Touchpad){.origin=start,.pair_tap=true};
+    moved=start;moved.contact_y[0]-=28;moved.contact_y[1]+=28;moved.span+=56;
+    d=pair_delta(&p,start,moved,1,4);
+    if(d.wheel!=4||d.pan||!d.pinch||p.gesture!=PAD_PINCH)return false;
+    p=(Touchpad){.origin=start,.pair_tap=true};
+    d=pair_delta(&p,start,moved,0,4);
+    return !d.wheel&&!d.pan&&!d.pinch&&p.gesture==PAD_UNDECIDED&&p.pair_tap;
+}
+static bool poll_wait_test(void){
+    Hid h={.mode=MODE_PAD,.configured=true};
+    if(poll_wait(&h,1000,1250)!=250||poll_wait(&h,1251,1250)!=0)return false;
+    h.motion.frame_pending=true;h.motion.frame_at=1000;
+    if(poll_wait(&h,1000,1250)!=2||poll_wait(&h,1003,1250)!=0)return false;
+    h.motion.frame_pending=false;h.motion.cursor.next=1008;
+    if(poll_wait(&h,1000,1250)!=8||poll_wait(&h,1009,1250)!=0)return false;
+    h.motion.cursor.next=0;
+    h.t[1]=(Contact){.active=true,.area=AREA_EXIT,.at=400};
+    if(poll_wait(&h,1000,1250)!=50||poll_wait(&h,1050,1250)!=0)return false;
+    h.t[1].active=false;h.mode=MODE_GAME;
+    if(poll_wait(&h,1000,1250)!=250)return false;
+    h.mode=MODE_KEYBOARD;
+    return poll_wait(&h,1000,1250)==250&&poll_wait(&h,1245,1250)==5;
+}
 static int selftest(void){
+    if(!cursor_model_test()||!pair_delta_test()||!poll_wait_test())return 1;
     if(usage(KEY_A+8)!=4||usage(KEY_0+8)!=39||usage(KEY_PAGEUP+8)!=75||usage(0))return 1;
     Hid h={.mode=MODE_GAME,.w=760,.h=1024,.fd=-1};
     for(int i=0;i<10;i++)h.map[i]=i+1;
@@ -832,18 +1004,86 @@ static int selftest(void){
     if(!key_tap(f[1],4,2)||!expect_reports(f[0],key,sizeof key,"keyboard"))return 1;
     close(f[0]);close(f[1]);return write_failed?1:0;
 }
+/* Reuse the production touch/tick/physical paths, but direct every report
+ * into a private pipe. No X display, USB node, lease or preferences are read. */
+static bool replay_reports(int fd){
+    unsigned char r[9];ssize_t n;
+    while((n=read(fd,r,1))==1){
+        int size=r[0]==1?6:r[0]==2?9:0;
+        if(!size||read(fd,r+1,(size_t)size-1)!=size-1)return false;
+        for(int i=0;i<size;i++)printf("%s%02x",i?" ":"",r[i]);
+        putchar('\n');
+    }
+    return n<0&&errno==EAGAIN&&!ferror(stdout);
+}
+static int replay_pad(const char *path){
+    FILE *in=fopen(path,"r");if(!in)return 1;
+    Hid h={.mode=MODE_PAD,.fd=-1,.lease=-1,.configured=true};
+    char line[512],extra;
+    int version;
+    if(!fgets(line,sizeof line,in)||
+       sscanf(line,"PB626_PAD_TRACE %d %d %d %d %d %d %d %d %c",&version,&h.w,&h.h,
+              &h.sensitivity,&h.acceleration,&h.scroll,&h.pinch,&h.pages,&extra)!=8||
+       version!=1||h.w<360||h.w>4096||h.h<360||h.h>4096||
+       h.sensitivity<25||h.sensitivity>300||h.acceleration<0||h.acceleration>200||
+       h.scroll<1||h.scroll>10||h.pinch<0||h.pinch>1||h.pages<0||h.pages>3){
+        fclose(in);return 2;
+    }
+    int f[2];if(pipe2(f,O_CLOEXEC|O_NONBLOCK)){fclose(in);return 1;}
+    h.fd=f[1];layout(&h);
+    unsigned count=0;uint64_t previous=0;bool valid=true;
+    while(fgets(line,sizeof line,in)){
+        unsigned long long at;unsigned id,stamp;int kind,source;double x,y;long k,v;
+        if(++count>TRACE_LIMIT||!strchr(line,'\n')){valid=false;break;}
+        if(sscanf(line,"touch %llu %u %d %u %d %lf %lf %c",&at,&id,&kind,&stamp,&source,&x,&y,&extra)==7){
+            if(!at||at<previous||at>UINT64_MAX-1000||kind<TOUCH_BEGIN||kind>TOUCH_END||
+               source<0||!isfinite(x)||!isfinite(y)||fabs(x)>8192||fabs(y)>8192){valid=false;break;}
+            previous=at;touch(&h,id,kind,x,y,stamp,source,at);
+        }else if(sscanf(line,"tick %llu %c",&at,&extra)==1){
+            if(!at||at<previous||at>UINT64_MAX-1000){valid=false;break;}
+            previous=at;pad_tick(&h,at);
+        }else if(sscanf(line,"physical %ld %ld %c",&k,&v,&extra)==2){
+            if(k< -1||k>3||v<0||v>2){valid=false;break;}
+            physical(&h,k,v);
+        }else{valid=false;break;}
+        if(write_failed||!replay_reports(f[0])){valid=false;break;}
+    }
+    valid=valid&&!ferror(in);
+    fclose(in);close(f[0]);close(f[1]);
+    if(!valid)fprintf(stderr,"Invalid HID trace or report at record %u\n",count);
+    return valid&&!fflush(stdout)?0:2;
+}
+static bool trace_start(Hid *h,const char *path){
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+    if(fd<0)return false;
+    h->trace=fdopen(fd,"w");if(!h->trace){close(fd);return false;}
+    if(fprintf(h->trace,"PB626_PAD_TRACE 1 %d %d %d %d %d %d %d\n",
+               h->w,h->h,h->sensitivity,h->acceleration,h->scroll,h->pinch,h->pages)<0){
+        trace_close(h);return false;
+    }
+    return true;
+}
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return selftest();
     if(argc==2&&!strcmp(argv[1],"--layout-test"))return layout_test();
-    if(argc!=2)return 2;
+    if(argc==3&&!strcmp(argv[1],"--replay-pad"))return replay_pad(argv[2]);
+    const char *trace_path=argc==3&&!strcmp(argv[1],"--record-pad")?argv[2]:NULL;
+    if(argc!=2&&!trace_path)return 2;
+    const char *profile=trace_path?"touchpad":argv[1];
     Hid h={.fd=-1,.lease=-1};
-    if(!strcmp(argv[1],"keyboard"))h.mode=MODE_KEYBOARD;
-    else if(!strcmp(argv[1],"touchpad"))h.mode=MODE_PAD;
-    else if(!strcmp(argv[1],"controller"))h.mode=MODE_GAME;else return 2;
+    if(!strcmp(profile,"keyboard"))h.mode=MODE_KEYBOARD;
+    else if(!strcmp(profile,"touchpad"))h.mode=MODE_PAD;
+    else if(!strcmp(profile,"controller"))h.mode=MODE_GAME;else return 2;
     setlocale(LC_ALL,"");signal(SIGTERM,stop_signal);signal(SIGINT,stop_signal);signal(SIGPIPE,SIG_IGN);
     load_prefs(&h);
-    if(!setup(&h)){cleanup(&h);return 1;}
-    if(!lease_start(&h,argv[1])){
+    if(!setup(&h)){fprintf(stderr,"PB626 HID: X11 setup failed (%s)\n",profile);cleanup(&h);return 1;}
+    if(trace_path)setlocale(LC_NUMERIC,"C");
+    if(trace_path&&!trace_start(&h,trace_path)){
+        fprintf(stderr,"Cannot create HID trace: %s\n",strerror(errno));
+        cleanup(&h);return 1;
+    }
+    if(!lease_start(&h,profile)){
+        fprintf(stderr,"PB626 HID: USB lease setup failed (%s)\n",profile);
         h.failed=true;render(&h);uint64_t until=now()+2500;
         while(!h.quit&&!stopped&&now()<until){events(&h);struct timespec t={0,20000000};nanosleep(&t,NULL);}
         cleanup(&h);return 1;
@@ -856,25 +1096,21 @@ int main(int argc,char **argv){
         if(now()>=check){
             check=now()+250;
             bool configured=usb_configured(&h);
-            if(h.configured&&!configured)break;
+            if(h.configured&&!configured){fprintf(stderr,"PB626 HID: USB configuration lost\n");break;}
             if(configured&&!h.configured){h.configured=true;neutral(&h);render(&h);}
-            if(!h.configured&&now()>=h.deadline)break;
-            Window focus;int revert;XGetInputFocus(h.d,&focus,&revert);if(focus!=h.win)break;
-            if(waitpid(h.guard,&h.guard_status,WNOHANG)==h.guard){h.guard=0;break;}
+            if(!h.configured&&now()>=h.deadline){fprintf(stderr,"PB626 HID: USB enumeration timed out\n");break;}
+            Window focus;int revert;XGetInputFocus(h.d,&focus,&revert);
+            if(focus!=h.win&&(!h.keyboard.window||focus!=h.keyboard.window)){
+                fprintf(stderr,"PB626 HID: focus check failed\n");break;
+            }
+            if(waitpid(h.guard,NULL,WNOHANG)==h.guard){fprintf(stderr,"PB626 HID: USB lease ended\n");h.guard=0;break;}
         }
         for(int i=0;i<2;i++)if(h.t[i].active&&h.t[i].area==AREA_EXIT&&now()-h.t[i].at>=650)h.quit=true;
         if(h.quit||stopped||write_failed)break;
-        int wait=20;
-        if(h.mode==MODE_PAD&&h.configured){
-            uint64_t at=now();
-            pad_tick(&h,at);
-            if(h.motion.frame_pending)
-                wait=MIN(wait,(int)(h.motion.frame_at+FRAME_WAIT_MS-at));
-            if(h.motion.cursor.next)wait=MIN(wait,(int)(h.motion.cursor.next-at));
-        }
-        if(h.mode==MODE_PAD&&XPending(h.d))continue;
-        struct pollfd p={ConnectionNumber(h.d),POLLIN,0};
-        if(poll(&p,1,wait)>0&&(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
+        if(h.mode==MODE_PAD&&h.configured)pad_tick(&h,now());
+        if(h.quit||stopped||write_failed)break;
+        if(XPending(h.d))continue;
+        if(!hid_wait(&h,poll_wait(&h,now(),check)))break;
     }
     cleanup(&h);return write_failed?1:0;
 }

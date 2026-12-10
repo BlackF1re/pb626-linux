@@ -1,0 +1,5 @@
+[Definition]
+# Preserve active bans across service restarts and reboots. The database
+# purge policy is independent of the jail's actual ban duration.
+dbpurgeage = 315360000
+dbmaxmatches = 1

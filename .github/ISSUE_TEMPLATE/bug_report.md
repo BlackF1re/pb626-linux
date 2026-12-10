@@ -21,7 +21,7 @@ What happened, and what did you expect?
 2.
 
 ## Diagnostics
-Attach relevant **sanitized** logs (e.g. dmesg, /run/pb626-boot.log, /run/pb626-desktop.log, /run/pb626-xorg.log), exact error messages and USB VID:PID if relevant. For display issues, include refresh mode and whether a manual reset helps.
+Attach relevant **sanitized** logs (e.g. `dmesg`, `journalctl -b`, `journalctl -b -1` after an unexpected restart, and `journalctl -b -u pb626-desktop.service`), exact error messages and USB VID:PID if relevant. For display issues, include refresh mode and whether a manual reset helps. For overnight freezes, include the last persistent soak sample and previous-boot journal if available. Remove network identifiers and any private data.
 
 ## Safety
 - [ ] I checked the supported hardware and known limitations in the README and installation guide.
