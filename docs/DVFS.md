@@ -65,8 +65,15 @@ factory upper-bound bands before undervolting.
 
 80 PASS events, 10 HANG labels, 1 kernel fault, 1 hash failure,
 1 transport retry; 18/18 confirmations. Six adaptive-floor rows have
-no measured lower failure. Nominal/candidate SHA times matched at
-17/18 points (864 MHz 0.81/0.80 s); per-OPP rounds and totals in CSV.
+no measured lower failure. The original HANG labels include a user-space
+segfault followed by loss of response; at 1008 MHz / 1200 mV there were
+two timeouts. 1225 mV passed and 1250 mV was confirmed. Journal schema 3
+retains the v2 history; v3 uses bracketing and panic_on_oops.
+
+Nominal/candidate SHA times matched at 17/18 points (864 MHz 0.81/0.80 s);
+per-OPP rounds and totals in CSV. Mean +25 mV voltage reduction was
+179.2 mV versus factory. USB power telemetry is incomplete and affected
+by charging.
 
 ### Whole-profile +75 qualification
 
@@ -104,3 +111,8 @@ This is not measured battery or whole-device power.
 
 [Records and per-OPP results](../hardware-lab/results/2026-12-10/)
 · [Reproduce in Hardware Lab](../hardware-lab/README.md).
+
+Original [calibration report](https://github.com/BlackF1re/pb626-linux/blob/eb0c4b655f70ddcf96072291137770ac724f29e1/experiments/a13-undervolting/2026-12-10/README.md) and
+[+25 mV voltage–frequency graph](https://github.com/BlackF1re/pb626-linux/blob/eb0c4b655f70ddcf96072291137770ac724f29e1/experiments/a13-undervolting/2026-12-10/voltage-frequency.svg) are retained
+in Git history. The old DT overlays and lab workflow are superseded;
+use the current Hardware Lab and native DTS, not those historical instructions.
