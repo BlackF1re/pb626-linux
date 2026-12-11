@@ -8,13 +8,14 @@ uploader is a separate host-tools artifact. Neither is a second installer.
 
 ## Build graph
 
-One Linux kernel is compiled and checked, including SUN5I_PM and the
-actual SRAM object. Debian rootfs and independent RAM recovery use that
-same production kernel. [Hardware Lab](../hardware-lab/README.md) builds
-its own kernel and MMC-disabled RAM kit, independently of this graph.
-The bootloader build compares the cold and resume paths
-with the historical reference before the installer is assembled. The
-installer checks all manifests and exact same-run authorization. Assembly
+One Linux kernel is compiled and checked, including SUN5I_PM and the actual
+SRAM object. Debian rootfs and independent RAM recovery use that same
+production kernel. [Hardware Lab](../hardware-lab/README.md) builds its own
+kernel and MMC-disabled RAM kit, independently of this graph. The bootloader
+build compares the cold and resume paths with the historical reference before
+the installer is assembled.
+
+The installer checks all manifests and exact same-run authorization. Assembly
 and Windows validation can overlap independent host tests. The installer
 artifact is a candidate until the final Qualification gate succeeds.
 
@@ -41,24 +42,11 @@ Firmware run. For hardware tests, download only `pb626-hardware-lab-windows`
 from a successful Hardware Lab run. Other artifacts are build inputs, reports
 or specialized recovery tools. Never mix stages from different runs.
 
-## Build caching
+## Build provenance
 
-The immutable pinned Linux Git objects have a separate cache. A kernel
-patch change invalidates compiled content but does not require downloading
-the same source history again when this cache is present. The E Ink
-renderer CI fetches only the exact source blobs touched by patches and
-the UAPI header, and the source needed for the PLL regression.
-Compiler/toolchain, resolved config and patch inputs remain part of the
-kernel cache key; board fragments affect only the DTB cache. The historical
-DTB migration comparison is preserved in commit `bbc9540` (Firmware job);
-current board contracts are checked by `scripts/build-megi-variants.sh`.
-
-Debian minbase, native binaries, rootfs, recovery payload and host tools
-retain their separate input-keyed caches. BUILD-COMMIT identifies the
-current verified assembly; CONTENT-BUILD-COMMIT records cached native
-content provenance. The final gate requires all selected jobs to pass.
-CI does not establish physical wake or retention. See [Actions](WORKFLOWS.md)
-for current entry points and cache boundaries.
+See [Actions and cache boundaries](WORKFLOWS.md). BUILD-COMMIT
+identifies the verified assembly; CONTENT-BUILD-COMMIT records
+cached native content. Only successful complete runs are eligible.
 
 ## Linux RAM-only recovery
 

@@ -2,16 +2,17 @@
 
 ## Origin
 
-One late ELAN/eMMC PB626 Plus, Allwinner A13, AXP209 DCDC2, Linux 7.2
-(pin `facc87117511221bb61410e3f92ad8579697f736`). Stock `script.bin`
-and `script0.bin` have identical SHA-256
-`6133d6d7d3042d88d0b23b65490cc6a9f134002e0b0176e0dea51e51bdc09bc2`.
-FEX DVFS bands (MHz/mV): 432/1000, 576/1100, 624/1200, 864/1300,
-912/1350, 1008/1400, 1104/1500 (outside the configured 1008 MHz maximum).
-FEX minimum is 60 MHz; stock rcS sets 400 MHz and interactive.
-The original Linux DTS used six points (column below). The native grid
-retains 18 valid frequencies from 408–1008 MHz and applies factory
-upper-bound bands before undervolting.
+One late ELAN/eMMC PB626 Plus, Allwinner A13, AXP209 DCDC2, Linux 7.2 (pin
+`facc87117511221bb61410e3f92ad8579697f736`). Stock `script.bin` and
+`script0.bin` have identical SHA-256
+`6133d6d7d3042d88d0b23b65490cc6a9f134002e0b0176e0dea51e51bdc09bc2`. FEX DVFS
+bands (MHz/mV): 432/1000, 576/1100, 624/1200, 864/1300, 912/1350, 1008/1400,
+1104/1500 (outside the configured 1008 MHz maximum). FEX minimum is 60 MHz;
+stock rcS sets 400 MHz and interactive. The original Linux DTS used six points
+(column below).
+
+The native grid retains 18 valid frequencies from 408–1008 MHz and applies
+factory upper-bound bands before undervolting.
 
 ## Measurements (MHz, mV, seconds)
 
@@ -36,23 +37,70 @@ upper-bound bands before undervolting.
 | 960 | — | 1400 | 0.355 | 0.360 | 1175 | — | 1200 | 1250 | 1325 |
 | 1008 | 1400 | 1400 | 0.340 | 0.340 | 1225 | 1200 | 1250 | 1300 | 1375 |
 
-- **Nominal baseline:** [#111](https://github.com/BlackF1re/pb626-linux/actions/runs/48537147376), [#112](https://github.com/BlackF1re/pb626-linux/actions/runs/48553079931). Two SHA-256 passes over an 8 MiB zero RAM file at each fixed frequency, BusyBox time (0.01 s resolution), USB power. #111: 34 correct hashes, 768 MHz slow and next transition hung. PLL N-field fix ([63c13c2](https://github.com/BlackF1re/pb626-linux/commit/63c13c28af4ba7fc0f795d4b8a61164dae22a146)); #112: 36/36 correct, all 18 OPPs; native short GNU SHA test also passed (not directly comparable). This is a factory-voltage grid test, not a benchmark of the factory OS or every original six-point voltage.
-- **Calibration:** [kit #1](https://github.com/BlackF1re/pb626-linux/actions/runs/48577611968), [kit #2](https://github.com/BlackF1re/pb626-linux/actions/runs/48588802909). MMC-disabled RAM; userspace governor, nominal 408/432 MHz anchor, inactive OPP adjusted in 25 mV steps; frequency and regulator setpoint verified. Scan: SHA-256 of zero 8 MiB (2 or 4 passes), random 2 MiB digest, 3 s checked integer/branch, VFP, NEON and 4 MiB memory workload, 3 anchor transitions. Confirm: 30 s and 12 transitions. 80 PASS events, 10 HANG labels, 1 kernel fault, 1 hash failure, 1 transport retry; 18/18 confirmations. Timeout alone is not proof of electrical failure; six adaptive-floor rows have no measured lower failure. Nominal/candidate SHA times equal at 17/18 points (864 MHz 0.81/0.80 s); same-protocol comparison only. Per-frequency paired SHA totals and round counts are in the CSV.
-- **Whole-profile qualification (+75):** all 18 OPPs applied simultaneously in RAM, 8 × 15 s at each point with both SHA checks and rail/frequency readback; all 306 ordered distinct pairs with checked workload and digest; 50 × 12 s mixed-load blocks with 15 deterministic frequency requests each; 75 cycles of 3 s idle / 5 s workload under ondemand (20 ms, 80%, factor 5). Kernel health checked throughout; first failure stops, cold restart required. 144/144 fixed blocks, 306/306 pairs, 750/750 loaded requests, 75/75 ondemand cycles; 11,452 checked workload iterations in 3,263.64 s, 34.1–36.7 °C. No reported errors. The mixed test covers selected arithmetic and 4 MiB of RAM, not every instruction or memory cell. Regulator readback is a programmed setpoint, not an oscilloscope measurement.
+## Method and results
+
+### Factory-derived baseline
+
+- [#111](https://github.com/BlackF1re/pb626-linux/actions/runs/48537147376) and [#112](https://github.com/BlackF1re/pb626-linux/actions/runs/48553079931):
+  two SHA-256 passes over an 8 MiB zero RAM file at each fixed OPP,
+  USB power, BusyBox time (0.01 s).
+- #111: 34 correct hashes; 768 MHz slow, then transition hung.
+  [PLL N-field fix](https://github.com/BlackF1re/pb626-linux/commit/63c13c28af4ba7fc0f795d4b8a61164dae22a146):
+  #112 passed 36/36 hashes across all 18 OPPs.
+- Native short GNU SHA also passed, but it is not directly comparable.
+  Baseline tests the factory-voltage grid, not the factory OS or all
+  original six Megi voltages.
+
+### Calibration
+
+[Kit #1](https://github.com/BlackF1re/pb626-linux/actions/runs/48577611968) ·
+[Kit #2](https://github.com/BlackF1re/pb626-linux/actions/runs/48588802909)
+
+| Stage | Protocol |
+| --- | --- |
+| Isolation | MMC-disabled RAM, userspace governor; nominal 408/432 MHz anchor; change inactive OPP in 25 mV steps; verify frequency and rail setpoint |
+| Scan | 8 MiB zero SHA (2 or 4 passes), 2 MiB random digest, 3 s checked integer/branch, VFP, NEON and 4 MiB memory, 3 anchor transitions |
+| Confirm | Lowest PASS +25 mV; 30 s mixed stress and 12 transitions |
+| Failure | Cold FEL restart; timeout alone is not proof of electrical failure |
+
+80 PASS events, 10 HANG labels, 1 kernel fault, 1 hash failure,
+1 transport retry; 18/18 confirmations. Six adaptive-floor rows have
+no measured lower failure. Nominal/candidate SHA times matched at
+17/18 points (864 MHz 0.81/0.80 s); per-OPP rounds and totals in CSV.
+
+### Whole-profile +75 qualification
+
+All 18 OPPs simultaneously in MMC-disabled RAM. Stop on first failure;
+check kernel health throughout.
+
+| Test | Result |
+| --- | --- |
+| 8 × 15 s fixed blocks/OPP, both SHA and rail/frequency readback | 144/144 |
+| All distinct directed OPP pairs, checked workload/digest | 306/306 |
+| 50 × 12 s mixed blocks, 15 deterministic requests each | 750/750 requests |
+| 3 s idle / 5 s workload, ondemand 20 ms / 80% / factor 5 | 75/75 cycles |
+
+11,452 checked iterations in 3,263.64 s, 34.1–36.7 °C, no reported
+errors. The workload covers selected arithmetic and 4 MiB of RAM,
+not every instruction or cell. Rail readback is a programmed setpoint,
+not an oscilloscope measurement.
 
 ## Selection and limits
 
-The distribution table uses six AXP209 steps above lowest observed PASS,
-capped at the factory band; the individual table uses three. This is a
-conservative engineering choice relative to the measured reader, not a
-statistically established process/voltage/temperature/aging bound.
-The +150 table is the default native DTB; +75 remains a lab profile.
-No overclock, live voltage service, or changes to recovery/charger OPPs.
-The global table has not been independently endurance-tested on other
-chips. Native boot, battery, wider temperature range and deep resume
-with either reduced-voltage table remain open. No measured battery-life
-claim. Equal-weight modeled dynamic CPU power reduction: 8.79% (+150),
-19.38% (+75), not whole-device power.
+The distribution table uses six AXP209 steps above lowest observed PASS, capped
+at the factory band; the individual table uses three. This is a conservative
+engineering choice relative to the measured reader, not a statistically
+established process/voltage/temperature/aging bound. The +150 table is the
+default native DTB; +75 remains a lab profile. No overclock, live voltage
+service, or changes to recovery/charger OPPs.
+
+The global table has not been independently endurance-tested on other chips.
+Native boot, battery, wider temperature range and deep resume with either
+reduced-voltage table remain open. No measured battery-life claim.
+
+Equal-weight modeled dynamic CPU power reduction (mean of per-OPP
+\(1-(V/V_{factory})^2\)): 8.79% (+150), 19.38% (+75), 26.56% (+25).
+This is not measured battery or whole-device power.
 
 [Records and per-OPP results](../hardware-lab/results/2026-12-10/)
 · [Reproduce in Hardware Lab](../hardware-lab/README.md).
