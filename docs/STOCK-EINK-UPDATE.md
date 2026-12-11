@@ -95,10 +95,20 @@ This table describes branches available in the backend's dispatcher. It does not
 ## 5. Interpretation and limitations
 
 1. **The update API and the waveform mode are different layers.** `PartialUpdate` and `FullUpdate` describe InkView requests; in the launcher, both map to GC16. The internal request-type numbers used by `UpdateController` and the Qt backend are not WBF mode indices.
+
 2. **HQ is not the name of a separate WBF mode.** The driver also contains HQ/Shadow transition filtering. This should not be conflated with the GL16 waveform mode. See [EINK.md](EINK.md#optional-experiments) for the filter analysis.
+
 3. **A mode can only perform transitions supported by the WBF at the current temperature.** Finding a DU, A2, or DU4 call does not mean that the mode can perform arbitrary grayscale transitions. For example, A2 is limited to 0↔15 transitions. See the [transition table in EINK.md](EINK.md#factory-waveform-14-temperatures--6-modes).
+
 4. **This is a static analysis.** A complete account of runtime selection would require tracing calls on the device and observing the EPDC parameters while applications are running.
 
 ### Summary
 
-The stock PocketBook 626 Plus launcher primarily redraws through **partial GC16**; some view or state transitions request **full GC16**. Other inspected applications use DU and GC16, while the image viewer also has an A2 path. The Qt backend exposes a wider set of paths, including DU, GL16, DU4, GC16, and A2. The factory waveform data is supplied through the WBF file; the available evidence does not support a direct one-to-one mapping from the names of the `system/*.bin` files to individual InkView update calls.
+The stock PocketBook 626 Plus launcher primarily redraws through **partial
+GC16**; some view or state transitions request **full GC16**. Other inspected
+applications use DU and GC16, while the image viewer also has an A2 path. The
+Qt backend exposes a wider set of paths, including DU, GL16, DU4, GC16, and A2.
+
+The factory waveform data is supplied through the WBF file; the available
+evidence does not support a direct one-to-one mapping from the names of the
+`system/*.bin` files to individual InkView update calls.

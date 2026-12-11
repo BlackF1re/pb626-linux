@@ -25,17 +25,20 @@ mask. If power does not disappear within a second, SRAM attempts marker
 invalidation before watchdog reset. A failed bus cannot guarantee that
 invalidation; the SPL's consume and pad checks remain essential.
 
-Native SPL checks eGON before cache access; Menu/FEL has priority.
-The resume decision runs after I2C setup but before cold PMIC IRQ, GPIO
-and voltage configuration. The executable ARM/Thumb consumer tests model
-cache I/O and stop before DRAM clock setup; they do not model TWI or DDR.
-It consumes and verifies the marker before recovery, checks CRC, the
-exact paired address, DCR and retained pads. No DDR reset or RAM sizing
-is permitted on the retained path. A watchdog bounds recovery. Linux
-restores the first 64 training bytes. Full firmware builds Linux first,
-derives CPU-RESUME-PHYS from System.map, checks the kernel-stage digest
-and commit, and includes the address in SPL build/cache. Standalone SPL
-builds have no paired address and cannot resume. Do not mix artifacts.
+Native SPL checks eGON before cache access; Menu/FEL has priority. The resume
+decision runs after I2C setup but before cold PMIC IRQ, GPIO and voltage
+configuration. The executable ARM/Thumb consumer tests model cache I/O and stop
+before DRAM clock setup; they do not model TWI or DDR.
+
+It consumes and verifies the marker before recovery, checks CRC, the exact
+paired address, DCR and retained pads. No DDR reset or RAM sizing is permitted
+on the retained path. A watchdog bounds recovery. Linux restores the first 64
+training bytes. Full firmware builds Linux first, derives CPU-RESUME-PHYS from
+System.map, checks the kernel-stage digest and commit, and includes the address
+in SPL build/cache.
+
+Standalone SPL builds have no paired address and cannot resume. Do not mix
+artifacts.
 
 ## Diagnostics
 

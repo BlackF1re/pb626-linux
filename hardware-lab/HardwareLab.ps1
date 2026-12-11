@@ -1,12 +1,28 @@
-# Windows PowerShell 5.1+. No Python for qualification.
+# Windows PowerShell 5.1+. Calibration uses portable Python; qualification does not.
 [CmdletBinding()]
 param(
+    [ValidateSet('Qualify','Calibrate','Validate')][string]$Action = 'Qualify',
+    [string]$State = '',
+    [switch]$MeasurePower,
+    [ValidateSet('hang','kernel','retry')][string]$Pending,
     [ValidateSet('nominal','individual','distribution')][string]$Profile = 'individual',
     [string]$Port = '',
     [switch]$ValidateOnly
 )
 $ErrorActionPreference = 'Stop'
 $kit = $PSScriptRoot
+if ($ValidateOnly) { $Action = 'Validate' }
+if ($Action -eq 'Calibrate') {
+    $arguments = @('-B', (Join-Path $kit 'pb626-uv-lab.py'), 'run', '--kit', $kit)
+    if ($Port) { $arguments += @('--port', $Port) }
+    if ($State) { $arguments += @('--state', $State) }
+    if ($MeasurePower) { $arguments += '--measure-power' }
+    if ($Pending) { $arguments += @('--pending', $Pending) }
+    & (Join-Path $kit 'host\python\python.exe') @arguments
+    exit $LASTEXITCODE
+}
+if ($State -or $MeasurePower -or $Pending) { throw 'Calibration options require -Action Calibrate.' }
+$ValidateOnly = $Action -eq 'Validate'
 $serial = $null
 $tmp = $null
 $log = $null
@@ -90,7 +106,7 @@ try {
         $manifest[$name] = $digest
         if ((Hash (KitFile $name)) -ne $digest) { throw "Kit SHA256 mismatch: $name" }
     }
-    foreach ($name in @('Qualify.ps1','recovery/BUILD-COMMIT','recovery/pb626-uv.dtb','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','host/direct-entry.bin','host/sunxi-fel.exe','fel-inputs/pb626-spl.bin',"profiles/$Profile.txt")) {
+    foreach ($name in @('HardwareLab.ps1','recovery/BUILD-COMMIT','recovery/pb626-uv.dtb','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','host/direct-entry.bin','host/sunxi-fel.exe','fel-inputs/pb626-spl.bin',"profiles/$Profile.txt")) {
         if (-not $manifest.ContainsKey($name)) { throw "Missing manifest file: $name" }
     }
     $revision = (Get-Content -Raw -LiteralPath (KitFile 'recovery/BUILD-COMMIT')).Trim()

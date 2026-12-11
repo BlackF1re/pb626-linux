@@ -35,28 +35,32 @@ secret described in [the model documentation](../BT0-uncaged/emulator/README.md)
 | Native image | Kernel/DTB and native packaging inputs; unrelated recovery, FEL, audit and lab scripts do not invalidate it |
 | SPL, Linux FEL and Windows FEL tools | Their own source and toolchain fingerprints; SPL also depends on the paired resume address |
 
-Final binary caches use exact keys; only compiler-object caches allow
-fallback keys (ccache independently validates each compilation). The first
-compile after a cache-format change is cold. Cached artifacts are verified
-before use. Only immutable pinned Linux
-Git objects, common FEL tools and the verified recovery payload are shared
-between production and Hardware Lab. Kernel binaries and kits are never
-shared. The final stage is stamped with the current commit; native image
-content retains its original content-build commit on a cache hit.
-Regression checks and final packaging still run; cache reuse is not a
-substitute for qualification. Independent native/service and desktop CI
-jobs run concurrently. Windows assembly and validation can overlap host
-regressions, but the final Qualification job still requires every check.
-An uploaded installer is a candidate until the workflow concludes
-successfully; never use an artifact from an incomplete or failed run. GitHub caches can be evicted and branch
-scope limits cross-branch reuse. A warm cache on an integration branch does
-not guarantee a hit on main after merge. Weekly Debian package refreshes
-may invalidate dependent ARM builds; final assembly and small helper builds
-are not individually cached. An already running Firmware branch request
-is allowed to finish before the next request runs, so verified caches can
-be saved.
+Final binary caches use exact keys; only compiler-object caches allow fallback
+keys (ccache independently validates each compilation). The first compile after
+a cache-format change is cold. Cached artifacts are verified before use. Only
+immutable pinned Linux Git objects, common FEL tools and the verified recovery
+payload are shared between production and Hardware Lab. Kernel binaries and
+kits are never shared.
+
+The final stage is stamped with the current commit; native image content
+retains its original content-build commit on a cache hit. Regression checks and
+final packaging still run; cache reuse is not a substitute for qualification.
+Independent native/service and desktop CI jobs run concurrently. Windows
+assembly and validation can overlap host regressions, but the final
+Qualification job still requires every check.
+
+An uploaded installer is a candidate until the workflow concludes successfully;
+never use an artifact from an incomplete or failed run. GitHub caches can be
+evicted and branch scope limits cross-branch reuse. A warm cache on an
+integration branch does not guarantee a hit on main after merge.
+
+Weekly Debian package refreshes may invalidate dependent ARM builds; final
+assembly and small helper builds are not individually cached. An already
+running Firmware branch request is allowed to finish before the next request
+runs, so verified caches can be saved.
 
 Documentation-only changes outside build-input directories do not rebuild
 firmware unless they change the Windows guide included in the installer.
-DVFS documentation changes run CI. For the full artifact inventory see
+Documentation changes trigger PR CI, including the documentation checks.
+For the full artifact inventory see
 [Flash kit](FLASH-KIT.md).

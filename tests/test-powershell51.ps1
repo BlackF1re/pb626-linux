@@ -9,8 +9,7 @@ if ($PSVersionTable.PSVersion.Major -ne 5) {
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $winFlasher = Join-Path $repoRoot 'scripts\windows\PB626.ps1'
 $cmdFile = Join-Path $repoRoot 'scripts\windows\PB626.cmd'
-$usbNameHelper = Join-Path $repoRoot 'scripts\windows\Set-PB626UsbName.ps1'
-foreach ($path in @($winFlasher, $usbNameHelper)) {
+foreach ($path in @($winFlasher)) {
     $tokens = $null
     $parseErrors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile(
@@ -49,6 +48,13 @@ foreach ($call in $promptCalls) {
     $parent=$call.Parent
     while ($parent -and $parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $parent=$parent.Parent }
     if (!$parent -or $parent.Name -ne 'Read-Prompt') { throw 'Unsounded prompt found.' }
+}
+$adapterFunction=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Set-PB626UsbName'},$true)
+if (!$adapterFunction) { throw 'USB adapter helper missing from console' }
+if ($KitDir) {
+    foreach ($retired in @('Set-PB626UsbName.ps1','serial-recovery.py')) {
+        if (Test-Path -LiteralPath (Join-Path $KitDir $retired)) { throw "Redundant installer file: $retired" }
+    }
 }
 $source=[IO.File]::ReadAllText($winFlasher)
 $approval=$source.IndexOf('STEP 0 / Personalization and approval')

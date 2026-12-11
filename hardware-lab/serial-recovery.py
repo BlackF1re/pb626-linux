@@ -1,8 +1,8 @@
-"""Legacy Python serial shell transport for emergency compatibility testing.
+"""Serial shell transport for the independent Hardware Lab.
 
 The direct installer uses TCP; the independently packaged PowerShell serial
-backup/restore tools remain the supported emergency path. This module retains
-the former Python transport without importing it during normal installation.
+backup/restore tools remain the supported emergency path. This module serves the RAM-only
+calibration sweep and is not shipped with the production installer.
 """
 import base64
 import re

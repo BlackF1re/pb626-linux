@@ -23,18 +23,10 @@ for profile in unpacked packed; do
     size "$out/test-$profile" | awk -v p="$profile" 'NR==2{printf "%s\t%s\t%s\t%s\n",p,$1,$2,$3}' >>"$out/sections.tsv"
     readelf -h -l -A "$out/test-$profile" >"$out/$profile-elf.txt"
 done
+cp "$repo/scripts/run-epd-bench.sh" "$out/run-epd-bench.sh"
 # QEMU validates the ARM executable and exact renderer tests, not speed.
 if [ "$arch" = amd64 ]; then
-    printf 'repeat,profile,pattern,style,renderer_bytes,ns_per_frame\n' >"$out/host-bench.csv"
-    for repeat in 1 2 3 4 5; do
-        profiles=(unpacked packed)
-        if ((repeat % 2 == 0)); then profiles=(packed unpacked); fi
-        for profile in "${profiles[@]}"; do
-            PB626_BENCH_TRANSITIONS=1 "$out/test-$profile" |
-                awk -v r="$repeat" -v p="$profile" 'NR>1{print r "," p "," $0}' >>"$out/host-bench.csv"
-        done
-    done
+    sh "$out/run-epd-bench.sh" > "$out/host-bench.csv"
     cat "$out/host-bench.csv"
 fi
-cp "$repo/scripts/run-epd-bench.sh" "$out/run-epd-bench.sh"
 cat "$out/sections.tsv"

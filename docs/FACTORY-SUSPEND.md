@@ -18,25 +18,28 @@ used; no physical sleep cycle was executed.
 | SquashFS libinkview.so | ELF | 9f08bfbfc6ac3d8cfed8e3e2c67eb6a81a728762a5cb10f1dab2c1977e9f0422 |
 | SquashFS monitor.app | ELF | 3b731bdb5e4fa20b7a1ace80c0aba2830c53e8e942f60003daff360d8ab62037 |
 
-Both eGON header checksums recomputed successfully. The two BT1 copies
-are byte-identical. BT0 embedded DRAM parameters at 0x38 specify DDR3,
-408 MHz, one rank, density 2048 Mbit, device I/O width 16, bus width 16,
-CAS 9, size 256 MiB. The FEX differs (x8, size 512 MiB). The actual
-BT0 header agrees with observed physical RAM. The on-disk BT1 header
-(offset 0x4c) also contains x8 / 512 MiB, but this is not its runtime
-configuration. BT0 0x4e88 reads the 80-byte block, selects direct
-initialization or a geometry detection branch (0x4d04), and writes the
-working values back into its own header via 0x1c18. That detection path
-tries bus/rank configurations and probes memory aliasing, reducing
-density when needed. On normal boot, 0x874–0x878 invokes 0x1c28, which
-copies the resulting 80-byte block into the loaded BT1 header at
-0x4240004c. This explicitly overrides the stale on-disk BT1 values;
-script.bin and script0.bin remain generic inputs. The exact downstream
-FEX/ATAG rewrite is not established by this observation. Do not copy
-generic FEX geometry or unqualified timings into a working SPL.
-Cold boot may detect geometry; retained resume must not repeat
-destructive memory probing. Validate the live DCR against the observed
-board and the paired kernel/SPL instead.
+Both eGON header checksums recomputed successfully. The two BT1 copies are
+byte-identical. BT0 embedded DRAM parameters at 0x38 specify DDR3, 408 MHz, one
+rank, density 2048 Mbit, device I/O width 16, bus width 16, CAS 9, size 256
+MiB. The FEX differs (x8, size 512 MiB). The actual BT0 header agrees with
+observed physical RAM.
+
+The on-disk BT1 header (offset 0x4c) also contains x8 / 512 MiB, but this is
+not its runtime configuration. BT0 0x4e88 reads the 80-byte block, selects
+direct initialization or a geometry detection branch (0x4d04), and writes the
+working values back into its own header via 0x1c18. That detection path tries
+bus/rank configurations and probes memory aliasing, reducing density when
+needed.
+
+On normal boot, 0x874–0x878 invokes 0x1c28, which copies the resulting 80-byte
+block into the loaded BT1 header at 0x4240004c. This explicitly overrides the
+stale on-disk BT1 values; script.bin and script0.bin remain generic inputs. The
+exact downstream FEX/ATAG rewrite is not established by this observation. Do
+not copy generic FEX geometry or unqualified timings into a working SPL.
+
+Cold boot may detect geometry; retained resume must not repeat destructive
+memory probing. Validate the live DCR against the observed board and the paired
+kernel/SPL instead.
 
 ## Factory userspace and kernel
 
@@ -84,15 +87,17 @@ The actual boot0, not a generic vendor reference, contains this branch:
   It bypasses normal BT1 loading. The vendor kernel stages the
   resume trampoline at that address, as corroborated above.
 
-Factory uses PMIC scratch registers plus a fixed trampoline; pinned
-Megi uses RTC GP0..3 for ZQ, physical cpu_resume, SUSP magic and DCR.
-These were incompatible ABIs. The current native AXP209 cache contract
-supersedes the old Megi RTC transport; do not use the vendor fixed jump
-address. See BT0-uncaged/RESUME.md. Validate the exact x16 geometry
-before accepting resume; require pad retention and matching metadata;
-restore without DDR reset or destructive RAM sizing; preserve the
-first 64 bytes overwritten by DQS training; keep early FEL priority
-and a bounded failure/recovery policy. The native installer now supplies the paired source-built SPL.
+Factory uses PMIC scratch registers plus a fixed trampoline; pinned Megi uses
+RTC GP0..3 for ZQ, physical cpu_resume, SUSP magic and DCR. These were
+incompatible ABIs. The current native AXP209 cache contract supersedes the old
+Megi RTC transport; do not use the vendor fixed jump address. See
+BT0-uncaged/RESUME.md.
+
+Validate the exact x16 geometry before accepting resume; require pad retention
+and matching metadata; restore without DDR reset or destructive RAM sizing;
+preserve the first 64 bytes overwritten by DQS training; keep early FEL
+priority and a bounded failure/recovery policy. The native installer now
+supplies the paired source-built SPL.
 
 ## 2026-11-29: A13 handoff transport discrepancy
 
@@ -138,26 +143,20 @@ PMIC/clock rollback rather than cutting power. This is containment,
 not a replacement transport. Matching readback would not establish
 retention across power loss.
 
-Next: replace the unqualified RTC handoff in both kernel and SPL,
-prefer the factory-demonstrated AXP209 data cache after auditing
-ownership of its 12 bytes, and preserve the factory ZQ byte order.
-Derive the exact physical cpu_resume address from the paired kernel
-build, not a broad DRAM range or the vendor trampoline address.
-Verify and consume metadata before destructive initialization;
-handle stale/partial metadata, failed I2C and watchdog resets.
-Add durable diagnostics even for absent magic, and model the actual
-compiled producer and consumer with missing/corrupt metadata.
-Compare additional DRAMC MCR/DLL and early SPL clock operations
-against the factory before changing them. Keep qualification closed.
-No vendor binaries are included.
+This investigation motivated replacing RTC GP transport with the
+factory-demonstrated AXP209 cache. Key requirements: audit ownership,
+preserve ZQ byte order, pair the exact linked physical resume address,
+consume metadata before destructive initialization and reject stale,
+partial or failed-I2C records. No vendor binaries are included.
 
 ### Native AXP209 implementation
 
-The new kernel/SPL protocol supersedes the earlier Megi RTC transport,
-using factory ZQ byte order and a checksummed, one-shot PMIC record.
-The full build pairs the exact physical cpu_resume. The fatal SRAM
-path attempts PMIC marker invalidation and uses timer1 for the rail-cut
-grace interval. Factory MCR bit 28 and DLL disable operations after pad
-hold remain hardware-sensitive, and their necessity and rollback have
-not been qualified on this firmware. The native record's ownership in
-third-party/stock firmware is not established; do not mix artifacts.
+The new kernel/SPL protocol supersedes the earlier Megi RTC transport, using
+factory ZQ byte order and a checksummed, one-shot PMIC record. The full build
+pairs the exact physical cpu_resume. The fatal SRAM path attempts PMIC marker
+invalidation and uses timer1 for the rail-cut grace interval.
+
+Factory MCR bit 28 and DLL disable operations after pad hold remain
+hardware-sensitive, and their necessity and rollback have not been qualified on
+this firmware. The native record's ownership in third-party/stock firmware is
+not established; do not mix artifacts.

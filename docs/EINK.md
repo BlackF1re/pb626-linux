@@ -61,14 +61,15 @@ recover with RESET, or stop when the worker cannot be reaped.
 
 RGB565 default, optional depth 24, 128-row XShm capture strips with halos,
 packed 4-bit levels, packed temperature tables and NEON with scalar tails.
-XDamage tracks dirty tiles; bounded 24 ms coalescing and at most one
-recapture preserve progress. Exact-first selects the fastest eligible
-uniform waveform only if every changed target is exact; otherwise use
-GL16/GC16. Default DU; A2 only binary endpoints; DU4 only 0/5/10/15.
+XDamage tracks dirty tiles; bounded 24 ms coalescing and at most one recapture
+preserve progress. Exact-first selects the fastest eligible uniform waveform
+only if every changed target is exact; otherwise use GL16/GC16. Default DU; A2
+only binary endpoints; DU4 only 0/5/10/15.
+
 Temperature-specific eligibility is authoritative. Local GC16 scrub is
-mandatory when the per-pixel transition budget saturates; optional white
-halos must never suppress it. Combine already-due local cleaning with
-settle where eligible. Manual RESET and sleep keep their full sequences.
+mandatory when the per-pixel transition budget saturates; optional white halos
+must never suppress it. Combine already-due local cleaning with settle where
+eligible. Manual RESET and sleep keep their full sequences.
 
 Settings offers balanced/photo/mono profiles; mono thresholds luminance
 128, not a hardware mode. Gray content, lock and shutdown art retain

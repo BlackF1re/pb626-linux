@@ -2,7 +2,17 @@
 
 **Normal installation/backup/restore: [Windows firmware console](https://github.com/BlackF1re/pb626-linux/blob/main/docs/WINDOWS-FLASH.md).**
 
-Emergency serial transport (independent of the Windows TCP installer): use the tested ELAN / Samsung 8WPD3R board with recovery variant elan-emmc-backup. The eMMC is read-only and unmounted until an explicit restore. PowerShell 7.4+ and all files from pb626-emmc-tools are required for these serial scripts. Verify the tool artifact's SHA256SUMS; older artifacts provide SHA256SUMS.fast for the ARM helper only. The new backup receiver and CID adaptation still need physical validation; the original differential restore was hardware-tested. The backup receiver uses one raw SerialPort BaseStream for both line framing and binary payloads, avoiding text-reader prefetch across a binary frame.
+Emergency serial transport (independent of the Windows TCP installer): use the
+tested ELAN / Samsung 8WPD3R board with recovery variant elan-emmc-backup. The
+eMMC is read-only and unmounted until an explicit restore. PowerShell 7.4+ and
+all files from pb626-emmc-tools are required for these serial scripts. Verify
+the tool artifact's SHA256SUMS; older artifacts provide SHA256SUMS.fast for the
+ARM helper only.
+
+The new backup receiver and CID adaptation still need physical validation; the
+original differential restore was hardware-tested. The backup receiver uses one
+raw SerialPort BaseStream for both line framing and binary payloads, avoiding
+text-reader prefetch across a binary frame.
 
 ## Backup format
 
@@ -24,4 +34,4 @@ Legacy backups without a CID file require -ExpectedCid ORIGINAL_CID. -AllowOther
 
 Do not publish dumps, CID, credentials or proprietary calibration.
 
-The legacy Python `Recovery` class is retained in `scripts/installer/serial-recovery.py` (also included in the Windows kit for compatibility testing). The normal TCP installer no longer imports its serial-specific helpers. The documented emergency PowerShell workflow above is unchanged and does not depend on this module.
+Hardware Lab has its own Python serial transport; it is not part of the production Windows kit. The independent emergency PowerShell workflow does not depend on it.

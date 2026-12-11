@@ -2,7 +2,7 @@
 """Flash the paired CI artifact over USB NCM without a full eMMC dump.
 
 The Windows console supplies its native host tools. Linux transport requires Python, iproute2, openssl and cdc_ncm.
-Legacy Python serial compatibility is isolated in serial-recovery.py.
+The independent Hardware Lab owns its serial transport.
 """
 import argparse
 import getpass
