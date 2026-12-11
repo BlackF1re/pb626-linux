@@ -12,28 +12,18 @@ controls board state. No stock firmware binaries are distributed.
 - Use systemctl, journalctl, apt, dpkg, hostnamectl and timedatectl.
   APT Recommends/Suggests and automatic update timers are disabled;
   apply security updates manually. Do not bypass dpkg dependencies.
-- Settings > Network enables iwd, with DHCP/routes and systemd-resolved.
-  Use Kaarne Wi-Fi settings, iwctl, resolvectl status and journalctl -u iwd; do not run
-  another network manager alongside iwd. [USB sharing](USB-TETHERING.md)
-  is optional. OpenSSH listens through ssh.socket in normal boot (not charger mode),
-  generating unique missing host keys on first connection. The stock
-  Debian-compatible Accept=no socket (local late-boot unit) starts
-  ssh.service once; the daemon may remain
-  resident after the first connection. The per-network ingress guard remains
-  active while SSH is enabled. Password
-  and public-key login are allowed for root and any login-capable user
-  from loopback, RFC1918 IPv4, IPv4 link-local, IPv6 ULA/link-local
-  addresses. This is a source-address restriction, not a guarantee that
-  the peer is on the directly attached LAN. The installed root password
-  is owner-provisioned; reader is locked until the owner sets a password
-  (`passwd reader`). New users can use SSH once created with a valid
-  login shell and credentials; no username allowlist changes are needed.
-  Use strong unique passwords, verify the host fingerprint, and do not
-  forward TCP port 22 from the Internet. For key-only access, set
-  `PasswordAuthentication no` in `/etc/ssh/sshd_config` and restart ssh.
-  To disable SSH entirely: `systemctl disable --now ssh.socket ssh.service`.
-  The SSH settings switch controls persistent enablement; the status row
-  separately reports the service/socket runtime state.
+- Settings → Network enables iwd, DHCP and systemd-resolved.
+  Use Kaarne Wi-Fi settings, `iwctl`, `resolvectl status` and
+  `journalctl -u iwd`. Do not run a second network manager.
+- Configure SSH and RDP in Settings → Network → Remote access.
+  See [remote access](REMOTE-ACCESS.md) for authentication, saved WLAN
+  grants, idle settings and logs. SSH uses socket activation in normal
+  boot; missing host keys are generated on first connection.
+- Root password is owner-provisioned; reader is locked until the owner
+  sets its password (`passwd reader`). Use unique credentials, verify
+  host fingerprints and do not forward SSH from the Internet.
+  Use the managed settings for key-only access or stopping SSH.
+  [USB sharing](USB-TETHERING.md) is optional.
 - RTC is UTC; see [RTC and sleep](SUSPEND.md). Persistent journal is bounded (8 MiB
   disk / 4 MiB runtime). Zram: 128 MiB logical, LZ4, priority 100;
   /tmp on eMMC. Use pb626-diagnostics --memory and pb626-diagnostics.

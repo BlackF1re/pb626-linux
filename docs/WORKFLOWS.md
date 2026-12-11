@@ -61,5 +61,6 @@ runs, so verified caches can be saved.
 
 Documentation-only changes outside build-input directories do not rebuild
 firmware unless they change the Windows guide included in the installer.
-Documentation changes run the documentation checks in CI. For the full artifact inventory see
+Documentation changes trigger PR CI, including the documentation checks.
+For the full artifact inventory see
 [Flash kit](FLASH-KIT.md).

@@ -257,7 +257,7 @@ case "${1:-}" in
     --probe|--inspect|--soak|--qualify-suspend)
         mode=$1; shift
         case "$mode" in
-            --probe) helper=probe-device.sh;;
+            --probe) helper=probe-device.sh; [ "$#" -le 1 ] || die 'probe takes at most one argument';;
             --inspect) helper=inspect-live.sh; [ "$#" -eq 0 ] || die 'inspect takes no arguments';;
             --soak) helper=pb626-soak;;
             --qualify-suspend) helper=pb626-suspend-test;;
