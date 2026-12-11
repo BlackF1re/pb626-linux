@@ -117,6 +117,44 @@ function Invoke-PreparedPython([string]$Executable,[string[]]$Arguments,[string]
     }
 }
 function Cancel-Operation { throw [OperationCanceledException]::new('Cancelled by user') }
+function Set-PB626UsbName {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $devices = @(Get-PnpDevice -PresentOnly -Class Net | Where-Object {
+        $_.InstanceId -match '^USB\\VID_0525&PID_A4AA&MI_00\\'
+    })
+    if ($devices.Count -ne 1) {
+        throw 'Connect exactly one PocketBook in USB Tethering mode.'
+    }
+    $id = $devices[0].InstanceId
+    $parent = (Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_Parent).Data
+    if ($parent -notmatch '^USB\\VID_0525&PID_A4AA\\PB626TETHER$') {
+        throw 'The USB network interface is not attached to a PocketBook tethering gadget.'
+    }
+    $deviceName = (Get-PnpDeviceProperty -InstanceId $parent -KeyName DEVPKEY_Device_BusReportedDeviceDesc).Data
+    if ($deviceName -notmatch '\A[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}\z') {
+        throw 'The PocketBook did not supply a hostname. Check its USB mode and firmware.'
+    }
+    $adapters = @(Get-NetAdapter -IncludeHidden)
+    $matching = @($adapters | Where-Object PnPDeviceID -eq $id)
+    if ($matching.Count -ne 1) { throw 'Windows has not finished creating the PocketBook network adapter.' }
+    $adapter = $matching[0]
+    if ($adapter.Name -cne $deviceName) {
+        if ($adapters | Where-Object { $_.Name -eq $deviceName -and $_.PnPDeviceID -ne $id }) {
+            throw "Another Windows network adapter already uses '$deviceName'."
+        }
+        if (!$PSCmdlet.ShouldProcess($adapter.Name, "Rename network adapter to '$deviceName'")) { return }
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+        if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'Run this script from an Administrator PowerShell or use option 10 in PB626.cmd.'
+        }
+        Rename-NetAdapter -InputObject $adapter -NewName $deviceName -Confirm:$false -ErrorAction Stop
+    }
+    $renamed = Get-NetAdapter -IncludeHidden | Where-Object PnPDeviceID -eq $id
+    if ($renamed.Name -cne $deviceName) { throw 'Windows did not apply the PocketBook hostname.' }
+    $renamed | Select-Object Name, InterfaceDescription, Status
+}
 function Main {
 $kit=$PSScriptRoot
 $python=Join-Path $kit 'host\python\python.exe'
@@ -172,7 +210,7 @@ function Verify-Kit {
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $digest) { throw "Kit hash mismatch: $name" }
     }
     Write-Progress -Activity 'Verify firmware package' -Completed
-    foreach ($name in @('PB626.ps1','Set-PB626UsbName.ps1','windows-fel.py','install-direct.py','dump-network.py','pb626-layout.json','serial-recovery.py','host/python/python.exe','host/sunxi-fel.exe','host/fdtget.exe','host/openssl.exe','host/direct-entry.bin','native/BUILD-COMMIT','native/KERNELRELEASE','native/SHA256SUMS','native/raw-linux.img','native/pb626-rootfs.ext4.gz','native/pb626-rootfs.bmap.json','native/pb626-modules.sha256','native/pb626-bt0-menu.raw','recovery/BUILD-COMMIT','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','recovery/pb626-elan-emmc-backup.dtb','recovery/pb626-elan-emmc-windows-rndis.dtb',$candidate,'qualification/emulation.json','source/BT0-uncaged/build.py','PROFILE')) {
+    foreach ($name in @('PB626.ps1','windows-fel.py','install-direct.py','dump-network.py','pb626-layout.json','host/python/python.exe','host/sunxi-fel.exe','host/fdtget.exe','host/openssl.exe','host/direct-entry.bin','native/BUILD-COMMIT','native/KERNELRELEASE','native/SHA256SUMS','native/raw-linux.img','native/pb626-rootfs.ext4.gz','native/pb626-rootfs.bmap.json','native/pb626-modules.sha256','native/pb626-bt0-menu.raw','recovery/BUILD-COMMIT','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','recovery/pb626-elan-emmc-backup.dtb','recovery/pb626-elan-emmc-windows-rndis.dtb',$candidate,'qualification/emulation.json','source/BT0-uncaged/build.py','PROFILE')) {
         if (!$seen.ContainsKey($name)) { throw "Missing kit file: $name" }
     }
     $native=(Get-Content -Raw -LiteralPath (Join-Path $kit 'native/BUILD-COMMIT')).Trim()
@@ -324,7 +362,7 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 if ($Action -eq 'NameUsbAdapter') {
     Verify-Kit
-    & (Join-Path $kit 'Set-PB626UsbName.ps1')
+    Set-PB626UsbName
     return
 }
 $script:Mutex=[Threading.Mutex]::new($false,'Global\PB626-Windows-Flasher')

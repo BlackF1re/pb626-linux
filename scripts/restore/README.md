@@ -24,4 +24,4 @@ Legacy backups without a CID file require -ExpectedCid ORIGINAL_CID. -AllowOther
 
 Do not publish dumps, CID, credentials or proprietary calibration.
 
-The legacy Python `Recovery` class is retained in `scripts/installer/serial-recovery.py` (also included in the Windows kit for compatibility testing). The normal TCP installer no longer imports its serial-specific helpers. The documented emergency PowerShell workflow above is unchanged and does not depend on this module.
+Hardware Lab has its own Python serial transport; it is not part of the production Windows kit. The independent emergency PowerShell workflow does not depend on it.

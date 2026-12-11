@@ -164,7 +164,7 @@ jobs:
       - shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\kit\Qualify.ps1 -ValidateOnly
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\kit\HardwareLab.ps1 -Action Validate
           if ($LASTEXITCODE -ne 0) { throw 'PowerShell kit validation failed' }
           & .\kit\host\python\python.exe -B .\kit\pb626-uv-lab.py validate --kit .\kit
           if ($LASTEXITCODE -ne 0) { throw 'Sweep kit validation failed' }

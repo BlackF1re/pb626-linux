@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("direct", ROOT/"scripts/installer/install-direct.py")
 direct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(direct)
-serial_spec = importlib.util.spec_from_file_location('serial_recovery', ROOT/'scripts/installer/serial-recovery.py')
+serial_spec = importlib.util.spec_from_file_location('serial_recovery', ROOT/'hardware-lab/serial-recovery.py')
 serial_recovery = importlib.util.module_from_spec(serial_spec)
 serial_spec.loader.exec_module(serial_recovery)
 
