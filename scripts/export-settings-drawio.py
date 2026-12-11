@@ -5,7 +5,8 @@ from pathlib import Path
 import xml.etree.ElementTree as E
 from PIL import Image
 
-out=Path(sys.argv[1]); source=Path(sys.argv[2]); rev=sys.argv[3]
+out=Path(sys.argv[1]); source=Path(sys.argv[2]); rev=sys.argv[3]; upstream=sys.argv[4]
+assert re.fullmatch(r'[0-9a-f]{40}', rev) and re.fullmatch(r'[0-9a-f]{40}', upstream), 'Expected exact Git revisions'
 pages=[]
 for file in sorted(out.glob("*.tsv")):
     state=None
@@ -108,7 +109,7 @@ def render(p,x,y):
     pic("reference",x,y,w,h,Path(p["ref"]))
     text("1",x,y-42,w,36,name,18,"#344256",True)
     return gid,count
-text("1",60,25,8000,62,"Kaarne / editable settings map — source trace "+rev[:12],42,"#172336",True)
+text("1",60,25,8000,62,"Kaarne / editable settings map — source trace "+"PB626 "+rev[:12]+" / Kaarne "+upstream[:12],42,"#172336",True)
 text("1",60,95,8000,36,"Light / portrait / original X11 coordinates. Double-click groups to edit individual objects. Reference layer is hidden.",22,"#344256")
 first={};rendered=0;texts=0;Y=200
 for sect in ["settings"]+sections[:-1]:

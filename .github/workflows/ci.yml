@@ -36,6 +36,8 @@ jobs:
         run: python3 tests/test-build-cache.py
       - name: Check documentation links and readability
         run: python3 tests/test-docs.py
+      - name: Check local FEL input validation
+        run: python3 tests/test-prepare-fel.py
   probe:
     name: Scripts and native services
     runs-on: ubuntu-24.04

@@ -39,7 +39,8 @@ includes(ld, "board/megi/common.fragment", "board/megi/elan.fragment",
 excludes(ld, "board/**", "elan-emmc-native.fragment", "elan-charge.fragment")
 includes(nd, "BT0-uncaged/kernel-entry.S", "scripts/installer/pb626-layout.json",
          "scripts/build-kaarne-native.sh", "scripts/build-koreader-package.sh")
-excludes(nd, "'scripts/**'", "'tests/**'", "'scripts/installer/**'", "scripts/windows/")
+excludes(nd, "'scripts/**'", "'tests/**'", "'scripts/installer/**'", "scripts/windows/", "'diagnostics/**'")
+includes(nd, "diagnostics/pb626-*")
 for profile in ("renderer", "charge", "xorg", "matchbox"):
     key = cache_key(production, "pb626-native-" + profile + "-")
     includes(key, "debian-base/SHA256SUMS", "scripts/compile-debian-native.sh")

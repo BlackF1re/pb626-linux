@@ -138,7 +138,7 @@ jobs:
           xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/export-lock "$OUT" lock "$OUT/theme-0-home-01.pgm"
       - name: Assemble editable single-sheet map
         run: |
-          python3 scripts/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc f53e1f45c6a6a05edaab5a2b110e9ede221f0076
+          python3 scripts/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc "$(git rev-parse HEAD)" "$(cat scripts/kaarne-revision)"
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-editable-settings-map

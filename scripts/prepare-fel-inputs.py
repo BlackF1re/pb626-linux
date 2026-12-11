@@ -8,7 +8,6 @@ needs hardware qualification. This command is an explicit opt-in.
 import argparse
 import hashlib
 from pathlib import Path
-import shutil
 import urllib.request
 
 UBOOT_SHA = "ad00580889a797836b05ed8c718c11d5ccb014aa266707c4f41fa89d192fb87f"
@@ -28,17 +27,29 @@ def main():
     p.add_argument("--host", type=Path, required=True, help="Verified same-run fel-host directory")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--uboot", type=Path, help="Original local uboot.bin instead of downloading")
+    p.add_argument("--trust-local-fel-sha256", metavar="SHA256",
+                   help="Explicit digest of a separately trusted existing sunxi-fel")
     a = p.parse_args()
+    if a.trust_local_fel_sha256:
+        require(len(a.trust_local_fel_sha256) == 64 and
+                all(c in "0123456789abcdef" for c in a.trust_local_fel_sha256),
+                "Expected a lowercase SHA-256 digest")
     manifest = dict((name, digest) for digest, name in
                     (line.split("  ", 1) for line in (a.host/"SHA256SUMS").read_text().splitlines()))
     # Existing trusted inputs are preferred. Read and validate all missing
     # sources before writing anything. Use exclusive creation (no overwrite).
+    require(not a.trust_local_fel_sha256 or (a.output/"sunxi-fel").is_file(),
+            "Local FEL trust requires an existing sunxi-fel")
     data = {}
     for name in ("direct-entry.bin", "sunxi-fel"):
         target = a.output/name
         if target.exists():
             if name == "direct-entry.bin":
                 require(sha(target.read_bytes()) == ENTRY_SHA, "Unknown existing entry stub")
+            else:
+                expected = a.trust_local_fel_sha256 or manifest.get(name)
+                require(sha(target.read_bytes()) == expected,
+                        "Existing sunxi-fel differs from trusted digest; use a clean output directory")
             continue
         content = (a.host/name).read_bytes()
         require(sha(content) == manifest.get(name), "Host manifest mismatch: "+name)
