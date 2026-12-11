@@ -2,8 +2,8 @@
 
 Debian 13 trixie armhf minbase, systemd 257/udev/D-Bus, cgroup v2.
 APT/dpkg own packages; pb626-runtime owns board helpers and renderer.
-The stock image explicitly installs Kaarne, pb626-settings and pb626-x11-clients.
-See [desktop boundary](DESKTOP-BOUNDARY.md). Native USB ACM requires login.
+The native image installs Kaarne, pb626-settings and pb626-x11-clients.
+See [desktop boundary](../developer/ARCHITECTURE.md). Native USB ACM requires login.
 The graphical session runs as unprivileged reader; narrow doas helper
 controls board state. No stock firmware binaries are distributed.
 
@@ -16,15 +16,15 @@ controls board state. No stock firmware binaries are distributed.
   Use Kaarne Wi-Fi settings, `iwctl`, `resolvectl status` and
   `journalctl -u iwd`. Do not run a second network manager.
 - Configure SSH and RDP in Settings → Network → Remote access.
-  See [remote access](REMOTE-ACCESS.md) for authentication, saved WLAN
+  See [remote access](CONNECTIVITY.md) for authentication, saved WLAN
   grants, idle settings and logs. SSH uses socket activation in normal
   boot; missing host keys are generated on first connection.
 - Root password is owner-provisioned; reader is locked until the owner
   sets its password (`passwd reader`). Use unique credentials, verify
   host fingerprints and do not forward SSH from the Internet.
   Use the managed settings for key-only access or stopping SSH.
-  [USB sharing](USB-TETHERING.md) is optional.
-- RTC is UTC; see [RTC and sleep](SUSPEND.md). Persistent journal is bounded (8 MiB
+  [USB sharing](CONNECTIVITY.md#usb-tethering) is optional.
+- RTC is UTC; see [RTC and sleep](../developer/SUSPEND.md). Persistent journal is bounded (8 MiB
   disk / 4 MiB runtime). Zram: 128 MiB logical, LZ4, priority 100;
   /tmp on eMMC. Use pb626-diagnostics --memory and pb626-diagnostics.
 
@@ -38,14 +38,14 @@ add clocks or voltages. Desktop changes require restart.
 
 Default visual is RGB565 depth 16; set PB626_XORG_DEPTH=24 in a systemd service
 drop-in if needed. GTK/X11 high contrast is advisory; keep all 16 physical gray
-levels. Matchbox uses a single keyboard per X server. See [renderer](EINK.md)
-and [reliability](RELIABILITY.md).
+levels. Kaarne supplies the on-screen keyboard; Matchbox is the window manager. See [renderer](../developer/EINK.md)
+and [reliability](../developer/RELIABILITY.md).
 
 Kaarne owns the power-key gesture policy and sleep artwork. Authentication
 is provided by XSecureLock when enabled; a visual-only sleep cover is not authentication. Long PMIC emergency hold is unchanged.
-Manual and idle system sleep are gated; see [suspend](SUSPEND.md).
+Sleep requests obey board and logind safeguards; see [suspend](../developer/SUSPEND.md).
 Settings > Power configures low battery warning (10% default) and
-critical shutdown (3% default). [Charge-only boot](CHARGING.md) is opt-in.
+critical shutdown (3% default). [Charge-only boot](POWER.md#charger-only-boot) is opt-in.
 
 ## Storage and experiments
 

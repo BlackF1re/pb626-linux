@@ -1,4 +1,4 @@
-# Windows firmware console
+# Windows installation and recovery
 
 Windows 10/11 x64, built-in PowerShell 5.1. No WSL, Python
 installation, MSYS2 or usbipd required. Extract the complete

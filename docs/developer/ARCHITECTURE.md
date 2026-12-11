@@ -1,9 +1,9 @@
-# Desktop and hardware boundary
+# Desktop and hardware architecture
 
 The default reader image installs Kaarne, built from scripts/kaarne-revision.
 Matchbox Desktop, Panel and the old PB626 taskbar are not built or installed.
-The optional pb626-x11-clients package retains only the patched window manager
-and keyboard; these are independent components used by the DE. The board
+The pb626-x11-clients package supplies the patched window manager and
+other X11 clients; Kaarne supplies its own keyboard. The board
 runtime does not require a particular DE. An administrator may provide
 /etc/pb626/session and its paired /etc/pb626/session-event executable.
 
@@ -27,22 +27,16 @@ separately from unit tests.
 
 The validated device-control command is `pb626-device-ctl`. Authorization remains with the narrow doas rule and validated subcommands; it is not a general root shell.
 
-The generic X session dispatcher and board-to-session event dispatcher contain no Kaarne or Matchbox selection. The stock image installs `/etc/pb626/session` and `/etc/pb626/session-event` as local policy, pointing to the independent Kaarne entry points. Replace both for another DE; no Kaarne fallback is imposed on that session. Without an event handler, no session-specific lock/wake artwork or power-key gestures are provided.
+The generic X session dispatcher and board-to-session event dispatcher contain no Kaarne or Matchbox selection. The native image installs `/etc/pb626/session` and `/etc/pb626/session-event` as local policy, pointing to the independent Kaarne entry points. Replace both for another DE; no Kaarne fallback is imposed on that session. Without an event handler, no session-specific lock/wake artwork or power-key gestures are provided.
 
 Use `scripts/kaarne-revision` to select the newest qualified release commit. The builder verifies its SHA and package identity/architecture, not a hard-coded release filename. This keeps image builds reproducible even as independent Kaarne releases change.
 
-Obsolete Matchbox Desktop/Panel launcher metadata, the PB626 taskbar and its test, the panel patch and combined panel smoke test are removed. Only the window-manager theme and keyboard integration remain active, together with generic application launchers.
-
-The checked-in PB626 window-manager theme is the shipped default. Alternate
-decoration sizes and their host-only generator have been retired.
+The checked-in PB626 window-manager theme is the shipped default.
 
 Firmware artifacts record `KAARNE-REVISION`; the SHA256 manifest covers the independent Kaarne package and the revision pin. Runtime package version 0.2 marks the split package layout. The legacy keyboard diversion is removed only if owned by pb626-runtime; its old symlink is removed only if it points to the exact former private executable.
 
-The fresh reader image seeds user-owned Kaarne bindings: left/right keys, home
-tap/hold = desktop/applications windows, menu tap/hold/double = installed
-applications/full refresh/light switch, power tap/double = deep sleep/poweroff.
-Hold is 500 ms, double interval 350 ms; the ordinary Kaarne default remains
-unchanged. The image merges a 16-point DejaVu Sans Mono xterm resource.
+Fresh images seed the user-owned [button bindings](../../display/reader-buttons.conf).
+See [desktop controls](../user/DESKTOP.md#physical-keys).
 
 The optional connectivity provider uses the Debian HTTP connectivity endpoint
 on the associated interface, no redirects or credentials; Kaarne checks healthy
@@ -107,8 +101,8 @@ valid record, missing/incorrect credentials and renewal.
 
 The reader image builds a specialized Kaarne from the revision in
 `scripts/kaarne-revision`. The distribution owns the complete adapted [source
-page list](../display/kaarne/settings-pages.inc) and [settings
-backend](../display/kaarne/settings-backend.c). The build replaces those two
+page list](../../display/kaarne/settings-pages.inc) and [settings
+backend](../../display/kaarne/settings-backend.c). The build replaces those two
 upstream source files before compiling. There are no installed page manifests,
 extension descriptors, settings providers or module hooks. All thirteen
 PocketBook pages and ordinary Kaarne pages are fixed C code in one interface.
@@ -165,9 +159,33 @@ The standard hardware interfaces do not imply unrestricted root access.
 Keep the validated controller for writes that require privilege, persistence,
 rollback, service coordination or board-specific safety checks.
 
-For the user-facing behavior of this specialized build see [Kaarne on PocketBook](kaarne.md).
+For the user-facing behavior of this specialized build see [Kaarne on PocketBook](../user/DESKTOP.md).
 
 The session event interface accepts `power-tap 1|2`, `sleep`,
 `wake [--wait-frame]`, and `wake-presented`. Handlers run as reader;
 a successful sleep handler means the frame/lock state is ready.
 Resume requests authentication, never unlocks.
+
+## External widget API
+
+Bus name, object interface: `org.kaarne.PanelWidgets1`, object path
+`/org/kaarne/PanelWidgets1`. Publish(service, id, title, value, detail,
+percent, actionable) has D-Bus signature `sssssib`; Remove(service,id) has
+signature `ss`. Own a stable well-known session bus service name and use a
+stable ASCII ID. The host validates ownership, accepts UTF-8 strings up to 95
+bytes, percent -1 (no gauge) or 0–100.
+
+The unicast Activated(id) signal is emitted on a user tap when actionable. The
+provider is removed on loss of its name or connection. No polling, executable
+commands, shell scripts or foreign graphics are accepted by the host. Widgets
+appear in the live catalog and only appear in a panel after explicit placement
+(or in the tray browser).
+
+They share the 24-live-entry registry and per-panel pin limits. Existing XEmbed
+and SNI clients need no changes.
+
+Example provider: [examples/panel-widget.py](../../examples/panel-widget.py) (Python GI, optional on development systems; no new Python dependency in Kaarne).
+
+Host tests cover independent session-bus ownership, publish/update, activation,
+cleanup and asynchronous DBusMenu. See [qualification](QUALIFICATION.md)
+for physical layout and memory checks.
