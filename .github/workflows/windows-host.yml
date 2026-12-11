@@ -33,7 +33,7 @@ jobs:
         id: host-cache
         with:
           path: windows-host
-          key: pb626-windows-host-v1-${{ steps.packages.outputs.fingerprint }}-${{ hashFiles('scripts/windows/build-host.sh', 'patches/sunxi-fel-keep-mmu-off.patch', 'scripts/prepare-sunxi-tools.sh', 'scripts/sunxi-tools-revision', '.github/workflows/windows-host.yml') }}
+          key: pb626-windows-host-v1-${{ steps.packages.outputs.fingerprint }}-${{ hashFiles('scripts/windows/build-host.sh', 'patches/sunxi-fel-keep-mmu-off.patch', 'scripts/build/prepare-sunxi-tools.sh', 'scripts/build/sunxi-tools-revision', '.github/workflows/windows-host.yml') }}
       - name: Build FEL
         if: steps.host-cache.outputs.cache-hit != 'true'
         shell: msys2 {0}

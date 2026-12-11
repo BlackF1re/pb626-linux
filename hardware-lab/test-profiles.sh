@@ -8,7 +8,7 @@ for spec in nominal:0 individual:75 distribution:150; do
     diff -u "hardware-lab/profiles/$name.txt" <(awk -F, -v name="$name" -v margin="$margin" 'NR>1 {v=$3+margin; if(name=="nominal" || v>$2)v=$2; print $1*1000,v*1000}' "$csv")
 done
 diff -u hardware-lab/profiles/distribution.txt <(sed -nE 's/^[[:space:]]*<([0-9]+) ([0-9]+)>[,;]$/\1 \2/p' board/megi/elan-emmc-native.fragment | tac)
-if grep -Eq 'hardware-lab|pb626-uv-lab' scripts/kernel-patches.list; then
+if grep -Eq 'hardware-lab|pb626-uv-lab' scripts/build/kernel-patches.list; then
     echo 'Lab patch must not enter the production manifest' >&2
     exit 1
 fi

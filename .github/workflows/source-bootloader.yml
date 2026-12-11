@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install build dependencies
         run: |
-          bash scripts/install-ubuntu-build-tools.sh gcc-arm-linux-gnueabihf \
+          bash scripts/build/install-ubuntu-build-tools.sh gcc-arm-linux-gnueabihf \
             libc6-dev-armhf-cross bc bison flex libssl-dev python3-pyelftools \
             python3-setuptools device-tree-compiler libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config
       - uses: actions/download-artifact@v4
@@ -49,7 +49,7 @@ jobs:
         id: cache
         with:
           path: bootloader-stage
-          key: pb626-source-spl-v5-${{ steps.pairing.outputs.address }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-from-source.sh', 'BT0-uncaged/prepare-source-hook.py', 'BT0-uncaged/prepare-source-led.py', 'BT0-uncaged/pb626-led.c', 'BT0-uncaged/pb626-led.h', 'BT0-uncaged/led-morse.h', 'BT0-uncaged/prepare-source-resume.py', 'BT0-uncaged/pb626-resume-contract.h', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch', 'scripts/prepare-sunxi-tools.sh', 'scripts/sunxi-tools-revision') }}
+          key: pb626-source-spl-v5-${{ steps.pairing.outputs.address }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-from-source.sh', 'BT0-uncaged/prepare-source-hook.py', 'BT0-uncaged/prepare-source-led.py', 'BT0-uncaged/pb626-led.c', 'BT0-uncaged/pb626-led.h', 'BT0-uncaged/led-morse.h', 'BT0-uncaged/prepare-source-resume.py', 'BT0-uncaged/pb626-resume-contract.h', 'BT0-uncaged/early-menu.S', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch', 'scripts/build/prepare-sunxi-tools.sh', 'scripts/build/sunxi-tools-revision') }}
       - name: Build bootloader
         if: steps.cache.outputs.cache-hit != 'true'
         env:

@@ -12,7 +12,7 @@ import tarfile
 import tempfile
 import unittest
 
-spec = importlib.util.spec_from_file_location("inventory", Path(__file__).resolve().parents[1]/"scripts/rootfs-inventory.py")
+spec = importlib.util.spec_from_file_location("inventory", Path(__file__).resolve().parents[1]/"scripts/build/rootfs-inventory.py")
 inv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(inv)
 

@@ -42,8 +42,8 @@ grep -Fq 'ENV{SYSTEMD_WANTS}+="pb626-desktop.service"' boot/debian/rootfs/usr/li
 grep -Fq 'unset PB626_DDX_SHARED' display/pb626-desktop
 grep -Fq '/etc/pb626/ddx-shared-qualified' display/pb626-desktop
 grep -Fq -- '-modulepath /usr/lib/pb626/xorg,/usr/lib/xorg/modules' display/pb626-desktop
-grep -Fq 'apt-get source --only-source xserver-xorg-video-dummy=1:0.4.0-1' scripts/compile-debian-native.sh
-grep -Fq -- 'patch --fuzz=0 -p1 < ../xorg-dummy-pb626-shared.patch' scripts/compile-debian-native.sh
+grep -Fq 'apt-get source --only-source xserver-xorg-video-dummy=1:0.4.0-1' scripts/build/compile-debian-native.sh
+grep -Fq -- 'patch --fuzz=0 -p1 < ../xorg-dummy-pb626-shared.patch' scripts/build/compile-debian-native.sh
 # The optional ELAN device must not make missing touch a fatal dependency.
 grep -Fq 'Wants=pb626-board.service dev-input-pb626_touch.device' "$unitdir/pb626-desktop.service"
 grep -Fxq 'JobTimeoutSec=5s' "$unitdir/dev-input-pb626_touch.device.d/60-pb626.conf"
@@ -54,7 +54,7 @@ if grep -q '^ExecStartPost=/bin/sleep' "$unitdir/pb626-final-frame.service"; the
 fi
 # The installed-rootfs check resolves target transactions, rather than
 # relying on these source-level policy assertions to prove acyclicity.
-grep -Fq 'systemd-analyze --man=no --generators=no --recursive-errors=one verify' scripts/build-debian-rootfs.sh
+grep -Fq 'systemd-analyze --man=no --generators=no --recursive-errors=one verify' scripts/build/build-debian-rootfs.sh
 # Udev-activated native services must wait for the boot-mode decision.
 for unit in pb626-board.service pb626-desktop.service pb626-battery.service pb626-battery-warning.service pb626-usb.service; do
     grep -Fxq 'Requires=pb626-boot-select.service' "$unitdir/$unit"
@@ -64,21 +64,21 @@ done
 grep -Fxq 'ConditionPathExists=/run/pb626-charge-mode' "$unitdir/pb626-charge.service"
 grep -Fxq 'After=local-fs.target pb626-desktop.service pb626-charge.service' "$unitdir/pb626-final-frame.service"
 grep -Fxq 'WantedBy=poweroff.target reboot.target' "$unitdir/pb626-final-frame.service"
-grep -Fxq 'ctl set-default pb626-boot.target' scripts/build-debian-rootfs.sh
+grep -Fxq 'ctl set-default pb626-boot.target' scripts/build/build-debian-rootfs.sh
 # The board launches a complete DE session, never an alternative desktop.
 grep -Fq 'DISPLAY is unset' display/pb626-xsession
 grep -Fq 'cannot connect to X server' display/pb626-xsession
 grep -Fq 'session=/etc/pb626/session' display/pb626-xsession
 grep -Fq 'setxkbmap -model' display/pb626-xsession
-grep -Fq 'keyboard-configuration at-spi2-core' scripts/build-debian-base.sh
-grep -Fq 'test -x /usr/bin/kaarne-keyboard' scripts/build-debian-rootfs.sh
+grep -Fq 'keyboard-configuration at-spi2-core' scripts/build/build-debian-base.sh
+grep -Fq 'test -x /usr/bin/kaarne-keyboard' scripts/build/build-debian-rootfs.sh
 grep -Fq 'physical-buttons\t1' display/pb626-desktop-platform
 if grep -Eq 'KAARNE_|kaarne|matchbox' display/pb626-xsession display/pb626-session-event; then exit 1; fi
-grep -Fq 'display/pb626-kaarne-session "$root/etc/pb626/session"' scripts/build-debian-rootfs.sh
-grep -Fq 'display/pb626-kaarne-session-event "$root/etc/pb626/session-event"' scripts/build-debian-rootfs.sh
+grep -Fq 'display/pb626-kaarne-session "$root/etc/pb626/session"' scripts/build/build-debian-rootfs.sh
+grep -Fq 'display/pb626-kaarne-session-event "$root/etc/pb626/session-event"' scripts/build/build-debian-rootfs.sh
 if grep -Eq 'matchbox-desktop|matchbox-panel|pb626-taskbar|supervise_client' display/pb626-xsession; then exit 1; fi
 # Keep GTK4 E Ink styling; the retired Taku launcher stylesheet must not be shipped.
-grep -Fq 'display/gtk4.css' scripts/build-debian-rootfs.sh
+grep -Fq 'display/gtk4.css' scripts/build/build-debian-rootfs.sh
 test ! -e display/gtk.css
 test ! -e scripts/apply-live-desktop-fixes.sh
 test ! -e scripts/pb626-network.sh
@@ -104,22 +104,22 @@ for contract in 'Requires=pb626-boot-select.service' 'After=pb626-boot-select.se
     'ExecStartPre=' 'ExecStartPre=/usr/bin/ssh-keygen -A' 'ExecStartPre=/usr/sbin/sshd -t'; do
     grep -Fxq "$contract" "$sshunit"
 done
-grep -Fxq '  systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service' scripts/build-debian-rootfs.sh
+grep -Fxq '  systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service' scripts/build/build-debian-rootfs.sh
 # Only the policy initializer is enabled; socket/listeners remain on-demand.
 grep -Fxq 'ExecStart=/usr/libexec/pb626/remote boot' "$unitdir/pb626-remote-boot.service"
 grep -Fxq 'ConditionPathExists=/run/pb626-normal-boot' "$unitdir/pb626-remote-boot.service"
 grep -Fxq 'WantedBy=multi-user.target' "$unitdir/pb626-remote-boot.service"
 grep -Fxq 'ExecStart=/usr/libexec/pb626/remote reconcile' "$unitdir/pb626-remote-reconcile.service"
-grep -Fq 'for unit in iwd.service ssh.service ssh.socket man-db.timer' scripts/build-debian-rootfs.sh
-grep -Fq 'for unit in iwd.service ssh.service nftables.service' scripts/build-debian-rootfs.sh
-grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build-debian-rootfs.sh
+grep -Fq 'for unit in iwd.service ssh.service ssh.socket man-db.timer' scripts/build/build-debian-rootfs.sh
+grep -Fq 'for unit in iwd.service ssh.service nftables.service' scripts/build/build-debian-rootfs.sh
+grep -Fq 'sudo rm -f "$root/etc/ssh"/ssh_host_*' scripts/build/build-debian-rootfs.sh
 for unit in pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer; do
     grep -Fxq "DefaultDependencies=no" "$unitdir/$unit"
     grep -Fxq "Before=shutdown.target" "$unitdir/$unit"
 done
 grep -Fxq "WantedBy=multi-user.target" "$unitdir/pb626-battery.timer"
 ! grep -Fxq "WantedBy=timers.target" "$unitdir/pb626-battery.timer"
-grep -Fxq "ctl disable ssh.socket pb626-battery.timer" scripts/build-debian-rootfs.sh
+grep -Fxq "ctl disable ssh.socket pb626-battery.timer" scripts/build/build-debian-rootfs.sh
 echo "Native service contracts passed"
 
 # No desktop policy or sleep visuals in the renderer.
@@ -136,14 +136,14 @@ if grep -Eq 'read_power_policy|power_gesture\(|POWER_(LOCK|S2IDLE|DEEP|OFF|LIGHT
 grep -Fq 'power_action_args("session-event", "power-tap"' display/pb626-x11-epd.c
 
 # The hardware package must not require a specific DE or the settings GUI.
-deps=$(sed -n '/^Depends: libc6,/p' scripts/build-debian-rootfs.sh)
+deps=$(sed -n '/^Depends: libc6,/p' scripts/build/build-debian-rootfs.sh)
 test -n "$deps"
 if printf '%s\n' "$deps" | grep -Eq 'matchbox|iwgtk|xidle|, tk,'; then exit 1; fi
-grep -Fq 'build_addon "$settings_pkg" pb626-settings' scripts/build-debian-rootfs.sh
-grep -Fq 'build_addon "$matchbox_pkg" pb626-x11-clients' scripts/build-debian-rootfs.sh
-grep -Fq 'in_root dpkg -i /tmp/kaarne.deb' scripts/build-debian-rootfs.sh
-grep -Eq '^[0-9a-f]{40}$' scripts/kaarne-revision
-grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' scripts/build-debian-rootfs.sh
+grep -Fq 'build_addon "$settings_pkg" pb626-settings' scripts/build/build-debian-rootfs.sh
+grep -Fq 'build_addon "$matchbox_pkg" pb626-x11-clients' scripts/build/build-debian-rootfs.sh
+grep -Fq 'in_root dpkg -i /tmp/kaarne.deb' scripts/build/build-debian-rootfs.sh
+grep -Eq '^[0-9a-f]{40}$' scripts/build/kaarne-revision
+grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' scripts/build/build-debian-rootfs.sh
 grep -Fq 'sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION' .github/workflows/megi-fel.yml
 # Run the actual session dispatcher with a fixture substituted only for the
 # administrator's session path. No X server or device is touched.
@@ -259,12 +259,12 @@ grep -Fxq 'sleep_mode=2' display/reader-desktop.conf
 grep -Fxq 'fontname=DejaVu Sans Mono 16' display/lxterminal.conf
 test ! -e display/reader.Xresources
 # The common emulator is a hard dependency; optional utilities declare TryExec.
-grep -Eq '^Depends: .* lxterminal,' scripts/build-debian-rootfs.sh
+grep -Eq '^Depends: .* lxterminal,' scripts/build/build-debian-rootfs.sh
 grep -Fxq 'TryExec=mc' display/matchbox/pb626-files.desktop
 grep -Fxq 'TryExec=htop' display/matchbox/htop.desktop
 grep -Fxq 'TryExec=ncdu' display/native/pb626-disk-usage.desktop
 sh -n display/pb626-connectivity
-grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"' scripts/build-debian-rootfs.sh
+grep -Fq 'display/reader-buttons.conf "$root/home/reader/.config/kaarne/button-bindings.conf"' scripts/build/build-debian-rootfs.sh
 
 # Touch power: keep the evdev node while cutting the regulator.
 grep -Fq 'static DEVICE_ATTR_RW(touch_enabled);' patches/ektf2227-pocketbook-touch.patch

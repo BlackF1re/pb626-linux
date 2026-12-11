@@ -12,8 +12,8 @@ clang --target=armv7a-none-eabi -c "$here/fel-entry.S" -o "$work/entry.o"
 ld.lld -Ttext=0x41000000 -e _start "$work/entry.o" -o "$work/entry.elf"
 llvm-objcopy -O binary -j .text "$work/entry.elf" "$out/direct-entry.bin"
 (cd "$out" && echo '1a0044b4533ce91bb1f19f5fef9f1356242d3855cadd4087cc1c6a6ac22a21dd  direct-entry.bin' | sha256sum -c -)
-rev=$(cat "$here/../scripts/sunxi-tools-revision")
-bash "$here/../scripts/prepare-sunxi-tools.sh" archive "$work/source"
+rev=$(cat "$here/../scripts/build/sunxi-tools-revision")
+bash "$here/../scripts/build/prepare-sunxi-tools.sh" archive "$work/source"
 cd "$work/source"
 printf '/* Auto-generated information. DO NOT EDIT */\n#define VERSION "v1.4.2"\n' > version.h
 # Include corresponding source with the distributed executable.

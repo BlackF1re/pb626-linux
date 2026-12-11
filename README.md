@@ -1,45 +1,52 @@
 # PocketBook 626 Plus / Touch Lux 3 — Native Linux
 
-Native Debian 13 armhf on the late ELAN/eMMC board: Allwinner A13,
-256 MiB RAM, 758×1024 E Ink, Linux 7.2, systemd and Kaarne/Xorg.
-Other board revisions are not qualified.
+Native Debian 13 armhf, Linux 7.2, Kaarne/Xorg on the late ELAN/eMMC
+Allwinner A13 board (256 MiB RAM, 758×1024 E Ink).
+Other revisions are not qualified.
 
-## Install
+## Get started
 
-Download **pb626-windows-installer** from a successful
-[Firmware run](https://github.com/BlackF1re/pb626-linux/actions/workflows/megi-fel.yml).
-Extract the complete kit and run `PB626.cmd`.
+[Releases](https://github.com/BlackF1re/pb626-linux/releases) are reserved for
+explicitly accepted builds; use the development candidates below if none are available.
 
-- Follow [installation and recovery](docs/WINDOWS-FLASH.md).
-- Keep a verified same-CID backup, factory WBF/VCOM and working cold Menu/FEL.
-- Never mix build artifacts. External SD recovery is not established.
+1. Check [supported hardware](docs/research/HARDWARE.md).
+2. Get **pb626-windows-installer** from a successful
+   [Firmware run on main](https://github.com/BlackF1re/pb626-linux/actions/workflows/megi-fel.yml?query=branch%3Amain).
+3. Follow [installation and recovery](docs/user/INSTALL.md); extract the
+   whole kit and run `PB626.cmd`.
+
+Keep a verified same-CID backup, factory WBF/VCOM and independent cold
+Menu/FEL. Never mix build artifacts. External SD recovery is not established.
+
+**Status:** earlier physical trials passed native boot, display, touch,
+s2idle, deep resume and RTC wake. The current reduced-voltage native
+image requires battery/deep and population qualification. CI is not HW PASS.
+See [acceptance](docs/developer/QUALIFICATION.md).
 
 ## Documentation
 
-| Topic | Guide |
-| --- | --- |
-| Use and administer | [Native system](docs/NATIVE-SYSTEM.md), [desktop](docs/kaarne.md), [diagnostics](diagnostics/README.md) |
-| Network and USB | [Remote access](docs/REMOTE-ACCESS.md), [tethering](docs/USB-TETHERING.md), [HID](docs/USB-HID.md) |
-| Build and recovery | [Actions](docs/WORKFLOWS.md), [performance](docs/PERFORMANCE.md), [artifacts](docs/FLASH-KIT.md), [boot](docs/BOOT.md), [SPL](BT0-uncaged/README.md) |
-| Design | [Kernel](docs/KERNEL-POLICY.md), [desktop boundary](docs/DESKTOP-BOUNDARY.md), [E Ink](docs/EINK.md), [reliability](docs/RELIABILITY.md) |
-| Power | [Sleep and RTC](docs/SUSPEND.md), [charge-only boot](docs/CHARGING.md), [power settings](docs/power-features.md) |
-| Hardware | [Board](docs/HARDWARE-PROFILE.md), [acceptance](docs/HARDWARE-QUALIFICATION.md), [DVFS measurements](docs/DVFS.md), [Hardware Lab](hardware-lab/README.md) |
-| Factory evidence | [Boot chain](docs/STOCK-BOOT-CHAIN.md), [suspend](docs/FACTORY-SUSPEND.md), [waveforms](docs/STOCK-EINK-UPDATE.md) |
-
-Native boot, display, touch, s2idle and deep resume succeeded on earlier
-revisions of the target board. The native +150 mV DVFS table has not been
-physically qualified across devices or for battery/deep sleep. See the
-acceptance guide; CI is not physical qualification.
+| User | Developer | Research |
+| --- | --- | --- |
+| [Install/recover](docs/user/INSTALL.md) | [Build and artifacts](docs/developer/BUILD.md) | [Hardware](docs/research/HARDWARE.md) |
+| [System](docs/user/SYSTEM.md) | [Architecture](docs/developer/ARCHITECTURE.md) | [DVFS](docs/research/DVFS.md) |
+| [Desktop](docs/user/DESKTOP.md) | [Boot and LED codes](docs/developer/BOOT.md) | [Factory boot](docs/research/FACTORY-BOOT.md) |
+| [Connectivity](docs/user/CONNECTIVITY.md) | [Kernel](docs/developer/KERNEL.md) | [Factory suspend](docs/research/FACTORY-SUSPEND.md) |
+| [Power](docs/user/POWER.md) | [E Ink](docs/developer/EINK.md) | [Factory E Ink](docs/research/FACTORY-EINK.md) |
+| [Diagnostics](diagnostics/README.md) | [Suspend](docs/developer/SUSPEND.md) | [Performance](docs/research/PERFORMANCE.md) |
+| | [Reliability](docs/developer/RELIABILITY.md) · [Acceptance](docs/developer/QUALIFICATION.md) | [Hardware Lab](hardware-lab/README.md) |
 
 ## Source layout
 
-| Directory | Responsibility |
+| Path | Responsibility |
 | --- | --- |
 | `board/megi`, `patches` | Board DT and kernel patches |
-| `boot`, `display`, `diagnostics` | Native runtime and desktop integration |
+| `boot`, `display`, `diagnostics` | Runtime and desktop integration |
 | `BT0-uncaged` | Bootloader and model |
-| `scripts` | Build recipes, installation and recovery |
-| `hardware-lab` | Separate MMC-disabled RAM research kit and raw measurements |
+| `scripts/build` | Internal build recipes and source pins |
+| `scripts/fel`, `scripts/windows` | Host entry points and RAM recovery |
+| `scripts/installer`, `scripts/restore` | Installation protocol and independent emergency recovery |
+| `scripts/experiments` | Optional developer experiments |
+| `hardware-lab` | Independent MMC-disabled RAM research kit and raw measurements |
 | `tests`, `.github/workflows` | Regression tests and pipelines |
 
 GPL-2.0-or-later unless marked otherwise; upstream licenses apply.

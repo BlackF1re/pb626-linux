@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-script = Path(__file__).resolve().parents[1] / "scripts/pb626-resume-address.py"
+script = Path(__file__).resolve().parents[1] / "scripts/build/pb626-resume-address.py"
 with tempfile.TemporaryDirectory() as tmp:
     config = Path(tmp) / ".config"
     symbols = Path(tmp) / "System.map"

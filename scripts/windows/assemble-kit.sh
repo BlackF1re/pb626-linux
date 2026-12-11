@@ -64,6 +64,6 @@ if fdtget "$out/recovery/pb626-elan-emmc-backup.dtb" /chosen pb626,windows-rndis
 cp scripts/windows/{PB626.ps1,PB626.cmd,windows-fel.py} "$out/"
 cp scripts/installer/{install-direct.py,dump-network.py,pb626-layout.json} "$out/"
 cp BT0-uncaged/build.py "$out/source/BT0-uncaged/"
-cp docs/WINDOWS-FLASH.md "$out/README.md"
+cp docs/user/INSTALL.md "$out/README.md"
 cp LICENSE "$out/"
 (cd "$out" && find . -type f ! -path ./SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum >SHA256SUMS && sha256sum -c SHA256SUMS)

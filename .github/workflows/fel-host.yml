@@ -13,14 +13,14 @@ jobs:
       - name: Install and fingerprint tools
         id: tools
         run: |
-          bash scripts/install-ubuntu-build-tools.sh clang lld llvm libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config
+          bash scripts/build/install-ubuntu-build-tools.sh clang lld llvm libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config
           fingerprint=$(dpkg-query -W -f='${Package}=${Version}\n' clang lld llvm gcc libc6-dev libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config | sha256sum | cut -c1-20)
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: host-cache
         with:
           path: fel-host-cache
-          key: pb626-fel-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-fel-host.sh', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch', 'scripts/prepare-sunxi-tools.sh', 'scripts/sunxi-tools-revision') }}
+          key: pb626-fel-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ hashFiles('BT0-uncaged/build-fel-host.sh', 'BT0-uncaged/fel-entry.S', 'patches/sunxi-fel-keep-mmu-off.patch', 'scripts/build/prepare-sunxi-tools.sh', 'scripts/build/sunxi-tools-revision') }}
       - name: Compile on cache miss
         if: steps.host-cache.outputs.cache-hit != 'true'
         run: bash BT0-uncaged/build-fel-host.sh fel-host-cache
@@ -39,5 +39,5 @@ jobs:
           if-no-files-found: error
       - name: Verify upstream SPL
         run: |
-          python3 scripts/prepare-fel-inputs.py --host fel-host --output "$RUNNER_TEMP/verified-fel"
+          python3 scripts/fel/prepare-fel-inputs.py --host fel-host --output "$RUNNER_TEMP/verified-fel"
           rm -rf "$RUNNER_TEMP/verified-fel"

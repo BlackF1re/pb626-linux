@@ -270,7 +270,7 @@ case "${1:-}" in
             if [ "$mode" = --qualify-suspend ]; then exec python3 "$candidate" "$@"; fi
             exec sh "$candidate" "$@"
         fi
-        for candidate in "$here/helpers/$helper" "$here/$helper" "$here/../scripts/$helper"; do
+        for candidate in "$here/helpers/$helper" "$here/$helper"; do
             [ -f "$candidate" ] && [ -r "$candidate" ] || continue
             if [ "$mode" = --qualify-suspend ]; then exec python3 "$candidate" "$@"; fi
             exec sh "$candidate" "$@"

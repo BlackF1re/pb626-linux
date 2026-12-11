@@ -33,7 +33,7 @@
 
 /* Replaces factory-derived voltages with the distribution profile (+150 mV
  * above the lowest observed PASS, capped at the factory band). Rationale,
- * measurements and limits: docs/DVFS.md. Native only; charger overrides it. */
+ * measurements and limits: docs/research/DVFS.md. Native only; charger overrides it. */
 &cpu0 {
   operating-points =
     <1008000 1375000>,
