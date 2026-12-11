@@ -268,7 +268,7 @@ jobs:
           path: kernel-stage/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: 7
 
   debian-base:
     name: Debian base
@@ -455,13 +455,13 @@ jobs:
             !debian-dist/review/**
           compression-level: 0
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-ui-package-review
           path: debian-dist/review/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
   recovery:
     name: RAM recovery
@@ -563,7 +563,7 @@ jobs:
           path: windows-kit/
           compression-level: 0
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   windows-kit-check:
     name: Installer validation

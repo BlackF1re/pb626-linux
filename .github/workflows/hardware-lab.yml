@@ -108,6 +108,8 @@ jobs:
           name: pb626-hardware-lab-kernel
           path: lab-kernel-stage/
           if-no-files-found: error
+          retention-days: 3
+
   kit:
     name: Assemble RAM-only FEL kit
     needs: [kernel, fel-host, windows-host]
@@ -152,6 +154,8 @@ jobs:
           name: pb626-hardware-lab-windows
           path: hardware-lab-kit/
           if-no-files-found: error
+          retention-days: 30
+
   windows-check:
     name: Validate Windows lab kit
     needs: kit

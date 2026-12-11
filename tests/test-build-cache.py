@@ -40,7 +40,8 @@ excludes(ld, "board/**", "elan-emmc-native.fragment", "elan-charge.fragment")
 includes(nd, "BT0-uncaged/kernel-entry.S", "scripts/installer/pb626-layout.json",
          "scripts/build-kaarne-native.sh", "scripts/build-koreader-package.sh")
 excludes(nd, "'scripts/**'", "'tests/**'", "'scripts/installer/**'", "scripts/windows/", "'diagnostics/**'")
-includes(nd, "diagnostics/pb626-*")
+includes(nd, "diagnostics/pb626-*", "diagnostics/probe-device.sh", "diagnostics/inspect-live.sh")
+excludes(nd, "diagnostics/README.md", "scripts/experiments/", "scripts/fel/")
 for profile in ("renderer", "charge", "xorg", "matchbox"):
     key = cache_key(production, "pb626-native-" + profile + "-")
     includes(key, "debian-base/SHA256SUMS", "scripts/compile-debian-native.sh")

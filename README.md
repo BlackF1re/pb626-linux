@@ -6,6 +6,9 @@ Other revisions are not qualified.
 
 ## Get started
 
+[Releases](https://github.com/BlackF1re/pb626-linux/releases) are reserved for
+explicitly accepted builds; use the development candidates below if none are available.
+
 1. Check [supported hardware](docs/research/HARDWARE.md).
 2. Get **pb626-windows-installer** from a successful
    [Firmware run on main](https://github.com/BlackF1re/pb626-linux/actions/workflows/megi-fel.yml?query=branch%3Amain).
@@ -39,7 +42,10 @@ See [acceptance](docs/developer/QUALIFICATION.md).
 | `board/megi`, `patches` | Board DT and kernel patches |
 | `boot`, `display`, `diagnostics` | Runtime and desktop integration |
 | `BT0-uncaged` | Bootloader and model |
-| `scripts` | Build, host installation and recovery |
+| `scripts/` | Internal build recipes and source pins |
+| `scripts/fel`, `scripts/windows` | Host entry points and RAM recovery |
+| `scripts/installer`, `scripts/restore` | Installation protocol and independent emergency recovery |
+| `scripts/experiments` | Optional developer experiments |
 | `hardware-lab` | Independent MMC-disabled RAM research kit and raw measurements |
 | `tests`, `.github/workflows` | Regression tests and pipelines |
 

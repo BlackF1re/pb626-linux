@@ -117,7 +117,7 @@ cached native content. Only successful complete runs are eligible.
 
 Extract same-run `pb626-debian-recovery` and `pb626-fel-host-tools` (or use
 the verified local lab FEL inputs). On Linux use
-the repository's `prepare-fel-inputs.py` to prepare checked inputs, then
+the repository's [prepare-fel-inputs.py](../../scripts/fel/prepare-fel-inputs.py) to prepare checked inputs, then
 from a cold Menu/FEL session (example paths):
 
     python3 scripts/fel/prepare-fel-inputs.py --host ./fel-host --output ./lab
@@ -125,7 +125,8 @@ from a cold Menu/FEL session (example paths):
         bash recovery/fel-boot.sh recovery elan-emmc-backup diagnostic
 
 Adjust paths to the extracted artifacts. Existing sunxi-fel must match the
-host manifest unless a separately trusted SHA-256 is supplied explicitly. Do not issue SPL twice per power cycle.
+host manifest unless `--trust-local-fel-sha256 SHA256` explicitly supplies
+a separately trusted digest. Use a fresh output directory for normal use. Do not issue SPL twice per power cycle.
 This is a RAM boot, not a Linux installation procedure. The normal Windows
 kit has its own recovery launcher. See [backup format](../../scripts/restore/README.md).
 
@@ -145,3 +146,19 @@ substitute for a working physical recovery route.
 See [Windows flashing](../user/INSTALL.md) for preparation, verification,
 backup and reconnect instructions, and [suspend](SUSPEND.md) for hardware
 acceptance.
+
+## Distribution and retention
+
+Use a successful Firmware run on `main` for development candidates. The installer
+and separate Hardware Lab kit remain for 30 days; native and kernel stages and
+UI review for 7 days, Debian base for 1 day, lab kernel for 3 days. Reports and
+specialized recovery/host artifacts retain their workflow policy. Intermediate
+artifacts remain necessary for same-run jobs and comparisons.
+
+Publish a GitHub Release only after the owner accepts the exact native build
+against [hardware acceptance](QUALIFICATION.md). CI alone is insufficient.
+Use a tag on that commit, the complete installer archive from its successful
+main run, archive SHA-256 and short notes with build/run and known limitations.
+Prepare as draft; verify the archive and provenance before publishing. Do not
+mix intermediate stages or include private factory inputs. Hardware Lab is a
+separate research download, not a native firmware release.
