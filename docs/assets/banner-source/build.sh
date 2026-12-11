@@ -9,8 +9,6 @@ fi
 python render.py --frames 240
 mv frames raw-frames
 python compose.py raw-frames pb626-linux
-ffmpeg -hide_banner -loglevel error -y -framerate 20 -i frames/%04d.png \
-  -c:v libwebp_anim -quality 85 -compression_level 6 -loop 0 \
-  ../banner.webp
+python encode.py frames ../banner.webp 94 20
 rm -rf raw-frames frames
 rm -f header.png debian-x11-input.png debian-eink-levels.png

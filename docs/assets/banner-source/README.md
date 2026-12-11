@@ -4,7 +4,7 @@ The ready-to-use animation is [banner.webp](../banner.webp). These sources
 are kept for optional manual edits; no firmware or CI build uses them.
 
 To rebuild on Linux, install the Python dependencies in `requirements.txt`,
-a C compiler, Cairo, FFmpeg with libwebp_anim, and Noto Sans Mono, Lato and
+a C compiler, Cairo, Pillow with WebP support, and Noto Sans Mono, Lato and
 Inter fonts at the paths used in the scripts. VTK needs offscreen rendering.
 Run `bash build.sh` from this directory; output may vary with library versions.
 

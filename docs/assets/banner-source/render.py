@@ -206,7 +206,7 @@ def export():
 # actual 3D renderer, with studio lighting. Device occupies right half, text is composited.
 def render(n=240):
     ren=vtk.vtkRenderer();ren.SetBackground(*(x/255 for x in BG));ren.SetBackgroundAlpha(0)
-    win=vtk.vtkRenderWindow();win.SetOffScreenRendering(1);win.SetAlphaBitPlanes(1);win.SetMultiSamples(0);win.SetSize(1200,H*2);win.AddRenderer(ren)
+    win=vtk.vtkRenderWindow();win.SetOffScreenRendering(1);win.SwapBuffersOff();win.SetAlphaBitPlanes(1);win.SetMultiSamples(0);win.SetSize(1200,H*2);win.AddRenderer(ren)
     ren.SetUseFXAA(False);ren.AutomaticLightCreationOff()
     assembly=vtk.vtkAssembly()
     for p in parts:
@@ -237,7 +237,7 @@ def render(n=240):
     d.text((96,211),'Debian runs natively on PocketBook 626 Plus.',font=ImageFont.truetype(regular,23),fill=(73,75,73))
     d.text((96,245),'Kaarne UI adapts the Linux desktop to E Ink.',font=ImageFont.truetype(regular,23),fill=(73,75,73))
     frame_dir=OUT/'frames';frame_dir.mkdir(exist_ok=True)
-    capture=vtk.vtkWindowToImageFilter();capture.SetInput(win);capture.SetInputBufferTypeToRGBA();capture.ReadFrontBufferOn()
+    capture=vtk.vtkWindowToImageFilter();capture.SetInput(win);capture.SetInputBufferTypeToRGBA();capture.ReadFrontBufferOff();capture.ShouldRerenderOff()
     for i in range(n):
         phase=math.radians(-39)+2*math.pi*i/n
         angle=math.degrees(phase-.42*math.sin(phase));assembly.SetOrientation(0,angle,0);win.Render();capture.Modified();capture.Update()
