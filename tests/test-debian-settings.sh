@@ -36,7 +36,13 @@ cat >"$tmp/bin/systemctl" <<'MOCK'
 printf '%s\n' "$*" >>"$PB626_TEST_SYSTEMCTL_LOG"
 case "$*" in
     'is-active --quiet pb626-usb-tether.service') exit "${PB626_TEST_TETHER_ACTIVE:-1}" ;;
-    'is-active --quiet iwd.service') exit 0 ;;
+    'is-enabled iwd.service')
+        printf '%s\n' "${PB626_TEST_IWD_ENABLED:-enabled}"
+        test "${PB626_TEST_IWD_ENABLED:-enabled}" = enabled
+        exit $? ;;
+    'is-active --quiet iwd.service') exit "${PB626_TEST_IWD_INACTIVE:-0}" ;;
+    'enable --now iwd.service') test ! -e "$PB626_TEST_WIFI_GUARD" ;;
+    'show -p ActiveState --value iwd.service') printf '%s\n' "${PB626_TEST_IWD_STATE:-active}" ;;
     'is-enabled --quiet ssh.service') exit "${PB626_TEST_SSH_SERVICE:-1}" ;;
     'is-active --quiet pb626-usb-mtp.service') exit "${PB626_TEST_MTP_ACTIVE:-1}" ;;
     'show -p ActiveState --value pb626-usb-mtp.service') printf '%s\n' "${PB626_TEST_MTP_STATE:-inactive}" ;;
@@ -46,6 +52,7 @@ exit 0
 MOCK
 chmod 755 "$tmp/bin/systemctl"
 export PB626_TEST_SYSTEMCTL_LOG="$tmp/systemctl.log"
+export PB626_TEST_WIFI_GUARD="$tmp/run/pb626-wifi-disabled"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 cat >"$tmp/bin/update-locale" <<'MOCK'
 #!/bin/sh
@@ -110,6 +117,11 @@ cat >"$tmp/bin/ip" <<'MOCK'
 #!/bin/sh
 test "$1" = link && test "$2" = set && test "$3" = dev && test "$4" = wlan-test
 MOCK
+cat >"$tmp/bin/rfkill" <<'MOCK'
+#!/bin/sh
+case "$*" in 'block wifi'|'unblock wifi') exit 0 ;; esac
+exit 1
+MOCK
 # Check the real session event dispatcher without starting a graphical session
 # or running any session-owned program as root.
 cat >"$tmp/bin/runuser" <<'MOCK'
@@ -168,6 +180,8 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/sys/devices/system/cpu/cpufreq|$tmp/cpufreq|g" \
     -e "s|/run/pb626-light-dim|$tmp/light-dim|g" \
     -e "s|/run/pb626-normal-boot|$tmp/run/pb626-normal-boot|g" \
+    -e "s|/run/pb626-wifi-disabled|$tmp/run/pb626-wifi-disabled|g" \
+    -e "s|/proc/device-tree|$tmp/device-tree|g" \
     -e "s|/run/pb626-hid-mode|$tmp/run/pb626-hid-mode|g" \
     -e "s|/run/pb626-usb-locked|$tmp/run/pb626-usb-locked|g" \
     -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
@@ -404,6 +418,28 @@ test -z "$(find "$tmp/state" -name '.governor.*' -print)"
 test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_rate")" = 50000
 test "$(cat "$tmp/cpufreq/policy0/ondemand/up_threshold")" = 80
 test "$(cat "$tmp/cpufreq/policy0/ondemand/sampling_down_factor")" = 2
+# Fresh and legacy installs may have disabled iwd without an off preference.
+test ! -e "$tmp/run/pb626-wifi-disabled"
+PB626_TEST_IWD_ENABLED=disabled admin restore-board
+test ! -e "$tmp/run/pb626-wifi-disabled"
+PB626_TEST_IWD_ENABLED=disabled PB626_TEST_IWD_STATE=activating admin restore-board
+test ! -e "$tmp/run/pb626-wifi-disabled"
+PB626_TEST_IWD_ENABLED=disabled PB626_TEST_IWD_STATE=inactive admin restore-board
+test -e "$tmp/run/pb626-wifi-disabled"
+test ! -e "$tmp/state/wifi-off"
+grep -Fxq 'stop iwd.service' "$PB626_TEST_SYSTEMCTL_LOG"
+rm "$tmp/run/pb626-wifi-disabled"
+admin wifi-off
+test "$(cat "$tmp/state/wifi-off")" = 1
+rm "$tmp/run/pb626-wifi-disabled"
+admin restore-board
+test -e "$tmp/run/pb626-wifi-disabled"
+if PB626_TEST_IWD_INACTIVE=1 admin wifi-on; then exit 1; fi
+test -e "$tmp/run/pb626-wifi-disabled"
+test -e "$tmp/state/wifi-off"
+admin wifi-on
+test ! -e "$tmp/run/pb626-wifi-disabled"
+test ! -e "$tmp/state/wifi-off"
 # Also exercise the requested stock-like 20 ms interval when the driver allows it.
 printf '10000\n' >"$tmp/cpufreq/policy0/ondemand/sampling_rate_min"
 admin governor ondemand

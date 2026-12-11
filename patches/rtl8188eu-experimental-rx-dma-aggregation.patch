@@ -15,11 +15,11 @@ index fea5aec..2ef6bc3 100644
  	}
  }
  
-+static bool rtl8188eu_rx_dma_aggregation;
++static bool rtl8188eu_rx_dma_aggregation = true;
 +module_param_named(rtl8188eu_rx_dma_aggregation, rtl8188eu_rx_dma_aggregation,
 +		   bool, 0600);
 +MODULE_PARM_DESC(rtl8188eu_rx_dma_aggregation,
-+		 "Experimental RTL8188EU RX DMA aggregation (applied at probe)");
++		 "RTL8188EU RX DMA aggregation (applied at probe)");
 +
  static void rtl8188eu_init_aggregation(struct rtl8xxxu_priv *priv)
  {
