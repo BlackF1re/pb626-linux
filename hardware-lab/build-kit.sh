@@ -13,7 +13,7 @@ test "$(cat lab-kernel-stage/BUILD-COMMIT)" = "$(git rev-parse HEAD)"
 (cd fel-host && sha256sum -c SHA256SUMS)
 (cd windows-host && sha256sum -c SHA256SUMS)
 test "$(cat fel-host/BUILD-COMMIT)" = "$(git rev-parse HEAD)"
-bash scripts/build-debian-recovery.sh lab-kernel-stage "$work/stock" "$PWD/recovery-payload"
+bash scripts/build/build-debian-recovery.sh lab-kernel-stage "$work/stock" "$PWD/recovery-payload"
 test "$(cat "$work/stock/recovery/BUILD-COMMIT")" = "$(git rev-parse HEAD)"
 root="$work/root"
 mkdir "$root"

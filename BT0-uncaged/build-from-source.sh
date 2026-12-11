@@ -128,8 +128,8 @@ cd "$repo"
 "${CROSS_COMPILE}ld" -Ttext=0x41000000 -e _start "$work/entry.o" -o "$work/entry.elf"
 "${CROSS_COMPILE}objcopy" -O binary -j .text "$work/entry.elf" "$out/direct-entry-source.bin"
 (cd "$out" && echo "1a0044b4533ce91bb1f19f5fef9f1356242d3855cadd4087cc1c6a6ac22a21dd  direct-entry-source.bin" | sha256sum -c -)
-toolsrev=$(cat "$repo/scripts/sunxi-tools-revision")
-bash "$repo/scripts/prepare-sunxi-tools.sh" checkout "$work/sunxi-tools"
+toolsrev=$(cat "$repo/scripts/build/sunxi-tools-revision")
+bash "$repo/scripts/build/prepare-sunxi-tools.sh" checkout "$work/sunxi-tools"
 make -C "$work/sunxi-tools" sunxi-fel
 cp "$work/sunxi-tools/sunxi-fel" "$out/"
 printf '%s\n' "$toolsrev" >"$out/SUNXI-TOOLS-REV"

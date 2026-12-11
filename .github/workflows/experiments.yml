@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           git init -q /tmp/pb626-audit-kernel
-          pin=$(cat scripts/kernel-revision)
+          pin=$(cat scripts/build/kernel-revision)
           git -C /tmp/pb626-audit-kernel fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
           test "$(git -C /tmp/pb626-audit-kernel rev-parse FETCH_HEAD)" = "$pin"
           mkdir -p /tmp/pb626-audit-uapi/linux
@@ -46,7 +46,7 @@ jobs:
       - name: Enable ARM emulation
         if: matrix.arch == 'armhf'
         run: |
-          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
+          bash scripts/build/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
           sudo update-binfmts --enable qemu-arm
       - name: Build and compare both representations
         env:
@@ -110,14 +110,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install native UI build dependencies
         run: |
-          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock
+          bash scripts/build/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock
       - name: Prepare exact downstream desktop
         run: |
           git init -q /tmp/kaarne-export
-          git -C /tmp/kaarne-export fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne-export fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/build/kaarne-revision)"
           git -C /tmp/kaarne-export checkout -q --detach FETCH_HEAD
-          test "$(git -C /tmp/kaarne-export rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
-          sh scripts/prepare-kaarne.sh /tmp/kaarne-export
+          test "$(git -C /tmp/kaarne-export rev-parse HEAD)" = "$(cat scripts/build/kaarne-revision)"
+          sh scripts/build/prepare-kaarne.sh /tmp/kaarne-export
           make -C /tmp/kaarne-export -j2 all
           sudo make -C /tmp/kaarne-export install
       - name: Export source-rendered geometry
@@ -138,7 +138,7 @@ jobs:
           xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/export-lock "$OUT" lock "$OUT/theme-0-home-01.pgm"
       - name: Assemble editable single-sheet map
         run: |
-          python3 scripts/experiments/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc "$(git rev-parse HEAD)" "$(cat scripts/kaarne-revision)"
+          python3 scripts/experiments/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc "$(git rev-parse HEAD)" "$(cat scripts/build/kaarne-revision)"
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-editable-settings-map
@@ -178,10 +178,10 @@ jobs:
         shell: bash
         run: |
           git init -q /tmp/kaarne
-          git -C /tmp/kaarne fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/build/kaarne-revision)"
           git -C /tmp/kaarne checkout -q --detach FETCH_HEAD
-          test "$(git -C /tmp/kaarne rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
-          sh scripts/prepare-kaarne.sh /tmp/kaarne
+          test "$(git -C /tmp/kaarne rev-parse HEAD)" = "$(cat scripts/build/kaarne-revision)"
+          sh scripts/build/prepare-kaarne.sh /tmp/kaarne
           make -C /tmp/kaarne -j2 build/auth_kaarne
           bash tests/test-rdp-auth.sh /tmp/kaarne/build/auth_kaarne
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror display/pb626-rdp-vnc.c -lX11 -o /tmp/pb626-rdp-vnc
@@ -281,15 +281,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install UI build dependencies
         run: |
-          bash scripts/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales xserver-xorg-core xserver-xorg-video-dummy x11vnc nftables openbox x11-apps
+          bash scripts/build/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales xserver-xorg-core xserver-xorg-video-dummy x11vnc nftables openbox x11-apps
           sudo locale-gen ru_RU.UTF-8
       - name: Prepare and build downstream Kaarne
         run: |
           git init -q /tmp/kaarne-preview
-          git -C /tmp/kaarne-preview fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/kaarne-revision)"
+          git -C /tmp/kaarne-preview fetch -q --depth 1 https://github.com/BlackF1re/kaarne.git "$(cat scripts/build/kaarne-revision)"
           git -C /tmp/kaarne-preview checkout -q --detach FETCH_HEAD
-          test "$(git -C /tmp/kaarne-preview rev-parse HEAD)" = "$(cat scripts/kaarne-revision)"
-          sh scripts/prepare-kaarne.sh /tmp/kaarne-preview
+          test "$(git -C /tmp/kaarne-preview rev-parse HEAD)" = "$(cat scripts/build/kaarne-revision)"
+          sh scripts/build/prepare-kaarne.sh /tmp/kaarne-preview
           make -C /tmp/kaarne-preview -j2 all
           sudo make -C /tmp/kaarne-preview install
           bash tests/test-rdp-auth.sh /tmp/kaarne-preview/build/auth_kaarne
@@ -419,15 +419,15 @@ jobs:
               gzip -dc "$role/pb626-rootfs.ext4.gz" | dd of="$image" bs=4M conv=sparse status=none
               sudo mount -t ext4 -o loop,ro,noload,nodev,nosuid,noexec "$image" "$mountpoint"
               sudo tar --numeric-owner -C "$mountpoint" -cf - . | \
-                  python3 scripts/rootfs-inventory.py --archive /dev/stdin --hash-contents \
+                  python3 scripts/build/rootfs-inventory.py --archive /dev/stdin --hash-contents \
                       --hardlink-groups "audit/$role-ext4-links.jsonl" > "audit/$role-ext4-files.jsonl"
-              sudo python3 scripts/rootfs-inventory.py --tree-xattrs "$mountpoint" > "audit/$role-xattrs.jsonl"
+              sudo python3 scripts/build/rootfs-inventory.py --tree-xattrs "$mountpoint" > "audit/$role-xattrs.jsonl"
               printf '%s ext4 paths with ACL/xattrs: ' "$role"
               wc -l < "audit/$role-xattrs.jsonl"
             )
             # Cross-check the actual image against its associated archive.
             # Report every difference, including filesystem-created paths.
-            python3 scripts/rootfs-inventory.py --archive "$role/pb626-native-rootfs.tar.gz" --hash-contents \
+            python3 scripts/build/rootfs-inventory.py --archive "$role/pb626-native-rootfs.tar.gz" --hash-contents \
                 --hardlink-groups "audit/$role-archive-links.jsonl" > "audit/$role-archive-files.jsonl"
             for kind in files links; do
                 record_diff "audit/$role-archive-$kind.jsonl" "audit/$role-ext4-$kind.jsonl" \
@@ -453,7 +453,7 @@ jobs:
                     > "audit/$role-$deliverable.sha256"
             done
           done
-          python3 scripts/rootfs-inventory.py --compare baseline candidate > audit/comparison.jsonl
+          python3 scripts/build/rootfs-inventory.py --compare baseline candidate > audit/comparison.jsonl
           head -n 1 audit/comparison.jsonl
           compare() {
               record_diff "audit/baseline-$1" "audit/candidate-$1" "audit/$1.diff"
@@ -489,7 +489,7 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
-          bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
+          bash scripts/build/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod
       - name: Build candidate
         env:
           PROFILE: ${{ matrix.profile }}
@@ -499,8 +499,8 @@ jobs:
           set -euo pipefail
           mkdir -p kernel-audit
           arm-linux-gnueabihf-gcc --version > kernel-audit/compiler.txt
-          bash scripts/build-megi-kernel.sh prepare
-          bash scripts/configure-megi-kernel.sh
+          bash scripts/build/build-megi-kernel.sh prepare
+          bash scripts/build/configure-megi-kernel.sh
           cp linux/.config kernel-audit/baseline.config
           flags=-Wno-error
           case "$PROFILE" in
@@ -518,7 +518,7 @@ jobs:
             thumb2) grep -qx 'CONFIG_THUMB2_KERNEL=y' linux/.config ;;
             dead-code) grep -qx 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' linux/.config ;;
           esac
-          bash scripts/configure-megi-kernel.sh --check linux/.config
+          bash scripts/build/configure-megi-kernel.sh --check linux/.config
           printf '%s\n' "$flags" > kernel-audit/kcflags.txt
           make -C linux -j"$(nproc)" KCFLAGS="$flags" zImage modules
           {
@@ -551,7 +551,7 @@ jobs:
         run: |
           set -euo pipefail
           root=/tmp/pb626-audit-kernel
-          pin=$(cat scripts/kernel-revision)
+          pin=$(cat scripts/build/kernel-revision)
           git init -q "$root"
           git -C "$root" fetch --depth=1 --filter=blob:none https://github.com/Arnavion/linux.git "$pin"
           test "$(git -C "$root" rev-parse FETCH_HEAD)" = "$pin"
@@ -559,7 +559,7 @@ jobs:
           git -C "$root" show FETCH_HEAD:include/uapi/linux/sun5i-eink.h > /tmp/pb626-uapi/linux/sun5i-eink.h
       - name: Install ARM emulation
         run: |
-          bash scripts/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
+          bash scripts/build/install-ubuntu-build-tools.sh qemu-user-static binfmt-support
           sudo update-binfmts --enable qemu-arm
       - name: Compare compilers
         run: |

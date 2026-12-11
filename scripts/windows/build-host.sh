@@ -8,8 +8,8 @@ test ! -e "$out"
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-rev=$(cat "$repo/scripts/sunxi-tools-revision")
-bash "$repo/scripts/prepare-sunxi-tools.sh" archive "$work/src"
+rev=$(cat "$repo/scripts/build/sunxi-tools-revision")
+bash "$repo/scripts/build/prepare-sunxi-tools.sh" archive "$work/src"
 cd "$work/src"
 printf '#define VERSION "v1.4.2"\n' >version.h
 # Force the Windows branch, but use DLLs rather than assuming all MSYS2

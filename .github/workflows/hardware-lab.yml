@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
-        run: bash scripts/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod ccache
+        run: bash scripts/build/install-ubuntu-build-tools.sh git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross make bc bison flex libssl-dev libelf-dev device-tree-compiler libncurses-dev lz4 kmod ccache
       - name: Fingerprint kernel inputs and toolchain
         id: tools
         run: |
@@ -39,20 +39,20 @@ jobs:
             } | sha256sum | cut -c1-20
           )
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-          echo "pin=$(cat scripts/kernel-revision)" >> "$GITHUB_OUTPUT"
-          echo "patches=$(bash scripts/kernel-patches.sh fingerprint)" >> "$GITHUB_OUTPUT"
+          echo "pin=$(cat scripts/build/kernel-revision)" >> "$GITHUB_OUTPUT"
+          echo "patches=$(bash scripts/build/kernel-patches.sh fingerprint)" >> "$GITHUB_OUTPUT"
       - name: Restore lab kernel
         uses: actions/cache@v4
         id: kernel
         with:
           path: lab-kernel-cache
-          key: pb626-hardware-lab-kernel-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'scripts/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py') }}
+          key: pb626-hardware-lab-kernel-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build/build-megi-kernel.sh', 'scripts/build/configure-megi-kernel.sh', 'scripts/build/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py') }}
       - name: Restore lab DTB
         uses: actions/cache@v4
         id: dtb
         with:
           path: lab-dtb-cache
-          key: pb626-hardware-lab-dtb-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'scripts/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py', 'board/megi/common.fragment', 'board/megi/elan.fragment', 'board/megi/elan-emmc-backup.fragment', 'board/megi/mmc0.sh', 'scripts/build-megi-variants.sh') }}
+          key: pb626-hardware-lab-dtb-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build/build-megi-kernel.sh', 'scripts/build/configure-megi-kernel.sh', 'scripts/build/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py', 'board/megi/common.fragment', 'board/megi/elan.fragment', 'board/megi/elan-emmc-backup.fragment', 'board/megi/mmc0.sh', 'scripts/build/build-megi-variants.sh') }}
       - name: Restore pinned Linux source
         if: steps.kernel.outputs.cache-hit != 'true' || steps.dtb.outputs.cache-hit != 'true'
         id: linux-source
@@ -74,7 +74,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .ccache-lab
-          key: pb626-ccache-lab-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build-megi-kernel.sh', 'scripts/configure-megi-kernel.sh', 'BT0-uncaged/pb626-resume-contract.h') }}
+          key: pb626-ccache-lab-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build/build-megi-kernel.sh', 'scripts/build/configure-megi-kernel.sh', 'BT0-uncaged/pb626-resume-contract.h') }}
           restore-keys: |
             pb626-ccache-lab-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-
       - name: Compile lab kernel
@@ -133,7 +133,7 @@ jobs:
           name: pb626-windows-host-tools
           path: windows-host
       - name: Install recovery tools
-        run: bash scripts/install-ubuntu-build-tools.sh mmdebstrap debian-archive-keyring gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user cpio device-tree-compiler
+        run: bash scripts/build/install-ubuntu-build-tools.sh mmdebstrap debian-archive-keyring gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user cpio device-tree-compiler
       - name: Fingerprint recovery payload
         id: recovery-tools
         run: |
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: recovery-payload
-          key: pb626-recovery-payload-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.recovery-tools.outputs.week }}-${{ steps.recovery-tools.outputs.fingerprint }}-${{ hashFiles('scripts/build-debian-recovery.sh', 'scripts/restore/pb626-restore-scan.c') }}
+          key: pb626-recovery-payload-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.recovery-tools.outputs.week }}-${{ steps.recovery-tools.outputs.fingerprint }}-${{ hashFiles('scripts/build/build-debian-recovery.sh', 'scripts/restore/pb626-restore-scan.c') }}
       - name: Build and test isolated kit
         run: |
           python3 hardware-lab/test-sweep.py
