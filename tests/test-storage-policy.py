@@ -21,7 +21,7 @@ assert eject.count("umount -l") == 1 and 'SD removed while mounted' in eject
 rule = (root / "udev/rules.d/99-z-pb626-backlight.rules").read_text()
 assert 'SUBSYSTEM=="backlight", KERNEL=="backlight"' in rule
 assert 'ENV{SYSTEMD_WANTS}=="systemd-backlight@backlight:backlight.service", ENV{SYSTEMD_WANTS}=""' in rule
-build = Path("scripts/build-debian-rootfs.sh").read_text()
+build = Path("scripts/build/build-debian-rootfs.sh").read_text()
 assert "systemd-resolved.service systemd-timesyncd.service pb626-remote-boot.service" in build
 assert "ctl disable ssh.socket pb626-battery.timer" in build
 remote = configparser.ConfigParser(interpolation=None)

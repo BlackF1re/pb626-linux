@@ -35,16 +35,16 @@ excludes(pk, "board/", "hardware-lab/")
 excludes(lk, "board/")
 includes(lk, "hardware-lab/kernel.patch")
 includes(ld, "board/megi/common.fragment", "board/megi/elan.fragment",
-         "board/megi/elan-emmc-backup.fragment", "scripts/build-megi-variants.sh")
+         "board/megi/elan-emmc-backup.fragment", "scripts/build/build-megi-variants.sh")
 excludes(ld, "board/**", "elan-emmc-native.fragment", "elan-charge.fragment")
 includes(nd, "BT0-uncaged/kernel-entry.S", "scripts/installer/pb626-layout.json",
-         "scripts/build-kaarne-native.sh", "scripts/build-koreader-package.sh")
+         "scripts/build/build-kaarne-native.sh", "scripts/build/build-koreader-package.sh")
 excludes(nd, "'scripts/**'", "'tests/**'", "'scripts/installer/**'", "scripts/windows/", "'diagnostics/**'")
 includes(nd, "diagnostics/pb626-*", "diagnostics/probe-device.sh", "diagnostics/inspect-live.sh")
 excludes(nd, "diagnostics/README.md", "scripts/experiments/", "scripts/fel/")
 for profile in ("renderer", "charge", "xorg", "matchbox"):
     key = cache_key(production, "pb626-native-" + profile + "-")
-    includes(key, "debian-base/SHA256SUMS", "scripts/compile-debian-native.sh")
+    includes(key, "debian-base/SHA256SUMS", "scripts/build/compile-debian-native.sh")
     assert "debian-compiled-cache/" + profile in production
 excludes(cache_key(production, "pb626-native-xorg-"), "pb626-charge.c", "kaarne")
 excludes(cache_key(production, "pb626-native-matchbox-"), "pb626-epd.c", "pb626-charge.c")
@@ -68,7 +68,7 @@ assert 'if: ${{ always() }}' in gate
 assert 'if v != "success"' in gate
 assert "if bad:" in gate and "raise SystemExit" in gate
 # Also parse the script passed to the ARM chroot, not just its outer shell.
-recipe = (ROOT / "scripts/compile-debian-native.sh").read_text()
+recipe = (ROOT / "scripts/build/compile-debian-native.sh").read_text()
 body = recipe.split("in_build /bin/bash -euc '", 1)[1].split("\n' bash", 1)[0]
 subprocess.run(["bash", "-n"], input=body, text=True, check=True)
 print("PASS build cache boundaries and embedded native recipe syntax")

@@ -42,7 +42,7 @@ See [acceptance](docs/developer/QUALIFICATION.md).
 | `board/megi`, `patches` | Board DT and kernel patches |
 | `boot`, `display`, `diagnostics` | Runtime and desktop integration |
 | `BT0-uncaged` | Bootloader and model |
-| `scripts/` | Internal build recipes and source pins |
+| `scripts/build` | Internal build recipes and source pins |
 | `scripts/fel`, `scripts/windows` | Host entry points and RAM recovery |
 | `scripts/installer`, `scripts/restore` | Installation protocol and independent emergency recovery |
 | `scripts/experiments` | Optional developer experiments |

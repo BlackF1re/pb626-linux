@@ -2,7 +2,7 @@
 
 The target is a 256 MiB single-core A13 Linux computer, not a generic A13
 development board. The pinned Megi baseline is resolved through explicit
-enable/module/disable requests in scripts/configure-megi-kernel.sh and checked
+enable/module/disable requests in scripts/build/configure-megi-kernel.sh and checked
 after olddefconfig, including when restoring a cached kernel. Unknown or
 disabled options may disappear from the resolved Kconfig; the negative checks
 reject both y and m.

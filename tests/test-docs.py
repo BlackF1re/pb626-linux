@@ -125,7 +125,7 @@ help_text = subprocess.check_output(
 for flag in ("--memory", "--power", "--probe", "--inspect", "--soak", "--qualify-suspend"):
     assert flag in help_text and flag in contents[ROOT/"diagnostics/README.md"], flag
 # The release guide quotes the sunxi-tools pin; changing it must update the guide.
-pin = (ROOT/"scripts/sunxi-tools-revision").read_text().strip()
+pin = (ROOT/"scripts/build/sunxi-tools-revision").read_text().strip()
 assert pin in contents[ROOT/"docs/user/INSTALL.md"]
 
 if errors:

@@ -1,8 +1,8 @@
 # Desktop and controls
 
-One native desktop for Xorg/Matchbox. The [pinned upstream revision](../../scripts/kaarne-revision),
+One native desktop for Xorg/Matchbox. The [pinned upstream revision](../../scripts/build/kaarne-revision),
 [downstream patch](../../patches/kaarne-pb626.patch) and [device sources](../../display/kaarne)
-are assembled by [prepare-kaarne.sh](../../scripts/prepare-kaarne.sh).
+are assembled by [prepare-kaarne.sh](../../scripts/build/prepare-kaarne.sh).
 
 ## Navigation and design
 
