@@ -3,9 +3,8 @@
 ## Policy
 
 Working idle uses ARM WFI, tickless HZ=100, CPUFreq and runtime device PM.
-The board has no qualified deeper cpuidle states. s2idle freezes tasks
-and suspends devices without a SoC power cycle; deep
-which cuts SoC rails via AXP209 and retains DRAM. Hibernation and hybrid
+The board has no qualified deeper cpuidle states. s2idle freezes tasks and suspends devices without a SoC power cycle;
+deep cuts SoC rails via AXP209 and retains DRAM. Hibernation and hybrid
 sleep are disabled. The default short power-key convenience lock is
 not authentication or system suspend.
 
@@ -39,7 +38,7 @@ cpu_resume address is paired at build time. Watchdogs bound failures.
 See [ABI and diagnostic codes](../BT0-uncaged/RESUME.md) and
 [factory evidence](FACTORY-SUSPEND.md). Previous RTC-based tests rebooted
 instead of resuming; the replacement has subsequently passed retained-memory
-and boot-ID checks (see PB626_FULL_QUALIFICATION.md and the owner's acceptance).
+and boot-ID checks ([recorded trials](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/PB626_QUALIFICATION_HISTORY.md#rtc-wake-2026-11-30)).
 
 ## Wi-Fi, USB and wake
 
@@ -48,8 +47,11 @@ not advertise mac80211 PS. USB core may unbind/rebind during sleep.
 Do not force radio autosuspend or fake callbacks. Keep MUSB's native PM
 policy. USB gadget enumeration after sleep may require reconnect;
 verify on the actual host. USB tethering and MTP hold sleep inhibitors. With a configured graphical lock, normal-boot USB data is detached before the lock is presented; the configured default is restored after authentication. The independent lock idle timer requests s2idle (including on external power; system inhibitors still apply), retries rejected requests after five seconds and retries an accepted request after the board timeout if the authentication prompt survives. It preserves the live frontlight preference on first use and never increases brightness during dimming. USB VBUS wake is not yet physically qualified in either sleep mode.
-Power-key wake uses AXP20x PEK; PCF8563 has no proven IRQ wiring, so
-RTC alarm wake is not supported. Use systemd-inhibit for long work.
+Power-key wake uses AXP20x PEK. The external PCF8563 alarm drives the
+shared A13 NMI and AXP209 GPIO2. Earlier images passed RTC wake in
+freeze, s2idle and deep; the reduced-voltage native image still needs
+retesting. Full power-off RTC wake is not qualified. Use systemd-inhibit
+for long work.
 
 ## Acceptance
 
@@ -72,7 +74,7 @@ dim, blank or power off. The board still enforces USB, battery, network
 and inhibitor constraints and synchronizes scanout before system suspend.
 Kaarne uses its own XDG configuration; old settings remain on disk for
 manual migration. Without a DE policy provider no automatic idle actions
-occur. RTC alarm wake remains unsupported; no automatic escalation is
+occur. No automatic escalation is
 advertised. External power gestures and sleep requests use the session
 event adapter; without a visual provider the current frame is retained.
 
@@ -89,3 +91,20 @@ silently substituting white. The suspend barrier submits GC16 using the
 acknowledged panel history rather than INIT. Boot, explicit refresh and
 error recovery retain their separate reset paths. The poweroff-only
 `pb626-final-frame.service` still initializes the panel after desktop stop.
+
+## RTC (PCF8563)
+
+The external RTC is rtc0; RTC class, device, sysfs, proc, HCTOSYS and
+SYSTOHC are enabled. Keep RTC in UTC. Systemd-timesyncd handles network
+synchronization; no periodic raw I2C writer is needed.
+
+```sh
+cat /sys/class/rtc/rtc0/{name,date,time,hctosys}
+cat /proc/driver/rtc
+hwclock --show --utc --rtc /dev/rtc0
+timedatectl status
+```
+
+After confirming synchronized system time, root may run
+`hwclock --systohc --utc --rtc /dev/rtc0`. Validate alarm capability and
+pilot wake before unattended runs. See [diagnostics](../diagnostics/README.md).

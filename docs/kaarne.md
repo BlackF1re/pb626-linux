@@ -52,8 +52,39 @@ Host and installed ARM tests cover settings geometry, both orientations, constra
 
 The upstream [design system](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/design-system.md) and [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/kaarne.penpot) describe the earlier generic design; compiled code is authoritative.
 
-[Native widgets and independent shutter layouts](kaarne-widgets.md).
+[Panels, widgets and shutter layouts](kaarne-panels.md).
 
 ## KOReader X11 touch routing
 
 The pinned ARM package `+pb6263` sets `SDL_APP_ID` to `KOReader`, allowing Kaarne to recognize its X11 window class and leave application touch handling intact. The finite-wait patch is retained; XInput2 is not disabled. The owner reports successful physical page taps, swipes and menu activation with the temporary test copy corresponding to commit `9791a97ad6dc7b034cff1d1e3bf86d660332fad4`. Simultaneous physical touches were not tested. The original firmware and installer qualification passed in [run 48509818659](https://github.com/BlackF1re/pb626-linux/actions/runs/48509818659). The ARM X11 regression checks WM_CLASS and pointer contact/release; it does not simulate physical ELAN multitouch. The separate core-pointer fallback is not included in this firmware.
+
+## Settings and shutter
+
+| Section | Contents |
+| --- | --- |
+| Network | Wi-Fi, saved networks, MAC, adapter, SSH |
+| Power & Battery | Sleep, charging, battery protection, USB wake, shutdown schedule, LED, CPU |
+| Display | Frontlight, E Ink profiles, refresh, DPI |
+| USB | Charge, ACM, MTP, tether, HID |
+| Interface | Theme, font, home, widgets, panels, lock |
+| Input | Language, keyboard, gestures, physical keys |
+| System | Apps, storage, clock, identity, diagnostics, about, actions |
+
+### Shutter
+
+Tap controls to toggle or open their destination. Hold Wi-Fi/Network for network settings, frontlight/refresh for Display, Power/Bypass/Caffeine for power settings, Home for desktop settings, Applications for catalog settings, Windows for tabs, Keyboard for keyboard settings.
+Brightness remains on the shutter when space permits. Outside taps close it without reaching the underlying application.
+
+### Interaction and rendering
+
+- Native lists use inset one-pixel separators and usually 64px touch targets. Pages adapt to portrait/landscape and available work area.
+- Navigation uses equal touch targets, centered symbols and a high-contrast active marker.
+- Shutter tiles redraw on changed state or geometry; full redraw is reserved for new layout, exposure or theme.
+- Immediate preferences save on change; transactional forms use Apply. Destructive actions retain confirmation.
+- E Ink: DU targets black/white; A2 is fast binary-to-binary; DU4 targets four gray levels. CIE L* is perceptual lightness. See [waveform limits](EINK.md#factory-waveform-14-temperatures--6-modes).
+
+### Wi-Fi
+
+Networks are sorted by measured RSSI; the active network remains visible. Open/PSK networks are supported directly, enterprise networks need an iwd profile. IP, MAC and SSH policy are per network; a separate global SSH switch and short fail-closed firewall lease control access.
+
+See [hardware acceptance](HARDWARE-QUALIFICATION.md) for physical checks.

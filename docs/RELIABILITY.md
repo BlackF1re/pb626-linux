@@ -18,7 +18,7 @@ This removes about 0.89 MiB of always-touched worker storage, not DMA.
 PIN32 timing, voltage, waveform, grayscale, protocol and eight-buffer
 queue are unchanged. No framebuffer/depth changes.
 
-Each X client is retried independently with backoff; X server or managed renderer failure restarts the desktop. USB login remains independent. Measure PSS, MemAvailable, CMA, zram and PSI with pb626-profile-memory.
+Each X client is retried independently with backoff; X server or managed renderer failure restarts the desktop. USB login remains independent. Measure PSS, MemAvailable, CMA, zram and PSI with pb626-diagnostics --memory.
 
 ## Debian renderer resource isolation
 
@@ -35,7 +35,7 @@ and nice preference are retained only for the renderer.
 
 Verify the scope exists and contains only bridge/worker processes;
 record memory.current, memory.low, memory.events, pressure and CPU
-weight with pb626-profile-memory while compiling, browsing, sleeping
+weight with pb626-diagnostics --memory while compiling, browsing, sleeping
 and restarting. Confirm the old scope disappears before a new owner
 acquires the panel. For diagnostic recovery, set PB626_RESOURCE_SCOPE=0
 in the desktop service environment and restart; this restores the

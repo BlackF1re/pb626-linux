@@ -34,9 +34,9 @@ controls board state. No stock firmware binaries are distributed.
   To disable SSH entirely: `systemctl disable --now ssh.socket ssh.service`.
   The SSH settings switch controls persistent enablement; the status row
   separately reports the service/socket runtime state.
-- RTC is UTC; see [RTC](RTC.md). Persistent journal is bounded (8 MiB
+- RTC is UTC; see [RTC and sleep](SUSPEND.md). Persistent journal is bounded (8 MiB
   disk / 4 MiB runtime). Zram: 128 MiB logical, LZ4, priority 100;
-  /tmp on eMMC. Use pb626-profile-memory and pb626-diagnostics.
+  /tmp on eMMC. Use pb626-diagnostics --memory and pb626-diagnostics.
 
 ## Desktop and controls
 
@@ -76,7 +76,7 @@ reclamation require separate hardware acceptance.
 
 The target is 40–50 MiB unavailable (MemTotal minus MemAvailable) after a
 fresh normal boot, with the graphical shell running. Record the full
-`pb626-profile-memory` report via USB ACM, not SSH or a graphical terminal,
+`pb626-diagnostics --memory` report via USB ACM, not SSH or a graphical terminal,
 after 60 and 180 seconds, first with Wi-Fi disabled and then enabled.
 Compare total observed PSS, anonymous pages, unreclaimable slab, page tables,
 CMA, zram and active services; do not subtract PSS from unavailable memory

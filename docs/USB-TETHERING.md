@@ -4,8 +4,8 @@ Start USB sharing, or as root run systemctl start pb626-usb-tether.
 The gadget changes from ACM-only to RNDIS + ACM (brief disconnect).
 The host should obtain IPv4 via DHCP, gateway/DNS 192.168.77.1.
 Linux RNDIS hosts normally need no extra setup. Windows may require
-the built-in RNDIS driver and a fresh enumeration. This is untested
-on the physical MUSB controller; not all hosts support RNDIS.
+the built-in RNDIS driver and a fresh enumeration. Windows 11 DHCP, DNS, HTTPS and ACM worked on earlier physical images
+([evidence](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/PB626_QUALIFICATION_HISTORY.md#usb-tether-d72b1ce)). Retest current firmware, Linux hosts and unplug/Wi-Fi loss.
 No IPv6 sharing, no automatic boot start. Do not expose the USB
 port to untrusted machines while sharing. Only DHCP and DNS are
 allowed into the device from the USB peer; ACM still requires login.

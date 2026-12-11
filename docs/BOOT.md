@@ -13,7 +13,7 @@ SPL gives early Menu/FEL priority, checks the PMIC resume contract before
 cold PMIC setup, then either restores retained DRAM or performs cold
 initialization. See [resume ABI](../BT0-uncaged/RESUME.md),
 [LED codes](BOOTLOADER-ERRORS.md) and [SPL](../BT0-uncaged/README.md).
-Deep resume and RTC wake have passed individual physical trials on earlier revisions (see [qualification history](PB626_FULL_QUALIFICATION.md)). This is not complete qualification of the current image.
+Deep resume and RTC wake have passed individual physical trials on earlier revisions (see [qualification](HARDWARE-QUALIFICATION.md)). This is not complete qualification of the current image.
 
 ## Why MBUS patch is retained
 

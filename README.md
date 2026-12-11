@@ -1,63 +1,47 @@
-# PocketBook 626 Plus / Touch Lux 3 · Native Linux
+# PocketBook 626 Plus / Touch Lux 3 — Native Linux
 
-Native Debian 13 armhf on the late ELAN eKTF2227 / Samsung 8WPD3R eMMC board:
-Allwinner A13, 256 MiB RAM, 758×1024 E Ink. Linux 7.2, systemd,
-Xorg/Matchbox, touch, frontlight, Wi-Fi and authenticated USB ACM.
-Boots directly from internal eMMC. No factory OS or microSD required.
+Native Debian 13 armhf on the late ELAN/eMMC board: Allwinner A13,
+256 MiB RAM, 758×1024 E Ink, Linux 7.2, systemd and Kaarne/Xorg.
+Other board revisions are not qualified.
 
-**Installation:** download `pb626-windows-installer` from a successful
-[firmware build](https://github.com/BlackF1re/pb626-linux/actions/workflows/megi-fel.yml),
-extract it and run PB626.cmd. Follow [Windows flashing](docs/WINDOWS-FLASH.md).
-Back up the device and preserve its original waveform and VCOM.
-Never mix artifacts from different runs. Menu/FEL recovery is essential;
-independent SD or hardware recovery is not established.
+## Install
 
-**Status:** ordinary native boot, display and touch have been demonstrated
-on the target board. The owner has confirmed s2idle and deep resume;
-see [suspend](docs/SUSPEND.md) for remaining qualification. Charger-only
-boot, USB tethering, SD and optional renderer/GPU changes require
-physical acceptance. Keep
-qualification markers absent until their tests pass. The new distribution
-DVFS table has its own [qualification limits](docs/DVFS.md); earlier native
-boot and resume results do not qualify reduced voltages.
+Download **pb626-windows-installer** from a successful
+[Firmware run](https://github.com/BlackF1re/pb626-linux/actions/workflows/megi-fel.yml).
+Extract the complete kit and run `PB626.cmd`.
 
-## Repository layout
-
-| Directory | Purpose |
-| --- | --- |
-| `board/megi`, `patches` | Production board descriptions and ordered kernel patches |
-| `boot`, `display`, `diagnostics` | Native Debian integration, UI, power and diagnostics |
-| `BT0-uncaged` | Source bootloader, FEL entry and emulation |
-| `scripts` | Build recipes, installer, Windows tools and recovery |
-| `hardware-lab` | Independent RAM-only hardware testing kernel, kit and measurement records |
-| `tests`, `.github/workflows` | Software regression checks and build pipelines |
-| `docs` | Design, installation, hardware evidence and qualification |
+- Follow [installation and recovery](docs/WINDOWS-FLASH.md).
+- Keep a verified same-CID backup, factory WBF/VCOM and working cold Menu/FEL.
+- Never mix build artifacts. External SD recovery is not established.
 
 ## Documentation
 
-| Topic | Reference |
+| Topic | Guide |
 | --- | --- |
-| Install, backup, restore | [Windows flashing](docs/WINDOWS-FLASH.md), [backup format](scripts/restore/README.md) |
-| System administration | [Debian system](docs/NATIVE-SYSTEM.md), [RTC](docs/RTC.md), [USB tethering](docs/USB-TETHERING.md) |
-| Boot and build | [Boot](docs/BOOT.md), [artifacts](docs/FLASH-KIT.md), [SPL](BT0-uncaged/README.md), [LED errors](docs/BOOTLOADER-ERRORS.md), [kernel policy](docs/KERNEL-POLICY.md) |
-| Power and display | [Suspend](docs/SUSPEND.md), [charging](docs/CHARGING.md), [renderer](docs/EINK.md), [reliability](docs/RELIABILITY.md) |
-| Hardware and testing | [Board](docs/HARDWARE-PROFILE.md), [qualification](docs/HARDWARE-QUALIFICATION.md), [DVFS](docs/DVFS.md), [hardware lab](hardware-lab/README.md), [diagnostics](diagnostics/README.md) |
-| Cleanup and optimization | [Historical cleanup checkpoint](docs/CLEANUP-STATUS.md), [roadmap and checkpoints](docs/CLEANUP-PLAN.md) |
-| Factory evidence | [Boot](docs/STOCK-BOOT-CHAIN.md), [suspend](docs/FACTORY-SUSPEND.md), [E Ink](docs/STOCK-EINK-UPDATE.md) |
+| Use and administer | [Native system](docs/NATIVE-SYSTEM.md), [desktop](docs/kaarne.md), [diagnostics](diagnostics/README.md) |
+| Network and USB | [Remote access](docs/REMOTE-ACCESS.md), [tethering](docs/USB-TETHERING.md), [HID](docs/USB-HID.md) |
+| Build and recovery | [Actions](docs/WORKFLOWS.md), [artifacts](docs/FLASH-KIT.md), [boot](docs/BOOT.md), [SPL](BT0-uncaged/README.md) |
+| Design | [Kernel](docs/KERNEL-POLICY.md), [desktop boundary](docs/DESKTOP-BOUNDARY.md), [E Ink](docs/EINK.md), [reliability](docs/RELIABILITY.md) |
+| Power | [Sleep and RTC](docs/SUSPEND.md), [charge-only boot](docs/CHARGING.md), [power settings](docs/power-features.md) |
+| Hardware | [Board](docs/HARDWARE-PROFILE.md), [acceptance](docs/HARDWARE-QUALIFICATION.md), [DVFS measurements](docs/DVFS.md), [Hardware Lab](hardware-lab/README.md) |
+| Factory evidence | [Boot chain](docs/STOCK-BOOT-CHAIN.md), [suspend](docs/FACTORY-SUSPEND.md), [waveforms](docs/STOCK-EINK-UPDATE.md) |
 
-See [Actions](docs/WORKFLOWS.md) for build entry points.
-Full firmware builds use `.github/firmware-build-request` or the manual
-Firmware workflow. [Hardware Lab](https://github.com/BlackF1re/pb626-linux/actions/workflows/hardware-lab.yml)
-builds its own Linux kernel and a separate MMC-disabled RAM-only Windows
-FEL kit, never an installer. Debian is the only maintained distribution. The former WSL
-installer and discontinued userspace are available only in Git history.
-[Pre-cleanup source and historical notes](https://github.com/BlackF1re/pb626-linux/tree/e50bc838723f81d0d8b2d3c815591d002292370f) remain in Git. CI validates build and software contracts, not electrical retention.
+Native boot, display, touch, s2idle and deep resume succeeded on earlier
+revisions of the target board. The native +150 mV DVFS table has not been
+physically qualified across devices or for battery/deep sleep. See the
+acceptance guide; CI is not physical qualification.
 
-## License and credits
+## Source layout
 
-GPL-2.0-or-later unless marked otherwise; Linux changes follow Linux
-GPL-2.0-only terms and bundled upstream components retain their licenses.
-Thanks to [Ondřej Jirman (megi)](https://xnux.eu/), linux-sunxi, PocketBook
-A13 sources, Debian and Matchbox. See [LICENSE](LICENSE).
+| Directory | Responsibility |
+| --- | --- |
+| `board/megi`, `patches` | Board DT and kernel patches |
+| `boot`, `display`, `diagnostics` | Native runtime and desktop integration |
+| `BT0-uncaged` | Bootloader and model |
+| `scripts` | Build recipes, installation and recovery |
+| `hardware-lab` | Separate MMC-disabled RAM research kit and raw measurements |
+| `tests`, `.github/workflows` | Regression tests and pipelines |
 
-The reader-specific desktop implementation and UX are described in [Kaarne on PocketBook](docs/kaarne.md).
+GPL-2.0-or-later unless marked otherwise; upstream licenses apply.
+Thanks to Ondřej Jirman (megi), linux-sunxi, PocketBook A13 sources,
+Debian and Matchbox. [License](LICENSE).

@@ -8,7 +8,7 @@ and [machine-code validation](emulator/README.md).
 
 Cold Menu/FEL and individual deep-resume trials have succeeded on the reader.
 The current image still requires complete physical qualification; see the
-[recorded trials](../docs/PB626_FULL_QUALIFICATION.md). External SD recovery failed. Use the complete same-run
+[hardware acceptance](../docs/HARDWARE-QUALIFICATION.md). External SD recovery failed. Use the complete same-run
 Windows installer; never flash an unrelated board or a standalone SPL.
 Keep original backup, calibration and a working FEL recovery route.
 

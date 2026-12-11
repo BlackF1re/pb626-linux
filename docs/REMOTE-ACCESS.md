@@ -1,82 +1,57 @@
-# Remote access (experimental)
-Settings > Network > Remote access contains independent SSH and RDP pages. SSH defaults to auto-start enabled and until-sleep disabled; RDP defaults to auto-start disabled and until-sleep enabled. The persistent settings are independent of the current boot-local request. RDP shares :0 rather than creating another X session. Only a single attached IPv4 WLAN/subnet is accepted; other ingress to port 3389 is denied. RDP does not depend on SSH. The service has no Install section. Vendor xrdp and sesman units are masked in the fresh image.
+# Remote access
 
-The outer XRDP connection is TLS-only using a device-generated certificate. XRDP's single fixed profile asks for the screen-lock PIN (username reader is fixed). A private sesman gateway runs a dedicated PAM stack, bind-mounted only in the managed service. It passes the full token via stdin to the actual Kaarne lock verifier as reader. It denies system-password authentication, missing/disabled PIN and graphical pattern, and refuses creation of any new PAM desktop session. The root-owned five-attempt counter is shared across connections and is preserved across display rotation; service restart resets it. No secret is put into argv, logs, configuration or environment. The display locker remains independent. The network-facing XRDP process runs as xrdp; the gateway is local-only, started for the service lifetime. x11vnc runs as reader and receives a connected Unix socket in inetd mode; no VNC TCP port is available. The socket directory and socket restrict access to the trusted desktop account, xrdp group and root. The helper does not add reader to the xrdp group.
+Settings → Network → Remote access. SSH and RDP have independent
+persistent auto-start/until-sleep settings, boot-local requests and saved
+WLAN permissions. SSH defaults to auto-start on, RDP off; until-sleep
+defaults off/on respectively.
 
-Compare the certificate fingerprint from /run/pb626-rdp/fingerprint over a trusted local console with the remote certificate before authenticating. Automated package qualification passed for the candidate below. Real RDP authentication, negative connection tests, physical reader testing and RAM measurements are still required. The 64 MiB cgroup limit is provisional. Windows mstsc is expected to connect directly to the address shown in Settings; this is not yet a compatibility claim.
+## Connections and authentication
 
-RDP uses one generated connection section (pb626-session) with the live hostname as its display name; the config is written atomically under /run/pb626-rdp. XRDP reads connection sections on new connections. A normal hostname change from Settings updates the label synchronously and /etc/hostname changes trigger a path unit only while RDP runs. Existing connections and the TLS key are not deliberately reset for a rename. The vendor xrdp.ini is not appended to or used by the managed service. All gateway/transport processes belong to the same service cgroup. RandR resize handling uses x11vnc's newfbsize mode and an event-driven unprivileged X11 geometry supervisor. The supervisor listens on a private Unix socket and starts x11vnc only when XRDP connects after successful PAM authentication. A root size change closes the active child; the next connection uses the current geometry. Current RDP clients may disconnect on rotation; new connections use the new size. The host test exercises real Xorg dummy portrait-landscape-portrait handshakes and listener teardown. No rate-limit state is reset. The base selects Debian's signed trixie-backports XRDP (at least 0.10.7) to include upstream VNC resize fixes. Rotation with an actual Windows client is an explicit hardware acceptance test; no successful result is claimed yet.
+| Service | Contract |
+| --- | --- |
+| SSH | OpenSSH; managed keys, optional password/root login and allowed-user policy; private address restrictions |
+| RDP | TLS-only, one IPv4 on-link WLAN, shares :0, no extra desktop; user reader, screen PIN or optional separate yescrypt password |
+| Both | Short fail-closed nftables leases, optional disconnect-on-lock, independent manual stop/disconnect |
 
-Current policy: SSH and RDP have independent persistent auto-start and until-sleep bits and boot-local requested state. Manual stop does not change auto-start. The reconciler timer is active only while at least one service is requested; it waits without starting remote-facing daemons when there is no allowed saved WLAN. The existing iwd monitor grants short-lived nftables leases for both ports. SSH grant migration uses AllowSSH in existing profiles, independent new grants are root-owned and tied to saved network credentials. RDP on open Wi-Fi is refused. Changes to current grants close the respective transports. Both stop for sleep; after wake only requests without the until-sleep bit survive. RDP no longer has a fixed 30-minute lifetime. A PIN change revokes its request. A failed start is retried on network change or explicit stop/start. These are candidate policy changes requiring boot/sleep and physical-network qualification.
+Compare the RDP TLS fingerprint in `/run/pb626-rdp/fingerprint` using
+a trusted local console before authenticating. Pattern or absent PIN
+is not an RDP password. The managed PAM gateway validates through the
+reader's lock verifier; system-password fallback and new PAM desktop
+sessions are denied.
 
-## Production build result — 2026-12-09
+Quick-access shutter entries optionally grant only the currently associated
+WLAN, including open WLAN for RDP. Grants clear on stop, sleep or association
+change. Normal auto-start retains saved-network restrictions.
 
-- [Firmware request #102 / run 48360281813](https://github.com/BlackF1re/pb626-linux/actions/runs/48360281813), exact source `c66a587fff1666e24bb94c3c34f9e3585db04693`, attempt 1: SUCCESS.
-- [Qualification log](https://github.com/BlackF1re/pb626-linux/actions/runs/48360281813/job/148518922082): PASS, all 13 required dependency results success. All 18 executed jobs passed; two optional compiler/kernel matrices were skipped. Scope: compilation, packaging and host/model tests only.
-- [Debian rootfs](https://github.com/BlackF1re/pb626-linux/actions/runs/48360281813/job/148505168975): compiled settings (45 pages, normal/compact work areas), both orientations, universal panel geometry and actual installed settings/dock interactions passed. The prior dock-navigation failure was resolved by waiting for painted frames and actual page transitions; the same regression passed the [preview run](https://github.com/BlackF1re/pb626-linux/actions/runs/48359826380).
-- [Windows installer validation](https://github.com/BlackF1re/pb626-linux/actions/runs/48360281813/job/148518344979): verified exact source commit, raw kernel 6,376,960 bytes, 287 mapped rootfs chunks, password/stdin and offline failure checks.
-- [Complete Windows installer](https://github.com/BlackF1re/pb626-linux/actions/runs/48360281813/artifacts/16314376534), ZIP 497,531,767 bytes; SHA-256 of the uploaded ZIP: `091e2f66f0a98612390467f41289441b45fc2126028566def4daafda23c45a4c`.
-- [Qualification report](https://github.com/BlackF1re/pb626-linux/actions/runs/48360281813/artifacts/16313522035), [UI review](https://github.com/BlackF1re/pb626-linux/actions/runs/48360281813/artifacts/16314141904).
-- This documentation follow-up does not change the firmware source or request a rebuild. The artifact is for c66a587, not the later documentation commit. No installation or physical test is claimed.
+## Security and resource settings
 
-## Physical acceptance — pending
+- SSH keys: managed Ed25519 public keys are separate from existing authorized_keys.
+  Exported private keys require a passphrase; copy from Internal storage /
+  SSH-exports, verify, then delete the export on the reader.
+- Optional independent Fail2ban jails: 15-minute failure window, 1–20
+  failures, 15-minute to permanent bans; port-specific nftables actions.
+  RDP denies login if an enabled jail is unavailable. Otherwise the legacy
+  five-attempt fallback applies. No Fail2ban daemon by default.
+- SSH timeout tracks channel inactivity. RDP input-idle is off or
+  15/30/60 minutes; view-only sessions also expire if enabled.
+- RDP update presets 200/100/40 ms affect x11vnc, not the physical E Ink
+  mode. The 64 MiB cgroup limit is provisional.
 
-Use the exact same-run installer after offline Validate, verified backup and confirmed Menu/FEL recovery. Preserve user data (Install replaces p1). Record the installed build, test conditions, results and sanitized evidence; do not publish PINs, credentials, keys or network identifiers. Keep local control and a recovery path; perform network tests on an isolated trusted WLAN and do not forward ports to the Internet. Do not change hardware qualification markers.
+## Sessions and logs
 
-| ID | Scenario | Expected observation |
-| --- | --- | --- |
-| RA01 | Fresh boot, inspect both protocol pages in both orientations | Defaults, runtime state, navigation, pagination and copy controls match policy; vendor XRDP services remain masked. |
-| RA02 | Known secured WLAN: allow SSH only, then RDP only, then both | Independent requests and grants; allowed transport works, forbidden transport is unreachable; no accidental dependency between protocols. |
-| RA03 | RDP without PIN, with disabled lock or graphical pattern | RDP cannot authenticate; no fallback to OS password or a truncated VNC password. |
-| RA04 | Enable valid PIN, allow RDP, start and connect using Windows mstsc | Check device certificate fingerprint using local console first; authenticate as reader with full screen PIN; existing :0 appears, not another desktop. Verify incorrect PIN rejected and ordinary local lock remains effective. |
-| RA05 | On isolated test WLAN, exercise five wrong PINs, then correct PIN | Block for current service runtime; confirm local stop/start restores service; record any other reset paths. |
-| RA06 | View-only and clipboard options | View-only cannot inject input; clipboard disabled in view-only and when manually disabled; enabled clipboard works as documented. |
-| RA07 | Portrait → landscape → portrait with client attached and with no client | New RDP connections use current geometry; record disconnections and touch alignment. Repeat known R18 layout; no claim of seamless rotation. |
-| RA08 | Revoke a current grant, disconnect Wi-Fi, switch to unapproved saved WLAN; RDP on open WLAN | Transport closes or remains unavailable; no unapproved ingress; re-authorizing a suitable network restores only requested protocols. |
-| RA09 | Manual stop/start and persistent auto-start independently for SSH/RDP, reboot | Manual stop does not modify saved auto-start; boot request follows saved policy and waits for an allowed network. |
-| RA10 | Both settings of until-sleep, s2idle and deep where already safe to exercise | Transports stop before/during sleep; only surviving requests reconcile after wake. Use local recovery, not the remote connection, to control the test. |
-| RA11 | Change PIN, remove PIN, end desktop session; explicit disconnect | RDP is revoked on credential change; service stops on session loss; disconnect removes the selected SSH session or reconnects the RDP service without leaving stale listeners. |
-| RA12 | Change hostname while RDP active | New connection label changes, TLS identity remains; verify no stale X11 authorization and record active-client behavior. |
-| RA13 | Resource and stability measurements | Compare idle baseline, SSH only, RDP idle, connected static/scrolling screen, disconnect, rotation and sleep; collect PSS, MemAvailable, CMA, zram, PSI and RDP cgroup memory.current/events. No OOM, orphan listener or unresponsive local UI; evaluate provisional memory ceilings from evidence. |
+Active SSH durations come from connection processes, RDP from verified
+VNC attachments and socket ownership. The structured access log uses
+the retained 8 MiB journal, up to 120 recognized events. It records
+authentication, attach/detach, duration and reason, not input or secrets.
 
-RA04 positive login and visible active connection are operator-confirmed on the hotfixed #102 device (see below); its remaining subchecks and all other RA cases remain TODO. These complement the main hardware checklist, including unresolved R07/R18/R21 and C04; they do not replace it. No merge into cleanup or main without owner approval.
+Service status and counts reuse the existing reconciliation loop.
+Disconnect all does not clear the requested service or saved permission.
+The optional lock policy pauses transport, not the local trust boundary.
 
-## Hardware finding RA04 — 2026-12-09
+## Acceptance
 
-Operator's firmware #102 fails before either transport starts: iwd assigns IPv4 with `noprefixroute`; its on-link route uses `proto dhcp` and omits `src`. The preflight incorrectly required both `proto kernel` and an explicit matching source. The on-device `bash -x` trace confirms zero matching routes and exit 1. PIN, X11 access and network grant passed, with no OOM. The fix derives the exact subnet from the assigned IPv4 CIDR and requires one matching directly attached route, accepting DHCP without preferred source while rejecting wider, gateway, conflicting-source and ambiguous routes. Firewall interface, subnet, destination, port and saved-network grant checks remain intact. Regression added to the existing RDP profile test; hardware retest pending. No full build requested.
-
-Follow-up: the first regression passed on the host with literal route lines, but the on-device read-only check still failed. `ip route show ... scope link` omits the selected scope attribute from its output (reproduced with real iproute2). Read all routes for the selected interface instead and retain explicit scope validation in the selector. The real iproute2 DHCP route is now created and tested in a private network namespace in preview and host CI. Physical retest pending; no full firmware rebuild requested.
-
-## Hardware finding RA04 — second stage
-
-After the DHCP fix, Windows mstsc reached the XRDP profile and x11vnc prompt. x11vnc received unsupported Cyrillic keysyms and attempted an empty username; the Kaarne PIN verifier was never invoked (empty rate-limit directory). Replace the two-stage path with XRDP's built-in PAM gateway, fixed reader username, one Password field, compact neutral login layout, and no VNC password prompt. The event-driven supervisor accepts a protected Unix socket and starts a fresh inetd x11vnc only when needed. No VNC TCP port or additional X server; vendor service units stay masked. The additional local-only sesman process and per-login helper are candidate resource costs; 64 MiB cap unchanged pending measurements. Test correct and wrong full PIN, local socket permissions, new session denial, rotation, input, clipboard and actual Windows behavior before acceptance. No hardware pass claimed.
-
-## Hardware follow-up — working Windows login and appearance
-
-Operator confirms a successful Windows mstsc login and that Active connections is now populated after applying the [armhf hotfix](https://github.com/BlackF1re/pb626-linux/actions/runs/48383677320) built from `4ed4719a0f5b23c05a2cf4024265c4d076b8c582` on firmware #102. The single XRDP login window is visible in the supplied screenshot. This is a positive-path RA04 observation, not a full RA04 pass: certificate verification, wrong-PIN behavior on hardware, independent local locking, view-only, clipboard, rotation, sleep and resource measurements are not newly confirmed. Host integration and armhf compilation passed in the linked run.
-
-The screenshot shows a default blue XRDP title and large vertical whitespace. Use a fixed light Kaarne-derived grayscale palette from pinned upstream `src/canvas.c` (paper white, surface #eeeeee, control #777777, action #222222, ink black), including XRDP's legacy blue/dark_blue title and selection colors. Compact the form and use equal-width aligned buttons. The stock XRDP renderer still owns the title bar, beveled rectangular controls, session combo and Password label; it cannot render Kaarne's rounded controls or inherit its active theme via configuration. This is appearance only, not a new authentication implementation, and requires visual retest in mstsc. No additional binaries, assets, processes or full firmware rebuild are needed for this profile change.
-
-## Hardware follow-up — SSH visibility and Wi-Fi grant synchronization
-
-Operator connected by SSH but Settings reported zero. Native sshd config does not enable PAM explicitly; logind sessions alone are therefore not a reliable connection inventory. The controller now enumerates established SSH server sockets, verifies OpenSSH per-connection executables and process identity, counts one TCP transport (not multiplexed channels), and disconnects a selected connection via a pidfd with PID/start-time validation. Unknown/pre-authentication transport identity is not represented as a verified user. Main and session pages refresh while visible, without a resident monitor. The test uses two real non-PAM SSH connections in a disposable Debian container and verifies single-client disconnect and stale-token rejection.
-
-Wi-Fi provisioning and visible/saved network editing read/write the same credential-bound grant files as SSH/RDP Allowed Wi-Fi networks, retaining legacy AllowSSH only as migration fallback. Both switches default off on new profiles; RDP is disabled on open networks and rejected by the privileged helper. Grant-only edits avoid restarting iwd and reconcile requested services after releasing the Wi-Fi lock. Saved networks outside scan range expose Remote access as an operation. Host and physical acceptance remain separate; no new hardware pass claimed.
-
-## Remote settings expansion: lifecycle and presentation
-
-Main protocol pages group service lifecycle, connection status and configuration. Current associated Wi-Fi name is display-only. Disconnect all closes existing clients without clearing the service request or Wi-Fi permissions. The optional disconnect-on-lock policy pauses the requested transport while the existing local lock guard is asserted and resumes through reconciliation after unlock; it defaults off. This is not a security boundary against code already running as reader or root. RDP update-speed presets control x11vnc polling/defer intervals (200/100/40 ms); they do not change the E Ink refresh mode or promise frame rates. Cursor visibility affects remote cursor shape. Legacy two-field RDP control records migrate to balanced/visible. The bounded current-boot access log now includes recognized OpenSSH authentication and disconnect events and RDP PAM results, with no credential values. Persistent detailed audit, per-IP ban policy, SSH account/key management, per-client idle semantics, status indicators and separate RDP credential are not part of this revision.
-
-### SSH authentication and optional Fail2ban
-
-SSH security policy is an explicit included configuration validated with the real sshd before replacement. The key manager handles managed Ed25519 public keys separately from existing per-account authorized_keys. Generated private keys require an export passphrase, are encrypted by OpenSSH, and are written as reader to Internal storage / SSH-exports (MTP accessible); copy to the client and delete the exported file from the reader after successful verification. Password/root switches and allowed-user restrictions affect new connections; existing sessions can be disconnected separately. SSH idle timeout uses global channel inactivity plus an unused-connection timeout, not Wi-Fi expiry. Optional independent Fail2ban jails use the Debian package, journal metadata and nftables port-specific actions. The failure window is 15 minutes, with 1–20 failures and 15 minutes to permanent ban. RDP logs its verified PAM peer; if the jail is enabled, login fails closed when it is unavailable, and uses per-IP bans instead of the legacy global five-attempt fallback. With Fail2ban disabled, legacy RDP protection remains. No daemon starts by default. Actual kernel ban enforcement and hardware memory cost require separate validation.
-
-### Remote access status and remaining qualification
-
-SSH and RDP service indicators are independent native status-bar items with optional connection counts, updated from the existing reconcile loop; no new resident process. SSH counts established transports and RDP currently counts TCP transports, not verified authenticated sessions. The separate RDP password is optional and stored as a root-owned yescrypt hash. Access logs expose bounded recognized current-boot events, not a complete persistent audit with session durations. SSH channel idle timeout is supported; RDP per-client input-idle timeout is not implemented. Physical device qualification, actual Fail2ban packet enforcement and permanent-ban persistence remain unverified.
-
-## Follow-up: quick access, actual sessions and idle policy
-
-The optional SSH/RDP shutter entries explicitly grant access for the currently associated Wi-Fi network even when the saved grant is off (including an open network for RDP). This is boot-local, scoped to the association identity and cleared on manual stop, sleep or observed association loss/change. Normal start and autostart retain saved-network policy; SSH private-address restrictions, RDP on-link bind, authentication, lock policy and port-specific ban rules remain in force. These buttons are not enabled by default. RDP input idle is optional (off/15/30/60 minutes), tracked via a fixed x11vnc input tee that discards event content; no key or pointer data is logged. View-only clients with no input expire when the timeout is enabled. Count/list use the private VNC attachment plus actual XRDP TCP socket ownership rather than all login-stage transports. Active SSH durations are measured from connection-process start; RDP durations from attachment. The access log includes recognized journal events across boots, bounded by the retained journal and UI limits. Actual hardware RAM, network re-association and Windows client idle behavior require validation.
-
-The access log is now a structured view of the persistent bounded journal (8 MiB global journal, up to 120 recognized events in the UI). SSH Accepted/Failed and authenticated disconnect events are correlated by boot, peer IP/port and monotonic journal timestamp. RDP PAM decisions and actual VNC attach/detach events are distinct; a narrow root audit bridge checks the XRDP process and TCP peer and records duration and reason (idle/client/geometry/stop). No keycodes, credentials or arbitrary journal content are exposed. History older than the journal retention cannot be reconstructed. A view-only RDP client can deliberately disable idle timeout in its settings.
+Earlier Windows mstsc login and active connection display succeeded
+on #102 with an armhf hotfix. This does not qualify the current image.
+Retest TLS, credential rejection, network loss, sleep/lock, actual
+packet bans/persistence, idle timeout, client resize, memory and
+reconnection. [Earlier implementation and physical observations](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/REMOTE-ACCESS.md).

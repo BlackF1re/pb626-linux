@@ -4,9 +4,8 @@ Windows 10 and 11 x64, built-in Windows PowerShell 5.1. No WSL, Python
 installation, MSYS2, usbipd, or third-party Ethernet tools on the user's
 PC. Extract the entire `pb626-windows-installer` artifact on a local
 NTFS disk, double-click PB626.cmd and accept the administrator prompt.
-Use the known late ELAN/eMMC model only. The native Windows USB path
-requires physical qualification; CI only checks compilation and mock/
-offline behavior.
+Use the known late ELAN/eMMC model only. Earlier native USB trials succeeded; retest the current kit on the actual
+host and reader. CI checks software and offline behavior.
 
 ## First use
 
@@ -72,8 +71,7 @@ Examples from Windows PowerShell 5.1:
 The resume bootloader and kernel are installed together. Isolated BT0,
 kernel or rootfs updates are not enabled for this package. A BT0 update
 can prevent Menu/FEL; a backup is not a substitute for independent
-physical recovery. Verify cold boot and Menu/FEL repeatedly. Suspend
-uses deep mode once the existing hardware qualification marker is set.
+physical recovery. Verify cold boot and Menu/FEL repeatedly. Suspend uses the configured mode; the obsolete suspend-qualified marker is no longer used.
 
 Native FEL source: pinned linux-sunxi/sunxi-tools commit
 0237931bb3d66de17c441a3c94d0e4b39e1308d1 with the existing lab MMU patch;

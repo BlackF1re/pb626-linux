@@ -119,8 +119,7 @@ not assumed available; a reserved-memory ramoops layout requires separate qualif
 ### Focused memory report
 
 `pb626-diagnostics --memory` produces the existing focused memory, PSS,
-reclaim, cgroup and power-management report. `pb626-profile-memory` and the
-repository's `scripts/profile-memory.sh` remain compatibility entry points.
+reclaim, cgroup and power-management report. Use this focused mode rather than a separate memory command.
 The full diagnostics snapshot and memory report share the process PSS reader.
 No new daemon or sampling interval is introduced. The focused report keeps
 its previous omission of device serial numbers and network addresses.
@@ -133,7 +132,7 @@ PSS, logs or network addresses, wait for a sampling interval, suspend or
 start a benchmark. The full snapshot shares the power-supply field list.
 
 The legacy `inspect-pb626` (`scripts/inspect-live.sh`) intentionally stays
-standalone for FEL/Alpine rescue: it includes potentially identifying kernel
+standalone for minimal rescue environments: it includes potentially identifying kernel
 messages and works without Debian or systemd. `probe-pb626`
 (`scripts/probe-device.sh`) is a smaller public-shareable inventory, with a
 separate explicit allowlist and a synthetic-root privacy test. Do not replace
