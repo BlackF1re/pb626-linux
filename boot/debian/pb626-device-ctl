@@ -997,7 +997,9 @@ system-sleep-prepare|system-sleep-finish)
     if [ "$reason" = sleep-idle ] || [ "$delay" -gt 0 ]; then usb_unplugged; fi
     ;;
 idle-poweroff)
-    [ "$#" -eq 1 ] && idle_allowed && usb_unplugged || exit 1
+    [ "$#" -eq 1 ] || exit 2
+    # A policy veto is an expected skip, as with automatic suspend.
+    idle_allowed && usb_unplugged || exit 0
     exec systemctl --no-block --check-inhibitors=yes poweroff
     ;;
 wifi-update|wifi-connect)

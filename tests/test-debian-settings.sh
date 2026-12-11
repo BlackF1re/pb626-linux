@@ -35,6 +35,7 @@ cat >"$tmp/bin/systemctl" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PB626_TEST_SYSTEMCTL_LOG"
 case "$*" in
+    '--no-block --check-inhibitors=yes poweroff') exit "${PB626_TEST_POWEROFF_RC:-0}" ;;
     'is-active --quiet pb626-usb-tether.service') exit "${PB626_TEST_TETHER_ACTIVE:-1}" ;;
     'is-enabled iwd.service')
         printf '%s\n' "${PB626_TEST_IWD_ENABLED:-enabled}"
@@ -599,17 +600,20 @@ admin system-sleep-finish
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 printf '1\n' >"$tmp/power_supply/usb/online"
 admin suspend-idle
+platform poweroff-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 # A partial or contradictory scalar must not permit unattended suspend.
 for invalid in '0' '0\n1\n' '0 \n' 'unknown\n'; do
     printf '%b' "$invalid" >"$tmp/power_supply/usb/online"
     admin suspend-idle
+    platform poweroff-idle
     test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 done
 printf '0\n' >"$tmp/power_supply/usb/online"
 for link in up dormant unknown testing; do
     printf '%s\n' "$link" >"$tmp/net/wlan0/operstate"
     admin suspend-idle
+    platform poweroff-idle
     test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 done
 # Reject incomplete, whitespace-modified and contradictory link samples.
@@ -634,6 +638,14 @@ grep -Fxq -- '--no-block --check-inhibitors=yes suspend' "$PB626_TEST_SYSTEMCTL_
 admin system-sleep-prepare
 admin system-sleep-finish
 admin idle-network 1
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+printf 'down\n' >"$tmp/net/usb0/operstate"
+platform poweroff-idle
+grep -Fxq -- '--no-block --check-inhibitors=yes poweroff' "$PB626_TEST_SYSTEMCTL_LOG"
+export PB626_TEST_POWEROFF_RC=1
+if platform poweroff-idle; then exit 1; fi
+unset PB626_TEST_POWEROFF_RC
+printf 'up\n' >"$tmp/net/usb0/operstate"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 # Explicit suspend does not inherit the conservative automatic link gate.
 admin suspend
@@ -785,13 +797,14 @@ admin system-sleep-prepare
 test "$(cat "$tmp/mem_sleep")" = deep
 admin system-sleep-finish
 # A desktop-requested automatic shutdown retains the board's safety gate.
+# A policy veto is a successful no-op, not a command failure.
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 printf '1\n' >"$tmp/power_supply/usb/online"
-if platform poweroff-idle; then exit 1; fi
+platform poweroff-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf '0\n' >"$tmp/power_supply/usb/online"
 printf 'up\n' >"$tmp/net/wlan0/operstate"
-if platform poweroff-idle; then exit 1; fi
+platform poweroff-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
 if platform poweroff-idle extra; then exit 1; fi
