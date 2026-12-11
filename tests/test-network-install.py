@@ -11,7 +11,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts/installer"))
 d=importlib.import_module("install-direct")
-sys.path.insert(0,str(ROOT/"scripts"))
+sys.path.insert(0,str(ROOT/"scripts/build"))
 b=importlib.import_module("build-rootfs-bmap")
 
 class Tests(unittest.TestCase):
