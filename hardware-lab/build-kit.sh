@@ -56,7 +56,7 @@ fdtput -t u "$dtb" "$rail" regulator-min-microvolt 700000
 fdtput -t x "$dtb" /chosen linux,initrd-end "$(printf '%x' "$((0x45000000+$(stat -c %s "$ram")))")"
 cp -a windows-host/. "$out/host/"
 cp fel-host/direct-entry.bin "$out/host/"
-python3 scripts/prepare-fel-inputs.py --host fel-host --output "$work/fel"
+python3 scripts/fel/prepare-fel-inputs.py --host fel-host --output "$work/fel"
 cp "$work/fel/pb626-spl.bin" "$out/fel-inputs/"
 cp scripts/windows/windows-fel.py hardware-lab/pb626-uv-lab.py hardware-lab/HardwareLab.ps1 "$out/"
 cp hardware-lab/serial-recovery.py "$out/"

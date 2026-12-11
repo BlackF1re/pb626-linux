@@ -3,7 +3,7 @@
 # used to establish correctness and ELF sizes, never target timing.
 set -Eeuo pipefail
 export LC_ALL=C
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 uapi=$(realpath "${1:?kernel UAPI directory}")
 out=$(realpath -m "${2:?report/output directory}")
 mkdir -p "$out"

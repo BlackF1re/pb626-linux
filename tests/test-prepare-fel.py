@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 root = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("prepare", root/"scripts/prepare-fel-inputs.py")
+spec = importlib.util.spec_from_file_location("prepare", root/"scripts/fel/prepare-fel-inputs.py")
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 sha = lambda data: hashlib.sha256(data).hexdigest()

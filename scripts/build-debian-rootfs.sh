@@ -150,8 +150,8 @@ sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution
 sudo install -D -m 755 "$build/tmp/pb626-diag-clock" "$pkg/usr/sbin/pb626-diag-clock"
-sudo install -D -m 755 scripts/inspect-live.sh "$pkg/usr/libexec/pb626/diagnostics/inspect-live.sh"
-sudo install -D -m 755 scripts/probe-device.sh "$pkg/usr/libexec/pb626/diagnostics/probe-device.sh"
+sudo install -D -m 755 diagnostics/inspect-live.sh "$pkg/usr/libexec/pb626/diagnostics/inspect-live.sh"
+sudo install -D -m 755 diagnostics/probe-device.sh "$pkg/usr/libexec/pb626/diagnostics/probe-device.sh"
 sudo install -m 755 display/pb626-open-document "$pkg/usr/bin/"
 sudo install -D -m 755 display/pb626-session-event "$pkg/usr/libexec/pb626/session-event"
 sudo install -D -m 755 display/pb626-desktop "$pkg/usr/bin/pb626-desktop"

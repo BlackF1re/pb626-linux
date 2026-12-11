@@ -120,7 +120,7 @@ the verified local lab FEL inputs). On Linux use
 the repository's `prepare-fel-inputs.py` to prepare checked inputs, then
 from a cold Menu/FEL session (example paths):
 
-    python3 scripts/prepare-fel-inputs.py --host ./fel-host --output ./lab
+    python3 scripts/fel/prepare-fel-inputs.py --host ./fel-host --output ./lab
     sudo env PB626_LAB_DIR="$PWD/lab" PB626_FEL_TOOL="$PWD/lab/sunxi-fel" \
         bash recovery/fel-boot.sh recovery elan-emmc-backup diagnostic
 

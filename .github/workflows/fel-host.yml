@@ -39,5 +39,5 @@ jobs:
           if-no-files-found: error
       - name: Verify upstream SPL
         run: |
-          python3 scripts/prepare-fel-inputs.py --host fel-host --output "$RUNNER_TEMP/verified-fel"
+          python3 scripts/fel/prepare-fel-inputs.py --host fel-host --output "$RUNNER_TEMP/verified-fel"
           rm -rf "$RUNNER_TEMP/verified-fel"

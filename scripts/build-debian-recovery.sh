@@ -106,7 +106,7 @@ for dtb in "$out/recovery/"*.dtb; do
     fdtput -t x "$dtb" /chosen linux,initrd-start 45000000
     fdtput -t x "$dtb" /chosen linux,initrd-end "$(printf '%x' "$end")"
 done
-cp scripts/fel-boot.sh "$out/recovery/"
+cp scripts/fel/fel-boot.sh "$out/recovery/"
 git rev-parse HEAD >"$out/recovery/BUILD-COMMIT"
 (cd "$out/recovery" && sha256sum pb626-megi-zImage *.dtb *.gz BUILD-COMMIT fel-boot.sh > SHA256SUMS)
 cp scripts/restore/{Backup-PB626Fast.ps1,Restore-PB626Fast.ps1,pb626-restore-fast.sh,README.md} "$out/tools/"

@@ -62,7 +62,7 @@ jobs:
             -v "$RUNNER_TEMP/epd-audit:/audit" debian:trixie-slim bash -euc '
               apt-get update
               apt-get install -y --no-install-recommends build-essential dpkg-dev
-              bash /repo/scripts/audit-epd-footprint.sh /uapi /audit "$ARCH"
+              bash /repo/scripts/experiments/audit-epd-footprint.sh /uapi /audit "$ARCH"
             '
       - name: Upload board-safe CPU-only benchmark
         uses: actions/upload-artifact@v4
@@ -91,7 +91,7 @@ jobs:
               apt-get update
               apt-get install -y --no-install-recommends xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-evdev xterm x11-utils xauth xfonts-base x11-xkb-utils dpkg-dev build-essential autoconf automake libtool pkg-config
               apt-get build-dep -y xorg-server
-              bash /repo/scripts/audit-xorg-memory.sh /audit
+              bash /repo/scripts/experiments/audit-xorg-memory.sh /audit
             '
       - name: Upload results
         if: always()
@@ -122,7 +122,7 @@ jobs:
           sudo make -C /tmp/kaarne-export install
       - name: Export source-rendered geometry
         run: |
-          python3 scripts/instrument-settings-export.py /tmp/kaarne-export
+          python3 scripts/experiments/instrument-settings-export.py /tmp/kaarne-export
           mkdir -p "$PWD/editable-review"
           export OUT="$PWD/editable-review"
           cd /tmp/kaarne-export
@@ -138,7 +138,7 @@ jobs:
           xvfb-run -a -s "-screen 0 758x1024x16 -extension Composite -nolisten tcp" build/export-lock "$OUT" lock "$OUT/theme-0-home-01.pgm"
       - name: Assemble editable single-sheet map
         run: |
-          python3 scripts/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc "$(git rev-parse HEAD)" "$(cat scripts/kaarne-revision)"
+          python3 scripts/experiments/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc "$(git rev-parse HEAD)" "$(cat scripts/kaarne-revision)"
       - uses: actions/upload-artifact@v4
         with:
           name: pb626-editable-settings-map
@@ -574,7 +574,7 @@ jobs:
               apt-get update
               apt-get install -y --no-install-recommends build-essential dpkg-dev libx11-dev libxext-dev libxtst-dev libxdamage-dev libxfixes-dev libxrandr-dev
               echo "Dependencies installed; starting $AUDIT_PROGRAM compiler audit"
-              bash /repo/scripts/audit-armhf-compiler.sh /uapi /audit "$AUDIT_PROGRAM"
+              bash /repo/scripts/experiments/audit-armhf-compiler.sh /uapi /audit "$AUDIT_PROGRAM"
             '
       - name: Upload compiler comparison
         if: always()

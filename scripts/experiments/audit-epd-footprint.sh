@@ -2,7 +2,7 @@
 # CPU-only renderer tests; no /dev/video0 access and no waveform output.
 set -Eeuo pipefail
 export LC_ALL=C
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 uapi=$(realpath "${1:?kernel UAPI}")
 out=$(realpath -m "${2:?output directory}")
 arch=${3:?expected architecture}
@@ -23,7 +23,7 @@ for profile in unpacked packed; do
     size "$out/test-$profile" | awk -v p="$profile" 'NR==2{printf "%s\t%s\t%s\t%s\n",p,$1,$2,$3}' >>"$out/sections.tsv"
     readelf -h -l -A "$out/test-$profile" >"$out/$profile-elf.txt"
 done
-cp "$repo/scripts/run-epd-bench.sh" "$out/run-epd-bench.sh"
+cp "$repo/scripts/experiments/run-epd-bench.sh" "$out/run-epd-bench.sh"
 # QEMU validates the ARM executable and exact renderer tests, not speed.
 if [ "$arch" = amd64 ]; then
     sh "$out/run-epd-bench.sh" > "$out/host-bench.csv"

@@ -1,6 +1,6 @@
 # PocketBook 626 Plus: observed hardware profile
 
-Evidence: read-only [hardware inventory](../../scripts/probe-device.sh) and KOReader SSH inspection of the owner's unit under stock firmware. Identifiers and raw device logs were intentionally
+Evidence: read-only [hardware inventory](../../diagnostics/probe-device.sh) and KOReader SSH inspection of the owner's unit under stock firmware. Identifiers and raw device logs were intentionally
 omitted. This is an observed firmware inventory, not confirmation that the
 upstream Linux port operates all peripherals.
 

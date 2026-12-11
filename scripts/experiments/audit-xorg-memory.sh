@@ -5,7 +5,7 @@ export LC_ALL=C
 [ "${PB626_XORG_AUDIT_ISOLATED:-}" = 1 ] && [ "$(id -u)" = 0 ] || {
     echo "Run only as root in the disposable audit container" >&2; exit 2;
 }
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(realpath -m "${1:?output directory}")
 mkdir -p "$out"
 work=$(mktemp -d)

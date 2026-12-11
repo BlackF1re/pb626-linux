@@ -15,7 +15,7 @@ copy the complete directory and verify SHA256SUMS. No resident daemon.
 | `sudo pb626-diagnostics --output baseline.txt --interval 60` | Full report, two snapshots and one-minute battery samples |
 
 The probe and inspect implementations can also run standalone from source
-(`scripts/probe-device.sh`, `scripts/inspect-live.sh`) on stock/minimal Linux.
+(`diagnostics/probe-device.sh`, `diagnostics/inspect-live.sh`) on stock/minimal Linux.
 The full report may include private logs and network details. Output files
 are private and never overwritten. Review all reports before sharing.
 

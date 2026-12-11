@@ -54,7 +54,7 @@ jobs:
       - name: Scripts and native service tests
         run: |
           # A shell's -n parses only its first script operand; check each file.
-          for f in scripts/{probe-device,inspect-live,prepare-kaarne}.sh \
+          for f in diagnostics/{probe-device,inspect-live}.sh scripts/prepare-kaarne.sh \
               scripts/restore/{pb626-install-direct,pb626-net-dispatch}.sh \
               tests/{probe-smoke,run-x11-test,run-chroot-x11-test,test-chroot-pty,check-installed-packages,test-installed-packages,test-soak}.sh \
               boot/{pb626-native-desktop,recovery/init,native/pb626-usb,native/pb626-usb-sleep} \
@@ -64,7 +64,7 @@ jobs:
             sh -n "$f"
           done
           for f in display/pb626-desktop \
-              scripts/{build-debian-rootfs,build-debian-base,compile-debian-native,build-kaarne-native,build-koreader-package,audit-armhf-compiler,build-megi-kernel,kernel-patches,configure-megi-kernel,build-megi-variants,prepare-sunxi-tools,build-debian-recovery,build-direct-image,fel-boot}.sh \
+              scripts/{build-debian-rootfs,build-debian-base,compile-debian-native,build-kaarne-native,build-koreader-package,build-megi-kernel,kernel-patches,configure-megi-kernel,build-megi-variants,prepare-sunxi-tools,build-debian-recovery,build-direct-image}.sh scripts/fel/fel-boot.sh scripts/experiments/{audit-armhf-compiler,audit-epd-footprint,audit-xorg-memory,run-epd-bench}.sh \
               BT0-uncaged/{build-from-source,build-fel-host}.sh \
               hardware-lab/{build-kernel,build-kit,test-profiles}.sh \
               scripts/windows/{build-host,assemble-kit}.sh; do
@@ -74,7 +74,7 @@ jobs:
           if git grep -nE 'build-alpine-rootfs[.]sh|build-native-rootfs[.]sh|build-desktop-base[.]sh|build-megi-desktop[.]sh|assemble-megi-ram[.]sh|Start-PB626(Desktop)?[.]ps1|prepare-install[.]sh|build-native-image[.]py|boot/init-megi|boot/native/init[.]d/|scripts/installer/PB626[.](ps1|cmd)|pb626-native-alpine-openrc' -- scripts boot display tests .github/workflows ':!.github/workflows/ci.yml'; then exit 1; fi
           test -z "$(git ls-files boot/native/init.d boot/init-megi scripts/installer/PB626.ps1 scripts/installer/PB626.cmd scripts/Start-PB626.ps1 scripts/Start-PB626Desktop.ps1)"
           bash scripts/kernel-patches.sh fingerprint
-          python3 -m py_compile scripts/prepare-fel-inputs.py
+          python3 -m py_compile scripts/fel/prepare-fel-inputs.py
           python3 -m py_compile BT0-uncaged/prepare-source-resume.py BT0-uncaged/prepare-source-hook.py
           gcc -O2 -Wall -Wextra -Werror diagnostics/pb626-diag-clock.c -o /tmp/pb626-diag-clock
           /tmp/pb626-diag-clock resolution
@@ -129,8 +129,8 @@ jobs:
             exit 1
           fi
           tail -n 5 /tmp/pb626-settings-test.log
-          shellcheck -s sh scripts/probe-device.sh tests/probe-smoke.sh scripts/inspect-live.sh
-          shellcheck -s bash scripts/fel-boot.sh
+          shellcheck -s sh diagnostics/probe-device.sh tests/probe-smoke.sh diagnostics/inspect-live.sh
+          shellcheck -s bash scripts/fel/fel-boot.sh
       - name: Parse PowerShell
         run: |
           pwsh -NoProfile -Command '
