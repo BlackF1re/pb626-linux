@@ -14,3 +14,4 @@ patches/pb626-charge-reboot.patch
 patches/rtl8188e-restore-rf-after-stop.patch
 patches/sun5i-pll-core-n-limit.patch
 patches/rtl8188eu-experimental-rx-dma-aggregation.patch
+patches/rtl8188eu-linked-power-saving.patch

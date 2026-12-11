@@ -1,0 +1,358 @@
+Subject: rtl8xxxu: enable RTL8188EU linked power saving
+
+Port the reserved-page layout and firmware power-mode command from
+drivers/staging/r8188eu/hal/rtl8188e_cmd.c and the wake check from
+drivers/staging/r8188eu/core/rtw_pwrctrl.c (Linux v5.19). Keep the
+module parameter as an opt-out for RTL8188EU.
+Use mac80211's dynamic power-save policy and preserve RX DMA aggregation.
+
+diff --git a/drivers/net/wireless/realtek/rtl8xxxu/core.c b/drivers/net/wireless/realtek/rtl8xxxu/core.c
+--- a/drivers/net/wireless/realtek/rtl8xxxu/core.c
++++ b/drivers/net/wireless/realtek/rtl8xxxu/core.c
+@@ -51,6 +51,10 @@
+ MODULE_PARM_DESC(dma_agg_timeout, "Set DMA aggregation timeout (range 1-127)");
+ module_param_named(dma_agg_pages, rtl8xxxu_dma_agg_pages, int, 0600);
+ MODULE_PARM_DESC(dma_agg_pages, "Set DMA aggregation pages (range 1-127, 0 to disable)");
++
++static bool rtl8188eu_lps = true;
++module_param(rtl8188eu_lps, bool, 0444);
++MODULE_PARM_DESC(rtl8188eu_lps, "Enable RTL8188EU linked power saving");
+ 
+ #define USB_VENDOR_ID_REALTEK		0x0bda
+ #define RTL8XXXU_RX_URBS		32
+@@ -1021,7 +1025,7 @@
+ 			break;
+ 	} while (retry--);
+ 
+-	if (!retry) {
++	if (val8 & BIT(mbox_nr)) {
+ 		dev_info(dev, "%s: Mailbox busy\n", __func__);
+ 		retval = -EBUSY;
+ 		goto error;
+@@ -1031,13 +1035,18 @@
+ 	 * Need to swap as it's being swapped again by rtl8xxxu_write16/32()
+ 	 */
+ 	if (len > sizeof(u32)) {
+-		rtl8xxxu_write32(priv, mbox_ext_reg,
+-				 le32_to_cpu(h2c->raw_wide.ext));
++		retval = rtl8xxxu_write32(priv, mbox_ext_reg,
++					   le32_to_cpu(h2c->raw_wide.ext));
++		if (retval < 0)
++			goto error;
+ 		if (rtl8xxxu_debug & RTL8XXXU_DEBUG_H2C)
+ 			dev_info(dev, "H2C_EXT %08x\n",
+ 				 le32_to_cpu(h2c->raw_wide.ext));
+ 	}
+-	rtl8xxxu_write32(priv, mbox_reg, le32_to_cpu(h2c->raw.data));
++	retval = rtl8xxxu_write32(priv, mbox_reg, le32_to_cpu(h2c->raw.data));
++	if (retval < 0)
++		goto error;
++	retval = 0;
+ 	if (rtl8xxxu_debug & RTL8XXXU_DEBUG_H2C)
+ 		dev_info(dev, "H2C %08x\n", le32_to_cpu(h2c->raw.data));
+ 
+@@ -4880,6 +4889,8 @@
+ 	rarpt->desc_rate = rate;
+ }
+ 
++static int rtl8188eu_set_lps(struct rtl8xxxu_priv *priv, bool enable);
++
+ static void
+ rtl8xxxu_bss_info_changed(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 			  struct ieee80211_bss_conf *bss_conf, u64 changed)
+@@ -4894,6 +4905,13 @@
+ 	u32 val32;
+ 
+ 	rarpt = &priv->ra_report;
++
++	if (ieee80211_hw_check(hw, SUPPORTS_PS) &&
++	    vif->type == NL80211_IFTYPE_STATION &&
++	    (changed & (BSS_CHANGED_ASSOC | BSS_CHANGED_BSSID))) {
++		rtl8188eu_set_lps(priv, false);
++		priv->lps_pages_ready = false;
++	}
+ 
+ 	if (changed & BSS_CHANGED_ASSOC) {
+ 		dev_dbg(dev, "Changed ASSOC: %i!\n", vif->cfg.assoc);
+@@ -5087,6 +5105,216 @@
+ 		csum = csum ^ le16_to_cpu(ptr[i]);
+ 
+ 	tx_desc->csum |= cpu_to_le16(csum);
++}
++
++/* RTL8188EU firmware addresses the reserved TX buffer in 128-byte pages. */
++#define RTL8188EU_FW_PAGE_SIZE		128
++
++static void rtl8188eu_lps_txdesc(struct rtl8xxxu_txdesc32 *desc,
++				 u16 len, u8 queue, bool pspoll)
++{
++	desc->pkt_size = cpu_to_le16(len);
++	desc->pkt_offset = sizeof(*desc);
++	desc->txdw0 = TXDESC_OWN | TXDESC_FIRST_SEGMENT | TXDESC_LAST_SEGMENT;
++	desc->txdw1 = cpu_to_le32(queue << TXDESC_QUEUE_SHIFT);
++	desc->txdw4 = cpu_to_le32(TXDESC32_USE_DRIVER_RATE);
++	if (pspoll) {
++		/* Preserve the AID in the duration/ID field. */
++		desc->txdw1 |= cpu_to_le32(TXDESC_NAVUSEHDR);
++	} else {
++		desc->txdw3 = cpu_to_le32(BIT(31));
++		desc->txdw4 |= cpu_to_le32(TXDESC32_HW_SEQ_ENABLE);
++	}
++	rtl8xxxu_calc_tx_desc_csum(desc);
++}
++
++static size_t rtl8188eu_lps_mgmt_frame(struct ieee80211_vif *vif,
++				      void *buf, bool beacon)
++{
++	struct ieee80211_mgmt *mgmt = buf;
++	u8 *ies = mgmt->u.beacon.variable;
++	u16 subtype = beacon ? IEEE80211_STYPE_BEACON : IEEE80211_STYPE_PROBE_RESP;
++
++	mgmt->frame_control = cpu_to_le16(IEEE80211_FTYPE_MGMT | subtype);
++	if (beacon)
++		eth_broadcast_addr(mgmt->da);
++	else
++		ether_addr_copy(mgmt->da, vif->bss_conf.bssid);
++	ether_addr_copy(mgmt->sa, vif->addr);
++	ether_addr_copy(mgmt->bssid, vif->bss_conf.bssid);
++	mgmt->u.beacon.beacon_int = cpu_to_le16(vif->bss_conf.beacon_int);
++	mgmt->u.beacon.capab_info = cpu_to_le16(WLAN_CAPABILITY_ESS);
++	*ies++ = WLAN_EID_SSID;
++	*ies++ = vif->cfg.ssid_len;
++	memcpy(ies, vif->cfg.ssid, vif->cfg.ssid_len);
++
++	return ies + vif->cfg.ssid_len - (u8 *)buf;
++}
++
++static int rtl8188eu_lps_upload(struct rtl8xxxu_priv *priv,
++				struct ieee80211_vif *vif)
++{
++	enum { PS_POLL = 2, NULL_DATA, PROBE_RESP, QOS_NULL, PAGE_COUNT };
++	const u8 beacon_valid = BIT_BCN_VALID >> 16;
++	struct h2c_cmd h2c = {
++		.cmd = {
++			.cmd = H2C_8723B_RSVD_PAGE,
++			.data = { PROBE_RESP, PS_POLL, NULL_DATA, QOS_NULL, 0 },
++		},
++	};
++	struct rtl8xxxu_txdesc32 *desc;
++	struct sk_buff *skb;
++	u8 cr, bcn_ctrl, txq_ctrl, *pages;
++	size_t len, transfer_len = 0;
++	int page, ret, actual;
++
++	pages = kzalloc(PAGE_COUNT * RTL8188EU_FW_PAGE_SIZE, GFP_KERNEL);
++	if (!pages)
++		return -ENOMEM;
++
++	/* mac80211 templates for the three frames used while associated. */
++	for (page = PS_POLL; page < PAGE_COUNT; page++) {
++		desc = (void *)(pages + page * RTL8188EU_FW_PAGE_SIZE);
++		if (page == PROBE_RESP) {
++			len = rtl8188eu_lps_mgmt_frame(vif, desc + 1, false);
++		} else {
++			if (page == PS_POLL)
++				skb = ieee80211_pspoll_get(priv->hw, vif);
++			else
++				skb = ieee80211_nullfunc_get(priv->hw, vif, -1,
++							    page == QOS_NULL);
++			if (!skb) {
++				ret = -ENOMEM;
++				goto free;
++			}
++			len = skb->len;
++			if (len > RTL8188EU_FW_PAGE_SIZE - sizeof(*desc)) {
++				dev_kfree_skb(skb);
++				ret = -EMSGSIZE;
++				goto free;
++			}
++			if (page == PS_POLL) {
++				struct ieee80211_pspoll *poll = (void *)skb->data;
++
++				poll->frame_control |= cpu_to_le16(IEEE80211_FCTL_PM);
++			}
++			memcpy(desc + 1, skb->data, len);
++			dev_kfree_skb(skb);
++		}
++		rtl8188eu_lps_txdesc(desc, len, TXDESC_QUEUE_MGNT, page == PS_POLL);
++		transfer_len = page * RTL8188EU_FW_PAGE_SIZE + sizeof(*desc) + len;
++	}
++
++	desc = (void *)pages;
++	rtl8188eu_lps_mgmt_frame(vif, desc + 1, true);
++	rtl8188eu_lps_txdesc(desc, transfer_len - sizeof(*desc),
++			     TXDESC_QUEUE_BEACON, false);
++
++	/* Route the beacon queue to the reserved buffer without transmitting. */
++	cr = rtl8xxxu_read8(priv, REG_CR + 1);
++	bcn_ctrl = rtl8xxxu_read8(priv, REG_BEACON_CTRL);
++	txq_ctrl = rtl8xxxu_read8(priv, REG_FWHW_TXQ_CTRL + 2);
++
++	ret = rtl8xxxu_write8(priv, REG_CR + 1, cr | (CR_SW_BEACON_ENABLE >> 8));
++	if (ret < 0)
++		goto restore;
++	ret = rtl8xxxu_write8(priv, REG_BEACON_CTRL,
++			      (bcn_ctrl & ~BEACON_FUNCTION_ENABLE) |
++			      BEACON_DISABLE_TSF_UPDATE);
++	if (ret < 0)
++		goto restore;
++	ret = rtl8xxxu_write8(priv, REG_FWHW_TXQ_CTRL + 2, txq_ctrl & ~BIT(6));
++	if (ret < 0)
++		goto restore;
++	ret = rtl8xxxu_write8(priv, REG_TDECTRL + 2,
++			      rtl8xxxu_read8(priv, REG_TDECTRL + 2) | beacon_valid);
++	if (ret < 0)
++		goto restore;
++
++	ret = usb_bulk_msg(priv->udev, priv->pipe_out[TXDESC_QUEUE_BEACON],
++			   pages, transfer_len, &actual, 100);
++	if (ret)
++		goto restore;
++	if (actual != transfer_len) {
++		ret = -EIO;
++		goto restore;
++	}
++
++	ret = -ETIMEDOUT;
++	for (page = 0; page < 40; page++) {
++		if (rtl8xxxu_read8(priv, REG_TDECTRL + 2) & beacon_valid) {
++			ret = 0;
++			break;
++		}
++		usleep_range(1000, 2000);
++	}
++
++restore:
++	rtl8xxxu_write8(priv, REG_TDECTRL + 2,
++			rtl8xxxu_read8(priv, REG_TDECTRL + 2) | beacon_valid);
++	rtl8xxxu_write8(priv, REG_FWHW_TXQ_CTRL + 2, txq_ctrl);
++	rtl8xxxu_write8(priv, REG_BEACON_CTRL, bcn_ctrl);
++	rtl8xxxu_write8(priv, REG_CR + 1, cr);
++	if (!ret)
++		ret = rtl8xxxu_gen2_h2c_cmd(priv, &h2c, 6);
++free:
++	kfree(pages);
++	return ret;
++}
++
++static int rtl8188eu_set_lps(struct rtl8xxxu_priv *priv, bool enable)
++{
++	struct device *dev = &priv->udev->dev;
++	struct ieee80211_vif *vif = priv->vifs[0];
++	struct h2c_cmd h2c = {
++		.cmd = {
++			.cmd = H2C_8723B_SET_PWR_MODE,
++			/* Mode, SmartPS/listen policy, awake interval, UAPSD, RF state. */
++			.data = { enable, 2 << 4, 1, 0, enable ? 0 : 0x0c },
++		},
++	};
++	int ret, i;
++
++	if (enable == priv->lps_active)
++		return 0;
++
++	if (enable) {
++		if (!vif || vif->type != NL80211_IFTYPE_STATION || !vif->cfg.assoc)
++			return 0;
++		if (!priv->lps_pages_ready) {
++			ret = rtl8188eu_lps_upload(priv, vif);
++			if (ret) {
++				dev_warn_ratelimited(dev, "RTL8188EU LPS page upload failed: %d\n", ret);
++				return ret;
++			}
++			priv->lps_pages_ready = true;
++		}
++	}
++
++	ret = rtl8xxxu_gen2_h2c_cmd(priv, &h2c, 6);
++	if (ret)
++		return ret;
++
++	if (!enable) {
++		const u32 lps_rx_mask = RCR_UC_DATA_PKT_INT_ENABLE |
++					RCR_BM_DATA_PKT_INT_ENABLE |
++					RCR_TIM_PARSER_ENABLE;
++
++		/* The firmware clears its TIM filters once the RF wakes. */
++		for (i = 0; i < 100; i++) {
++			if (!(rtl8xxxu_read32(priv, REG_RCR) & lps_rx_mask))
++				break;
++			usleep_range(1000, 2000);
++		}
++		if (i == 100) {
++			dev_warn_ratelimited(dev, "RTL8188EU LPS wake timed out\n");
++			return -ETIMEDOUT;
++		}
++	}
++
++	priv->lps_active = enable;
++	dev_dbg(dev, "RTL8188EU LPS %s\n", enable ? "enabled" : "disabled");
++	return 0;
+ }
+ 
+ static void rtl8xxxu_free_tx_resources(struct rtl8xxxu_priv *priv)
+@@ -6811,12 +7039,21 @@
+ 	struct device *dev = &priv->udev->dev;
+ 	int ret = 0, channel;
+ 	bool ht40;
++	bool lps_change = (changed & IEEE80211_CONF_CHANGE_PS) &&
++			  ieee80211_hw_check(hw, SUPPORTS_PS);
++	bool lps_enable = hw->conf.flags & IEEE80211_CONF_PS;
+ 
+ 	if (rtl8xxxu_debug & RTL8XXXU_DEBUG_CHANNEL)
+ 		dev_info(dev,
+ 			 "%s: channel: %i (changed %08x chandef.width %02x)\n",
+ 			 __func__, hw->conf.chandef.chan->hw_value,
+ 			 changed, hw->conf.chandef.width);
++
++	if (lps_change && !lps_enable) {
++		ret = rtl8188eu_set_lps(priv, false);
++		if (ret)
++			goto exit;
++	}
+ 
+ 	if (changed & IEEE80211_CONF_CHANGE_CHANNEL) {
+ 		switch (hw->conf.chandef.width) {
+@@ -6838,6 +7075,9 @@
+ 
+ 		priv->fops->config_channel(hw);
+ 	}
++
++	if (lps_change && lps_enable)
++		ret = rtl8188eu_set_lps(priv, true);
+ 
+ exit:
+ 	return ret;
+@@ -7498,6 +7738,11 @@
+ 	struct rtl8xxxu_priv *priv = hw->priv;
+ 	unsigned long flags;
+ 
++	if (ieee80211_hw_check(hw, SUPPORTS_PS)) {
++		rtl8188eu_set_lps(priv, false);
++		priv->lps_pages_ready = false;
++	}
++
+ 	rtl8xxxu_write8(priv, REG_TXPAUSE, 0xff);
+ 
+ 	rtl8xxxu_write16(priv, REG_RXFLTMAP0, 0x0000);
+@@ -7927,6 +8172,8 @@
+ 	ieee80211_hw_set(hw, SUPPORT_FAST_XMIT);
+ 	ieee80211_hw_set(hw, AMPDU_AGGREGATION);
+ 	ieee80211_hw_set(hw, MFP_CAPABLE);
++	if (priv->rtl_chip == RTL8188E && rtl8188eu_lps)
++		ieee80211_hw_set(hw, SUPPORTS_PS);
+ 
+ 	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_CQM_RSSI_LIST);
+ 
+diff --git a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
+--- a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
++++ b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
+@@ -1809,6 +1809,8 @@
+ 	struct list_head rx_urb_pending_list;
+ 	int rx_urb_pending_count;
+ 	bool shutdown;
++	bool lps_active;
++	bool lps_pages_ready;
+ 	struct work_struct rx_urb_wq;
+ 
+ 	u8 mac_addr[ETH_ALEN];
