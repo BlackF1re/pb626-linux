@@ -54,7 +54,7 @@ Common hardware from Megi DTS and the factory FEX:
 | Device | Interface / GPIO | Linux support target |
 | --- | --- | --- |
 | Allwinner A13, 256 MiB | sun5i | CPU, DMA, CCU, regulators |
-| External microSD | MMC0 PF0–PF5, PG0 card detect, PE4 active-low power | enabled in native/SD-recovery DTB, SD-only at 12.5 MHz; not qualified |
+| External microSD | MMC0 PF0–PF5, PG0 card detect, PE4 active-low power | enabled in native DTB only, SD-only at 12.5 MHz; not qualified |
 | Internal eMMC (late), internal SD (early) | MMC2 PC6–PC11 | enabled read-only in RAM recovery; native root on MMC2 |
 | ED060XD4-family 1024x758 E Ink | DEBE/TCON0 and PD GPIOs | Megi sun5i-eink V4L2 /dev/video0 |
 | Panel power | TPS65185 I2C1 0x68, PD18 wake, PD19 VCOM, PE7 power, PE6 good | TPS65185 regulator |

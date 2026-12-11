@@ -1,5 +1,7 @@
 # Connectivity and USB
 
+[SSH and RDP](#connections-and-authentication) · [USB tethering](#usb-tethering) · [USB input peripherals](#usb-input-peripherals)
+
 Settings → Network → Remote access. SSH and RDP have independent
 persistent auto-start/until-sleep settings, boot-local requests and saved
 WLAN permissions. SSH defaults to auto-start on, RDP off; until-sleep

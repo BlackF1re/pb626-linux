@@ -1,5 +1,7 @@
 # Desktop and controls
 
+[Navigation](#navigation-and-design) · [Keyboard](#automatic-on-screen-keyboard) · [Settings](#settings-and-shutter) · [Keys](#physical-keys) · [Panels and widgets](#panels-and-widgets)
+
 One native desktop for Xorg/Matchbox. The [pinned upstream revision](../../scripts/build/kaarne-revision),
 [downstream patch](../../patches/kaarne-pb626.patch) and [device sources](../../display/kaarne)
 are assembled by [prepare-kaarne.sh](../../scripts/build/prepare-kaarne.sh).

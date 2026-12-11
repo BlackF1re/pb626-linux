@@ -1,5 +1,7 @@
 # Build, Actions and artifacts
 
+[Cache boundaries](#cache-boundaries) · [Artifacts](#artifacts-and-recovery) · [Linux RAM recovery](#linux-ram-only-recovery) · [Distribution](#distribution-and-retention)
+
 | Entry point | Purpose |
 |---|---|
 | [Firmware](../../.github/workflows/megi-fel.yml) | Production installer; automatic for production changes on main, manual on a selected ref |

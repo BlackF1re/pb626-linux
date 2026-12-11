@@ -1,4 +1,4 @@
-# Use the same SD-only controller settings in the native and SD recovery DTBs.
+# SD-only controller settings for the native DTB; other variants keep MMC0 disabled.
 enable_megi_sd() {
     local dtb=$1 node=/soc/mmc@1c0f000 prop
     fdtput -t s "$dtb" "$node" status okay

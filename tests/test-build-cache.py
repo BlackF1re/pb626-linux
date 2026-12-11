@@ -71,4 +71,20 @@ assert "if bad:" in gate and "raise SystemExit" in gate
 recipe = (ROOT / "scripts/build/compile-debian-native.sh").read_text()
 body = recipe.split("in_build /bin/bash -euc '", 1)[1].split("\n' bash", 1)[0]
 subprocess.run(["bash", "-n"], input=body, text=True, check=True)
-print("PASS build cache boundaries and embedded native recipe syntax")
+# Catch stale root paths after moving internal scripts. Generate old names
+# from the current directories instead of maintaining a second manifest.
+for directory in ("scripts/build", "scripts/experiments", "scripts/fel", "diagnostics"):
+    for current in (ROOT / directory).iterdir():
+        if not current.is_file() or directory == "diagnostics" and not current.name.endswith(".sh"):
+            continue
+        old = "scripts/" + current.name
+        if (ROOT / old).exists():
+            raise AssertionError(f"Obsolete duplicate path: {old}")
+        result = subprocess.run(
+            ["git", "grep", "-n", "-F", old, "--", ".github/workflows", "BT0-uncaged",
+             "scripts", "hardware-lab", "diagnostics", "tests", "board",
+             ":!hardware-lab/results/**", ":!tests/test-build-cache.py", ":!*.md"],
+            cwd=ROOT, capture_output=True, text=True)
+        if result.returncode != 1:
+            raise AssertionError((old, result.stdout, result.stderr))
+print("PASS build cache boundaries, relocated paths and embedded native recipe syntax")

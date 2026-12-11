@@ -11,16 +11,18 @@ FEL; a backup alone cannot recover an inaccessible device.
 
 ## First use
 
-1. Run Validate, then RecoveryTest/Preflight. Make a complete Backup
-   before Install. Install erases native rootfs user files.
-2. The verified historical FEL SPL is downloaded from its author.
+1. Run Validate offline. Prepare FEL inputs if needed.
+   The verified historical FEL SPL is downloaded from its author.
    If unavailable, place verified `uboot.bin` or `pb626-spl.bin`
    in `fel-inputs`. The tool checks the expected SHA-256.
-3. Cold power off, unplug, hold Menu and connect USB.
+2. Cold power off, unplug, hold Menu and connect USB.
    If FEL lacks a driver, use the console's Zadig 2.9 offer:
    Options → List All Devices → **1F3A:EFE8** → WinUSB.
    Never replace other USB drivers.
-4. Install. Enter root password and explicit approval (default cancel).
+3. Run RecoveryTest, Preflight and a complete Backup before Install.
+   Reuse running RAM recovery while the device remains powered.
+4. Install erases native rootfs user files. Enter the root password and
+   explicit approval (default cancel).
    The console checks manifests, board/CID/layout, random 4 MiB
    TCP transfer, WBF/VCOM and same-run SPL authorization.
 

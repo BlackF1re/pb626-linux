@@ -1,5 +1,7 @@
 # Desktop and hardware architecture
 
+[Touch gestures](#touch-gesture-policy) · [Settings ownership](#settings-ownership-and-linux-interfaces) · [Widget API](#external-widget-api)
+
 The default reader image installs Kaarne, built from scripts/build/kaarne-revision.
 Matchbox Desktop, Panel and the old PB626 taskbar are not built or installed.
 The pb626-x11-clients package supplies the patched window manager and
