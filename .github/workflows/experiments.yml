@@ -20,6 +20,10 @@ on:
           - payload-audit
           - kernel-size-audit
           - armhf-compiler-audit
+concurrency:
+  # Only a newer run of the same experiment on the same ref supersedes it.
+  group: experiment-${{ github.ref }}-${{ inputs.experiment || 'payload-audit' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

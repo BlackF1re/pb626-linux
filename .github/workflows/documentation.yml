@@ -1,0 +1,26 @@
+name: Documentation
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '**/*.md'
+      - '.github/workflows/documentation.yml'
+      - 'tests/test-docs.py'
+  workflow_dispatch:
+
+concurrency:
+  group: documentation-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: Links, readability and source facts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test-docs.py

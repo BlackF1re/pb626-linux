@@ -1,14 +1,50 @@
 name: Hardware Lab
 on:
   push:
-    branches-ignore: [main]
-    paths: ['.github/hardware-lab-build-request']
+    branches: ['**']
+    paths:
+      - '.github/workflows/hardware-lab.yml'
+      - '.github/workflows/fel-host.yml'
+      - '.github/workflows/windows-host.yml'
+      - '.github/hardware-lab-build-request'
+      - 'hardware-lab/**'
+      - '!hardware-lab/results/**'
+      - 'patches/**'
+      - '!patches/kaarne-*.patch'
+      - 'board/megi/common.fragment'
+      - 'board/megi/elan.fragment'
+      - 'board/megi/elan-emmc-backup.fragment'
+      - 'board/megi/mmc0.sh'
+      - 'scripts/build/build-megi-kernel.sh'
+      - 'scripts/build/configure-megi-kernel.sh'
+      - 'scripts/build/build-megi-variants.sh'
+      - 'scripts/build/kernel-patches.sh'
+      - 'scripts/build/kernel-patches.list'
+      - 'scripts/build/kernel-revision'
+      - 'scripts/build/pb626-resume-address.py'
+      - 'scripts/build/install-ubuntu-build-tools.sh'
+      - 'scripts/build/build-debian-recovery.sh'
+      - 'scripts/build/prepare-sunxi-tools.sh'
+      - 'scripts/build/sunxi-tools-revision'
+      - 'BT0-uncaged/pb626-resume-contract.h'
+      - 'BT0-uncaged/build-fel-host.sh'
+      - 'BT0-uncaged/fel-entry.S'
+      - 'scripts/fel/**'
+      - 'scripts/windows/build-host.sh'
+      - 'scripts/windows/windows-fel.py'
+      - 'scripts/restore/**'
+      - 'boot/recovery/**'
+      - 'tests/test-a13-pll.py'
+      - 'LICENSE'
+      - '!**/*.md'
+      - 'hardware-lab/README.md'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: hardware-lab-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   fel-host:
     name: Linux FEL tools
