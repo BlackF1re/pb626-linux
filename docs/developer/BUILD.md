@@ -4,10 +4,11 @@
 
 | Entry point | Purpose |
 |---|---|
-| [Firmware](../../.github/workflows/megi-fel.yml) | Production installer; automatic for production changes on main, manual on a selected ref |
-| [Firmware (branch request)](../../.github/workflows/request-firmware.yml) | Automatic development-branch build when the request file changes |
-| [Hardware Lab](../../.github/workflows/hardware-lab.yml) | Independent kernel, MMC-disabled RAM image and Windows FEL kit; manual or development-branch request |
-| [CI](../../.github/workflows/ci.yml) / [Recovery tests](../../.github/workflows/restore.yml) | Regression checks; also required by Firmware |
+| [Firmware](../../.github/workflows/megi-fel.yml) | Automatic for production inputs on any branch; manual or explicit request |
+| [Hardware Lab](../../.github/workflows/hardware-lab.yml) | Independent kernel and MMC-disabled RAM kit; automatic for lab/shared inputs, manual or explicit request |
+| [CI](../../.github/workflows/ci.yml) | Automatic for independent test/evidence inputs; also required by Firmware |
+| [Recovery tests](../../.github/workflows/restore.yml) | Called by Firmware; manual independent validation |
+| [Documentation](../../.github/workflows/documentation.yml) | Lightweight links, readability and source facts; no firmware compilation |
 | [Bootloader](../../.github/workflows/source-bootloader.yml) | Standalone (unpaired) SPL build and differential emulation; Firmware calls the paired build |
 | [Developer experiments](../../.github/workflows/experiments.yml) | Manual EPD/Xorg footprint, editable settings export, remote-access/RDP, payload comparison and kernel/ARM compiler audits |
 
@@ -15,9 +16,9 @@ FEL tools and Windows tools are reusable workflows, not manual entry
 points. The compiler audits are opt-in experiments and never feed release
 artifacts. The explicit non-main payload-audit request remains supported.
 
-For a development-branch build, change `.github/firmware-build-request`
-or `.github/hardware-lab-build-request`, or manually run Firmware or
-Hardware Lab once their workflow definitions exist on the default branch.
+Push actual build inputs to trigger the affected pipeline. To force a build
+without changing inputs, change `.github/firmware-build-request` or
+`.github/hardware-lab-build-request`, or use Run workflow on the desired ref.
 Download `pb626-hardware-lab-windows` for hardware testing; it is not a
 production installer. Bootloader validation requires the private reference
 secret described in [the model documentation](../../BT0-uncaged/emulator/README.md).
@@ -57,13 +58,32 @@ evicted and branch scope limits cross-branch reuse. A warm cache on an
 integration branch does not guarantee a hit on main after merge.
 
 Weekly Debian package refreshes may invalidate dependent ARM builds; final
-assembly and small helper builds are not individually cached. An already
-running Firmware branch request is allowed to finish before the next request
-runs, so verified caches can be saved.
+assembly and small helper builds are not individually cached. A newer run
+of the same pipeline/ref cancels the older one. Finished cache saves remain
+available; cancelled jobs may have no new cache. Firmware, Lab, independent
+CI and each experiment have distinct groups. Reusable host tools inherit
+the caller's lifecycle and keep same-run artifacts independent.
 
-Documentation-only changes outside build-input directories do not rebuild
-firmware unless they change the Windows guide included in the installer.
-Documentation changes trigger PR CI, including documentation checks.
+## Automatic build inputs
+
+| Change | Automatic action |
+| --- | --- |
+| Native desktop, board, production kernel, installer or shared build tools | Firmware |
+| Lab source, shared kernel/FEL/recovery inputs | Hardware Lab (plus Firmware if shared) |
+| Independent test, archived lab evidence or experiment script | CI, no firmware assembly |
+| Ordinary Markdown or banner README | Documentation only |
+| Banner images/assets | None |
+| Windows installation, diagnostic or emergency restore guide | Firmware packaging |
+| Hardware Lab guide | Hardware Lab packaging |
+
+The four packaged guides are real artifact inputs; ordinary documentation
+is not. Neither kind of Markdown enters the compiled-component cache keys.
+Tests used directly during production build/qualification trigger Firmware;
+its embedded CI validates the complete candidate. Mixed changes can trigger
+both independent CI and Firmware. Expensive research experiments remain
+opt-in. Push triggers cover repository branches, not fork PRs; use manual
+runs for a reviewed ref when needed. GitHub path filters have a 300-file
+diff limit; use an explicit request or Run workflow for a very large change.
 
 ## Artifacts and recovery
 

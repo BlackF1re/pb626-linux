@@ -88,3 +88,77 @@ for directory in ("scripts/build", "scripts/experiments", "scripts/fel", "diagno
         if result.returncode != 1:
             raise AssertionError((old, result.stdout, result.stderr))
 print("PASS build cache boundaries, relocated paths and embedded native recipe syntax")
+
+
+# Ordered GitHub push filters: use GitHub's *, ** and negative-path semantics
+# for representative changes. Keep this small and dependency-free.
+def push_patterns(workflow):
+    section = workflow.split("\n  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
+    return re.findall(r"^      - '([^']+)'$", section, re.M)
+
+def matches(pattern, path):
+    parts = re.split(r"(\*\*/|\*\*|\*)", pattern)
+    regex = "".join({"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}.get(p, re.escape(p)) for p in parts)
+    return re.fullmatch(regex, path) is not None
+
+def triggers(workflow, path):
+    matched = False
+    for pattern in push_patterns(workflow):
+        negative = pattern.startswith("!")
+        if matches(pattern[1:] if negative else pattern, path):
+            matched = not negative
+    return matched
+
+documentation = (WORKFLOWS / "documentation.yml").read_text()
+ci = (WORKFLOWS / "ci.yml").read_text()
+experiments = (WORKFLOWS / "experiments.yml").read_text()
+restore = (WORKFLOWS / "restore.yml").read_text()
+bootloader = (WORKFLOWS / "source-bootloader.yml").read_text()
+assert not (WORKFLOWS / "request-firmware.yml").exists()
+for workflow in (production, lab, ci, documentation, restore, bootloader, experiments):
+    group = re.search(r"^  group: (.+)$", workflow, re.M).group(1)
+    assert "github.sha" not in group and "github.run_id" not in group
+    assert "github.ref" in group and "cancel-in-progress: true" in workflow
+assert "inputs.experiment" in re.search(r"^  group: (.+)$", experiments, re.M).group(1)
+assert "github.workflow" in re.search(r"^  group: (.+)$", ci, re.M).group(1)
+assert "github.workflow" in re.search(r"^  group: (.+)$", restore, re.M).group(1)
+assert "github.workflow" in re.search(r"^  group: (.+)$", bootloader, re.M).group(1)
+for path, expected in {
+    "README.md": (False, False, False, True),
+    "docs/developer/BUILD.md": (False, False, False, True),
+    "docs/research/DVFS.md": (False, False, False, True),
+    "docs/assets/banner.webp": (False, False, False, False),
+    "BT0-uncaged/RESUME.md": (False, False, False, True),
+    "display/README.md": (False, False, False, True),
+    "docs/user/INSTALL.md": (True, False, False, True),
+    "diagnostics/README.md": (True, False, False, True),
+    "scripts/restore/README.md": (True, False, False, True),
+    "hardware-lab/README.md": (False, True, False, True),
+    "display/pb626-epd.c": (True, False, False, False),
+    "board/megi/elan-emmc-native.fragment": (True, False, False, False),
+    "board/megi/elan.fragment": (True, True, False, False),
+    "patches/kaarne-pb626.patch": (True, False, False, False),
+    "patches/suspend/sun5i-pm-deep-suspend.patch": (True, True, False, False),
+    "hardware-lab/kernel.patch": (False, True, False, False),
+    "hardware-lab/results/2026-12-10/dvfs-summary.csv": (False, False, True, False),
+    "scripts/build/build-debian-rootfs.sh": (True, False, False, False),
+    "scripts/build/build-megi-kernel.sh": (True, True, False, False),
+    "scripts/build/kernel-revision": (True, True, False, False),
+    "scripts/windows/build-host.sh": (True, True, False, False),
+    "scripts/installer/install-direct.py": (True, False, False, False),
+    "scripts/fel/prepare-fel-inputs.py": (True, True, False, False),
+    "scripts/experiments/audit-epd-footprint.sh": (False, False, True, False),
+    "tests/test-build-cache.py": (False, False, True, False),
+    "tests/test-a13-pll.py": (True, True, False, False),
+    "tests/run-x11-test.sh": (True, False, False, False),
+    ".github/firmware-build-request": (True, False, False, False),
+    ".github/hardware-lab-build-request": (False, True, False, False),
+}.items():
+    actual = tuple(triggers(workflow, path) for workflow in (production, lab, ci, documentation))
+    assert actual == expected, (path, actual, expected)
+# Ordinary docs are never included in current binary cache hash expressions.
+for workflow in (production, lab):
+    for line in workflow.splitlines():
+        if "key:" in line and "hashFiles(" in line:
+            assert "'docs/" not in line and "'README.md'" not in line and ".md'" not in line, line
+print("PASS automatic input routing, cancellation groups and documentation-independent cache keys")

@@ -1,25 +1,33 @@
 name: CI
 
+# Production changes already run this suite inside Firmware. Test-only changes
+# and independent experiment/evidence inputs run it directly.
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches: ['**']
     paths:
-      - '.github/workflows/**'
-      - 'BT0-uncaged/**'
-      - 'boot/**'
-      - 'board/**'
-      - 'hardware-lab/**'
-      - 'display/**'
-      - 'patches/**'
-      - 'scripts/**'
       - 'tests/**'
-      - 'diagnostics/**'
-      - '**/*.md'
+      - '!tests/test-a13-pll.py'
+      - '!tests/test-suspend-sram.py'
+      - '!tests/test-powershell51.ps1'
+      - '!tests/test-windows-flasher.py'
+      - '!tests/run-chroot-x11-test.sh'
+      - '!tests/run-x11-test.sh'
+      - '!tests/check-lock-lifecycle.py'
+      - '!tests/test-hid-replay.sh'
+      - '!tests/check-app-lists-toggle.py'
+      - '!tests/test-app-osk.py'
+      - '!tests/test-koreader-x11.lua'
+      - '!tests/check-installed-packages.sh'
+      - 'hardware-lab/results/**'
+      - 'scripts/experiments/**'
+      - '!**/*.md'
   workflow_dispatch:
   workflow_call:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  # github.workflow is the caller name in a reusable workflow.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

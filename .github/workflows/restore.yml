@@ -1,21 +1,13 @@
 name: Recovery tests
 
+# Recovery changes already qualify this workflow inside Firmware.
+# Manual runs remain available for independent backup/restore validation.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/restore.yml'
-      - 'scripts/restore/**'
-      - 'boot/recovery/**'
-      - 'scripts/build/build-debian-recovery.sh'
-      - 'scripts/installer/**'
-      - 'scripts/windows/**'
-      - '!scripts/restore/README.md'
   workflow_dispatch:
   workflow_call:
 
 concurrency:
-  group: restore-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  group: restore-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

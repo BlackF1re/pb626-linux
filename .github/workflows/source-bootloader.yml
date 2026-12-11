@@ -9,6 +9,10 @@ on:
     secrets:
       PB626_REFERENCE_SPL_B64:
         required: false
+concurrency:
+  # Do not cancel the paired SPL inside Firmware with a standalone build.
+  group: bootloader-${{ github.workflow }}-${{ github.ref }}-${{ inputs.paired_kernel && 'paired' || 'standalone' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
