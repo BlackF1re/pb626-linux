@@ -3,12 +3,12 @@
 Primary bootloader for late ELAN/eMMC PB626 A13. The full firmware builds
 a native source SPL paired to the exact linked kernel resume address.
 See [source provenance](SOURCE.md), [resume ABI](RESUME.md),
-[boot chain](../docs/BOOT.md), [LED codes](../docs/BOOTLOADER-ERRORS.md)
+[boot chain](../docs/developer/BOOT.md), [LED codes](../docs/developer/BOOT.md#spl-led-error-codes)
 and [machine-code validation](emulator/README.md).
 
 Cold Menu/FEL and individual deep-resume trials have succeeded on the reader.
 The current image still requires complete physical qualification; see the
-[hardware acceptance](../docs/HARDWARE-QUALIFICATION.md). External SD recovery failed. Use the complete same-run
+[hardware acceptance](../docs/developer/QUALIFICATION.md). External SD recovery failed. Use the complete same-run
 Windows installer; never flash an unrelated board or a standalone SPL.
 Keep original backup, calibration and a working FEL recovery route.
 

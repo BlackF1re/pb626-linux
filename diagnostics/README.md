@@ -32,8 +32,8 @@ Use USB ACM for tests that can stop the desktop or disconnect SSH.
 | `--suspend`, `--trace-suspend` | s2idle/manual wake, pm_test none; optional isolated kernel trace |
 
 Panel scans measure controller ACK, not optical response. Timer resolution
-is not measurement accuracy. See [E Ink](../docs/EINK.md) and
-[hardware acceptance](../docs/HARDWARE-QUALIFICATION.md).
+is not measurement accuracy. See [E Ink](../docs/developer/EINK.md) and
+[hardware acceptance](../docs/developer/QUALIFICATION.md).
 
 ## Overnight observation
 
@@ -56,7 +56,7 @@ enable an unqualified hardware watchdog or assume pstore retention.
 
 Separate from ordinary diagnostics. Use verified backup and cold FEL
 recovery; first run the capability check and one pilot wake. See
-[Suspend](../docs/SUSPEND.md). The Python helper checks retained RAM,
+[Suspend](../docs/developer/SUSPEND.md). The Python helper checks retained RAM,
 read-only eMMC digest, boot ID, RTC alarm and kernel counters.
 
 ```sh

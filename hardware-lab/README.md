@@ -18,7 +18,7 @@ Cold power off, enter FEL (Menu + USB), press Enter once. Never repeat SPL
 in one power cycle. Optional `-Port COMx`. Profiles: `nominal` (factory
 bands), `individual` (+75 mV), `distribution` (+150 mV, native default).
 All 18 OPPs, 306 directed pairs, loaded requests and ondemand; see
-[DVFS](https://github.com/BlackF1re/pb626-linux/blob/main/docs/DVFS.md) for method. Keep the complete qualification log.
+[DVFS](https://github.com/BlackF1re/pb626-linux/blob/main/docs/research/DVFS.md) for method. Keep the complete qualification log.
 On failure/timeout stop; cold power-cycle. No automated retry or voltage
 change after failure. `-Action Validate` checks kit hashes without hardware.
 

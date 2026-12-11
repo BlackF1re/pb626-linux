@@ -21,7 +21,7 @@ on:
       - 'patches/**'
       - 'scripts/**'
       - 'tests/**'
-      - 'docs/WINDOWS-FLASH.md'
+      - 'docs/user/INSTALL.md'
       - 'LICENSE'
   workflow_dispatch:
   workflow_call:

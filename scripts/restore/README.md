@@ -1,6 +1,6 @@
 # eMMC backup and restore: format and safeguards
 
-**Normal installation/backup/restore: [Windows firmware console](https://github.com/BlackF1re/pb626-linux/blob/main/docs/WINDOWS-FLASH.md).**
+**Normal installation/backup/restore: [Windows firmware console](https://github.com/BlackF1re/pb626-linux/blob/main/docs/user/INSTALL.md).**
 
 Emergency serial transport (independent of the Windows TCP installer): use the
 tested ELAN / Samsung 8WPD3R board with recovery variant elan-emmc-backup. The
