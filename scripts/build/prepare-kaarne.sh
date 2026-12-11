@@ -3,7 +3,7 @@
 # CI and the ARM rootfs share this procedure; device sources stay editable.
 set -eu
 [ "$#" -eq 1 ] || { echo "Usage: $0 KAARNE_SOURCE_DIR" >&2; exit 2; }
-repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 dest=$(CDPATH= cd -- "$1" && pwd)
 test -f "$dest/Makefile"
 test -f "$dest/src/keyboard.c"

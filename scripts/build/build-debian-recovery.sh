@@ -3,7 +3,7 @@
 # the project recovery helper and the paired kernel/DTB. No desktop,
 # systemd, APT database, kernel modules, Wi-Fi firmware or eMMC mounts.
 set -Eeuo pipefail
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 kernel=$(realpath "${1:?kernel stage}")
 out=$(realpath -m "${2:?output directory}")
 test ! -e "$out"

@@ -2,7 +2,7 @@
 # Build a real Debian 13 armhf root on eMMC, with the paired kernel and modules.
 # Run on a Linux x86_64 host with ARM binfmt, mmdebstrap and Debian archive keys.
 set -Eeuo pipefail
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 kernel=$(realpath "${1:?kernel-stage directory}")
 out=$(realpath -m "${2:?output directory}")
 test ! -e "$out" || { echo "Output already exists: $out" >&2; exit 1; }
@@ -28,7 +28,7 @@ test -s "$kernel/pb626-elan-emmc-native.dtb"
 test -s "$kernel/pb626-elan-charge.dtb"
 test -s "$kernel/kernel-modules.tar.gz"
 test -s "$kernel/uapi/linux/sun5i-eink.h"
-bash scripts/configure-megi-kernel.sh --check "$kernel/pb626-megi.config"
+bash scripts/build/configure-megi-kernel.sh --check "$kernel/pb626-megi.config"
 release=$(cat "$kernel/KERNELRELEASE")
 test -n "$release"
 fdtget "$kernel/pb626-elan-emmc-native.dtb" /chosen pb626,emmc-root >/dev/null
@@ -37,7 +37,7 @@ check_megi_sd "$kernel/pb626-elan-emmc-native.dtb"
 
 # Reuse a validated independent Debian base, or build it for local use.
 base=${3:-"$work/debian-base"}
-if [ "$#" -lt 3 ]; then bash scripts/build-debian-base.sh "$base"; fi
+if [ "$#" -lt 3 ]; then bash scripts/build/build-debian-base.sh "$base"; fi
 (cd "$base" && sha256sum -c SHA256SUMS)
 sudo tar --numeric-owner --acls --xattrs -xzf "$base/debian-chroots.tar.gz" -C "$work"
 for d in "$root" "$build"; do
@@ -70,7 +70,7 @@ compile_group() {
         sudo tar --numeric-owner -xzf "$cache/compiled.tar.gz" -C "$build/tmp/pb626-build"
         echo "Reused verified native group: $profile"
     else
-        bash scripts/compile-debian-native.sh "$build" "$kernel" "$profile"
+        bash scripts/build/compile-debian-native.sh "$build" "$kernel" "$profile"
         mkdir -p "$cache"
         sudo tar --numeric-owner -C "$build/tmp/pb626-build" -czf "$cache/compiled.tar.gz" "$@"
         sudo chown "$(id -u):$(id -g)" "$cache/compiled.tar.gz"
@@ -218,7 +218,7 @@ sudo chmod 755 "$pkg/DEBIAN/postinst"
 sudo install -d "$pkg/usr/share/doc/pb626-runtime"
 sudo install -m 644 LICENSE "$pkg/usr/share/doc/pb626-runtime/copyright"
 # Use the same metadata generator for every project package.
-sudo bash scripts/debian-package-metadata.sh "$pkg" usr
+sudo bash scripts/build/debian-package-metadata.sh "$pkg" usr
 sudo dpkg-deb --root-owner-group --build "$pkg" "$work/pb626-runtime.deb"
 build_addon() {
     local dir=$1 name=$2 depends=$3 description=$4
@@ -232,7 +232,7 @@ Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
 Depends: pb626-runtime (= $version), $depends
 Description: $description
 ADDON
-    sudo bash scripts/debian-package-metadata.sh "$dir" usr
+    sudo bash scripts/build/debian-package-metadata.sh "$dir" usr
     sudo dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb"
 }
 sudo install -m 644 display/pb626-package-control.c "$build/tmp/pb626-package-control.c"
@@ -249,7 +249,7 @@ sudo rm "$root/tmp/"{pb626-runtime,pb626-settings,pb626-x11-clients}.deb
 
 # Build the pinned DE revision with the distro patch.
 # The pin is included in the native-content cache key.
-kaarne_rev=$(cat "$repo/scripts/kaarne-revision")
+kaarne_rev=$(cat "$repo/scripts/build/kaarne-revision")
 [[ "$kaarne_rev" =~ ^[0-9a-f]{40}$ ]]
 # Cache the tested desktop build tree separately from the firmware image.
 # Installed-package and X11 regressions below still run on every image build.
@@ -259,7 +259,7 @@ if [ -f "$kaarne_cache/SHA256SUMS" ]; then
     sudo tar --numeric-owner -xzf "$kaarne_cache/kaarne.tar.gz" -C "$build/tmp"
     echo 'Reused verified Kaarne build'
 else
-    bash scripts/build-kaarne-native.sh "$build"
+    bash scripts/build/build-kaarne-native.sh "$build"
     mkdir -p "$kaarne_cache"
     sudo tar --numeric-owner -C "$build/tmp" -czf "$kaarne_cache/kaarne.tar.gz" kaarne
     sudo chown "$(id -u):$(id -g)" "$kaarne_cache/kaarne.tar.gz"
@@ -323,7 +323,7 @@ if [ -f "$koreader_cache/SHA256SUMS" ]; then
     echo 'Reused verified KOReader package'
 else
     mkdir -p "$koreader_cache"
-    bash scripts/build-koreader-package.sh "$koreader_cache/koreader-pb626.deb"
+    bash scripts/build/build-koreader-package.sh "$koreader_cache/koreader-pb626.deb"
     (cd "$koreader_cache" && sha256sum koreader-pb626.deb >SHA256SUMS)
 fi
 cp "$koreader_cache/koreader-pb626.deb" "$work/koreader-pb626.deb"
@@ -614,9 +614,9 @@ git rev-parse HEAD > "$out/review/BUILD-COMMIT"
 
 # Inventory names, types, modes, ownership and symlink targets without
 # rereading file contents. The existing rootfs archive hash covers bytes.
-sudo python3 scripts/rootfs-inventory.py --tree "$root" | gzip -n > "$out/pb626-rootfs-payload.jsonl.gz"
+sudo python3 scripts/build/rootfs-inventory.py --tree "$root" | gzip -n > "$out/pb626-rootfs-payload.jsonl.gz"
 sudo tar --numeric-owner -C "$root" -czf "$out/pb626-native-rootfs.tar.gz" .
-bash "$repo/scripts/build-direct-image.sh" "$root" "$out"
+bash "$repo/scripts/build/build-direct-image.sh" "$root" "$out"
 for package in pb626-runtime pb626-settings pb626-x11-clients; do
     sudo install -m 644 "$work/$package.deb" "$out/${package}_armhf.deb"
 done

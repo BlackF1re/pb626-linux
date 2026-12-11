@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compile the native target binaries only; packaging has a separate recipe.
 set -Eeuo pipefail
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 build=$(realpath "${1:?build chroot}")
 kernel=$(realpath "${2:?kernel stage}")
 profile=${3:-all}

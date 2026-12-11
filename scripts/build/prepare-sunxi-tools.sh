@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Common, hash-verified source preparation for Linux, Windows and the SPL kit.
 set -Eeuo pipefail
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 [[ $# == 2 ]] || { echo 'Usage: prepare-sunxi-tools.sh archive|checkout DEST' >&2; exit 2; }
 mode=$1
 dest=$(realpath -m "$2")
 test ! -e "$dest"
-rev=$(cat "$repo/scripts/sunxi-tools-revision")
+rev=$(cat "$repo/scripts/build/sunxi-tools-revision")
 [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

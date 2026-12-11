@@ -2,9 +2,9 @@
 # Source preparation and expensive kernel compilation; CI keys these bytes
 # rather than unrelated workflow YAML, upload configuration or packaging.
 set -Eeuo pipefail
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo"
-pin=$(cat scripts/kernel-revision)
+pin=$(cat scripts/build/kernel-revision)
 [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
 case "${1:-}" in
 prepare)
@@ -27,7 +27,7 @@ test -f linux/drivers/video/fbdev/sun5i-eink.c
 test -f linux/drivers/regulator/tps65185.c
 test -f linux/arch/arm/configs/pocketbook_touch_lux_3_defconfig
 test -f linux/arch/arm/boot/dts/allwinner/sun5i-a13-pocketbook-touch-lux-3.dts
-bash scripts/kernel-patches.sh apply "$repo/linux"
+bash scripts/build/kernel-patches.sh apply "$repo/linux"
 python3 tests/test-a13-pll.py linux
 cp BT0-uncaged/pb626-resume-contract.h linux/arch/arm/mach-sunxi/
 git -C linux diff --check
@@ -39,7 +39,7 @@ export ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf-
 if [ "${2:-false}" = true ]; then
   rm -rf kernel-cache
 fi
-bash scripts/configure-megi-kernel.sh
+bash scripts/build/configure-megi-kernel.sh
 make -C linux -j"$(nproc)" CC="${PB626_KERNEL_CC:-arm-linux-gnueabihf-gcc}" KCFLAGS=-Wno-error zImage modules
 mkdir -p kernel-cache
 # Never archive a module left over from an earlier configuration/build.
@@ -47,7 +47,7 @@ module_root=$(mktemp -d "$repo/module-root.XXXXXX")
 trap 'rm -rf -- "$module_root"' EXIT
 cp linux/arch/arm/boot/zImage kernel-cache/pb626-megi-zImage
 cp linux/.config kernel-cache/pb626-megi.config
-python3 scripts/pb626-resume-address.py linux/System.map linux/.config >kernel-cache/CPU-RESUME-PHYS
+python3 scripts/build/pb626-resume-address.py linux/System.map linux/.config >kernel-cache/CPU-RESUME-PHYS
 test -s linux/arch/arm/mach-sunxi/pm-sun5i.o
 cp linux/arch/arm/mach-sunxi/sleep-sun5i.o kernel-cache/
 arm-linux-gnueabihf-objdump -dr kernel-cache/sleep-sun5i.o > kernel-cache/sram-disassembly.txt
@@ -60,7 +60,7 @@ tar -C "$module_root" -czf kernel-cache/kernel-modules.tar.gz lib/modules
 printf '%s\n' 'Tag: orange-pi-7.2-20260903-2131' \
   "Git commit: $pin" \
   'Maintainer: Ondrej Jirman (megi); mirror: Arnavion/linux' > kernel-cache/KERNEL-SOURCE.txt
-sed 's/^/Local patch: /' scripts/kernel-patches.list >> kernel-cache/KERNEL-SOURCE.txt
+sed 's/^/Local patch: /' scripts/build/kernel-patches.list >> kernel-cache/KERNEL-SOURCE.txt
 (cd kernel-cache && find . -type f ! -name SHA256SUMS -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 ;;
 *) echo 'Usage: build-megi-kernel.sh prepare|compile [rebuild]' >&2; exit 2;;

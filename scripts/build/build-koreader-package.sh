@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Repackage the pinned, checksum-verified upstream armhf release.
 set -Eeuo pipefail
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(realpath -m "${1:?output .deb}")
 test ! -e "$out"
 work=$(mktemp -d)
@@ -26,7 +26,7 @@ done
 sudo sed -i "s/^Version: .*/Version: ${koreader_base_version}+pb6263/" "$koreader_tree/DEBIAN/control"
 # Generate a checksum manifest from the actual package payload. The upstream
 # package may not ship md5sums, so do not assume the manifest is present.
-sudo bash scripts/debian-package-metadata.sh "$koreader_tree" all
+sudo bash scripts/build/debian-package-metadata.sh "$koreader_tree" all
 sudo dpkg-deb --build "$koreader_tree" "$work/koreader-pb626.deb"
 sudo install -m 644 "$work/koreader-pb626.deb" "$out"
 sudo chown "$(id -u):$(id -g)" "$out"
