@@ -106,7 +106,7 @@ try {
         $manifest[$name] = $digest
         if ((Hash (KitFile $name)) -ne $digest) { throw "Kit SHA256 mismatch: $name" }
     }
-    foreach ($name in @('Qualify.ps1','recovery/BUILD-COMMIT','recovery/pb626-uv.dtb','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','host/direct-entry.bin','host/sunxi-fel.exe','fel-inputs/pb626-spl.bin',"profiles/$Profile.txt")) {
+    foreach ($name in @('HardwareLab.ps1','recovery/BUILD-COMMIT','recovery/pb626-uv.dtb','recovery/pb626-megi-zImage','recovery/pb626-megi-initramfs.cpio.gz','host/direct-entry.bin','host/sunxi-fel.exe','fel-inputs/pb626-spl.bin',"profiles/$Profile.txt")) {
         if (-not $manifest.ContainsKey($name)) { throw "Missing manifest file: $name" }
     }
     $revision = (Get-Content -Raw -LiteralPath (KitFile 'recovery/BUILD-COMMIT')).Trim()
