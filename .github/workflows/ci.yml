@@ -7,6 +7,7 @@ on:
     branches: ['**']
     paths:
       - 'tests/**'
+      - '!tests/test-docs.py'
       - '!tests/test-a13-pll.py'
       - '!tests/test-suspend-sram.py'
       - '!tests/test-powershell51.ps1'

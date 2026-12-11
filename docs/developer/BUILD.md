@@ -77,7 +77,9 @@ the caller's lifecycle and keep same-run artifacts independent.
 | Hardware Lab guide | Hardware Lab packaging |
 
 The four packaged guides are real artifact inputs; ordinary documentation
-is not. Neither kind of Markdown enters the compiled-component cache keys.
+is not. Neither kind of Markdown enters compiled-component cache keys. Files placed
+inside the copied rootfs tree or theme payload remain real build inputs,
+regardless of their extension.
 Tests used directly during production build/qualification trigger Firmware;
 its embedded CI validates the complete candidate. Mixed changes can trigger
 both independent CI and Firmware. Expensive research experiments remain

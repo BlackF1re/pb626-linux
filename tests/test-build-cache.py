@@ -130,6 +130,11 @@ for path, expected in {
     "docs/assets/banner.webp": (False, False, False, False),
     "BT0-uncaged/RESUME.md": (False, False, False, True),
     "display/README.md": (False, False, False, True),
+    "board/megi/README.md": (False, False, False, True),
+    "boot/debian/README.md": (False, False, False, True),
+    "boot/debian/rootfs/usr/share/doc/example/README.md": (True, False, False, True),
+    "display/matchbox/PB626/README.md": (True, False, False, True),
+    "tests/test-docs.py": (False, False, False, True),
     "docs/user/INSTALL.md": (True, False, False, True),
     "diagnostics/README.md": (True, False, False, True),
     "scripts/restore/README.md": (True, False, False, True),
@@ -156,9 +161,32 @@ for path, expected in {
 }.items():
     actual = tuple(triggers(workflow, path) for workflow in (production, lab, ci, documentation))
     assert actual == expected, (path, actual, expected)
-# Ordinary docs are never included in current binary cache hash expressions.
-for workflow in (production, lab):
+# A documentation-only file must not invalidate a later component build.
+# Files copied verbatim into the rootfs/theme are genuine payload inputs.
+ordinary_docs = [
+    "README.md", "docs/user/INSTALL.md", "docs/developer/BUILD.md",
+    "docs/research/DVFS.md", "diagnostics/README.md",
+    "diagnostics/pb626-notes.md", "display/README.md",
+    "display/kaarne/README.md", "display/hid/README.md",
+    "board/megi/README.md", "boot/debian/README.md", "boot/native/README.md",
+    "hardware-lab/README.md", "scripts/restore/README.md", "BT0-uncaged/README.md",
+]
+def matches_hash(patterns, path):
+    matched = False
+    for pattern in patterns:
+        negative = pattern.startswith("!")
+        if matches(pattern[1:] if negative else pattern, path):
+            matched = not negative
+    return matched
+for workflow in (production, lab, bootloader,
+                 (WORKFLOWS / "fel-host.yml").read_text(),
+                 (WORKFLOWS / "windows-host.yml").read_text()):
     for line in workflow.splitlines():
         if "key:" in line and "hashFiles(" in line:
-            assert "'docs/" not in line and "'README.md'" not in line and ".md'" not in line, line
+            patterns = re.findall(r"'([^']+)'", re.search(r"hashFiles\(([^)]*)\)", line)[1])
+            for path in ordinary_docs:
+                assert not matches_hash(patterns, path), (path, line)
+native_patterns = re.findall(r"'([^']+)'", re.search(r"hashFiles\(([^)]*)\)", nd)[1])
+assert matches_hash(native_patterns, "boot/debian/rootfs/usr/share/doc/example/README.md")
+assert matches_hash(native_patterns, "display/matchbox/PB626/README.md")
 print("PASS automatic input routing, cancellation groups and documentation-independent cache keys")
