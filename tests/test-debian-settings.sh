@@ -797,13 +797,14 @@ admin system-sleep-prepare
 test "$(cat "$tmp/mem_sleep")" = deep
 admin system-sleep-finish
 # A desktop-requested automatic shutdown retains the board's safety gate.
+# A policy veto is a successful no-op, not a command failure.
 : >"$PB626_TEST_SYSTEMCTL_LOG"
 printf '1\n' >"$tmp/power_supply/usb/online"
-if platform poweroff-idle; then exit 1; fi
+platform poweroff-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf '0\n' >"$tmp/power_supply/usb/online"
 printf 'up\n' >"$tmp/net/wlan0/operstate"
-if platform poweroff-idle; then exit 1; fi
+platform poweroff-idle
 test ! -s "$PB626_TEST_SYSTEMCTL_LOG"
 printf 'down\n' >"$tmp/net/wlan0/operstate"
 if platform poweroff-idle extra; then exit 1; fi

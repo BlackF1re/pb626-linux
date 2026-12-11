@@ -9,8 +9,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
+      - uses: actions/checkout@v5
+      - uses: msys2/setup-msys2@v2.34.0
         with:
           msystem: UCRT64
           update: true
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           pacman -Q | LC_ALL=C sort > windows-toolchain.txt
           echo "fingerprint=$(sha256sum windows-toolchain.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         id: host-cache
         with:
           path: windows-host
@@ -79,12 +79,12 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $h -notmatch '^\$6\$testsalt\$[./0-9A-Za-z]{86}$') { throw 'Native password hashing failed' }
           & .\windows-host\python\python.exe -c 'import ssl,socket,gzip,hashlib,struct; print(ssl.OPENSSL_VERSION)'
           if ($LASTEXITCODE -ne 0) { throw 'Portable Python failed' }
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v5
         if: steps.host-cache.outputs.cache-hit != 'true'
         with:
           path: windows-host
           key: ${{ steps.host-cache.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-windows-host-tools
           path: windows-host/
