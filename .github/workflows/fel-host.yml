@@ -9,14 +9,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install and fingerprint tools
         id: tools
         run: |
           bash scripts/build/install-ubuntu-build-tools.sh clang lld llvm libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config
           fingerprint=$(dpkg-query -W -f='${Package}=${Version}\n' clang lld llvm gcc libc6-dev libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config | sha256sum | cut -c1-20)
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         id: host-cache
         with:
           path: fel-host-cache
@@ -32,7 +32,7 @@ jobs:
           git rev-parse HEAD > fel-host/BUILD-COMMIT
           (cd fel-host && sha256sum BUILD-COMMIT >> SHA256SUMS)
           echo "FEL host cache hit: ${{ steps.host-cache.outputs.cache-hit }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-fel-host-tools
           path: fel-host/

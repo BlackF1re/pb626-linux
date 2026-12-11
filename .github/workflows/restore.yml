@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build ARM scanner
         run: |
           bash scripts/build/install-ubuntu-build-tools.sh \
@@ -127,7 +127,7 @@ jobs:
           git rev-parse HEAD > dist/BUILD-COMMIT
           (cd dist && sha256sum pb626-restore-scan.gz >SHA256SUMS.fast)
           (cd dist && sha256sum Backup-PB626Fast.ps1 Restore-PB626Fast.ps1 pb626-restore-fast.sh pb626-restore-scan.gz README.md BUILD-COMMIT SHA256SUMS.fast > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-emmc-tools
           path: dist/

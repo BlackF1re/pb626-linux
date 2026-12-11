@@ -21,13 +21,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install build dependencies
         run: |
           bash scripts/build/install-ubuntu-build-tools.sh gcc-arm-linux-gnueabihf \
             libc6-dev-armhf-cross bc bison flex libssl-dev python3-pyelftools \
             python3-setuptools device-tree-compiler libusb-1.0-0-dev libfdt-dev zlib1g-dev pkg-config
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: inputs.paired_kernel == true
         with:
           name: pb626-kernel-stage
@@ -49,7 +49,7 @@ jobs:
         run: |
           fingerprint=$(dpkg-query -W -f='${Version}\n' gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross libusb-1.0-0-dev libfdt-dev | sha256sum | cut -c1-20)
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         id: cache
         with:
           path: bootloader-stage
@@ -64,7 +64,7 @@ jobs:
           (cd bootloader-stage && sha256sum -c SHA256SUMS)
           (cd bootloader-stage/resume && sha256sum -c SHA256SUMS)
           test "$(cat bootloader-stage/resume/cpu-resume-phys.txt)" = "${{ steps.pairing.outputs.address }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-bootloader-stage
           path: bootloader-stage/
@@ -76,12 +76,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           name: pb626-bootloader-stage
           path: bootloader-stage
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -106,7 +106,7 @@ jobs:
           fi
           unset PB626_REFERENCE_SPL_B64
           python BT0-uncaged/emulator/validate.py "${args[@]}" --candidates bootloader-stage --report emulation.json --require-reference
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: pb626-spl-emulation-report

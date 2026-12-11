@@ -37,7 +37,7 @@ jobs:
       matrix:
         arch: [amd64, armhf]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Obtain exact kernel UAPI
         run: |
           set -euo pipefail
@@ -69,7 +69,7 @@ jobs:
               bash /repo/scripts/experiments/audit-epd-footprint.sh /uapi /audit "$ARCH"
             '
       - name: Upload board-safe CPU-only benchmark
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: always()
         with:
           name: epd-footprint-${{ matrix.arch }}
@@ -82,7 +82,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build and measure disposable Debian Xorg
         run: |
           mkdir -p "$RUNNER_TEMP/xorg-audit"
@@ -99,7 +99,7 @@ jobs:
             '
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: xorg-footprint-debian
           path: ${{ runner.temp }}/xorg-audit
@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install native UI build dependencies
         run: |
           bash scripts/build/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock
@@ -143,12 +143,12 @@ jobs:
       - name: Assemble editable single-sheet map
         run: |
           python3 scripts/experiments/export-settings-drawio.py editable-review display/kaarne/settings-pages.inc "$(git rev-parse HEAD)" "$(cat scripts/build/kaarne-revision)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-editable-settings-map
           path: editable-review/PB626_Kaarne_editable_settings.drawio
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: pb626-settings-export-evidence
@@ -177,7 +177,7 @@ jobs:
           apt-get install -y --no-install-recommends -t trixie-backports xrdp
           dpkg-query -W xrdp x11vnc
           dpkg --compare-versions "$(dpkg-query -W -f='${Version}' xrdp)" ge 0.10.7
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build actual pinned Kaarne verifier and transport
         shell: bash
         run: |
@@ -220,7 +220,7 @@ jobs:
           chmod 755 /usr/sbin/policy-rc.d
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates fail2ban python3-systemd nftables iproute2
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Test packet enforcement inside the disposable container network
         shell: bash
         run: |
@@ -241,7 +241,7 @@ jobs:
           dpkg --add-architecture armhf
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf libx11-dev:armhf qemu-user
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Compile and verify Cortex-A8 transport
         shell: bash
         run: |
@@ -270,7 +270,7 @@ jobs:
           (cd hotfix; sha256sum rdp rdp-auth rdp-profile rdp-pam.conf rdp-sesman.ini rdp-vnc pb626-rdp.service BUILD-COMMIT >SHA256SUMS)
           tar -C hotfix -czf pb626-rdp-armhf-hotfix.tar.gz .
           sha256sum pb626-rdp-armhf-hotfix.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-rdp-armhf-hotfix
           path: pb626-rdp-armhf-hotfix.tar.gz
@@ -282,7 +282,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install UI build dependencies
         run: |
           bash scripts/build/install-ubuntu-build-tools.sh build-essential pkg-config gettext libcrypt-dev libx11-dev libxft-dev libfontconfig1-dev libxext-dev libxtst-dev libxrender-dev libnl-genl-3-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libxi-dev libxkbcommon-dev librsvg2-common fonts-dejavu-core fonts-noto-core xvfb xauth x11-utils x11-xserver-utils xdotool python3-pil xsecurelock locales xserver-xorg-core xserver-xorg-video-dummy x11vnc nftables openbox x11-apps
@@ -318,7 +318,7 @@ jobs:
           sudo unshare --net -- env PB626_DOCK_TRACE="$PWD/dock-trace" sh tests/run-x11-test.sh python3 /tmp/kaarne-preview/tests/docks.py /usr/bin/openbox
       - name: Upload dock diagnostic frames
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pb626-dock-trace
           path: dock-trace/
@@ -347,7 +347,7 @@ jobs:
               Image.open(p).save(p.with_suffix(".png"))
               p.unlink()
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-remote-access-preview
           path: remote-review
@@ -362,7 +362,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Compare verified native artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -470,7 +470,7 @@ jobs:
           for deliverable in native pb626-debian-recovery pb626-windows-installer pb626-diagnostics; do
               compare "$deliverable.sha256"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pb626-payload-audit
           path: audit/
@@ -489,7 +489,7 @@ jobs:
       matrix:
         profile: [baseline, thumb2, dead-code, cortex-a8-tune]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install build tools
         run: |
           set -euo pipefail
@@ -533,7 +533,7 @@ jobs:
           } | tee kernel-audit/sizes.txt
       - name: Upload audit
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pb626-kernel-audit-${{ matrix.profile }}
           path: kernel-audit/
@@ -550,7 +550,7 @@ jobs:
       matrix:
         program: [pb626-epd, pb626-x11-epd, pb626-charge]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Obtain the pinned E Ink UAPI
         run: |
           set -euo pipefail
@@ -582,7 +582,7 @@ jobs:
             '
       - name: Upload compiler comparison
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pb626-armhf-compiler-audit-${{ matrix.program }}
           path: ${{ runner.temp }}/pb626-compiler-audit

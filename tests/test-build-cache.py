@@ -190,3 +190,26 @@ native_patterns = re.findall(r"'([^']+)'", re.search(r"hashFiles\(([^)]*)\)", nd
 assert matches_hash(native_patterns, "boot/debian/rootfs/usr/share/doc/example/README.md")
 assert matches_hash(native_patterns, "display/matchbox/PB626/README.md")
 print("PASS automatic input routing, cancellation groups and documentation-independent cache keys")
+
+# Keep all workflow entry points and reusable workflows off retired JS runtimes.
+# Minimum versions below were checked against each upstream action.yml (node24).
+action_minimums = {
+    "actions/checkout": (5,),
+    "actions/cache": (5,),
+    "actions/cache/restore": (5,),
+    "actions/cache/save": (5,),
+    "actions/setup-python": (6,),
+    "actions/upload-artifact": (6,),
+    "actions/download-artifact": (7,),
+    "msys2/setup-msys2": (2, 31, 0),
+}
+for workflow in sorted((*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml"))):
+    for action, version in re.findall(
+        r"^\s*(?:-\s*)?uses:\s*([^\s@#]+)@v([0-9]+(?:\.[0-9]+)*)\s*(?:#.*)?$",
+        workflow.read_text(), re.M,
+    ):
+        if action in action_minimums:
+            assert tuple(map(int, version.split("."))) >= action_minimums[action], (
+                workflow.name, action, version, action_minimums[action]
+            )
+print("PASS supported JavaScript action versions across workflows")
