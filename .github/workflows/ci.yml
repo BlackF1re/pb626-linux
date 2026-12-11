@@ -14,8 +14,7 @@ on:
       - 'scripts/**'
       - 'tests/**'
       - 'diagnostics/**'
-      - '!**/*.md'
-      - 'docs/DVFS.md'
+      - '**/*.md'
   workflow_dispatch:
   workflow_call:
 
@@ -35,6 +34,8 @@ jobs:
       - run: bash hardware-lab/test-profiles.sh
       - name: Check build cache boundaries
         run: python3 tests/test-build-cache.py
+      - name: Check documentation links and readability
+        run: python3 tests/test-docs.py
   probe:
     name: Scripts and native services
     runs-on: ubuntu-24.04

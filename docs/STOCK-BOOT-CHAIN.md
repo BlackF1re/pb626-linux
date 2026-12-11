@@ -33,11 +33,13 @@ BT0 checksum 0x9cc6b83a; BT1 checksum 0xdf3154dc. Обе суммы провер
    Параметры DRAM — блок 80 байт по 0x38: DDR3, 408 МГц, rank 1,
    I/O 16, bus 16, CAS 9, 256 МиБ; TPR0=0x42d899b7,
    TPR1=0xa090, TPR2=0x22a00.
+
 2. **BT0 → BT1.** Код 0x0388–0x0524 читает заголовок с LBA 38192,
    затем 448 секторов в 0x42400000 и проверяет checksum. Завершает MMC,
    выключает MMU/кэши, переносит актуальные DRAM-параметры из 0x38
    в 0x4240004c (80 байт) и переходит к BT1 (0x088c).
    Дисковый заголовок BT1 указывает 512 МиБ, но BT0 обновляет его в RAM.
+
 3. **BT1 → boot.axf.** BT1 начинает по 0x42400000 (ветвление 0x424082d0).
    Устанавливает стеки SVC=0x42600000, IRQ=0x42680000,
    SYS=0x42700000; копирует векторы в SRAM 0x0–0x84 и подпрограммы
@@ -47,6 +49,7 @@ BT0 checksum 0x9cc6b83a; BT1 checksum 0xdf3154dc. Обе суммы провер
    (fallback c:\script0.bin) в 0x42f00000. Затем загружает c:\boot.axf,
    размещает ELF-секции и вызывает указатель eGon2app BootMain 0x428005f4
    (не ELF e_entry 0x428001c4). ELF RAM 0x42800000–0x428051c0.
+
 4. **boot.axf → payload.** BootMain выбирает linux.ini или recovery.ini.
    Нормальная конфигурация читает c:\linux\bImage в 0x40008000,
    максимум 0x800000 байт. Функция 0x42800420 читает описанные сегменты.
@@ -55,6 +58,7 @@ BT0 checksum 0x9cc6b83a; BT1 checksum 0xdf3154dc. Обе суммы провер
    Функция 0x42800314 записывает ATAG_CORE, CMDLINE, NONE.
    Затем memcpy (вызов 0x42800584) копирует 0x10000 байт из
    0x42f00000 в 0x43000000. Вызов 0x4280473c: SVC #6.
+
 5. **BT1 SVC #6 → ядро.** Вектор 0x08 → 0x42424120 →
    0x424223b0 → диспетчер 0x4240bdac → case 6 0x4240c16c →
    функция 0x4240d960. Останавливает storage, DMA, таймеры, LRADC,
@@ -63,6 +67,7 @@ BT0 checksum 0x9cc6b83a; BT1 checksum 0xdf3154dc. Обе суммы провер
    r0=0, r1=0xda7, r2=0x40000100, r3=PC=0x40008000,
    CPU в привилегированном System mode. Заводской Image затем сам
    устанавливает r0=0, r1=0xda8, r2=0x40000000 и CPSR_c=0xd3 (SVC).
+
 6. **Linux 3.0.8 → stock userspace.** Заводское ядро — несжатый Image.
    Нормальная INI передаёт root=/dev/mmcblk0p7 init=/init rootwait.
    rcS монтирует p2 (/boot), p8 (/ebrmain), p9 (/mnt/secure),

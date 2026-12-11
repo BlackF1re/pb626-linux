@@ -6,11 +6,13 @@ No external UI modules or resident power daemon are installed.
 
 Charging uses the pinned AXP209 driver's standard charge_behaviour sysfs
 attribute. Bypass inhibits the charger; the PMIC's existing power path selects
-USB/battery in hardware. USB current limits and voltage protection are unchanged.
-A weak source can still require battery supplementation. Charge limit uses
-the existing power_supply uevents and fallback battery timer, with a 3-point
-hysteresis. While sleeping, limit mode inhibits charging until resume to avoid
-an unmonitored overshoot. Normal shutdown restores auto charging, so the separate
+USB/battery in hardware. USB current limits and voltage protection are
+unchanged. A weak source can still require battery supplementation. Charge
+limit uses the existing power_supply uevents and fallback battery timer, with a
+3-point hysteresis.
+
+While sleeping, limit mode inhibits charging until resume to avoid an
+unmonitored overshoot. Normal shutdown restores auto charging, so the separate
 RAM charger still works. The limit is a normal-boot policy, not an off-state
 charging limit. Default policy is unchanged until the user saves a preference.
 
@@ -25,12 +27,14 @@ controls suspend/resume; no change to PMIC power-on or the early charger.
 Both s2idle and deep behavior need physical qualification.
 
 Frontlight transitions use standard backlight sysfs and an on-demand C helper,
-normally 0–220 ms. Zero brightness is gated off and remembered brightness
-is retained. Manual changes win until the next solar transition. Enter latitude
+normally 0–220 ms. Zero brightness is gated off and remembered brightness is
+retained. Manual changes win until the next solar transition. Enter latitude
 and longitude in decimal degrees; sunset enables the chosen level, sunrise
-disables it. The existing normal-boot battery timer evaluates solar elevation
-at minute-scale resolution, without waking the suspended device or overriding
-idle dim. Emergency shutdown paths retain immediate power gating.
+disables it.
+
+The existing normal-boot battery timer evaluates solar elevation at
+minute-scale resolution, without waking the suspended device or overriding idle
+dim. Emergency shutdown paths retain immediate power gating.
 
 Daily shutdown uses a systemd OnCalendar timer (local time, not persistent
 catch-up), respecting logind inhibitors. RTC alarm from a fully powered-off
@@ -47,10 +51,12 @@ panel and touch alignment require device testing.
 The quick settings Bypass control toggles the saved charge policy between
 bypass and automatic charging (the configured limit and nominal capacity are
 retained). Limit-mode inhibition is not bypass. The status bar uses a hatched
-battery fill in bypass mode and a separate optional bolt for external power.
-An unavailable charge sample is shown as an outline with a dash. A root-owned
-read-only runtime state is published by the existing charge-policy helper; the
-shell does not write PMIC attributes or infer bypass from battery status.
+battery fill in bypass mode and a separate optional bolt for external power. An
+unavailable charge sample is shown as an outline with a dash.
+
+A root-owned read-only runtime state is published by the existing charge-policy
+helper; the shell does not write PMIC attributes or infer bypass from battery
+status.
 
 Power-supply change events start a non-retriggering three-second event timer;
 frequent notifications share one battery-check invocation. The minute-scale

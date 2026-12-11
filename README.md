@@ -20,7 +20,7 @@ Extract the complete kit and run `PB626.cmd`.
 | --- | --- |
 | Use and administer | [Native system](docs/NATIVE-SYSTEM.md), [desktop](docs/kaarne.md), [diagnostics](diagnostics/README.md) |
 | Network and USB | [Remote access](docs/REMOTE-ACCESS.md), [tethering](docs/USB-TETHERING.md), [HID](docs/USB-HID.md) |
-| Build and recovery | [Actions](docs/WORKFLOWS.md), [artifacts](docs/FLASH-KIT.md), [boot](docs/BOOT.md), [SPL](BT0-uncaged/README.md) |
+| Build and recovery | [Actions](docs/WORKFLOWS.md), [performance](docs/PERFORMANCE.md), [artifacts](docs/FLASH-KIT.md), [boot](docs/BOOT.md), [SPL](BT0-uncaged/README.md) |
 | Design | [Kernel](docs/KERNEL-POLICY.md), [desktop boundary](docs/DESKTOP-BOUNDARY.md), [E Ink](docs/EINK.md), [reliability](docs/RELIABILITY.md) |
 | Power | [Sleep and RTC](docs/SUSPEND.md), [charge-only boot](docs/CHARGING.md), [power settings](docs/power-features.md) |
 | Hardware | [Board](docs/HARDWARE-PROFILE.md), [acceptance](docs/HARDWARE-QUALIFICATION.md), [DVFS measurements](docs/DVFS.md), [Hardware Lab](hardware-lab/README.md) |

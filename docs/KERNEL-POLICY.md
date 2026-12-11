@@ -2,13 +2,15 @@
 
 The target is a 256 MiB single-core A13 Linux computer, not a generic A13
 development board. The pinned Megi baseline is resolved through explicit
-enable/module/disable requests in scripts/configure-megi-kernel.sh and
-checked after olddefconfig, including when restoring a cached kernel.
-Unknown or disabled options may disappear from the resolved Kconfig; the
-negative checks reject both y and m. This is a shared kernel for native
-Debian and RAM recovery; the board DTB controls hardware binding.
-SUN5I_PM and ARM_CPU_SUSPEND are required; the paired installer includes
-resume-capable BT0. Physical acceptance is documented separately; system suspend no longer uses a qualification marker.
+enable/module/disable requests in scripts/configure-megi-kernel.sh and checked
+after olddefconfig, including when restoring a cached kernel. Unknown or
+disabled options may disappear from the resolved Kconfig; the negative checks
+reject both y and m.
+
+This is a shared kernel for native Debian and RAM recovery; the board DTB
+controls hardware binding. SUN5I_PM and ARM_CPU_SUSPEND are required; the
+paired installer includes resume-capable BT0. Physical acceptance is documented
+separately; system suspend no longer uses a qualification marker.
 
 ## Hardware
 
@@ -30,16 +32,17 @@ resume-capable BT0. Physical acceptance is documented separately; system suspend
 
 ## Multimedia and inherited defaults
 
-The resolved kernel from artifact 15105283721 (before this change) had
-DVB_CORE built in, 115 DVB frontend modules, 38 tuner modules and one DVB
-SPI module, totaling 2,653,016 bytes of module files. EXPERT changes the
-default of MEDIA_SUPPORT_FILTER. Enable that filter explicitly and retain
-platform V4L2, the E Ink output driver and its DMA-contiguous VB2 backend.
+The resolved kernel from artifact 15105283721 (before this change) had DVB_CORE
+built in, 115 DVB frontend modules, 38 tuner modules and one DVB SPI module,
+totaling 2,653,016 bytes of module files. EXPERT changes the default of
+MEDIA_SUPPORT_FILTER. Enable that filter explicitly and retain platform V4L2,
+the E Ink output driver and its DMA-contiguous VB2 backend.
+
 Disable camera, analog/digital TV, radio, SDR, media test and automatic
-ancillary driver selection. Reject any resolved DVB/tuner modules. No
-change to display timings or the DMA queue. Module storage savings are
-not equivalent to resident RAM savings; compare the newly built zImage
-and the running device before claiming a RAM reduction.
+ancillary driver selection. Reject any resolved DVB/tuner modules. No change to
+display timings or the DMA queue. Module storage savings are not equivalent to
+resident RAM savings; compare the newly built zImage and the running device
+before claiming a RAM reduction.
 
 ## Memory and scheduling
 
@@ -49,19 +52,20 @@ within the lower 256 MiB. Do not shrink the eight V4L2 scanout buffers.
 Measure CmaTotal/CmaFree and test repeated allocations under memory
 pressure with and without Lima before reducing further.
 
-EXPERT exposes BASE_SMALL (smaller core structures) and -Os (smaller
-kernel code). Preserve the ordinary SLUB allocator: SLUB_TINY is
-explicitly intended for <=16 MiB systems, sacrifices debugging and does
-not suit this target. Stack protector strong, standard syscall/IPC,
-namespaces, seccomp and module loading remain. Enable MGLRU for memory
-reclaim and PSI for measurements; the LRU implementation can be compared
-at runtime through /sys/kernel/mm/lru_gen/enabled. Keep debugfs and
-existing memory/power/Wi-Fi debugging while the port is under development.
-Keep memory, PIDs, fair CPU and block IO cgroup controllers; no eBPF
-syscall/attachment, legacy device controller, RT group scheduling or
-autogroup. Classic socket filters and normal networking are unaffected.
-Native cgroup v2 limits can be applied separately; kernel support alone
-does not create application memory limits.
+EXPERT exposes BASE_SMALL (smaller core structures) and -Os (smaller kernel
+code). Preserve the ordinary SLUB allocator: SLUB_TINY is explicitly intended
+for <=16 MiB systems, sacrifices debugging and does not suit this target. Stack
+protector strong, standard syscall/IPC, namespaces, seccomp and module loading
+remain. Enable MGLRU for memory reclaim and PSI for measurements; the LRU
+implementation can be compared at runtime through
+/sys/kernel/mm/lru_gen/enabled.
+
+Keep debugfs and existing memory/power/Wi-Fi debugging while the port is under
+development. Keep memory, PIDs, fair CPU and block IO cgroup controllers; no
+eBPF syscall/attachment, legacy device controller, RT group scheduling or
+autogroup. Classic socket filters and normal networking are unaffected. Native
+cgroup v2 limits can be applied separately; kernel support alone does not
+create application memory limits.
 
 Use HZ=100, NO_HZ_IDLE and high-resolution timers. Verify touch,
 USB ACM and E Ink latency/refresh stability. Keep cpufreq/cpuidle,
@@ -73,14 +77,16 @@ until measured.
 
 ## Network and storage
 
-Stateful nftables with inet/IPv4/IPv6, NAT and common rules remains
-modular. Remove legacy IP sets/xtables, protocol-specific conntrack/NAT
-helpers, flow offload, multipath TCP and unused nft queue/OSF/forwarding
-extensions. Keep WireGuard, TUN (OpenVPN), IPsec ESP/XFRM and IPv4/IPv6
-policy routing for VPNs, on demand; no VPN or firewall rules are
-automatically enabled by this change. Native optional USB sharing uses the normal nftables NAT/filter primitives. No SCSI/USB storage, F2FS,
-NBD, CUSE, autofs or unused sensors. Keep ext4 built-in and VFAT, loop,
-FUSE as modules. The old SD and recovery eMMC safety conditions remain.
+Stateful nftables with inet/IPv4/IPv6, NAT and common rules remains modular.
+Remove legacy IP sets/xtables, protocol-specific conntrack/NAT helpers, flow
+offload, multipath TCP and unused nft queue/OSF/forwarding extensions. Keep
+WireGuard, TUN (OpenVPN), IPsec ESP/XFRM and IPv4/IPv6 policy routing for VPNs,
+on demand; no VPN or firewall rules are automatically enabled by this change.
+Native optional USB sharing uses the normal nftables NAT/filter primitives.
+
+No SCSI/USB storage, F2FS, NBD, CUSE, autofs or unused sensors. Keep ext4
+built-in and VFAT, loop, FUSE as modules. The old SD and recovery eMMC safety
+conditions remain.
 
 ## Qualification
 
@@ -103,8 +109,11 @@ KCMP, TMPFS_XATTR, TMPFS/EXT4 POSIX ACLs and AUTOFS_FS for standard systemd
 interfaces. The legacy UEVENT_HELPER_PATH is empty, firmware user-helper
 fallback is disabled, and the independent FEL recovery remains supported.
 Explicit keys, AF_ALG hash/skcipher, AES, ECB/CBC, HMAC/CMAC, MD5/SHA1/SHA2,
-RSA and X.509/PKCS8 support cover the iwd kernel crypto contract. This is
-not a reason to enable broad BPF or unrelated board drivers. See [native system](NATIVE-SYSTEM.md) and [qualification](HARDWARE-QUALIFICATION.md).
+RSA and X.509/PKCS8 support cover the iwd kernel crypto contract.
+
+This is not a reason to enable broad BPF or unrelated board drivers. See
+[native system](NATIVE-SYSTEM.md) and
+[qualification](HARDWARE-QUALIFICATION.md).
 
 ## Cortex-A8 compiler qualification
 
@@ -114,19 +123,21 @@ Disable CRYPTO_AES_ARM_CE and CRYPTO_GHASH_ARM_CE explicitly; retain
 generic AES and the ARM bit-sliced NEON provider. This does not remove
 an algorithm available on this hardware.
 
-The resolved configuration in full qualification run 46084101571 confirmed
-that SMP and KALLSYMS_ALL were already disabled; Thumb-2, dead-code/data
-elimination and Cortex-A8-specific tuning require separate experiments.
-The `kernel-size-audit` option in [Developer experiments](WORKFLOWS.md)
-builds the baseline and each candidate in independent trees, reports vmlinux and compressed
-kernel sizes, and verifies the kernel policy after resolving Kconfig.
+The resolved configuration in full qualification run 46084101571 confirmed that
+SMP and KALLSYMS_ALL were already disabled; Thumb-2, dead-code/data elimination
+and Cortex-A8-specific tuning require separate experiments. The
+`kernel-size-audit` option in [Developer experiments](WORKFLOWS.md) builds the
+baseline and each candidate in independent trees, reports vmlinux and
+compressed kernel sizes, and verifies the kernel policy after resolving
+Kconfig.
+
 Candidate builds never populate production caches or enter the flash kit.
-Dead-code/data elimination is explicitly experimental in upstream Kconfig;
-do not enable it or Thumb-2 until the actual boot/recovery contract and
-driver behavior are tested. Keep taskstats, Wi-Fi debugfs, wakelock ABI,
-module version checks and other diagnostic/compatibility facilities;
-removing an available interface solely to reduce code size does not meet
-the functional compatibility requirement.
+Dead-code/data elimination is explicitly experimental in upstream Kconfig; do
+not enable it or Thumb-2 until the actual boot/recovery contract and driver
+behavior are tested. Keep taskstats, Wi-Fi debugfs, wakelock ABI, module
+version checks and other diagnostic/compatibility facilities; removing an
+available interface solely to reduce code size does not meet the functional
+compatibility requirement.
 
 ### Kernel compiler experiment results
 
@@ -166,19 +177,22 @@ QoS and saved governor choices. No SMP or schedutil port.
 Source: https://github.com/pocketbook/Platform_A13/tree/master/Kernel/arch/arm/mach-sun5i/cpu-freq
 and https://github.com/pocketbook/Platform_A13/blob/master/Kernel/drivers/cpufreq/cpufreq_interactive.c
 
-For physical acceptance of a release, qualify each OPP
-and transitions on the actual reader, with RAM-only/read-only storage and
-verified Menu/FEL recovery, checking actual frequencies/rail voltage,
-CPU/AXI/AHB/APB clocks, thermal, SHA/NEON/VFP/RAM integrity, representative
-UI/renderer latency, Wi-Fi and USB, power on battery and repeated deep
-resume with same boot ID and retained memory. Lower frequencies, deeper
-individual undervolt and dynamic bus divider changes are separate lab
-experiments. The factory driver's coupled bus clock sequencing is not
-ported: modern CCF topology differs and an incorrect divider can break
-peripheral timing. No changes to suspend SRAM, SPL or PMIC resume ABI.
-Compare energy per completed task and idle/deep currents before making
-any efficiency or stability claim. Use pb626-diagnostics --power for
-read-only policy, residency, clock and suspend counters.
+For physical acceptance of a release, qualify each OPP and transitions on the
+actual reader, with RAM-only/read-only storage and verified Menu/FEL recovery,
+checking actual frequencies/rail voltage, CPU/AXI/AHB/APB clocks, thermal,
+SHA/NEON/VFP/RAM integrity, representative UI/renderer latency, Wi-Fi and USB,
+power on battery and repeated deep resume with same boot ID and retained
+memory.
+
+Lower frequencies, deeper individual undervolt and dynamic bus divider changes
+are separate lab experiments. The factory driver's coupled bus clock sequencing
+is not ported: modern CCF topology differs and an incorrect divider can break
+peripheral timing. No changes to suspend SRAM, SPL or PMIC resume ABI. Compare
+energy per completed task and idle/deep currents before making any efficiency
+or stability claim.
+
+Use pb626-diagnostics --power for read-only policy, residency, clock and
+suspend counters.
 
 ### A13 PLL encoding regression (build #111)
 
@@ -189,14 +203,15 @@ observably slow; the next 816 MHz transition hung. A cold FEL restart
 and direct 744→816 transition succeeded. Native boot hung; its DTB
 readback matched the artifact. Native failure causality remains open.
 
-The pinned NKMP search defaults max_n to 2^width irrespective of the
-N offset. A13 pll-core has five bits and offset zero; the first exact
-768 MHz candidate N=32,K=1 is truncated to zero. Set the A13/sun5i
-core descriptor's explicit maximum to 31; 768 MHz selects N=16,K=2.
-Do not change the generic driver, OPPs, voltage bands, governor, bus
-dividers or suspend code. The host regression compiles the actual
-pinned search and checks all 18 field round trips and unchanged tuples
-for the other 17 rates. This establishes encoding, not electrical
-stability. The corrected RAM baseline (#112) passed all 18 frequencies; see
-[DVFS](DVFS.md) for the subsequent calibration and qualification. Native
-cold boot and battery/suspend acceptance of reduced voltages remain open.
+The pinned NKMP search defaults max_n to 2^width irrespective of the N offset.
+A13 pll-core has five bits and offset zero; the first exact 768 MHz candidate
+N=32,K=1 is truncated to zero. Set the A13/sun5i core descriptor's explicit
+maximum to 31; 768 MHz selects N=16,K=2. Do not change the generic driver,
+OPPs, voltage bands, governor, bus dividers or suspend code.
+
+The host regression compiles the actual pinned search and checks all 18 field
+round trips and unchanged tuples for the other 17 rates. This establishes
+encoding, not electrical stability. The corrected RAM baseline (#112) passed
+all 18 frequencies; see [DVFS](DVFS.md) for the subsequent calibration and
+qualification. Native cold boot and battery/suspend acceptance of reduced
+voltages remain open.
