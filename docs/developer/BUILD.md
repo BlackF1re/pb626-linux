@@ -83,7 +83,9 @@ regardless of their extension.
 Tests used directly during production build/qualification trigger Firmware;
 its embedded CI validates the complete candidate. Mixed changes can trigger
 both independent CI and Firmware. Expensive research experiments remain
-opt-in. Push triggers cover repository branches, not fork PRs; use manual
+opt-in.
+
+Push triggers cover repository branches, not fork PRs; use manual
 runs for a reviewed ref when needed. GitHub path filters have a 300-file
 diff limit; use an explicit request or Run workflow for a very large change.
 
