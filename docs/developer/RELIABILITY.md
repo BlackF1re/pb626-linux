@@ -13,12 +13,12 @@ read failures are retried before driving the panel. An out-of-range temperature
 still prevents output. Indexed allocation failure falls back to staged
 rendering without reducing the queue.
 
-The full neutral template is now generated in each DMA buffer at allocation;
+The full neutral template is generated in each DMA buffer at allocation;
 only two 256-word row patterns are retained for sparse updates. Host tests
 compare those patterns with every row of the original scan template.
-This removes about 0.89 MiB of always-touched worker storage, not DMA.
-PIN32 timing, voltage, waveform, grayscale, protocol and eight-buffer
-queue are unchanged. No framebuffer/depth changes.
+This saves about 0.89 MiB of always-touched worker storage versus the
+original template, not DMA. Template generation does not alter PIN32
+timing, voltage, waveform, grayscale, protocol, queue or visual depth.
 
 Each X client is retried independently with backoff; X server or managed renderer failure restarts the desktop. USB login remains independent. Measure PSS, MemAvailable, CMA, zram and PSI with pb626-diagnostics --memory.
 
@@ -75,22 +75,23 @@ This intentionally fails closed on unverified telemetry; validate AXP209 status
 and shutdown margin on the actual battery. Host tests use fake sysfs, uptime
 and a fake systemctl, never the host power manager.
 
-## Next steps and hardware gates
+## Physical acceptance and experimental limits
 
-- Verify normal and intentionally interrupted refreshes, service restarts,
-  USB login, delayed input registration, missing WBF and temperature failures.
-  Live input hotplug and uninterruptible kernel faults require further testing.
-- Test bounded tmpfs and the renderer's soft cgroup preference against real
-  application usage; avoid arbitrary hard limits or disabling the OOM killer.
-- Measure Wi-Fi power/runtime PM and module dependencies before unloading.
-- RGB565, smaller XShm strips, packed levels/transitions, SIMD and shared
-  framebuffer need correctness and latency comparisons; do not combine
-  their theoretical savings as if measured. The default is RGB565 (16-bit); 24-bit remains a compatibility override.
-- Do not free the DMA queue during ordinary use; suspend/charger-only UI,
-  critical battery shutdown, pstore/ramoops and in-place updates need
-  board qualification. Keep last verified rescue image.
+The [renderer reference](EINK.md#current-renderer) defines the shipped
+RGB565, capture-strip, packed-level and NEON implementation. Depth 24 is
+an override. Packed transitions, smaller DMA queues, idle DMA release and
+shared framebuffer remain separate experiments. Compare optical output,
+latency and resource use; do not add theoretical savings as measured RAM.
 
-## Candidate: idle DMA queue reclamation
+- Test interrupted refresh, service restart, USB login, delayed input,
+  missing WBF and temperature failures. Dynamic touch hotplug is unsupported.
+- Measure tmpfs, reclaim preference and Wi-Fi runtime PM under real workloads;
+  avoid arbitrary hard limits, disabling OOM or unqualified module unloading.
+- Retest suspend, critical battery shutdown and charger-only boot as specified
+  in [hardware acceptance](QUALIFICATION.md). In-place updates and crash-log
+  retention are not qualified. Keep the last verified rescue image.
+
+## Optional idle DMA queue reclamation
 
 The worker supports a RELEASE_QUEUE command after STREAMOFF, unmaps all buffers
 and issues VIDIOC_REQBUFS(count=0). The worker remains the sole owner of the
@@ -110,8 +111,8 @@ known persistent-queue behavior. Do not qualify the experiment on QEMU alone.
 Record CmaFree, MemAvailable and refresh latency before/after; a failing ioctl
 follows existing worker recovery.
 
-See [first hardware qualification](QUALIFICATION.md) for the
-read-only measurement procedure, recovery acceptance and opt-in tests.
+See [hardware acceptance](QUALIFICATION.md) and [diagnostics](../../diagnostics/README.md)
+for recovery requirements and measurement procedures.
 
 ## Queue and transition qualification
 
@@ -143,7 +144,7 @@ Six/four buffers save 1.78125/3.5625 MiB of DMA on 4 KiB pages; packed
 transitions save 663.25 KiB of storage (not a PSS measurement). Do not qualify
 smaller queues or packed transitions on QEMU timing.
 
-### SSH socket and capture strips
+## SSH socket and capture strips
 
 The normal firmware uses ssh.socket, ordered after normal boot selection and
 the per-network SSH guard. The image removes obsolete early activation links
@@ -151,7 +152,7 @@ before enabling the socket. A complete local unit in /etc/systemd/system
 replaces the vendor's explicit early Before=sockets.target edge, which cannot
 be removed with a drop-in.
 
-The installed ARM systemd graph passed in 47890372262, including boot, suspend
+The installed ARM systemd graph passed in [run 47890372262](https://github.com/BlackF1re/pb626-linux/actions/runs/47890372262), including boot, suspend
 and shutdown targets; this is not a physical boot test. Verify cold boot with
 global SSH enabled on both allowed and forbidden networks, login/SFTP and
 reconnect, fresh host keys, charger-only boot and graphics failure. Use an
@@ -169,7 +170,7 @@ may increase CPU/latency, so measure separately. Trace also records update ACKs
 after gaps of at least one second to identify clock/status updates that restart
 the 30-second idle countdown.
 
-The packed hot loop now combines high-bit masks with low-byte pin lookups
+The packed hot loop combines high-bit masks with low-byte pin lookups
 instead of reconstructing four 16-bit transitions for each group and phase.
 Tests exhaust all 16 masks in both halves of the packed bitmap. In the amd64
 CPU-only audit, dense varied input with indexed-to-generic fallback was 221801

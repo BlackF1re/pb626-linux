@@ -32,7 +32,7 @@ separately; system suspend no longer uses a qualification marker.
 
 ## Multimedia and inherited defaults
 
-The resolved kernel from artifact 15105283721 (before this change) had DVB_CORE
+The earlier resolved kernel (artifact 15105283721) had DVB_CORE
 built in, 115 DVB frontend modules, 38 tuner modules and one DVB SPI module,
 totaling 2,653,016 bytes of module files. EXPERT changes the default of
 MEDIA_SUPPORT_FILTER. Enable that filter explicitly and retain platform V4L2,
@@ -41,13 +41,13 @@ the E Ink output driver and its DMA-contiguous VB2 backend.
 Disable camera, analog/digital TV, radio, SDR, media test and automatic
 ancillary driver selection. Reject any resolved DVB/tuner modules. No change to
 display timings or the DMA queue. Module storage savings are not equivalent to
-resident RAM savings; compare the newly built zImage and the running device
+resident RAM savings; compare zImage size and measured runtime memory
 before claiming a RAM reduction.
 
 ## Memory and scheduling
 
 The upstream default CMA DT pool was 96 MiB even though the kernel
-fallback was 32 MiB. Both are now 32 MiB; the pool remains reusable and
+fallback was 32 MiB. Both are 32 MiB; the pool remains reusable and
 within the lower 256 MiB. Do not shrink the eight V4L2 scanout buffers.
 Measure CmaTotal/CmaFree and test repeated allocations under memory
 pressure with and without Lima before reducing further.
@@ -81,12 +81,11 @@ Stateful nftables with inet/IPv4/IPv6, NAT and common rules remains modular.
 Remove legacy IP sets/xtables, protocol-specific conntrack/NAT helpers, flow
 offload, multipath TCP and unused nft queue/OSF/forwarding extensions. Keep
 WireGuard, TUN (OpenVPN), IPsec ESP/XFRM and IPv4/IPv6 policy routing for VPNs,
-on demand; no VPN or firewall rules are automatically enabled by this change.
+on demand; kernel support alone does not activate a VPN or firewall rules.
 Native optional USB sharing uses the normal nftables NAT/filter primitives.
 
 No SCSI/USB storage, F2FS, NBD, CUSE or unused sensors. Retain AUTOFS_FS for systemd. Keep ext4
-built-in and VFAT, loop, FUSE as modules. The old SD and recovery eMMC safety
-conditions remain.
+built-in and VFAT, loop, FUSE as modules. See [storage and recovery constraints](../user/SYSTEM.md#storage-and-experiments).
 
 ## Qualification
 
@@ -164,11 +163,11 @@ The native DTB uses the factory-derived 18-frequency grid (408–1008 MHz)
 and the distribution voltage profile documented in [DVFS](../research/DVFS.md).
 DCDC2 is constrained to 900–1400 mV in native boot. Recovery, display
 bring-up and charger retain the original tables and rail constraints.
-Only one reader has been voltage-qualified; population, battery and
-suspend qualification of the new table remain open.
+The +75 mV profile passed RAM-only qualification on one reader; the native
++150 mV profile still requires population, battery and suspend acceptance.
 
-The existing ondemand governor remains the default; stock interactive's
-20 ms sampling and 80% boost threshold inform the candidate. The down
+Ondemand is the default. Its 20 ms sampling and 80% boost threshold
+are derived from stock interactive. The down
 factor approximates a 100 ms maximum-frequency hold based on the actual
 sampling-rate readback, limited to 1–5 intervals. It is not the stock
 interactive algorithm and is not known to reduce energy. Retain thermal
@@ -177,17 +176,15 @@ QoS and saved governor choices. No SMP or schedutil port.
 Source: https://github.com/pocketbook/Platform_A13/tree/master/Kernel/arch/arm/mach-sun5i/cpu-freq
 and https://github.com/pocketbook/Platform_A13/blob/master/Kernel/drivers/cpufreq/cpufreq_interactive.c
 
-For physical acceptance of a release, qualify each OPP and transitions on the
-actual reader, with RAM-only/read-only storage and verified Menu/FEL recovery,
-checking actual frequencies/rail voltage, CPU/AXI/AHB/APB clocks, thermal,
-SHA/NEON/VFP/RAM integrity, representative UI/renderer latency, Wi-Fi and USB,
-power on battery and repeated deep resume with same boot ID and retained
-memory.
+Follow [DVFS methodology](../research/DVFS.md#method-and-results) and
+[hardware acceptance](QUALIFICATION.md). For clock changes also verify
+CPU/AXI/AHB/APB rates, UI/renderer latency and Wi-Fi/USB timing.
 
-Lower frequencies, deeper individual undervolt and dynamic bus divider changes
-are separate lab experiments. The factory driver's coupled bus clock sequencing
+Lower frequencies, deeper individual undervolting and dynamic bus divider
+changes are separate lab experiments. The factory driver's coupled bus clock sequencing
 is not ported: modern CCF topology differs and an incorrect divider can break
-peripheral timing. No changes to suspend SRAM, SPL or PMIC resume ABI. Compare
+peripheral timing. DVFS policy does not alter suspend SRAM, SPL or the PMIC
+resume ABI. Compare
 energy per completed task and idle/deep currents before making any efficiency
 or stability claim.
 
@@ -196,12 +193,10 @@ suspend counters.
 
 ### A13 PLL encoding regression (build #111)
 
-RAM recovery with the native grid booted; all 17 tested OPPs except
-768 MHz completed two SHA-256 measurements on an 8 MiB RAM file with
-correct digests (0.81 s at 408 MHz, 0.34 s at 1008 MHz). 768 MHz was
-observably slow; the next 816 MHz transition hung. A cold FEL restart
-and direct 744→816 transition succeeded. Native boot hung; its DTB
-readback matched the artifact. Native failure causality remains open.
+Baseline #111 returned correct digests at 17 of 18 OPPs, but 768 MHz was
+slow and the next 816 MHz transition hung. A cold FEL restart and direct
+744→816 transition succeeded. Native boot also hung despite matching DTB
+readback; its cause remains unproven. See the [baseline measurements](../research/DVFS.md#factory-derived-baseline).
 
 The pinned NKMP search defaults max_n to 2^width irrespective of the N offset.
 A13 pll-core has five bits and offset zero; the first exact 768 MHz candidate
@@ -211,7 +206,5 @@ OPPs, voltage bands, governor, bus dividers or suspend code.
 
 The host regression compiles the actual pinned search and checks all 18 field
 round trips and unchanged tuples for the other 17 rates. This establishes
-encoding, not electrical stability. The corrected RAM baseline (#112) passed
-all 18 frequencies; see [DVFS](../research/DVFS.md) for the subsequent calibration and
-qualification. Native cold boot and battery/suspend acceptance of reduced
-voltages remain open.
+encoding, not electrical stability. The corrected RAM baseline (#112) passed all 18 frequencies. Electrical
+qualification and remaining native-image gates are recorded in [DVFS](../research/DVFS.md#selection-and-limits).

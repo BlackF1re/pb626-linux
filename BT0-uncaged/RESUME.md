@@ -1,8 +1,9 @@
-# PB626 retained-DRAM resume (AXP209 candidate)
+# PB626 retained-DRAM resume (AXP209)
 
-The native full firmware contains a source-built SPL paired with
-the exact Megi kernel. This replaces the unvalidated RTC GP transport
-on A13. This is not hardware qualification.
+The native firmware pairs a source-built SPL with the exact Megi kernel.
+The AXP209 cache carries resume metadata instead of the unvalidated RTC GP
+transport. Earlier images passed individual deep-resume trials; the current
+image still requires [physical acceptance](../docs/developer/QUALIFICATION.md).
 
 ## ABI
 
@@ -55,4 +56,4 @@ eMMC integrity, peripheral recovery, rail/current measurements,
 watchdog recovery and independent Menu/FEL recovery. Factory evidence
 establishes ZQ byte order, pads and rail mask, not every MCR/DLL/clock
 operation on our modified firmware. Host and SRAM model tests cannot
-certify electrical retention. The obsolete suspend-qualified marker is no longer used.
+certify electrical retention. See [suspend policy and acceptance](../docs/developer/SUSPEND.md).

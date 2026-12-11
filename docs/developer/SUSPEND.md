@@ -8,8 +8,9 @@ deep cuts SoC rails via AXP209 and retains DRAM. Hibernation and hybrid
 sleep are disabled. Fresh images bind Power tap to the desktop sleep action and double tap to
 poweroff. A visual-only lock is not authentication or suspend.
 
-The owner has confirmed s2idle and deep operation on the target reader. The
-obsolete suspend-qualified marker is no longer used. Settings and the power key
+Earlier images passed s2idle and deep operation on the target reader.
+Current-image acceptance is separate; no suspend-qualified marker is required.
+Settings and the power key
 respect logind inhibitors. Idle-only requests require confirmed discharge and,
 by default, no active or unknown non-loopback network link. Direct systemctl
 suspend requires a running desktop via pb626-sleep.service; without an explicit
@@ -85,9 +86,9 @@ DRAM training.
 
 ## Desktop-owned policy
 
-The renderer no longer reads inactivity preferences, polls IDLETIME or owns
-sleep presentation. The active desktop selects when to suspend, lock, dim,
-blank or power off. The board still enforces USB, battery, network and
+The active desktop owns inactivity preferences and sleep presentation. It
+selects when to suspend, lock, dim, blank or power off; the renderer does not
+poll IDLETIME. The board still enforces USB, battery, network and
 inhibitor constraints and synchronizes scanout before system suspend. Kaarne
 uses its own XDG configuration; old settings remain on disk for manual
 migration.
