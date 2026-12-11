@@ -1,0 +1,6 @@
+numpy
+Pillow
+scipy
+CairoSVG
+vtk
+trimesh

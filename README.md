@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.webp" alt="pb626-linux — Turn your e-reader into a Linux Pocket PC. Powered by Debian and Kaarne UI." width="100%">
+</p>
+
 # PocketBook 626 Plus / Touch Lux 3 — Native Linux
 
 Native Debian 13 armhf, Linux 7.2, Kaarne/Xorg on the late ELAN/eMMC
