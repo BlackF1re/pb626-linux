@@ -5,7 +5,7 @@ ConditionPathExists=/var/lib/pb626/suspend-test/report.json
 
 [Service]
 Type=oneshot
-ExecStart=/usr/sbin/pb626-suspend-test recover
+ExecStart=/usr/sbin/pb626-diagnostics --qualify-suspend recover
 
 [Install]
 WantedBy=multi-user.target

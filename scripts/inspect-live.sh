@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read-only diagnostics for FEL-booted Alpine. Review output before sharing.
+# Read-only diagnostics for minimal Linux rescue. Review output before sharing.
 set -u
 printf '%s\n' '== Kernel / command line =='
 uname -r

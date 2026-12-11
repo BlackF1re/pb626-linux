@@ -9,10 +9,16 @@ usage() {
 Usage: pb626-diagnostics [--output FILE] [--interval SECONDS]
        [--bench] [--panel ROUNDS] [--input EVENT SECONDS]
        [--ping HOST] [--suspend] [--trace-suspend]
-       pb626-diagnostics --memory | --power
+       pb626-diagnostics --memory | --power | --probe | --inspect
+       pb626-diagnostics --soak MINUTES
+       pb626-diagnostics --qualify-suspend check|run|recover [OPTIONS]
 Default: read-only inventory and battery/idle snapshots.
 --memory: focused memory, PSS, reclaim and power-management report.
 --power: read-only power supply, sleep, CPU idle and runtime-PM report.
+--probe: minimal allowlisted hardware inventory, review before sharing.
+--inspect: detailed private rescue inventory (kernel log may identify device).
+--soak: opt-in long-running observation, root required.
+--qualify-suspend: separate hardware test, see --qualify-suspend --help.
 --bench: SHA256 and 32 MiB direct MMC reads (no writes).
 --panel: INIT, DU, A2, DU4, GL16, GC16; root, stopped desktop required.
 --input: operator exercises one /dev/input/eventN; evtest required.
@@ -245,7 +251,32 @@ self_test() (
     if grep -Fq PRIVATE-CANARY "$tmp/power"; then exit 1; fi
     echo 'Power report self-test passed'
 )
+# One native CLI, separate fixed helper implementations and privacy contracts.
+# Installed files, a source checkout and standalone diagnostics kit.
 case "${1:-}" in
+    --probe|--inspect|--soak|--qualify-suspend)
+        mode=$1; shift
+        case "$mode" in
+            --probe) helper=probe-device.sh;;
+            --inspect) helper=inspect-live.sh; [ "$#" -eq 0 ] || die 'inspect takes no arguments';;
+            --soak) helper=pb626-soak;;
+            --qualify-suspend) helper=pb626-suspend-test;;
+        esac
+        here=$(dirname "$0")
+        # The installed CLI must never prefer an unrelated source checkout.
+        if [ "$here" = /usr/sbin ] || [ "$here" = /sbin ]; then
+            candidate="/usr/libexec/pb626/diagnostics/$helper"
+            [ -r "$candidate" ] || die "missing installed diagnostic helper: $helper"
+            if [ "$mode" = --qualify-suspend ]; then exec python3 "$candidate" "$@"; fi
+            exec sh "$candidate" "$@"
+        fi
+        for candidate in "$here/helpers/$helper" "$here/$helper" "$here/../scripts/$helper"; do
+            [ -f "$candidate" ] && [ -r "$candidate" ] || continue
+            if [ "$mode" = --qualify-suspend ]; then exec python3 "$candidate" "$@"; fi
+            exec sh "$candidate" "$@"
+        done
+        die "missing diagnostic helper: $helper"
+        ;;
     --memory|--power)
         [ "$#" -eq 1 ] || die "focused reports are standalone modes"
         case "$1" in --memory) memory_report;; --power) power_report '';; esac

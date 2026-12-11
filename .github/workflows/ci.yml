@@ -51,7 +51,7 @@ jobs:
       - name: Scripts and native service tests
         run: |
           # A shell's -n parses only its first script operand; check each file.
-          for f in scripts/{probe-device,inspect-live,profile-memory,prepare-kaarne}.sh \
+          for f in scripts/{probe-device,inspect-live,prepare-kaarne}.sh \
               scripts/restore/{pb626-install-direct,pb626-net-dispatch}.sh \
               tests/{probe-smoke,run-x11-test,run-chroot-x11-test,test-chroot-pty,check-installed-packages,test-installed-packages,test-soak}.sh \
               boot/{pb626-native-desktop,recovery/init,native/pb626-usb,native/pb626-usb-sleep} \
@@ -86,7 +86,10 @@ jobs:
           if sh diagnostics/pb626-diagnostics --bench --memory; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --power --suspend; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --interval 1 --power; then exit 1; fi
-          python3 diagnostics/pb626-suspend-test --help
+          sh diagnostics/pb626-diagnostics --probe --help
+          sh diagnostics/pb626-diagnostics --qualify-suspend --help
+          if sh diagnostics/pb626-diagnostics --inspect unexpected; then exit 1; fi
+          if sh diagnostics/pb626-diagnostics --probe unexpected; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --interval 0; then exit 1; fi
           if sh diagnostics/pb626-diagnostics --input /dev/sda 1; then exit 1; fi
           python3 -m py_compile scripts/installer/install-direct.py

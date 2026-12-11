@@ -124,10 +124,9 @@ in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-rdp-vnc.c -
 sudo install -D -m 755 "$build/tmp/pb626-rdp-vnc" "$pkg/usr/libexec/pb626/rdp-vnc"
 sudo install -d "$pkg/etc/systemd/system"
 sudo ln -s /dev/null "$pkg/etc/systemd/system/umtp-responder.service"
-sudo install -D -m 755 scripts/profile-memory.sh "$pkg/usr/sbin/pb626-profile-memory"
 sudo install -D -m 755 diagnostics/pb626-diagnostics "$pkg/usr/sbin/pb626-diagnostics"
-sudo install -D -m 755 diagnostics/pb626-soak "$pkg/usr/sbin/pb626-soak"
-sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/sbin/pb626-suspend-test"
+sudo install -D -m 755 diagnostics/pb626-soak "$pkg/usr/libexec/pb626/diagnostics/pb626-soak"
+sudo install -D -m 755 diagnostics/pb626-suspend-test "$pkg/usr/libexec/pb626/diagnostics/pb626-suspend-test"
 sudo install -m 644 BT0-uncaged/read-resume-diagnostic.c "$build/tmp/pb626-resume-status.c"
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-resume-status.c -o /tmp/pb626-resume-status
 sudo install -D -m 755 "$build/tmp/pb626-resume-status" "$pkg/usr/sbin/pb626-resume-status"
@@ -151,8 +150,8 @@ sudo install -m 644 diagnostics/pb626-diag-clock.c "$build/tmp/pb626-diag-clock.
 in_build cc -O2 -Wall -Wextra -Werror /tmp/pb626-diag-clock.c -o /tmp/pb626-diag-clock
 in_build /tmp/pb626-diag-clock resolution
 sudo install -D -m 755 "$build/tmp/pb626-diag-clock" "$pkg/usr/sbin/pb626-diag-clock"
-sudo install -D -m 755 scripts/inspect-live.sh "$pkg/usr/sbin/inspect-pb626"
-sudo install -D -m 755 scripts/probe-device.sh "$pkg/usr/sbin/probe-pb626"
+sudo install -D -m 755 scripts/inspect-live.sh "$pkg/usr/libexec/pb626/diagnostics/inspect-live.sh"
+sudo install -D -m 755 scripts/probe-device.sh "$pkg/usr/libexec/pb626/diagnostics/probe-device.sh"
 sudo install -m 755 display/pb626-open-document "$pkg/usr/bin/"
 sudo install -D -m 755 display/pb626-session-event "$pkg/usr/libexec/pb626/session-event"
 sudo install -D -m 755 display/pb626-desktop "$pkg/usr/bin/pb626-desktop"
@@ -500,7 +499,12 @@ in_root /bin/bash -euo pipefail -c '
     exit 1
   fi
   sh -n /usr/sbin/pb626-diagnostics
-  sh -n /usr/sbin/pb626-soak
+  sh -n /usr/libexec/pb626/diagnostics/pb626-soak
+  /usr/sbin/pb626-diagnostics --probe --help
+  /usr/sbin/pb626-diagnostics --qualify-suspend --help
+  for old in pb626-profile-memory inspect-pb626 probe-pb626 pb626-soak pb626-suspend-test; do
+    test ! -e "/usr/sbin/$old"
+  done
   /usr/sbin/pb626-diag-clock resolution
   for exe in /usr/bin/pb626-epd /usr/libexec/pb626-epd-packed /usr/bin/pb626-x11-epd /usr/bin/kaarne /usr/bin/kaarne-keyboard /usr/libexec/pb626/power-policy /usr/libexec/pb626/rotate-screen /usr/libexec/pb626/bin/* /usr/lib/pb626/xorg/drivers/dummy_drv.so; do
     ldd "$exe" > /tmp/pb626-ldd
