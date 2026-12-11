@@ -11,9 +11,9 @@ The E Ink worker overlaps INIT with Xorg and acknowledges its first frame.
 
 SPL gives early Menu/FEL priority, checks the PMIC resume contract before
 cold PMIC setup, then either restores retained DRAM or performs cold
-initialization. See [resume ABI](../BT0-uncaged/RESUME.md),
-[LED codes](BOOTLOADER-ERRORS.md) and [SPL](../BT0-uncaged/README.md).
-Deep resume and RTC wake have passed individual physical trials on earlier revisions (see [qualification](HARDWARE-QUALIFICATION.md)). This is not complete qualification of the current image.
+initialization. See [resume ABI](../../BT0-uncaged/RESUME.md),
+[LED codes](#spl-led-error-codes) and [SPL](../../BT0-uncaged/README.md).
+Deep resume and RTC wake have passed individual physical trials on earlier revisions (see [qualification](QUALIFICATION.md)). This is not complete qualification of the current image.
 
 ## Why MBUS patch is retained
 
@@ -38,6 +38,38 @@ once and verifies 64 KiB chunks; entry at 0x41000000, kernel 0x42000000,
 DTB 0x43200000, initramfs 0x45000000. RAM is 0x40000000–0x50000000.
 Execute success alone does not prove Linux boot. Recovery uses the
 Debian BusyBox initramfs, read-only unmounted eMMC, NCM/RNDIS + ACM.
-Use [Windows flashing](WINDOWS-FLASH.md); Linux FEL tooling is documented
-in [artifacts](FLASH-KIT.md). Never boot the native DTB via FEL.
+Use [Windows flashing](../user/INSTALL.md); Linux FEL tooling is documented
+in [artifacts](BUILD.md#artifacts-and-recovery). Never boot the native DTB via FEL.
 No independent recovery if SPL itself cannot enter FEL is proven.
+
+## SPL LED error codes
+
+The active-low PE8 LED reports decimal numbers in International Morse,
+not letters. Source: BT0-uncaged/led-morse.h and pb626-led.c.
+Dot = 200 ms on, dash = 600 ms on, internal gap = 200 ms,
+digit gap = 600 ms, repeat gap = 1400 ms. The two initial 100 ms
+pulses followed by steady light are ordinary cold boot, not an error.
+
+| Code | Morse (digits separated by space) | Error class |
+| --- | --- | --- |
+| 1 | .---- | MBUS initialization |
+| 2 | ..--- | DRAM initialization timeout |
+| 3 | ...-- | DRAM initialization failed (also invalid-code fallback) |
+| 4 | ....- | SPL initialization, reserved |
+| 5 | ..... | MMC device discovery |
+| 6 | -.... | MMC initialization |
+| 7 | --... | MMC partition, reserved |
+| 8 | ---.. | Raw kernel image header read |
+| 9 | ----. | Image header validation / CRC |
+| 10 | .---- ----- | Image payload read |
+| 11 | .---- .---- | Image payload CRC |
+| 12 | .---- ..--- | Retained DRAM restoration |
+| 13 | .---- ...-- | Invalid CPU resume state / unexpected return |
+
+Codes 4 and 7 are reserved; code 1 is a defined class, not proof of
+a currently reachable caller. Codes 12–13 may be truncated by the
+watchdog; consult pb626-resume-status after reboot. A generic DRAM
+helper timeout may emit 2 during resume. No light is not a diagnosis.
+Record several cycles if possible. Use independent Menu/FEL recovery
+and a verified backup before changing boot sectors.
+See [resume contract](../../BT0-uncaged/RESUME.md).

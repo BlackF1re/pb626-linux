@@ -17,7 +17,7 @@ separately; system suspend no longer uses a qualification marker.
 - Keep the E Ink V4L2 driver, TPS65185, CMA, VB2, MBUS DMA, panel GPIOs,
   backlight, ELAN and power/thermal/RTC support built-in. No change to
   waveform, VCOM, panel drive, queue size, pin timings or charger logic.
-  Future charger-only UI can use the built-in panel; recovery deliberately
+  The opt-in charger-only UI uses the built-in panel; recovery deliberately
   leaves it unbound, with the established PB4 off hog.
 - Keep the internal EHCI/OHCI host and rtl8xxxu for Wi-Fi. External MUSB is gadget-only, with configfs ACM and opt-in RNDIS; RAM recovery also uses NCM. No mass storage. Recovery disables the internal host and I2C2, not the shared
   PHY or SRAM. No legacy touchscreen probes.
@@ -84,7 +84,7 @@ WireGuard, TUN (OpenVPN), IPsec ESP/XFRM and IPv4/IPv6 policy routing for VPNs,
 on demand; no VPN or firewall rules are automatically enabled by this change.
 Native optional USB sharing uses the normal nftables NAT/filter primitives.
 
-No SCSI/USB storage, F2FS, NBD, CUSE, autofs or unused sensors. Keep ext4
+No SCSI/USB storage, F2FS, NBD, CUSE or unused sensors. Retain AUTOFS_FS for systemd. Keep ext4
 built-in and VFAT, loop, FUSE as modules. The old SD and recovery eMMC safety
 conditions remain.
 
@@ -104,7 +104,7 @@ verified recovery and native images until these checks pass.
 
 ## Debian 13 userspace compatibility
 
-The native Debian candidate uses systemd and iwd. Keep FHANDLE, POSIX_TIMERS,
+Native Debian uses systemd and iwd. Keep FHANDLE, POSIX_TIMERS,
 KCMP, TMPFS_XATTR, TMPFS/EXT4 POSIX ACLs and AUTOFS_FS for standard systemd
 interfaces. The legacy UEVENT_HELPER_PATH is empty, firmware user-helper
 fallback is disabled, and the independent FEL recovery remains supported.
@@ -112,8 +112,8 @@ Explicit keys, AF_ALG hash/skcipher, AES, ECB/CBC, HMAC/CMAC, MD5/SHA1/SHA2,
 RSA and X.509/PKCS8 support cover the iwd kernel crypto contract.
 
 This is not a reason to enable broad BPF or unrelated board drivers. See
-[native system](NATIVE-SYSTEM.md) and
-[qualification](HARDWARE-QUALIFICATION.md).
+[native system](../user/SYSTEM.md) and
+[qualification](QUALIFICATION.md).
 
 ## Cortex-A8 compiler qualification
 
@@ -126,7 +126,7 @@ an algorithm available on this hardware.
 The resolved configuration in full qualification run 46084101571 confirmed that
 SMP and KALLSYMS_ALL were already disabled; Thumb-2, dead-code/data elimination
 and Cortex-A8-specific tuning require separate experiments. The
-`kernel-size-audit` option in [Developer experiments](WORKFLOWS.md) builds the
+`kernel-size-audit` option in [Developer experiments](BUILD.md) builds the
 baseline and each candidate in independent trees, reports vmlinux and
 compressed kernel sizes, and verifies the kernel policy after resolving
 Kconfig.
@@ -161,7 +161,7 @@ kernel flags unchanged pending on-device qualification.
 ## Native DVFS
 
 The native DTB uses the factory-derived 18-frequency grid (408–1008 MHz)
-and the distribution voltage profile documented in [DVFS](DVFS.md).
+and the distribution voltage profile documented in [DVFS](../research/DVFS.md).
 DCDC2 is constrained to 900–1400 mV in native boot. Recovery, display
 bring-up and charger retain the original tables and rail constraints.
 Only one reader has been voltage-qualified; population, battery and
@@ -212,6 +212,6 @@ OPPs, voltage bands, governor, bus dividers or suspend code.
 The host regression compiles the actual pinned search and checks all 18 field
 round trips and unchanged tuples for the other 17 rates. This establishes
 encoding, not electrical stability. The corrected RAM baseline (#112) passed
-all 18 frequencies; see [DVFS](DVFS.md) for the subsequent calibration and
+all 18 frequencies; see [DVFS](../research/DVFS.md) for the subsequent calibration and
 qualification. Native cold boot and battery/suspend acceptance of reduced
 voltages remain open.

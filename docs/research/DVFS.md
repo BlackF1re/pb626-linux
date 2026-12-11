@@ -109,8 +109,8 @@ Equal-weight modeled dynamic CPU power reduction (mean of per-OPP
 \(1-(V/V_{factory})^2\)): 8.79% (+150), 19.38% (+75), 26.56% (+25).
 This is not measured battery or whole-device power.
 
-[Records and per-OPP results](../hardware-lab/results/2026-12-10/)
-· [Reproduce in Hardware Lab](../hardware-lab/README.md).
+[Records and per-OPP results](../../hardware-lab/results/2026-12-10)
+· [Reproduce in Hardware Lab](../../hardware-lab/README.md).
 
 Original [calibration report](https://github.com/BlackF1re/pb626-linux/blob/eb0c4b655f70ddcf96072291137770ac724f29e1/experiments/a13-undervolting/2026-12-10/README.md) and
 [+25 mV voltage–frequency graph](https://github.com/BlackF1re/pb626-linux/blob/eb0c4b655f70ddcf96072291137770ac724f29e1/experiments/a13-undervolting/2026-12-10/voltage-frequency.svg) are retained

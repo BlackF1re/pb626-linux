@@ -3,7 +3,7 @@
 **Device:** PocketBook 626 Plus (U626), stock firmware 5.20.1157.  
 **Evidence base:** static analysis of the supplied stock-system dump, including `boot/default.wbf`, `rootfs/lib/modules/epdc.ko`, `ebrmain/cramfs.img`, and the applications and libraries extracted from it.
 
-This document describes the factory system only. The native Linux port's renderer and update policy are documented separately in [EINK.md](EINK.md).
+This document describes the factory system only. The native Linux port's renderer and update policy are documented separately in [EINK.md](../developer/EINK.md).
 
 ## 1. Waveform data
 
@@ -21,7 +21,7 @@ The supplied dump contains the following:
 - SHA-256 of both files: `bc3e0338e3b537dfb69470727cae0bbba3e10aa62f82cc1a47fd7737447cc05f`.
 - The WBF contains the factory waveform table for the ED060XD4 panel: 14 temperature intervals and six modes — INIT, DU, GC16, GL16, A2, and DU4.
 
-See [EINK.md](EINK.md#factory-waveform-14-temperatures--6-modes) for the decoded transition capabilities and scan counts at different temperatures.
+See [EINK.md](../developer/EINK.md#factory-waveform-14-temperatures--6-modes) for the decoded transition capabilities and scan counts at different temperatures.
 
 ### Do not confuse the WBF with `rootfs/system/*.bin`
 
@@ -96,9 +96,9 @@ This table describes branches available in the backend's dispatcher. It does not
 
 1. **The update API and the waveform mode are different layers.** `PartialUpdate` and `FullUpdate` describe InkView requests; in the launcher, both map to GC16. The internal request-type numbers used by `UpdateController` and the Qt backend are not WBF mode indices.
 
-2. **HQ is not the name of a separate WBF mode.** The driver also contains HQ/Shadow transition filtering. This should not be conflated with the GL16 waveform mode. See [EINK.md](EINK.md#optional-experiments) for the filter analysis.
+2. **HQ is not the name of a separate WBF mode.** The driver also contains HQ/Shadow transition filtering. This should not be conflated with the GL16 waveform mode. See [EINK.md](../developer/EINK.md#optional-experiments) for the filter analysis.
 
-3. **A mode can only perform transitions supported by the WBF at the current temperature.** Finding a DU, A2, or DU4 call does not mean that the mode can perform arbitrary grayscale transitions. For example, A2 is limited to 0↔15 transitions. See the [transition table in EINK.md](EINK.md#factory-waveform-14-temperatures--6-modes).
+3. **A mode can only perform transitions supported by the WBF at the current temperature.** Finding a DU, A2, or DU4 call does not mean that the mode can perform arbitrary grayscale transitions. For example, A2 is limited to 0↔15 transitions. See the [transition table in EINK.md](../developer/EINK.md#factory-waveform-14-temperatures--6-modes).
 
 4. **This is a static analysis.** A complete account of runtime selection would require tracing calls on the device and observing the EPDC parameters while applications are running.
 

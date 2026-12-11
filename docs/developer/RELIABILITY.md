@@ -110,7 +110,7 @@ known persistent-queue behavior. Do not qualify the experiment on QEMU alone.
 Record CmaFree, MemAvailable and refresh latency before/after; a failing ioctl
 follows existing worker recovery.
 
-See [first hardware qualification](HARDWARE-QUALIFICATION.md) for the
+See [first hardware qualification](QUALIFICATION.md) for the
 read-only measurement procedure, recovery acceptance and opt-in tests.
 
 ## Queue and transition qualification
@@ -177,7 +177,7 @@ ns packed versus 216230 ns unpacked (medians of five runs).
 
 ARMhf QEMU tests verify correctness, not latency. Actual scan timing and power
 still require the physical device; keep the packed worker opt-in. See
-[performance experiments](PERFORMANCE.md) for the reproducible benchmark.
+[performance experiments](../research/PERFORMANCE.md) for the reproducible benchmark.
 
 ## Crash-log retention gate
 

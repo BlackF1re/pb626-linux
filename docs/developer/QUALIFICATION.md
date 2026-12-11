@@ -26,10 +26,10 @@ from enumeration or a software test.
 
 - [Suspend](SUSPEND.md): same boot ID, retained RAM signature, eMMC digest,
   RTC/power-key wake and repeated cycles; test on battery and USB.
-- [DVFS](DVFS.md): +75 mV qualified in RAM on one chip; +150 mV default is
+- [DVFS](../research/DVFS.md): +75 mV qualified in RAM on one chip; +150 mV default is
   not population-qualified. Native battery/deep resume and temperature
-  variation remain open. Calibrate in MMC-disabled [Hardware Lab](../hardware-lab/README.md).
-- [Charger-only boot](CHARGING.md), brownout, watchdog/pstore, full restore
+  variation remain open. Calibrate in MMC-disabled [Hardware Lab](../../hardware-lab/README.md).
+- [Charger-only boot](../user/POWER.md#charger-only-boot), brownout, watchdog/pstore, full restore
   including interruption, DMA release and alternate GPU/SD/board profiles:
   separate controlled tests with owner approval. No automatic fault
   injection, raw PMIC writes or speculative GPIO/rail changes.
@@ -43,8 +43,8 @@ from enumeration or a software test.
 | RDP login on firmware #102 with hotfix | Current authentication, session/idle policy, bans, memory |
 | UI and HID fixes | R07 intermittent home launch, R18 rotation with right status/bottom navigation/top tabs, R21 VBUS wake, B18 escape/C04 serial recovery; retest fixes |
 
-See [diagnostics](../diagnostics/README.md), [Windows installation](WINDOWS-FLASH.md)
-and [board profile](HARDWARE-PROFILE.md). Do not enable experimental
+See [diagnostics](../../diagnostics/README.md), [Windows installation](../user/INSTALL.md)
+and [board profile](../research/HARDWARE.md). Do not enable experimental
 qualification markers without the matching physical evidence.
 
 ## Detailed criteria and earlier evidence

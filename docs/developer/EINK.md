@@ -94,5 +94,5 @@ order, but optical/electrical coupling remains unverified. DMA release
 does not change the eight-buffer queue size or waveform.
 
 Compare equal content, temperature, power, waveform and visual depth.
-See [factory update evidence](STOCK-EINK-UPDATE.md),
-[diagnostics](../diagnostics/README.md) and [qualification](HARDWARE-QUALIFICATION.md).
+See [factory update evidence](../research/FACTORY-EINK.md),
+[diagnostics](../../diagnostics/README.md) and [qualification](QUALIFICATION.md).

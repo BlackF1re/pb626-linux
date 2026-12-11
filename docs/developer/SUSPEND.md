@@ -5,8 +5,8 @@
 Working idle uses ARM WFI, tickless HZ=100, CPUFreq and runtime device PM.
 The board has no qualified deeper cpuidle states. s2idle freezes tasks and suspends devices without a SoC power cycle;
 deep cuts SoC rails via AXP209 and retains DRAM. Hibernation and hybrid
-sleep are disabled. The default short power-key convenience lock is
-not authentication or system suspend.
+sleep are disabled. Fresh images bind Power tap to the desktop sleep action and double tap to
+poweroff. A visual-only lock is not authentication or suspend.
 
 The owner has confirmed s2idle and deep operation on the target reader. The
 obsolete suspend-qualified marker is no longer used. Settings and the power key
@@ -38,7 +38,7 @@ checked AXP209 cache record, then enters SRAM. SPL decides before cold PMIC
 setup, validates and consumes the record, requires retained pads and restores
 DRAM without destructive sizing. The exact linked cpu_resume address is paired
 at build time. Watchdogs bound failures. See [ABI and diagnostic
-codes](../BT0-uncaged/RESUME.md) and [factory evidence](FACTORY-SUSPEND.md).
+codes](../../BT0-uncaged/RESUME.md) and [factory evidence](../research/FACTORY-SUSPEND.md).
 
 Previous RTC-based tests rebooted instead of resuming; the replacement has
 subsequently passed retained-memory and boot-ID checks ([recorded
@@ -80,7 +80,7 @@ wakeup_sources.
 Validate eMMC and filesystems, E Ink/brightness, touch/keys, RTC, USB, Wi-Fi
 transfers, charge state, immediate/held-key wake, failure rollback and repeated
 cycles under memory pressure. See [hardware
-checklist](HARDWARE-QUALIFICATION.md). CI cannot certify retention or analog
+checklist](QUALIFICATION.md). CI cannot certify retention or analog
 DRAM training.
 
 ## Desktop-owned policy
@@ -119,7 +119,7 @@ SYSTOHC are enabled. Keep RTC in UTC. Systemd-timesyncd handles network
 synchronization; no periodic raw I2C writer is needed.
 
 ```sh
-cat /sys/class/rtc/rtc0/{name,date,time,hctosys}
+for f in name date time hctosys; do cat "/sys/class/rtc/rtc0/$f"; done
 cat /proc/driver/rtc
 hwclock --show --utc --rtc /dev/rtc0
 timedatectl status
@@ -127,4 +127,4 @@ timedatectl status
 
 After confirming synchronized system time, root may run
 `hwclock --systohc --utc --rtc /dev/rtc0`. Validate alarm capability and
-pilot wake before unattended runs. See [diagnostics](../diagnostics/README.md).
+pilot wake before unattended runs. See [diagnostics](../../diagnostics/README.md).

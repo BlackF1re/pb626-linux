@@ -1,6 +1,6 @@
 # PocketBook 626 Plus: observed hardware profile
 
-Evidence: read-only [hardware inventory](../scripts/probe-device.sh) and KOReader SSH inspection of the owner's unit under stock firmware. Identifiers and raw device logs were intentionally
+Evidence: read-only [hardware inventory](../../scripts/probe-device.sh) and KOReader SSH inspection of the owner's unit under stock firmware. Identifiers and raw device logs were intentionally
 omitted. This is an observed firmware inventory, not confirmation that the
 upstream Linux port operates all peripherals.
 
@@ -54,7 +54,7 @@ Common hardware from Megi DTS and the factory FEX:
 | Device | Interface / GPIO | Linux support target |
 | --- | --- | --- |
 | Allwinner A13, 256 MiB | sun5i | CPU, DMA, CCU, regulators |
-| External microSD | MMC0 PF0–PF5, PG0 card detect, PE4 active-low power | disabled (observed I/O stalls) |
+| External microSD | MMC0 PF0–PF5, PG0 card detect, PE4 active-low power | enabled in native/SD-recovery DTB, SD-only at 12.5 MHz; not qualified |
 | Internal eMMC (late), internal SD (early) | MMC2 PC6–PC11 | enabled read-only in RAM recovery; native root on MMC2 |
 | ED060XD4-family 1024x758 E Ink | DEBE/TCON0 and PD GPIOs | Megi sun5i-eink V4L2 /dev/video0 |
 | Panel power | TPS65185 I2C1 0x68, PD18 wake, PD19 VCOM, PE7 power, PE6 good | TPS65185 regulator |
@@ -76,7 +76,7 @@ can damage the display. Never embed factory waveform files, host SSH keys,
 MMC IDs or user settings in the public repository.
 
 
-Factory signed updates and board revision checks are separate from this native port. See [factory boot chain](STOCK-BOOT-CHAIN.md).
+Factory signed updates and board revision checks are separate from this native port. See [factory boot chain](FACTORY-BOOT.md).
 
 ## Current hardware validation
 
@@ -92,9 +92,9 @@ Factory signed updates and board revision checks are separate from this native p
   rtl8188eufw.bin revision 28.0 and created wlan0. Full networking and
   suspend/resume acceptance is incomplete.
 - AXP209 battery/USB voltage/current and capacity exported; charger-only
-  boot and suspend/resume not validated.
+  boot remains unqualified. Earlier s2idle/deep and RTC wake passed; retest current DVFS.
 - External microSD I/O previously stalled; independent SD recovery failed.
-  Current build disables MMC0. No independent recovery if SPL cannot enter FEL.
+  Native MMC0 is enabled with a 12.5 MHz limit; eMMC recovery and Hardware Lab disable it. No proven independent SD recovery if SPL cannot enter FEL.
 - GPU/Lima is not qualified and is disabled in the desktop.
 
 Sources: https://linux-sunxi.org/PocketBook_Touch_Lux_3 ,
