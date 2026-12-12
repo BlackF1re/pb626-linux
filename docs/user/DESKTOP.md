@@ -2,37 +2,23 @@
 
 [Navigation](#navigation-and-design) · [Keyboard](#automatic-on-screen-keyboard) · [Settings](#settings-and-shutter) · [Keys](#physical-keys) · [Panels and widgets](#panels-and-widgets)
 
-One native desktop for Xorg/Matchbox. The [pinned upstream revision](../../scripts/build/kaarne-revision),
-[downstream patch](../../patches/kaarne-pb626.patch) and [device sources](../../display/kaarne)
-are assembled by [prepare-kaarne.sh](../../scripts/build/prepare-kaarne.sh).
+Kaarne provides the desktop, settings and on-screen keyboard.
 
 ## Navigation and design
 
-- Home: app/folder grid, named pages, shortcuts and optional widgets (two horizontal cells). The enabled widget set is shared; positions are page-specific. Legacy global positions are inherited until edited. Edit cancel restores the grid and a failed save leaves the editor open.
+- Home: app/folder grid, named pages, shortcuts and optional widgets (two horizontal cells). The enabled widget set is shared; positions are page-specific. Edit cancel restores the grid and a failed save leaves the editor open.
 - Shutter: tap the status bar; long press opens Settings. Configure visible controls and their order in Personalization.
 - Navigation, status and application-tab panels: configure size, edge and visibility independently. The navigation bar uses equal touch targets and a content-edge active marker.
-- Appearance: light/dark/monochrome, font, icon theme and text scale. Selected icon packs supply semantic UI tags as well as app icons; the standard KaarneUI symbolic assets remain the default and fallback.
+- Appearance: light/dark/monochrome, font, icon theme and text scale. Selected icon packs supply interface and application icons.
 - Input: configurable physical keys, touch gestures, keyboard layout and HID peripherals.
 
-[Settings and shutter behavior](#settings-and-shutter) · [Backend ownership](../developer/ARCHITECTURE.md#settings-ownership-and-linux-interfaces) · [USB HID](CONNECTIVITY.md#usb-input-peripherals).
-
-## Resource policy
-
-See [desktop resource policy](../developer/ARCHITECTURE.md#desktop-resource-policy) for cache settings, rendering and measurements.
+[Settings and shutter behavior](#settings-and-shutter) · [USB HID](CONNECTIVITY.md#usb-input-peripherals).
 
 ## Automatic on-screen keyboard
 
-Native fields signal ownership; other text-entry widgets use AT-SPI focus/caret events and an explicit click recovery probe. Manual toggle is independent. Mousepad and LXTerminal are the default accessible editor and terminal; the latter runs mc, htop and ncdu with monochrome TERM. KOReader has its own keyboard. Other applications need accessible text widgets for automatic show.
-
-## Validation
-
-See [hardware acceptance](../developer/QUALIFICATION.md) and the upstream [design system](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/design-system.md) and [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/kaarne.penpot).
-
-## KOReader X11 touch routing
-
-KOReader handles its own touch input; core-pointer fallback is excluded. Physical taps, swipes and menu activation
-worked with test copy `9791a97ad6dc7b034cff1d1e3bf86d660332fad4`; simultaneous
-touches await testing. [Firmware run 48509818659](https://github.com/BlackF1re/pb626-linux/actions/runs/48509818659).
+The keyboard opens automatically in native fields and accessible text widgets.
+Use the manual keyboard toggle in other applications. KOReader has its own keyboard.
+Mousepad and LXTerminal are the default editor and terminal.
 
 ## Settings and shutter
 
@@ -53,8 +39,6 @@ Brightness remains on the shutter when space permits. Outside taps close it with
 
 ### Interaction and rendering
 
-- Native lists use inset one-pixel separators and usually 64px touch targets. Pages adapt to portrait/landscape and available work area.
-- Shutter tiles redraw on state or geometry changes; layout, exposure and theme changes trigger full redraw.
 - Immediate preferences save on change; transactional forms use Apply. Destructive actions retain confirmation.
 - E Ink: DU targets black/white; A2 is fast binary-to-binary; DU4 targets four gray levels. CIE L* is perceptual lightness. See [waveform limits](../developer/EINK.md#factory-waveform-14-temperatures--6-modes).
 
@@ -72,25 +56,17 @@ Networks are sorted by measured RSSI; the active network remains visible. Open/P
 | Power | Sleep action | — | Power off |
 
 Defaults: 500 ms hold, 350 ms double tap. Change them in Input → Physical keys.
-Source: [reader button bindings](../../display/reader-buttons.conf). The long PMIC
-emergency hold is independent of these settings.
+The long PMIC emergency hold is independent of these settings.
 
 ## Panels and widgets
 
 Status uses a dedicated full-edge dock. Other panels share an ordered native
 model: up to six instances, each with a name, edge, thickness, visibility, tap
-action, close-on-hold time and up to 24 distinct items. Navigation and
-tab configuration is imported as two draft panels.
+action, close-on-hold time and up to 24 distinct items.
 
-The first explicit save migrates navigation and tabs to the universal renderer.
 Settings → Panels contains a Status bar entry and the panel list. Add or open a
 panel to edit properties and contents. Insert, remove and reorder items in the
 linear sequence, then save the draft atomically.
-
-At least 240 pixels of desktop space in each axis are preserved by hiding
-excess reservations; the status bar is forced visible when there is no complete
-navigation cluster. Configuration is bounded and malformed records fall back to
-the old layout.
 
 Available items: navigation, keyboard, tab groups, settings, shutter, power,
 full refresh, spacers, native widgets and tray entries. Tab groups provide
@@ -98,8 +74,7 @@ per-panel overflow and hold-to-close.
 
 ### Compatibility layer
 
-XEmbed and StatusNotifier entries share a catalog with persistent identities.
-Unassigned entries appear in the status tray; explicit pins take precedence.
+Unassigned tray entries appear in the status tray; pin them to a panel to choose their location.
 Pin entries individually to configure their order. Foreign panel plugins are unsupported.
 SNI menus support disabled items, separators, toggles and submenu navigation.
 
@@ -113,8 +88,8 @@ menu. In the tray browser the label opens the menu; the icon activates the item.
 ### Editable slot preview
 
 The editor previews the panel using its icons, widgets and slot weights.
-Drag slots to reorder; tap to select for resizing or removal. External XEmbed
-windows appear as neutral icons and keep their parent windows. The status order editor also supports dragging.
+Drag slots to reorder; tap to select for resizing or removal. External tray
+windows appear as neutral icons in the preview. The status order editor also supports dragging.
 
 ### Native widgets and shutter layouts
 
