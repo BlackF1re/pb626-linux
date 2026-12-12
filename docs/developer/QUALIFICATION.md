@@ -28,7 +28,7 @@ Start each run with verified recovery. Reuse the installed candidate when possib
   variation remain open. Calibrate in MMC-disabled [Hardware Lab](../../hardware-lab/README.md).
 - [Charger-only boot](../user/POWER.md#charger-only-boot), brownout, watchdog/pstore, full restore
   including interruption, DMA release and alternate GPU/SD/board profiles:
-  separate controlled tests with owner approval. Obtain separate approval for fault injection, raw PMIC writes or GPIO/rail changes.
+  separate controlled tests with owner approval. Avoid automatic fault injection, raw PMIC writes and unverified GPIO/rail changes.
 
 ## Evidence and open regressions
 

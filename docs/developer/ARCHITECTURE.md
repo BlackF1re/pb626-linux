@@ -159,14 +159,17 @@ Source, representation and decoder/package changes invalidate entries; corruptio
 is a cache miss. Unsupported inputs, files >256 KiB and SVGs with potential external
 references bypass the cache.
 Delete the cache or set `KAARNE_DISABLE_RASTER_CACHE=1` to compare fresh decoding.
+
 The shell has a bounded RAM icon cache and retains up to two inactive Xft font
 scales, released on preference changes or canvas close. Resource widgets and USB
 status refresh only when visible; battery safety runs independently.
 Tab title/icon changes repaint the visible tab if its extent is unchanged.
+
 HID integrates GLib readiness with X11 and USB/focus/exit deadlines. Kaarne uses
 one session bus event loop for SNI; XEmbed clients keep their windows, SNI pixmaps
 render as 32px grayscale/alpha. DBusMenu requests one level asynchronously.
 Panel previews share the live slot allocator; menus use stable protocol item IDs.
+
 KOReader `+pb6263` sets `SDL_APP_ID=KOReader`, preserves XI2 and uses finite waits.
 The ARM X11 regression checks WM_CLASS and pointer contact/release. The HID UI
 uses native radio controls, conditional device lists and pagination in short work
