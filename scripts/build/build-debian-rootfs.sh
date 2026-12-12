@@ -361,7 +361,14 @@ sudo cp -a "$work/modules/lib/modules/." "$root/usr/lib/modules/"
 sudo rm -f "$root/usr/lib/modules/$release"/{build,source}
 sudo depmod -b "$root" "$release"
 test -s "$root/usr/lib/modules/$release/modules.dep"
+for module in ehci_platform ohci_platform rtl8xxxu; do
+    in_root modprobe --set-version "$release" --show-depends "$module"
+done
 in_root test -s /lib/firmware/rtlwifi/rtl8188eufw.bin
+# This kernel trusts the upstream wireless-regdb signing keys.
+in_root update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream
+in_root test -s /lib/firmware/regulatory.db
+in_root test -s /lib/firmware/regulatory.db.p7s
 # Factory waveform remains owner-supplied at offline installation.
 # Trixie uses /etc/locale.conf; /etc/default/locale is a compatibility
 # symlink and must never be overwritten from outside the chroot.
@@ -547,7 +554,7 @@ in_root /bin/bash -euo pipefail -c '
     pb626-boot.target pb626-boot-select.service pb626-charge.target pb626-charge.service pb626-charge-fallback.service pb626-reboot-marker.service \
     pb626.slice pb626-desktop.service pb626-board.service pb626-usb.service pb626-usb-tether.service pb626-usb-mtp.service pb626-sd@mmcblk0p1.service \
     pb626-battery.service pb626-battery.timer pb626-battery-event.timer pb626-battery-confirm.timer \
-    pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service \
+    pb626-scheduled-poweroff.timer pb626-scheduled-poweroff.service iwd.service \
     pb626-battery-warning.service pb626-final-frame.service pb626-sleep.service pb626-suspend-test-recover.service \
     systemd-suspend.service systemd-journald.service systemd-resolved.service systemd-timesyncd.service \
     serial-getty@ttyGS0.service pb626-ssh-guard.service ssh.service ssh.socket pb626-rdp.service pb626-rdp-revoke.path pb626-rdp-revoke.service pb626-rdp-hostname.path pb626-rdp-hostname.service pb626-remote-boot.service pb626-remote-reconcile.service pb626-remote-reconcile.timer \

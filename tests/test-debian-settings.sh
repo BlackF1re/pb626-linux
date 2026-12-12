@@ -55,6 +55,24 @@ chmod 755 "$tmp/bin/systemctl"
 export PB626_TEST_SYSTEMCTL_LOG="$tmp/systemctl.log"
 export PB626_TEST_WIFI_GUARD="$tmp/run/pb626-wifi-disabled"
 : >"$PB626_TEST_SYSTEMCTL_LOG"
+export PB626_TEST_PLATFORM="$tmp/platform-sysfs"
+cat >"$tmp/bin/modprobe" <<'MOCK'
+#!/bin/sh
+set -eu
+case "$1" in
+    ehci_platform) device=1c14000.usb ;;
+    ohci_platform) device=1c14400.usb ;;
+    *) exit 1 ;;
+esac
+driver="$PB626_TEST_PLATFORM/drivers/${1%_platform}-platform"
+mkdir -p "$driver/$device"
+: >"$driver/bind"
+MOCK
+cat >"$tmp/bin/udevadm" <<'MOCK'
+#!/bin/sh
+test "$*" = 'settle --timeout=5'
+MOCK
+chmod 755 "$tmp/bin/modprobe" "$tmp/bin/udevadm"
 cat >"$tmp/bin/update-locale" <<'MOCK'
 #!/bin/sh
 test "$#" -eq 3 && test "$1" = --locale-file || exit 1
@@ -159,6 +177,9 @@ export PB626_TEST_POWER_POLICY="$tmp/power-policy-native" PB626_TEST_POWER_LOG="
 cat >"$tmp/power-policy" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PB626_TEST_POWER_LOG"
+if [ "$1" = light-transition ] && [ "${PB626_TEST_LIGHT_FAILURE:-0}" = 1 ]; then
+    exit 1
+fi
 exec "$PB626_TEST_POWER_POLICY" "$@"
 MOCK
 chmod 755 "$tmp/power-policy"
@@ -183,6 +204,7 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-normal-boot|$tmp/run/pb626-normal-boot|g" \
     -e "s|/run/pb626-wifi-disabled|$tmp/run/pb626-wifi-disabled|g" \
     -e "s|/proc/device-tree|$tmp/device-tree|g" \
+    -e "s|/sys/bus/platform|$PB626_TEST_PLATFORM|g" \
     -e "s|/run/pb626-hid-mode|$tmp/run/pb626-hid-mode|g" \
     -e "s|/run/pb626-usb-locked|$tmp/run/pb626-usb-locked|g" \
     -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
@@ -390,6 +412,9 @@ platform light-dim 50
 test -e "$tmp/light-dim"
 test "$(admin light-status)" = '1 37'
 test "$(cat "$tmp/backlight/panel/brightness")" = 19
+if PB626_TEST_LIGHT_FAILURE=1 platform light-undim; then exit 1; fi
+test -e "$tmp/light-dim"
+test "$(cat "$tmp/backlight/panel/brightness")" = 19
 platform light-undim
 test ! -e "$tmp/light-dim"
 test "$(cat "$tmp/backlight/panel/brightness")" = 37
@@ -428,7 +453,7 @@ test ! -e "$tmp/run/pb626-wifi-disabled"
 PB626_TEST_IWD_ENABLED=disabled PB626_TEST_IWD_STATE=inactive admin restore-board
 test -e "$tmp/run/pb626-wifi-disabled"
 test ! -e "$tmp/state/wifi-off"
-grep -Fxq 'stop iwd.service' "$PB626_TEST_SYSTEMCTL_LOG"
+grep -Fxq -- '--no-block stop iwd.service' "$PB626_TEST_SYSTEMCTL_LOG"
 rm "$tmp/run/pb626-wifi-disabled"
 admin wifi-off
 test "$(cat "$tmp/state/wifi-off")" = 1
@@ -441,6 +466,28 @@ test -e "$tmp/state/wifi-off"
 admin wifi-on
 test ! -e "$tmp/run/pb626-wifi-disabled"
 test ! -e "$tmp/state/wifi-off"
+# Native boot starts with neither internal USB platform driver loaded.
+usb="$PB626_TEST_PLATFORM/devices/1c14000.usb/usb1/1-1"
+mkdir -p "$tmp/device-tree/chosen" "$usb/1-1:1.0/net/wlan-test/phy80211" \
+    "$PB626_TEST_PLATFORM/devices/1c14400.usb"
+printf 'pocketbook,touch-lux-3\000' >"$tmp/device-tree/compatible"
+: >"$tmp/device-tree/chosen/pb626,emmc-root"
+printf '1\n' >"$tmp/state/wifi-off"
+admin restore-board
+test -e "$tmp/run/pb626-wifi-disabled"
+test ! -e "$PB626_TEST_PLATFORM/drivers"
+rm "$tmp/state/wifi-off" "$tmp/run/pb626-wifi-disabled"
+PB626_TEST_IWD_ENABLED=disabled PB626_TEST_IWD_STATE=inactive admin restore-board
+test -e "$tmp/run/pb626-wifi-disabled"
+test ! -e "$PB626_TEST_PLATFORM/drivers"
+rm "$tmp/run/pb626-wifi-disabled"
+printf '0bda\n' >"$usb/idVendor"
+printf '8179\n' >"$usb/idProduct"
+admin restore-board
+test -d "$PB626_TEST_PLATFORM/drivers/ehci-platform/1c14000.usb"
+test -d "$PB626_TEST_PLATFORM/drivers/ohci-platform/1c14400.usb"
+test ! -e "$tmp/run/pb626-wifi-disabled"
+rm "$tmp/device-tree/chosen/pb626,emmc-root"
 # Also exercise the requested stock-like 20 ms interval when the driver allows it.
 printf '10000\n' >"$tmp/cpufreq/policy0/ondemand/sampling_rate_min"
 admin governor ondemand

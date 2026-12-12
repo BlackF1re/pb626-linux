@@ -149,7 +149,7 @@ wifi_host_setup() {
     wifi_ohci_driver=/sys/bus/platform/drivers/ohci-platform
     wifi_ehci_path=$(readlink -e "/sys/bus/platform/devices/$wifi_ehci") &&
         wifi_ohci_path=$(readlink -e "/sys/bus/platform/devices/$wifi_ohci") &&
-        [ -w "$wifi_ehci_driver/bind" ] && [ -w "$wifi_ohci_driver/bind" ]
+        [ -d "$wifi_ehci_path" ] && [ -d "$wifi_ohci_path" ]
 }
 wifi_host_devices() {
     wifi_radio=
@@ -163,6 +163,8 @@ wifi_host_devices() {
     done
 }
 wifi_host_bind() {
+    [ -w "$wifi_ehci_driver/bind" ] || modprobe ehci_platform || return 1
+    [ -w "$wifi_ohci_driver/bind" ] || modprobe ohci_platform || return 1
     [ -e "$wifi_ehci_driver/$wifi_ehci" ] ||
         printf '%s\n' "$wifi_ehci" >"$wifi_ehci_driver/bind" || return 1
     [ -e "$wifi_ohci_driver/$wifi_ohci" ] ||
@@ -192,21 +194,33 @@ wifi_host_wait() {
     echo "Internal Wi-Fi adapter did not enumerate" >&2
     return 1
 }
+wifi_host_start() {
+    if wifi_host_bind && wifi_host_wait; then return 0; fi
+    if wifi_host_devices; then wifi_host_unbind || :; fi
+    return 1
+}
 iwd_systemctl() {
     # The native unit owns iwd on this system. Skip Debian's SysV link scan
     # on each toggle, which delays the transition on the reader.
     SYSTEMCTL_SKIP_SYSV=1 systemctl "$@" iwd.service
 }
-wifi_restore_off() {
+wifi_restore() {
     lock_state wifi
     if [ ! -e "$state/wifi-off" ]; then
         # Fresh images and older installs may have disabled iwd without ever
         # recording a Wi-Fi preference. Do not leave the USB radio powered.
-        [ "$(iwd_systemctl is-enabled 2>/dev/null || :)" = disabled ] || return 0
-        [ "$(systemctl show -p ActiveState --value iwd.service 2>/dev/null || :)" = inactive ] || return 0
+        if [ "$(iwd_systemctl is-enabled 2>/dev/null || :)" != disabled ] ||
+           [ "$(systemctl show -p ActiveState --value iwd.service 2>/dev/null || :)" != inactive ]; then
+            if wifi_host_setup; then
+                wifi_host_start || return 1
+            fi
+            return 0
+        fi
     fi
     : >/run/pb626-wifi-disabled || return 1
-    systemctl stop iwd.service || return 1
+    # iwd is ordered after this unit and skips startup while the guard exists.
+    # Do not wait for an iwd job from the board unit.
+    systemctl --no-block stop iwd.service || return 1
     if wifi_host_setup && wifi_host_devices; then
         wifi_host_unbind || { wifi_host_bind || :; return 1; }
     else
@@ -605,7 +619,7 @@ light-undim)
     lock_state
     [ -e /run/pb626-light-dim ] || exit 0
     read_light
-    apply_preferred_light
+    apply_preferred_light || exit 1
     rm -f /run/pb626-light-dim
     ;;
 restore-board|restore-light)
@@ -628,7 +642,7 @@ restore-board|restore-light)
         if [ -r "$state/led" ]; then read -r led_mode <"$state/led"; fi
         apply_preferred_led "$led_mode" || echo "LED restore failed" >&2
         exec 9>&-
-        (wifi_restore_off) || echo "Wi-Fi power restore failed" >&2
+        (wifi_restore) || echo "Wi-Fi power restore failed" >&2
     fi
     ;;
 led)
@@ -1076,10 +1090,7 @@ wifi-on)
     if wifi_host_setup && { [ ! -e "$wifi_ehci_driver/$wifi_ehci" ] ||
                             [ ! -e "$wifi_ohci_driver/$wifi_ohci" ]; }; then
         wifi_powered_down=1
-        if ! wifi_host_bind || ! wifi_host_wait; then
-            if wifi_host_devices; then wifi_host_unbind || :; fi
-            exit 1
-        fi
+        wifi_host_start || exit 1
     fi
     # An explicit radio-on returns to managed mode. If monitor was active
     # when the radio was switched off, do not start iwd over that interface.
