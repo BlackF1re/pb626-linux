@@ -1,8 +1,7 @@
 # PB626 diagnostics
 
-Use one command on the native reader: **pb626-diagnostics**. The
-standalone diagnostics artifact also includes the clock and helper files;
-copy the complete directory and verify SHA256SUMS. No resident daemon.
+Run **pb626-diagnostics** on the native reader. The standalone artifact includes
+clock and helper files; copy the complete directory and verify SHA256SUMS.
 
 ## Read-only reports
 
@@ -31,9 +30,8 @@ Use USB ACM for tests that can stop the desktop or disconnect SSH.
 | `--panel 3` | Six E Ink modes, root and stopped desktop; calibrated WBF required |
 | `--suspend`, `--trace-suspend` | s2idle/manual wake, pm_test none; optional isolated kernel trace |
 
-Panel scans measure controller ACK, not optical response. Timer resolution
-is not measurement accuracy. See [E Ink](../docs/developer/EINK.md) and
-[hardware acceptance](../docs/developer/QUALIFICATION.md).
+**Note:** panel scans measure controller ACK latency. Measure optical response
+separately; timer resolution and accuracy are distinct. See [E Ink](../docs/developer/EINK.md).
 
 ## Overnight observation
 
@@ -54,9 +52,8 @@ enable an unqualified hardware watchdog or assume pstore retention.
 
 ## Suspend qualification
 
-Separate from ordinary diagnostics. Use verified backup and cold FEL
-recovery; first run the capability check and one pilot wake. See
-[Suspend](../docs/developer/SUSPEND.md). The Python helper checks retained RAM,
+Use verified backup and cold FEL recovery. Run capability check and one pilot wake;
+see [Suspend](../docs/developer/SUSPEND.md). The helper checks retained RAM,
 read-only eMMC digest, boot ID, RTC alarm and kernel counters.
 
 ```sh
@@ -65,7 +62,5 @@ sudo systemd-run --property=LimitMEMLOCK=64M --unit=pb626-suspend-test \
   /usr/sbin/pb626-diagnostics --qualify-suspend run --mode s2idle --cycles 1
 ```
 
-Report: `/var/lib/pb626/suspend-test/report.json`. Archive before a new
-run. Recover interrupted tests with `--qualify-suspend recover`; the
-boot recovery unit calls the same command. Hardware tests are not
-automatic release qualification.
+Report: `/var/lib/pb626/suspend-test/report.json`. Archive before a new run.
+Recover interrupted tests with `--qualify-suspend recover` (also used by boot recovery).

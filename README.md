@@ -23,9 +23,8 @@ Keep a verified same-CID backup, factory WBF/VCOM and independent cold
 Menu/FEL. Never mix build artifacts. External SD recovery is not established.
 
 **Status:** earlier physical trials passed native boot, display, touch,
-s2idle, deep resume and RTC wake. The current reduced-voltage native
-image requires battery/deep and population qualification. CI is not HW PASS.
-See [acceptance](docs/developer/QUALIFICATION.md).
+s2idle, deep resume and RTC wake. The reduced-voltage native image awaits
+battery, deep-resume and population tests. See [acceptance](docs/developer/QUALIFICATION.md).
 
 ## Documentation
 

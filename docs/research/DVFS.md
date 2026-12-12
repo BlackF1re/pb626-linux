@@ -47,9 +47,8 @@ factory upper-bound bands before undervolting.
 - #111: 34 correct hashes; 768 MHz slow, then transition hung.
   [PLL N-field fix](https://github.com/BlackF1re/pb626-linux/commit/63c13c28af4ba7fc0f795d4b8a61164dae22a146):
   #112 passed 36/36 hashes across all 18 OPPs.
-- Native short GNU SHA also passed, but it is not directly comparable.
-  Baseline tests the factory-voltage grid, not the factory OS or all
-  original six Megi voltages.
+- Native GNU SHA also passed; its timings use a different implementation.
+  Baseline uses the factory voltage grid.
 
 ### Calibration
 
@@ -61,7 +60,7 @@ factory upper-bound bands before undervolting.
 | Isolation | MMC-disabled RAM, userspace governor; nominal 408/432 MHz anchor; change inactive OPP in 25 mV steps; verify frequency and rail setpoint |
 | Scan | 8 MiB zero SHA (2 or 4 passes), 2 MiB random digest, 3 s checked integer/branch, VFP, NEON and 4 MiB memory, 3 anchor transitions |
 | Confirm | Lowest PASS +25 mV; 30 s mixed stress and 12 transitions |
-| Failure | Cold FEL restart; timeout alone is not proof of electrical failure |
+| Failure | Cold FEL restart; distinguish transport timeout from electrical failure |
 
 80 PASS events, 10 HANG labels, 1 kernel fault, 1 hash failure,
 1 transport retry; 18/18 confirmations. Six adaptive-floor rows have
@@ -87,32 +86,22 @@ check kernel health throughout.
 | 50 × 12 s mixed blocks, 15 deterministic requests each | 750/750 requests |
 | 3 s idle / 5 s workload, ondemand 20 ms / 80% / factor 5 | 75/75 cycles |
 
-11,452 checked iterations in 3,263.64 s, 34.1–36.7 °C, no reported
-errors. The workload covers selected arithmetic and 4 MiB of RAM,
-not every instruction or cell. Rail readback is a programmed setpoint,
-not an oscilloscope measurement.
+11,452 checked iterations in 3,263.64 s, 34.1–36.7 °C, no reported errors.
+Workload: selected arithmetic and 4 MiB RAM. **Note:** rail readback reports the programmed setpoint.
 
 ## Selection and limits
 
 The distribution table uses six AXP209 steps above lowest observed PASS, capped
-at the factory band; the individual table uses three. This is a conservative
-engineering choice relative to the measured reader, not a statistically
-established process/voltage/temperature/aging bound. The +150 table is the
-default native DTB; +75 remains a lab profile. No overclock, live voltage
-service, or changes to recovery/charger OPPs.
-
-The global table has not been independently endurance-tested on other chips.
-Native boot, battery, wider temperature range and deep resume with either
-reduced-voltage table remain open. No measured battery-life claim.
+at the factory band; the individual table uses three. Both margins derive from
+one reader. +150 mV is native default; +75 mV is lab-only. Recovery/charger OPPs
+are unchanged; there is no overclock or live voltage service. Population endurance, temperature, native battery and deep resume
+remain open.
 
 Equal-weight modeled dynamic CPU power reduction (mean of per-OPP
-\(1-(V/V_{factory})^2\)): 8.79% (+150), 19.38% (+75), 26.56% (+25).
-This is not measured battery or whole-device power.
+`1 − (V/V_factory)²`): 8.79% (+150), 19.38% (+75), 26.56% (+25).
 
 [Records and per-OPP results](../../hardware-lab/results/2026-12-10)
 · [Reproduce in Hardware Lab](../../hardware-lab/README.md).
 
 Original [calibration report](https://github.com/BlackF1re/pb626-linux/blob/eb0c4b655f70ddcf96072291137770ac724f29e1/experiments/a13-undervolting/2026-12-10/README.md) and
-[+25 mV voltage–frequency graph](https://github.com/BlackF1re/pb626-linux/blob/eb0c4b655f70ddcf96072291137770ac724f29e1/experiments/a13-undervolting/2026-12-10/voltage-frequency.svg) are retained
-in Git history. The old DT overlays and lab workflow are superseded;
-use the current Hardware Lab and native DTS, not those historical instructions.
+[+25 mV voltage–frequency graph](https://github.com/BlackF1re/pb626-linux/blob/eb0c4b655f70ddcf96072291137770ac724f29e1/experiments/a13-undervolting/2026-12-10/voltage-frequency.svg) are archived in Git history.

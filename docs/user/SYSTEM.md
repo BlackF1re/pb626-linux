@@ -30,20 +30,17 @@ controls board state. No stock firmware binaries are distributed.
 
 ## Desktop and controls
 
-Kaarne owns brightness, DPI, panels, button actions, Wi-Fi, power, time,
-hostname and system status. The fixed Kaarne settings pages edit gray profiles,
-waveforms and board controls. Saved brightness and LED state survive desktop
-restart. CPU governor is selected from the actual available governors; do not
-add clocks or voltages. Desktop changes require restart.
+Kaarne settings control brightness, DPI, panels, buttons, Wi-Fi, power, time,
+hostname, gray profiles and waveforms. Brightness and LED preferences persist.
+Select a governor from the available list. Desktop changes require restart.
 
 Default visual is RGB565 depth 16; set PB626_XORG_DEPTH=24 in a systemd service
 drop-in if needed. GTK/X11 high contrast is advisory; keep all 16 physical gray
 levels. Kaarne supplies the on-screen keyboard; Matchbox is the window manager. See [renderer](../developer/EINK.md)
 and [reliability](../developer/RELIABILITY.md).
 
-Kaarne owns the power-key gesture policy and sleep artwork. Authentication
-is provided by XSecureLock when enabled; a visual-only sleep cover is not authentication. Long PMIC emergency hold is unchanged.
-Sleep requests obey board and logind safeguards; see [suspend](../developer/SUSPEND.md).
+Kaarne handles power-key gestures and sleep artwork. Enable XSecureLock for
+authentication; a visual-only sleep cover provides no authentication. The PMIC emergency hold operates independently. See [suspend](../developer/SUSPEND.md).
 Settings > Power configures low battery warning (10% default) and
 critical shutdown (3% default). [Charge-only boot](POWER.md#charger-only-boot) is opt-in.
 
@@ -55,41 +52,27 @@ as separate writable storages. A card inserted while MTP is active is mounted
 according to the automount policy but is not exported until switching to Charge
 and back to MTP; finish transfers first.
 
-Treat connected MTP hosts as trusted; user configuration and credentials may be
-accessible to the host. KOReader is installed as a patched package, not as
-locally diverted Lua files. A later upstream upgrade replaces the package
-coherently but may need PB626 patches for the new release. MMC0 is enabled in
-the native DTB with a 12.5 MHz clock limit and 1.8 V/SDIO/MMC probing disabled.
+Treat MTP hosts as trusted: user configuration and credentials may be exposed.
+KOReader ships as a patched Debian package; upstream upgrades may require updated
+PB626 patches. Native MMC0 is limited to 12.5 MHz with 1.8 V/SDIO/MMC probing disabled.
 
-Previous I/O stalled and SD recovery failed; use backed-up disposable cards
-until qualified. Settings can mount/eject a detected MMC0 SD card, never
-formats it. SD I/O is not proof of SD boot or recovery. GPU/Lima, charger mode,
-sleep, mixed waveforms, shared DDX and DMA reclamation require separate
-hardware acceptance.
+Previous SD I/O stalled and independent SD recovery failed. Use backed-up disposable
+cards until qualified. Settings supports mounting and ejecting detected MMC0 cards; formatting is unavailable.
+See [hardware acceptance](../developer/QUALIFICATION.md) for experimental features.
 
 ## Idle memory qualification
 
-The target is 40–50 MiB unavailable (MemTotal minus MemAvailable) after a fresh
-normal boot, with the graphical shell running. Record the full
-`pb626-diagnostics --memory` report via USB ACM, not SSH or a graphical
-terminal, after 60 and 180 seconds, first with Wi-Fi disabled and then enabled.
-
-Compare total observed PSS, anonymous pages, unreclaimable slab, page tables,
-CMA, zram and active services; do not subtract PSS from unavailable memory as
-if these accounted for disjoint categories. No target measurement has been made
-for this revision. Do not shrink CMA or scanout allocations without repeated
-restart, suspend and pressure tests.
+Target: 40–50 MiB unavailable (MemTotal minus MemAvailable) after normal boot
+with the graphical shell running. Capture `pb626-diagnostics --memory` via USB ACM
+at 60 and 180 seconds, with Wi-Fi disabled and enabled.
+Compare PSS, anonymous pages, unreclaimable slab, page tables, CMA, zram and services.
+**Note:** PSS overlaps unavailable memory; subtracting it would double-count. This revision has no target measurement.
+Keep CMA and scanout allocations until restart, suspend and pressure tests pass.
 
 ## SD shutdown and diagnosis
 
-The SD service orders shutdown after the desktop and MTP have stopped. Normal
-eject flushes the filesystem and requires a successful real unmount; lazy
-detach is only for physical removal of a still-mounted card, which cannot be a
-clean unmount. A previously dirty FAT card must be inspected while unmounted:
-run `sudo /usr/sbin/pb626-device-ctl sd-check` (or run as root).
-
-This invokes the filesystem-specific checker with no writes; it never repairs,
-formats or checks the eMMC. Back up the card before any manual repair. Compare
-kernel and SD-unit logs across a normal shutdown, reboot, explicit eject and
-hot removal; a dirty flag alone does not identify which previous
-shutdown/removal caused it.
+The SD service stops after desktop and MTP. Eject flushes the filesystem and
+requires successful unmount; physical removal of a mounted card permits lazy detach.
+Inspect a dirty FAT card while unmounted: `sudo /usr/sbin/pb626-device-ctl sd-check`.
+The command checks external SD read-only; eMMC is excluded. Back up before manual repair. Compare kernel and
+SD-unit logs for shutdown, reboot, eject and hot removal to identify the cause.
