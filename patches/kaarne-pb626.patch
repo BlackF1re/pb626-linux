@@ -433,15 +433,23 @@ diff --git a/data/session-event b/data/session-event
 diff --git a/include/kaarne/ui.h b/include/kaarne/ui.h
 --- a/include/kaarne/ui.h
 +++ b/include/kaarne/ui.h
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,8 @@
  
  #define KU_TEXT_LIMIT 4096
  #define KU_MIN_TARGET 64
 +#define KU_NAV_TARGET 80
  #define KU_GAP 8
  #define KU_MARGIN 24
++#define KU_NAV_HEADER (KU_NAV_TARGET+2*KU_GAP)
  #define KU_MAX_DIM 8192
-@@ -38,6 +39,8 @@
+@@ -17,4 +19,6 @@
+ typedef struct { int x, y, w, h; } KuRect;
++static inline KuRect ku_nav_left(void){return (KuRect){KU_MARGIN,KU_GAP,KU_NAV_TARGET,KU_NAV_TARGET};}
++static inline KuRect ku_nav_right(int width){return (KuRect){width-KU_MARGIN-KU_NAV_TARGET,KU_GAP,KU_NAV_TARGET,KU_NAV_TARGET};}
+ typedef enum { KU_PAPER, KU_SURFACE, KU_LINE, KU_CONTROL, KU_MUTED,
+     KU_DISABLED, KU_ACTION, KU_INK, KU_COLOR_COUNT } KuColor;
+ typedef enum { KU_META, KU_SECONDARY, KU_BODY, KU_TITLE, KU_FONT_COUNT } KuFont;
+@@ -38,6 +42,8 @@
      XftDraw *draw;
      XftColor colors[KU_COLOR_COUNT];
      XftFont *fonts[KU_FONT_COUNT], *fallback[KU_FONT_COUNT];
@@ -450,7 +458,7 @@ diff --git a/include/kaarne/ui.h b/include/kaarne/ui.h
      unsigned allocated; int font_percent; char font_family[128];
      KuRect clip;
      bool clipped;
-@@ -49,6 +52,11 @@
+@@ -49,6 +55,11 @@
  bool ku_open(KuCanvas *, Display *, Drawable, Visual *, Colormap);
  void ku_close(KuCanvas *);
  void ku_target(KuCanvas *, Drawable);
@@ -462,7 +470,7 @@ diff --git a/include/kaarne/ui.h b/include/kaarne/ui.h
  void ku_font_scale(KuCanvas *, int percent);
  void ku_theme(KuCanvas *, int theme);
  void ku_reload_font(KuCanvas *);
-@@ -60,10 +68,27 @@
+@@ -60,10 +71,27 @@
  void ku_text(KuCanvas *, KuRect, KuFont, KuColor, const char *, bool center);
  void ku_icon(KuCanvas *, KuRect, KuIcon, KuColor);
  void ku_icon_native(KuCanvas *, KuRect, KuIcon, KuColor);
@@ -490,7 +498,7 @@ diff --git a/include/kaarne/ui.h b/include/kaarne/ui.h
  void ku_battery(KuCanvas *, int x, int y, int percent, bool charging, bool full, const char *label);
  void ku_button(KuCanvas *, KuRect, const char *, KuButton, unsigned flags);
  void ku_icon_button(KuCanvas *, KuRect, KuIcon, unsigned flags);
-@@ -73,13 +98,16 @@
+@@ -73,13 +101,16 @@
  void ku_field(KuCanvas *, KuRect, const char *, unsigned flags);
  size_t ku_field_cursor(KuCanvas *, KuRect, const char *, size_t, bool, int);
  void ku_edit_field(KuCanvas *, KuRect, const char *, size_t cursor, unsigned flags);
@@ -2696,12 +2704,11 @@ diff --git a/src/lock.c b/src/lock.c
  #include <time.h>
  #include <unistd.h>
  
-@@ -24,17 +27,26 @@
+@@ -24,17 +27,27 @@
  #endif
  #define _(s) gettext(s)
  #define LIMIT 36
 -typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points; char hash[CRYPT_OUTPUT_SIZE]; } Config;
-+static const KuRect back_button={24,0,KU_NAV_TARGET,KU_NAV_TARGET};
 +typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points,enabled,clean,pin_length; char hash[CRYPT_OUTPUT_SIZE]; } Config;
  typedef struct {
 -    Display *d; Window win,parent; Pixmap backdrop; KuCanvas ui; Config cfg;
@@ -2709,6 +2716,8 @@ diff --git a/src/lock.c b/src/lock.c
 +    Display *d; Window win,parent; Pixmap backdrop; KuCanvas ui; Config cfg,saved,draft;
 +    enum { AUTH_CHANGE, AUTH_DISABLE } purpose;
 +    int setup,enrolled,stage,w,h,count,order[10],nodes[LIMIT],down,old_x,old_y,dirty;
++    bool setup_pressed,setup_back,setup_cancel;
++    int setup_result,setup_x,setup_y;
      int previous_stage,previous_pattern,previous_rows,previous_cols,painted,previous_w,previous_h;
      char previous_notice[128];
 -    unsigned long retry;
@@ -2728,7 +2737,7 @@ diff --git a/src/lock.c b/src/lock.c
  static int min(int a,int b){return a<b?a:b;}
  static int max(int a,int b){return a>b?a:b;}
  static unsigned long ms(void){
-@@ -59,7 +71,7 @@
+@@ -59,7 +72,7 @@
      char line[512];int theme=0,font=100,v;
      while(fgets(line,sizeof line,file)){
          if(sscanf(line,"theme=%d",&v)==1&&v>=0&&v<=2)theme=v;
@@ -2737,7 +2746,7 @@ diff --git a/src/lock.c b/src/lock.c
      }
      fclose(file);ku_theme(&l->ui,theme);ku_font_scale(&l->ui,font);
      XSetWindowBackground(l->d,l->win,l->ui.colors[KU_PAPER].pixel);
-@@ -73,48 +85,143 @@
+@@ -73,48 +86,143 @@
  }
  /* Return 0 for absent, -1 for invalid, 1 for a usable record. */
  static int load(Lock *l){
@@ -2903,7 +2912,7 @@ diff --git a/src/lock.c b/src/lock.c
  static int verify(const char *secret,const char *hash){
      struct crypt_data *cd=calloc(1,sizeof *cd);if(!cd)return 0;
      char *got=crypt_r(secret,hash,cd);unsigned diff=1;
-@@ -125,7 +232,7 @@
+@@ -125,7 +233,7 @@
  }
  static void reset(Lock *l){
      explicit_bzero(l->pin,sizeof l->pin);explicit_bzero(l->nodes,sizeof l->nodes);
@@ -2912,7 +2921,7 @@ diff --git a/src/lock.c b/src/lock.c
  }
  static int shuffle(Lock *l){
      for(int i=0;i<10;i++)l->order[i]=(i+1)%10;
-@@ -179,15 +286,36 @@
+@@ -179,15 +287,36 @@
      char secret[128];encode(l,secret);
      if(l->retry&&(long)(ms()-l->retry)<0){explicit_bzero(secret,sizeof secret);return 0;}
      if(l->stage>=3){
@@ -2951,19 +2960,31 @@ diff --git a/src/lock.c b/src/lock.c
      if(l->stage==1){snprintf(l->first,sizeof l->first,"%s",secret);l->stage=2;notice(l,_("Confirm your code"));}
      else if(strcmp(l->first,secret)){l->stage=1;explicit_bzero(l->first,sizeof l->first);notice(l,_("Codes do not match"));}
      else if(save(l,secret)){explicit_bzero(secret,sizeof secret);explicit_bzero(l->first,sizeof l->first);return 1;}
-@@ -202,34 +330,73 @@
+@@ -195,6 +324,12 @@
+     explicit_bzero(secret,sizeof secret);reset(l);return 0;
+ }
+ static void label(Lock *l,KuRect r,KuFont font,const char *s){ku_text(&l->ui,r,font,KU_INK,s,true);}
++static void setup_heading(Lock *l,const char *title){
++    KuRect r=ku_nav_left();
++    ku_icon_button(&l->ui,r,KU_LEFT,0);
++    int x=r.x+r.w+2*KU_GAP;
++    ku_text(&l->ui,(KuRect){x,r.y,l->w-x-KU_MARGIN,r.h},KU_TITLE,KU_INK,title,false);
++}
+ static void draw(Lock *l){
+     int w=l->w,h=l->h;KuCanvas *c=&l->ui;
+     int full=l->stage==0||l->stage!=l->previous_stage||l->cfg.pattern!=l->previous_pattern||l->cfg.rows!=l->previous_rows||l->cfg.cols!=l->previous_cols||w!=l->previous_w||h!=l->previous_h||l->dirty==2;
+@@ -202,34 +337,71 @@
      l->previous_stage=l->stage;l->previous_pattern=l->cfg.pattern;l->previous_rows=l->cfg.rows;l->previous_cols=l->cfg.cols;l->previous_w=w;l->previous_h=h;
      memset(l->controls,0,sizeof l->controls);memset(l->keys,0,sizeof l->keys);
      if(l->stage==0){
 -        int wide=min(600,w-48),x=(w-wide)/2,step=68,y=64;
-+        int wide=min(600,w-48),x=(w-wide)/2,step=68,y=KU_NAV_TARGET;
++        int wide=min(600,w-48),x=(w-wide)/2,step=68,y=KU_NAV_HEADER;
          bool compact=h<620&&w>=440;
 -        if(h<460&&!compact)step=min(68,max(42,(h-68)/7));
 -        ku_icon_button(c,(KuRect){24,0,64,64},KU_LEFT,0);
 -        ku_text(c,(KuRect){104,0,w-128,64},KU_TITLE,KU_INK,_("Screen lock"),false);
-+        step=min(68,max(28,(h-KU_NAV_TARGET-4)/(compact?9:11)));
-+        ku_icon_button(c,back_button,KU_LEFT,0);
-+        ku_text(c,(KuRect){136,0,w-160,KU_NAV_TARGET},KU_TITLE,KU_INK,_("Screen lock"),false);
++        step=min(68,max(28,(h-y-4)/(compact?9:11)));
++        setup_heading(l,_("Screen lock"));
          const char *names[]={_("Pattern"),_("Shuffle digits"),_("Show digits"),_("Show connecting lines"),_("Show selected points")};
          int values[]={l->cfg.pattern,l->cfg.shuffle,l->cfg.reveal,l->cfg.lines,l->cfg.points};
          for(int i=0;i<5;i++){
@@ -3007,9 +3028,8 @@ diff --git a/src/lock.c b/src/lock.c
 +        ku_button(c,l->controls[12],_("Lock inactivity"),KU_SECONDARY_BUTTON,0);y+=step;
 +        label(l,(KuRect){x,y,wide,step},KU_SECONDARY,l->notice);
 +    }else if(l->setup&&l->stage==5){
-+        int wide=min(600,w-48),x=(w-wide)/2,y=KU_NAV_TARGET+8,step=min(104,max(60,(h-y-44)/3));
-+        ku_icon_button(c,back_button,KU_LEFT,0);
-+        ku_text(c,(KuRect){KU_NAV_TARGET+40,0,w-KU_NAV_TARGET-64,KU_NAV_TARGET},KU_TITLE,KU_INK,_("Lock inactivity"),false);
++        int wide=min(600,w-48),x=(w-wide)/2,y=KU_NAV_HEADER,step=min(104,max(60,(h-y-44)/3));
++        setup_heading(l,_("Lock inactivity"));
 +        const char *labels[]={_("Dim after (seconds; 0 = off)"),_("Locked brightness (%)"),_("Sleep after dim (seconds; 0 = off)")};
 +        int values[]={l->dim_after,l->dim_level,l->sleep_after};
 +        for(int i=0;i<3;i++,y+=step){
@@ -3026,7 +3046,7 @@ diff --git a/src/lock.c b/src/lock.c
          int head=min(176,h/4);
          if(full){if(l->backdrop)ku_surface(c,(KuRect){16,4,w-32,head-4},16,KU_PAPER,KU_PAPER,0);label(l,(KuRect){0,8,w,56},KU_TITLE,clock);label(l,(KuRect){0,64,w,32},KU_SECONDARY,date);
 -        label(l,(KuRect){16,head-40,w-32,40},KU_BODY,l->stage==3?_("Enter current code"):l->stage==1?_("Choose a code"):l->stage==2?_("Confirm your code"):l->cfg.pattern?_("Draw your pattern"):_("Enter PIN"));}
-+        if(l->setup)ku_icon_button(c,back_button,KU_LEFT,0);
++        if(l->setup)ku_icon_button(c,ku_nav_left(),KU_LEFT,0);
 +         }
 +        bool auth=l->stage>=3;
 +        if(full||(auth&&strcmp(l->notice,l->previous_notice))){
@@ -3037,7 +3057,7 @@ diff --git a/src/lock.c b/src/lock.c
          if(l->cfg.pattern){
              int a=min(w-40,h-head-104);
              l->grid=(KuRect){(w-a)/2,head+12,a,a};
-@@ -265,41 +432,102 @@
+@@ -265,41 +437,101 @@
          }else{
              char display[192];size_t n=0;
              for(int i=0;i<l->count;i++){if(l->cfg.reveal)display[n++]=l->pin[i];else {memcpy(display+n,"•",3);n+=3;}}
@@ -3081,7 +3101,7 @@ diff --git a/src/lock.c b/src/lock.c
 +    l->pin[l->count++]=(char)('0'+v);
 +    l->pin[l->count]=0;l->dirty=1;
 +    return l->count==l->cfg.pin_length?submit(l):0;
- }
++}
 +static void erase_digit(Lock *l){
 +    if(l->count){l->pin[--l->count]=0;l->dirty=1;}
 +}
@@ -3107,9 +3127,8 @@ diff --git a/src/lock.c b/src/lock.c
 +    l->draft=l->cfg;l->cfg=l->saved;l->stage=3;
 +    reset(l);
 +    return shuffle(l)?0:-1;
-+}
+ }
  static int press(Lock *l,int x,int y){
-+    if(l->setup&&ku_contains(back_button,x,y))return back(l);
      if(l->retry&&(long)(ms()-l->retry)<0)return 0;
      if(*l->notice){l->notice[0]=0;l->dirty=1;}
 +    if(l->setup&&l->stage==5){
@@ -3152,7 +3171,7 @@ diff --git a/src/lock.c b/src/lock.c
              }
              l->dirty=1;break;
          }
-@@ -308,25 +536,34 @@
+@@ -308,25 +540,67 @@
          else if(ku_contains(l->keys[11],x,y))return submit(l);
          else if(ku_contains(l->grid,x,y)){reset(l);l->old_x=x;l->old_y=y;trace(l,x,y);l->down=1;}
      }else for(int i=0;i<12;i++)if(ku_contains(l->keys[i],x,y)){
@@ -3166,6 +3185,39 @@ diff --git a/src/lock.c b/src/lock.c
 +            return 0;
 +        }
 +        return i==PIN_LEGACY_SUBMIT?submit(l):digit(l,l->order[i]);
++    }
++    return 0;
++}
++static int release(Lock *l,int x,int y){
++    l->erase_at=0;
++    if(l->down&&l->cfg.pattern){
++        trace(l,x,y);l->down=0;
++        if(l->count)return submit(l);
++    }else l->down=0;
++    return 0;
++}
++static int setup_pointer(Lock *l,XEvent *e){
++    if(e->type==MotionNotify){
++        l->setup_x=e->xmotion.x;l->setup_y=e->xmotion.y;
++        if(l->setup_pressed&&l->down&&l->cfg.pattern)trace(l,l->setup_x,l->setup_y);
++        if(l->erase_at)repeat_erase(l,l->setup_x,l->setup_y);
++        return 0;
++    }
++    XButtonEvent *b=&e->xbutton;
++    if(b->button!=Button1)return 0;
++    if(e->type==ButtonPress&&!l->setup_pressed){
++        l->setup_pressed=true;
++        l->setup_x=b->x;l->setup_y=b->y;
++        l->setup_back=ku_contains(ku_nav_left(),b->x,b->y);
++        l->setup_cancel=l->stage==0&&ku_contains(l->controls[7],b->x,b->y);
++        if(!l->setup_back&&!l->setup_cancel)l->setup_result=press(l,b->x,b->y);
++    }else if(e->type==ButtonRelease&&l->setup_pressed){
++        /* Closing before release can strand X11's emulated touch press. */
++        l->setup_pressed=false;
++        if(l->setup_result)return l->setup_result;
++        if(l->setup_back)return ku_contains(ku_nav_left(),b->x,b->y)?back(l):0;
++        if(l->setup_cancel)return ku_contains(l->controls[7],b->x,b->y)?-1:0;
++        return release(l,b->x,b->y);
      }
      return 0;
  }
@@ -3196,7 +3248,7 @@ diff --git a/src/lock.c b/src/lock.c
      node(&l,0);node(&l,4);node(&l,19);
      if(l.count!=8||l.nodes[1]!=1||l.nodes[5]!=9||l.nodes[7]!=19)return 1;
      char salt[CRYPT_GENSALT_OUTPUT_SIZE];char bytes[16]={0};
-@@ -337,16 +574,59 @@
+@@ -337,16 +611,59 @@
      explicit_bzero(cd,sizeof *cd);free(cd);
      puts(ok?"Lock model and verifier: OK":"Lock verifier failed");return ok?0:1;
  }
@@ -3260,7 +3312,7 @@ diff --git a/src/lock.c b/src/lock.c
      if(!shuffle(&l))return 1;
      l.d=XOpenDisplay(NULL);if(!l.d)return 1;
      int screen=DefaultScreen(l.d);Window root=RootWindow(l.d,screen);
-@@ -355,7 +635,6 @@
+@@ -355,7 +672,6 @@
          XStoreName(l.d,l.win,"Kaarne Lock Settings");
          Atom type=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE",False),normal=XInternAtom(l.d,"_NET_WM_WINDOW_TYPE_NORMAL",False);
          XChangeProperty(l.d,l.win,type,XA_ATOM,32,PropModeReplace,(unsigned char *)&normal,1);
@@ -3268,7 +3320,7 @@ diff --git a/src/lock.c b/src/lock.c
      }else{
          char *end=NULL;unsigned long v=strtoul(parent,&end,0);
          if(!v||!end||*end)return 1;
-@@ -367,8 +646,6 @@
+@@ -367,51 +683,92 @@
          XStoreName(l.d,l.win,"Kaarne Unlock");
          XSelectInput(l.d,l.parent,StructureNotifyMask);
          /* XSecureLock leaves the auth parent unmapped until the helper maps it. */
@@ -3277,14 +3329,17 @@ diff --git a/src/lock.c b/src/lock.c
          l.backdrop=kv_backdrop(l.d,l.win);
          if(l.backdrop)XSetWindowBackgroundPixmap(l.d,l.win,l.backdrop);
      }
-@@ -378,40 +655,81 @@
+-    XSelectInput(l.d,l.win,ExposureMask|StructureNotifyMask|(l.setup?KeyPressMask:0));
++    XSelectInput(l.d,l.win,ExposureMask|StructureNotifyMask|(l.setup?KeyPressMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask:0));
+     XWindowAttributes wa;
+     if(!XGetWindowAttributes(l.d,l.win,&wa)||wa.width<240||wa.height<320){fprintf(stderr,"Kaarne: unable to create lock surface\n");return 1;}
      l.w=wa.width;l.h=wa.height;
      if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
      if(l.setup)setup_theme(&l);
 -    l.dirty=2;int result=0,was=1;
 +    XMapRaised(l.d,l.win);
 +    if(l.parent)XMapRaised(l.d,l.parent);
-+    bool pointer_events=watch_pointer(l.d,root);
++    bool pointer_events=!l.setup&&watch_pointer(l.d,root);
 +    l.dirty=2;int result=0,was=1;idle_activity(&l);
 +    int waiting_for_panel=presenting&&access(presenting,F_OK)==0;
 +    unsigned long panel_deadline=ms()+110000;
@@ -3308,18 +3363,27 @@ diff --git a/src/lock.c b/src/lock.c
                  }
              }
              else if(e.type==DestroyNotify)return 1;
-             else if(l.setup&&e.type==KeyPress){char b[16];int n=XLookupString(&e.xkey,b,sizeof b,NULL,NULL);for(int i=0;i<n&&!result;i++)result=key(&l,(unsigned char)b[i]);}
+-            else if(l.setup&&e.type==KeyPress){char b[16];int n=XLookupString(&e.xkey,b,sizeof b,NULL,NULL);for(int i=0;i<n&&!result;i++)result=key(&l,(unsigned char)b[i]);}
++            else if(l.setup&&e.type==KeyPress){
++                char b[16];int n=XLookupString(&e.xkey,b,sizeof b,NULL,NULL);
++                for(int i=0;i<n&&!result&&!l.setup_result;i++)result=key(&l,(unsigned char)b[i]);
++                if(result&&l.setup_pressed){l.setup_result=result;result=0;}
++            }else if(l.setup&&(e.type==ButtonPress||e.type==ButtonRelease||e.type==MotionNotify))
++                result=setup_pointer(&l,&e);
          }
++        if(result)break;
 +        if(l.stage>=3&&l.retry&&(long)(ms()-l.retry)>=0){l.retry=0;l.notice[0]=0;l.dirty=1;}
          if(l.dirty)draw(&l);
          struct pollfd p[2]={{ConnectionNumber(l.d),POLLIN,0},{l.setup?-1:STDIN_FILENO,POLLIN,0}};
 -        if(poll(p,2,25)<0&&errno!=EINTR)break;
 +        /* Keep sampling held gestures and preserve a bounded fallback
 +         * for checking the sleep barriers and child process completion. */
-+        int timeout=(!pointer_events||was||waiting_for_panel)?25:250;
++        int timeout=l.setup?(l.erase_at?25:-1):(!pointer_events||was||waiting_for_panel)?25:250;
++        if(l.setup&&l.stage==3&&l.retry)timeout=timeout<0?250:timeout;
 +        if(XPending(l.d))timeout=0;
 +        if(poll(p,2,timeout)<0&&errno!=EINTR)break;
          if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
++        if(l.setup){if(l.erase_at)repeat_erase(&l,l.setup_x,l.setup_y);continue;}
          if(p[1].revents&(POLLERR|POLLHUP|POLLNVAL))break;
 -        if(p[1].revents&POLLIN){unsigned char b[32];ssize_t n=read(STDIN_FILENO,b,sizeof b);if(n<=0)break;for(ssize_t i=0;i<n&&!result;i++)result=key(&l,b[i]);explicit_bzero(b,sizeof b);}
 +        if(sleeping&&access(sleeping,F_OK)==0)break;
@@ -3340,15 +3404,11 @@ diff --git a/src/lock.c b/src/lock.c
 +            if(pressed)idle_activity(&l);
              if(pressed&&!was)result=press(&l,x,y);
              else if(pressed&&l.down&&l.cfg.pattern&&l.stage!=0)trace(&l,x,y);
-+            else if(pressed)repeat_erase(&l,x,y);
-             else if(!pressed&&was){
+-            else if(!pressed&&was){
 -                if(l.down&&l.cfg.pattern&&l.count){l.down=0;result=submit(&l);}else l.down=0;
-+                l.erase_at=0;
-+                if(l.down&&l.cfg.pattern){
-+                    trace(&l,x,y);l.down=0;
-+                    if(l.count)result=submit(&l);
-+                }else l.down=0;
-             }
+-            }
++            else if(pressed)repeat_erase(&l,x,y);
++            else if(!pressed&&was)result=release(&l,x,y);
              was=pressed;
          }
 +        if(!result)idle_tick(&l);
@@ -3694,12 +3754,12 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +    int required=BACK_HEADER+(connected?72:0)+(s->wifi_enabled>=0?72:0)+(station->option_count>2&&ready?72:0)+(ready&&op->draft==1&&net->draft>0?108:0);
 +    if(s->body_h<required+PAGE_FOOTER+64)return false;
 +    int w=s->w-48,y=BACK_HEADER;
-+    icon_button(s,(KuRect){24,8,KU_NAV_TARGET,KU_NAV_TARGET},KU_LEFT,BACK,0);
++    KuRect back=ku_nav_left(),scan=ku_nav_right(s->w);
++    icon_button(s,back,KU_LEFT,BACK,0);
 +    int settings=ks_find(s->extensions,"pb626.wifi-settings");
-+    int right=s->w-24-KU_NAV_TARGET;
-+    text(s,(KuRect){136,8,max(0,right-KU_NAV_TARGET-144),KU_NAV_TARGET},KU_TITLE,KU_INK,p->label);
-+    KuRect gear={right-KU_NAV_TARGET-8,8,KU_NAV_TARGET,KU_NAV_TARGET};
-+    KuRect scan={right,8,KU_NAV_TARGET,KU_NAV_TARGET};
++    KuRect gear=scan;gear.x-=gear.w+KU_GAP;
++    int x=back.x+back.w+2*KU_GAP;
++    text(s,(KuRect){x,back.y,max(0,gear.x-x-KU_GAP),back.h},KU_TITLE,KU_INK,p->label);
 +    themed_icon(s,(KuRect){gear.x+28,gear.y+28,40,40},"@preferences-system",KU_SETTINGS,KU_PAPER,KU_INK);
 +    target_enabled(s,gear,EXT_OPEN,settings,settings>=0&&!radio_busy);
 +    themed_icon(s,(KuRect){scan.x+28,scan.y+28,40,40},"@view-refresh",KU_REFRESH,KU_PAPER,ready&&!radio_busy&&!s->wifi_monitor&&s->wifi_enabled!=0&&station->draft>0?KU_INK:KU_DISABLED);
@@ -3756,17 +3816,15 @@ diff --git a/src/settings-view.h b/src/settings-view.h
              int pos=i-networks;
 -            for(int j=0;j<n;j++)if(strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
 +            for(int j=0;j<n;j++)if(ids[j]!=settings&&ids[j]!=detail&&strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
-         }
++        }
 +        if(i+1<last&&i+1<networks+extra)list_divider(s,r,8);
-     }
--    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
--    if(!ready&&y+40<=s->body_h)text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));
++    }
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
 +    if(y+40<=s->body_h&&(!ready||station->draft<=0||!networks))
 +        text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,
 +             !ready||station->draft<=0?_("Initializing Wi-Fi…"):_("No networks in current scan"));
-     return true;
- }
++    return true;
++}
 +/* One radio list, with mode-specific details inserted immediately after the
 + * selected row. Compact work areas paginate this same model, never fall
 + * through to an unrelated generic layout. */
@@ -3814,12 +3872,14 @@ diff --git a/src/settings-view.h b/src/settings-view.h
 +                text(s,(KuRect){item.x+8,item.y,item.w-16,half},KU_SECONDARY,KU_MUTED,d->label);
 +                text(s,(KuRect){item.x+8,item.y+half,item.w-16,item.h-half},KU_META,KU_MUTED,d->status?d->status:_("Unavailable"));
 +            }else extension_button(s,item,d->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,ready&&ks_interactive(p,i)&&!ks_changed(p));
-+        }
+         }
 +        if(row+1<last&&id<100&&rows[row+1]<100)list_divider(s,(KuRect){24,y,w,height},8);
-+    }
+     }
+-    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+-    if(!ready&&y+40<=s->body_h)text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));
 +    if(pages>1)pagination(s,s->body_h-PAGE_FOOTER,s->app_page,pages);
-+    return true;
-+}
+     return true;
+ }
 +static bool wifi_book_list(const KsPage *p){
 +    return !p->loaded||p->fields[0].draft==0;
 +}
@@ -4647,7 +4707,7 @@ diff --git a/src/shell.c b/src/shell.c
      if(s->show_labels)ku_text(&s->ui,(KuRect){r.x+4,r.y+r.h-34,r.w-8,32},KU_SECONDARY,KU_INK,s->folder_names[folder-1],true);
      target(s,r,action,arg);
  }
-+enum { BACK_HEADER=KU_NAV_TARGET+16, PAGE_FOOTER=KU_NAV_TARGET+4 };
++enum { BACK_HEADER=KU_NAV_HEADER, PAGE_FOOTER=KU_NAV_TARGET+4 };
  static int rows(Shell *s,int available){return max(1,min(s->rows,(available+8)/72));}
  /* One grid for applications, folders and 2x1 widgets. Keep identical
   * logical capacity in HOME and EDIT; the editor has its own action footer.
@@ -4715,7 +4775,7 @@ diff --git a/src/shell.c b/src/shell.c
 -    if(back){icon_button(s,(KuRect){24,12,64,64},KU_LEFT,BACK,0);text(s,(KuRect){104,12,s->w-128,64},KU_TITLE,KU_INK,name);}
 -    else text(s,(KuRect){24,12,s->w-48,64},KU_TITLE,KU_INK,name);
 +    if(back){
-+        KuRect r={24,8,KU_NAV_TARGET,KU_NAV_TARGET};
++        KuRect r=ku_nav_left();
 +        icon_button(s,r,KU_LEFT,BACK,0);
 +        int x=r.x+r.w+16;
 +        text(s,(KuRect){x,r.y,s->w-x-24-((s->view==SETTINGS||s->view==PANELS||s->view==STATUS_LABEL_SETTINGS||s->view==STATUS_ORDER_VIEW)?KU_NAV_TARGET+8:0),r.h},KU_TITLE,KU_INK,name);
@@ -5170,7 +5230,7 @@ diff --git a/src/shell.c b/src/shell.c
  }
  static void settings(Shell *s){
      int y=heading(s,_("Settings"),1);
-+    icon_button(s,(KuRect){s->w-24-KU_NAV_TARGET,8,KU_NAV_TARGET,KU_NAV_TARGET},KU_SEARCH,GO,SETTINGS_SEARCH);
++    icon_button(s,ku_nav_right(s->w),KU_SEARCH,GO,SETTINGS_SEARCH);
      struct SettingRow {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[10+KS_PAGES]={
          {_("Network"),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,0,s->wifi>=0||s->wifi_enabled>=0||provider_children(s,"network",(int[KS_PAGES]){0})>0},
          {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform||ks_has_children(s->extensions,"power")},

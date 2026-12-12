@@ -95,6 +95,18 @@ def exercise(root, idle_shell):
         credential.unlink()
 
         setup = start("kaarne-lock-settings")
+        settings_window = ready("Kaarne Lock Settings")
+        try:
+            run("xdotool", "mousemove", "--window", settings_window, "64", "48",
+                "mousedown", "1", "sleep", "0.30")
+            assert setup.poll() is None and window("Kaarne Lock Settings"), \
+                "Back destroyed the settings window before the pointer was released"
+            run("xdotool", "mousemove", "--window", settings_window, "64", "84")
+        finally:
+            run("xdotool", "mouseup", "1")
+        assert setup.wait(timeout=5) == 1, "Back did not exit within the shared header target"
+
+        setup = start("kaarne-lock-settings")
         run("xdotool", "windowfocus", ready("Kaarne Lock Settings"))
         click_setting(6, 500)
         pin()
