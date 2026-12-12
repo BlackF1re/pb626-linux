@@ -5,6 +5,7 @@ export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 umask 077
 state=/var/lib/pb626
 readonly power_policy=/usr/libexec/pb626/power-policy
+readonly sd_needs_check=/run/pb626-sd-needs-check
 valid_percent() {
     case "$1" in 0|[1-9]|[1-9][0-9]|100) return 0 ;; *) return 2 ;; esac
 }
@@ -18,6 +19,20 @@ read_scalar() {
         scalar_extra=
         if IFS= read -r scalar_extra || [ -n "$scalar_extra" ]; then return 1; fi
     } 2>/dev/null <"$1"
+}
+fat_was_dirty() {
+    # Linux sets this bit on a writable mount, so sample it beforehand.
+    case "$(blkid -p -s VERSION -o value "$1")" in
+        FAT12|FAT16) fat_state_offset=37 ;;
+        FAT32) fat_state_offset=65 ;;
+        *) return 1 ;;
+    esac
+    fat_state=$(LC_ALL=C od -An -tu1 -j "$fat_state_offset" -N 1 "$1") || return 1
+    read -r fat_state <<EOF
+$fat_state
+EOF
+    case "$fat_state" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$((fat_state & 1))" -eq 1 ]
 }
 # RTC sysfs counters and epochs are canonical unsigned decimal. Bound the
 # input before shell arithmetic; a read failure must never arm an alarm.
@@ -684,10 +699,14 @@ storage-list)
     size=$(LC_ALL=C lsblk -dn -o SIZE "$device" 2>/dev/null) || size=
     case "$size" in *[!0-9.KMGTPEZY]*) size= ;; esac
     mountpoints=
+    health=
     if [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard 2>/dev/null || :)" = "$device" ]; then
         mountpoints='"/media/sdcard"'
+        if [ -r "$sd_needs_check" ] && read_scalar "$sd_needs_check" && [ "$scalar" = "$device" ]; then
+            health=',"needs-check":true'
+        fi
     fi
-    printf '[{"path":"%s","label":"SD","size":"%s","mountpoints":[%s]}]\n' "$device" "$size" "$mountpoints"
+    printf '[{"path":"%s","label":"SD","size":"%s","mountpoints":[%s]%s}]\n' "$device" "$size" "$mountpoints" "$health"
     ;;
 sd-status)
     [ "$#" -eq 1 ] || exit 2
@@ -751,6 +770,7 @@ sd-mount|sd-unmount|sd-autounmount)
             sync -f /media/sdcard || { echo "SD flush failed; not safe to eject" >&2; exit 1; }
             umount /media/sdcard || { echo "SD is busy; close applications using it" >&2; exit 1; }
         fi
+        rm -f "$sd_needs_check"
         ;;
     sd-autounmount)
         source=$(findmnt -n -o SOURCE --mountpoint /media/sdcard) || exit 0
@@ -763,11 +783,13 @@ sd-mount|sd-unmount|sd-autounmount)
             rc=0
             sync -f /media/sdcard || { echo "SD shutdown flush failed" >&2; rc=1; }
             umount /media/sdcard || { echo "SD shutdown unmount failed; filesystem may remain dirty" >&2; exit 1; }
+            rm -f "$sd_needs_check"
             exit "$rc"
         else
             # Physical removal already happened: detach stale references, not a clean eject.
             echo "SD removed while mounted; filesystem may be dirty" >&2
             umount -l /media/sdcard
+            rm -f "$sd_needs_check"
         fi
         ;;
     sd-mount)
@@ -783,8 +805,15 @@ sd-mount|sd-unmount|sd-autounmount)
             ext4) opts=nosuid,nodev,noexec ;;
             *) echo "Unsupported SD filesystem: $fs" >&2; exit 1 ;;
         esac
+        rm -f "$sd_needs_check"
+        dirty=0
+        if [ "$fs" = vfat ] && fat_was_dirty "$device"; then dirty=1; fi
         mkdir -p /media/sdcard
         mount -t "$fs" -o "$opts" "$device" /media/sdcard
+        if [ "$dirty" = 1 ]; then
+            printf '%s\n' "$device" >"$sd_needs_check"
+            printf '%s: SD filesystem was not cleanly unmounted; check it after ejecting.\n' "$device" >&2
+        fi
         ;;
     esac
     ;;

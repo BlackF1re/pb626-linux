@@ -119,7 +119,11 @@ test -f "$PB626_TEST_SD/mounted" && cat "$PB626_TEST_SD/mounted"
 MOCK
 cat >"$tmp/bin/blkid" <<'MOCK'
 #!/bin/sh
-printf 'vfat\n'
+case "$3" in
+    TYPE) printf 'vfat\n' ;;
+    VERSION) printf '%s\n' "${PB626_TEST_FAT_VERSION:-FAT32}" ;;
+    *) exit 1 ;;
+esac
 MOCK
 cat >"$tmp/bin/iw" <<'MOCK'
 #!/bin/sh
@@ -209,6 +213,7 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     -e "s|/run/pb626-usb-locked|$tmp/run/pb626-usb-locked|g" \
     -e "s|/run/lock/pb626-usb-mode.lock|$tmp/run/lock/pb626-usb-mode.lock|g" \
     -e "s|/run/lock/pb626-sd.lock|$tmp/run/lock/pb626-sd.lock|g" \
+    -e "s|/run/pb626-sd-needs-check|$tmp/run/pb626-sd-needs-check|g" \
     -e "s|/run/pb626-sleep-indicator|$tmp/indicator|g" \
     -e "s|/run/pb626-sleep|$tmp/run/pb626-sleep|g" \
     -e "s|/run/pb626-idle-resume|$tmp/run/pb626-idle-resume|g" \
@@ -315,6 +320,7 @@ test "$(cat "$tmp/locale.conf")" = 'LANG=ru_RU.UTF-8'
 platform locale C.UTF-8
 test "$(cat "$tmp/locale.conf")" = 'LANG=C.UTF-8'
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
+dd if=/dev/zero of="$tmp/dev/mmcblk0p1" bs=512 count=1 status=none
 test "$(admin storage-list)" = "[{\"path\":\"$tmp/dev/mmcblk0p1\",\"label\":\"SD\",\"size\":\"29.5G\",\"mountpoints\":[]}]"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test ! -e "$tmp/mounted"
@@ -341,6 +347,15 @@ if admin storage-unmount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test -e "$tmp/mounted"
 admin storage-unmount "$tmp/dev/mmcblk0p1"
 test ! -e "$tmp/mounted"
+for version in FAT16 FAT32; do
+    case "$version" in FAT16) offset=37 ;; FAT32) offset=65 ;; esac
+    printf '\003' | dd of="$tmp/dev/mmcblk0p1" bs=1 seek="$offset" conv=notrunc status=none
+    PB626_TEST_FAT_VERSION=$version admin sd-mount "$tmp/dev/mmcblk0p1"
+    test "$(admin storage-list)" = "[{\"path\":\"$tmp/dev/mmcblk0p1\",\"label\":\"SD\",\"size\":\"29.5G\",\"mountpoints\":[\"$tmp/media/sdcard\"],\"needs-check\":true}]"
+    admin sd-unmount
+    test ! -e "$tmp/run/pb626-sd-needs-check"
+    printf '\002' | dd of="$tmp/dev/mmcblk0p1" bs=1 seek="$offset" conv=notrunc status=none
+done
 rm -f "$tmp/unmount.log"
 admin sd-mount "$tmp/dev/mmcblk0p1"
 test "$(admin sd-status)" = mounted

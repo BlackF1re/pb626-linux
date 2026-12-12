@@ -520,10 +520,13 @@ static bool storage_read(void){
             snprintf(label,sizeof label,"%llu MiB / %llu MiB · /",available,total);
             option("device","internal",label);puts("disabled\tdevice\tinternal");
         }
-        /* The adapter returns a bounded JSON array with a validated device
-         * path. Extract just its path; the privileged provider revalidates it. */
+        /* The adapter supplies validated device paths and reports whether a
+         * FAT card was already dirty before mounting. */
         g_autofree char *out=RUN(provider,"list");
         if(!out)return false;
+        const char *lang=g_getenv("LANGUAGE");
+        if(!lang||!*lang)lang=g_getenv("LANG");
+        const char *warning=lang&&g_str_has_prefix(lang,"ru")?"Требуется проверка файловой системы":"Filesystem check needed";
         GRegex *re=g_regex_new("\"path\"\\s*:\\s*\"(/dev/[A-Za-z0-9_.-]+)\"",0,0,NULL);
         if(!re)return false;
         GMatchInfo *mi=NULL;g_regex_match(re,out,0,&mi);
@@ -538,7 +541,15 @@ static bool storage_read(void){
             }
             bool known=mount!=NULL,mounted=known&&*mount;
             if(known)storage_unescape(label);
-            option("device",path,known&&*label?g_strstrip(label):path);
+            const char *description=known&&*label?g_strstrip(label):path;
+            g_autofree char *flagged=NULL;
+            gint end;
+            if(g_match_info_fetch_pos(mi,0,NULL,&end)){
+                const char *fields=out+end,*close=strchr(fields,'}');
+                if(close&&g_strstr_len(fields,close-fields,"\"needs-check\":true"))
+                    flagged=g_strdup_printf("%s · %s",warning,description);
+            }
+            option("device",path,flagged?flagged:description);
             storage_meta(path,known,mounted);
             g_match_info_next(mi,NULL);
         }

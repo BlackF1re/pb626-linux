@@ -164,8 +164,12 @@ indicator_pref(){
 }
 publish_status(){
     local p on n tmp payload="" quick=""
+    local -A running
     for p in ssh rdp;do
-        on=0; if active "$p" || [[ -f "$run/$p.override" ]];then on=1;fi
+        running[$p]=0
+        if active "$p"; then running[$p]=1; fi
+        on=${running[$p]}
+        if [[ -f "$run/$p.override" ]]; then on=1; fi
         quick+=" $on"
     done
     quick="${quick# }"
@@ -176,7 +180,7 @@ publish_status(){
     for p in ssh rdp;do
         indicator_pref "$p" || return 1
         on=0;n=0
-        if [[ "$show" == 1 && ! -e "$run/sleeping" ]] && active "$p";then
+        if [[ "$show" == 1 && ! -e "$run/sleeping" && "${running[$p]}" == 1 ]];then
             on=1
             if [[ "$label" == 1 ]];then
                 if [[ "$p" == ssh ]];then n=$(ssh_sessions | wc -l);else n=$(rdp_sessions | wc -l);fi
@@ -196,7 +200,7 @@ timer(){
     else systemctl --no-block stop pb626-remote-reconcile.timer; fi
 }
 reconcile_one(){
-    local proto=$1 current old=""
+    local proto=$1 current old="" last="" now unit_state
     if ! wanted "$proto" || [[ -e /run/pb626-wifi-disabled || -e "$run/sleeping" ]] || locked_policy "$proto"; then
         if active "$proto" || [[ -e "$run/$proto.network" ]]; then stop_transport "$proto"; fi
         rm -f "$run/$proto.network"
@@ -207,20 +211,30 @@ reconcile_one(){
         rm -f "$run/$proto.network"
         return
     fi
-    [[ ! -f "$run/$proto.network" ]] || old=$(cat "$run/$proto.network")
+    if [[ -f "$run/$proto.network" ]]; then
+        { IFS= read -r old; IFS= read -r last || :; } <"$run/$proto.network"
+    fi
     if [[ "$old" != "$current" ]]; then
         if active "$proto" || [[ -n "$old" ]]; then stop_transport "$proto"; fi
         rm -f "$run/$proto.network"
+        last=
     fi
-    if [[ "$proto" == rdp ]] && ! active rdp && { ! pin_ready || ! desktop_ready; }; then
-        if active rdp; then stop_transport rdp; fi
-        rm -f "$run/rdp.network"
+    if [[ "$proto" == rdp ]]; then
+        unit_state=$(systemctl show -p ActiveState --value pb626-rdp.service) || return 1
+        case "$unit_state" in inactive|failed) ;; *) return 0;; esac
+        # An accepted asynchronous start can fail later. Retry on the same
+        # authorized network, with a pause after each attempt.
+        read -r now _ </proc/uptime
+        now=${now%%.*}
+        if [[ "$last" =~ ^[0-9]+$ ]] && (( now - last < 30 )); then return 0; fi
+        pin_ready && desktop_ready || return 0
+        printf '%s\n%s\n' "$current" "$now" >"$run/rdp.network"
+        start_transport rdp
         return
     fi
-    if ! active "$proto" && [[ ! -e "$run/$proto.network" ]]; then
-        printf '%s\n' "$current" >"$run/$proto.network"
-        start_transport "$proto" || { rm -f "$run/$proto.network"; return 1; }
-    fi
+    if active "$proto" || [[ -e "$run/$proto.network" ]]; then return 0; fi
+    printf '%s\n' "$current" >"$run/$proto.network"
+    start_transport "$proto" || { rm -f "$run/$proto.network"; return 1; }
 }
 # States and read-only diagnostic data are emitted as a bounded line protocol.
 case "${1:-}" in

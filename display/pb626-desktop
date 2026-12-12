@@ -150,13 +150,25 @@ fi
 if [ "${PB626_DDX_SHARED:-0}" = 1 ]; then
     set -- "$@" -modulepath /usr/lib/pb626/xorg,/usr/lib/xorg/modules
 fi
+xorg_log=/run/pb626-xorg.log
 xinit "$client" "$waveform" "$work/ready" -- \
     "$xorg" :0 vt2 -nolisten tcp -nocursor -auth "$XAUTHORITY" "$@" \
-    -config "$work/xorg.conf" -logfile /run/pb626-xorg.log &
+    -config "$work/xorg.conf" -logfile "$xorg_log" &
 xinit_pid=$!
+rc=0
 if [ "$debian" = yes ] && [ -n "$bridge_pid" ]; then
     # Debian runs this wrapper under Bash; no periodic process polling.
-    wait -n "$xinit_pid" "$bridge_pid"
+    wait -n "$xinit_pid" "$bridge_pid" || rc=$?
 else
-    wait "$xinit_pid"
+    wait "$xinit_pid" || rc=$?
 fi
+if [ "$rc" -ne 0 ]; then
+    cleanup
+    trap - EXIT
+    # Keep the fatal report in the service journal across desktop restarts.
+    if grep -q 'Caught signal' "$xorg_log" 2>/dev/null; then
+        echo 'Xorg fatal signal report:' >&2
+        tail -n 60 "$xorg_log" >&2 || :
+    fi
+fi
+exit "$rc"

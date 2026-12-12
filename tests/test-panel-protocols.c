@@ -19,8 +19,9 @@ static void call_reply(GObject *obj,GAsyncResult *res,gpointer data){
     if(err)g_error_free(err);
 }
 static void pump(PsHost *h){struct pollfd p={-1,0,0};ps_poll(h,&p,1,20);ps_dispatch(h);}
+static gint64 wait_deadline(void){return g_get_monotonic_time()+5*G_TIME_SPAN_SECOND;}
 static void wait_call(PsHost *h,bool ok){
-    for(int i=0;i<200&&!finished;i++)pump(h);
+    for(gint64 deadline=wait_deadline();!finished&&g_get_monotonic_time()<deadline;)pump(h);
     assert(finished&&call_ok==ok);finished=false;
 }
 static void provider_publish(GDBusConnection *c,const char *name,const char *value){
@@ -50,7 +51,7 @@ static const GDBusInterfaceVTable fake_vtable={.method_call=fake_menu};
 static void integration(void){
     static PtTray tray;static PsHost host;static PmMenu menu;
     ps_start(&host,&tray);
-    for(int i=0;i<200&&(!host.owned||!host.widgets.owned);i++)pump(&host);
+    for(gint64 deadline=wait_deadline();(!host.owned||!host.widgets.owned)&&g_get_monotonic_time()<deadline;)pump(&host);
     assert(host.owned&&host.widgets.owned);
     GError *err=NULL;
     GDBusConnection *client=g_dbus_connection_new_for_address_sync(g_getenv("DBUS_SESSION_BUS_ADDRESS"),
@@ -66,23 +67,32 @@ static void integration(void){
     assert(item&&item->mapped&&item->percent==45&&!strcmp(item->value,"23"));
     unsigned rev=item->revision;provider_publish(client,name,"23");wait_call(&host,true);assert(item->revision==rev);
     provider_publish(client,name,"24");wait_call(&host,true);assert(item->revision==rev+1&&!strcmp(item->value,"24"));
-    guint sig=g_dbus_connection_signal_subscribe(client,PW_BUS,PW_IFACE,"Activated",PW_PATH,NULL,0,activated_signal,NULL,NULL);
-    pw_activate(&host.widgets,item);for(int i=0;i<200&&!activated;i++)pump(&host);assert(activated==1);
+    /* Activation is unicast. Match its unique sender locally without waiting
+     * for the bus to install a match rule for the well-known name. */
+    guint sig=g_dbus_connection_signal_subscribe(client,g_dbus_connection_get_unique_name(host.widgets.bus),
+        PW_IFACE,"Activated",PW_PATH,NULL,G_DBUS_SIGNAL_FLAGS_NO_MATCH_RULE,activated_signal,NULL,NULL);
+    pw_activate(&host.widgets,item);
+    for(gint64 deadline=wait_deadline();!activated&&g_get_monotonic_time()<deadline;)pump(&host);
+    assert(activated==1);
     GDBusNodeInfo *node_info=g_dbus_node_info_new_for_xml(menu_xml,&err);assert(node_info&&!err);
     guint obj=g_dbus_connection_register_object(client,"/TestMenu",node_info->interfaces[0],&fake_vtable,NULL,NULL,&err);assert(obj&&!err);
     PtEntry *sni=pt_alloc(&tray);assert(sni);sni->kind=PT_SNI;sni->mapped=true;
     g_strlcpy(sni->service,g_dbus_connection_get_unique_name(client),sizeof sni->service);strcpy(sni->menu,"/TestMenu");
     pm_open(&menu,&tray,host.bus,sni->serial);
-    for(int i=0;i<200&&menu.pending;i++)pump(&host);
+    for(gint64 deadline=wait_deadline();menu.pending&&g_get_monotonic_time()<deadline;)pump(&host);
     assert(!menu.failed&&menu.count==1&&menu.items[0].submenu);
     assert(!pm_pick(&menu,0,0));
-    for(int i=0;i<200&&menu.pending;i++)pump(&host);
+    for(gint64 deadline=wait_deadline();menu.pending&&g_get_monotonic_time()<deadline;)pump(&host);
     assert(!menu.failed&&menu.depth==1&&menu.count==1&&menu.items[0].id==2);
-    assert(pm_pick(&menu,0,0));for(int i=0;i<200&&clicked<0;i++)pump(&host);assert(clicked==2);
-    assert(pm_back(&menu));for(int i=0;i<200&&menu.pending;i++)pump(&host);assert(menu.count==1&&menu.depth==0);
+    assert(pm_pick(&menu,0,0));
+    for(gint64 deadline=wait_deadline();clicked<0&&g_get_monotonic_time()<deadline;)pump(&host);
+    assert(clicked==2);
+    assert(pm_back(&menu));
+    for(gint64 deadline=wait_deadline();menu.pending&&g_get_monotonic_time()<deadline;)pump(&host);
+    assert(menu.count==1&&menu.depth==0);
     pm_close(&menu);g_dbus_connection_signal_unsubscribe(client,sig);g_dbus_connection_unregister_object(client,obj);g_dbus_node_info_unref(node_info);
     assert(g_dbus_connection_close_sync(client,NULL,&err)&&!err);g_object_unref(client);
-    for(int i=0;i<200&&pw_find(&host.widgets,key);i++)pump(&host);
+    for(gint64 deadline=wait_deadline();pw_find(&host.widgets,key)&&g_get_monotonic_time()<deadline;)pump(&host);
     assert(!pw_find(&host.widgets,key));ps_stop(&host);
     puts("Real session-bus widget lifecycle and DBusMenu requests passed");
 }
