@@ -1,7 +1,7 @@
 # Factory suspend/resume reverse-engineering evidence
 
 Static ARM disassembly of the private 5.20.1157 filesystem archive and first
-68 MiB of eMMC, using LLVM and ELF symbols/PLT relocations. Offsets locate evidence.
+68 MiB of eMMC, using LLVM and ELF symbols/PLT relocations. Raw inputs remain private; offsets locate evidence.
 
 ## Boot and memory identification
 
@@ -29,7 +29,7 @@ and writes working values to its header via 0x1c18.
 On normal boot, 0x874–0x878 invokes 0x1c28, copying the resulting 80-byte block
 to loaded BT1 at 0x4240004c. Downstream FEX/ATAG rewriting remains unverified.
 Use the observed board geometry and qualified timings. Retained resume must
-preserve RAM and validate live DCR against the paired kernel/SPL.
+avoid DDR reset and destructive sizing, preserve RAM and validate live DCR against the paired kernel/SPL.
 
 ## Factory userspace and kernel
 

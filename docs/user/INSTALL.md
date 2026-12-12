@@ -77,7 +77,7 @@ On interruption, keep the reader powered. R reconnects to existing
 recovery; F is only for a device already powered off. No automatic
 write retry or deliberate power cycle of a partially flashed device.
 
-Private session journals record operation, CID and input manifest. Matching
+Private session journals record operation, CID and input manifest; passwords and payloads are excluded. Matching
 chunks are skipped; partial backup chunks are rechecked. SHA256SUMS is written
 after all regions verify. Each new launcher session requests the password.
 
@@ -93,5 +93,4 @@ Host tools include pinned sunxi-tools source
 Python and required DLLs. Zadig installs Microsoft's WinUSB driver;
 [Zadig source](https://github.com/pbatard/libwdi/tree/v1.5.1).
 
-Verify normal cold boot and Menu/FEL after Install. See the [hardware
-acceptance guide](../developer/QUALIFICATION.md) for further tests.
+Verify normal cold boot and Menu/FEL after Install. See the [hardware acceptance guide](https://github.com/BlackF1re/pb626-linux/blob/main/docs/developer/QUALIFICATION.md).

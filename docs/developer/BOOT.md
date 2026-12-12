@@ -23,7 +23,7 @@ With permissive links, initial regulator acquisition correctly returned -EPROBE_
 
 The MBUS link was dormant; TPS65185 and pinctrl links were available. The MBUS device has no bound driver. __of_get_dma_parent() requires the interconnects/dma-mem properties for DMA translation. CONFIG_SUNXI_MBUS=y supplies a bus notifier; CONFIG_INTERCONNECT is disabled.
 
-The patch suppresses automatic firmware links only for A13 MBUS dma-mem with CONFIG_INTERCONNECT disabled. DMA mapping, regulator checks and remaining links are preserved. A distinct kernel release suffix separates module ABIs.
+The patch suppresses automatic firmware links only for A13 MBUS dma-mem with CONFIG_INTERCONNECT disabled. DMA mapping, regulator checks, other links, global timeout and fw_devlink default are preserved. A distinct kernel release suffix separates module ABIs.
 
 
 Hardware after fix: native video0 at 0.821 s (previously 13.286 s),

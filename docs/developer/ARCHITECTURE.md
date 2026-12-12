@@ -17,13 +17,13 @@ and physical E Ink scanout.
 Package administration uses a separately authorized native helper. Physical key
 edges and generic display requests use the X connection. Settings, widgets and
 input integrations use the desktop event loop and on-demand helpers. Legacy configuration
-files are retained for manual migration.
+files are retained for manual migration; renderer policy comes from the active DE.
 
 `pb626-device-ctl` exposes validated subcommands through a narrow doas rule.
 The generic X/session event dispatchers load /etc/pb626/session and
 /etc/pb626/session-event, which point to Kaarne by default. Replace both for
 another DE. Session-specific artwork and power-key gestures require an event handler.
-The builder verifies the pinned Kaarne SHA, package identity and architecture.
+Select qualified Kaarne releases via `scripts/build/kaarne-revision`; the builder verifies SHA, package identity and architecture.
 
 The checked-in PB626 window-manager theme is the shipped default.
 
@@ -163,11 +163,12 @@ Delete the cache or set `KAARNE_DISABLE_RASTER_CACHE=1` to compare fresh decodin
 The shell has a bounded RAM icon cache and retains up to two inactive Xft font
 scales, released on preference changes or canvas close. Resource widgets and USB
 status refresh only when visible; battery safety runs independently.
-Tab title/icon changes repaint the visible tab if its extent is unchanged.
+Tab title/icon changes repaint the visible tab if its extent is unchanged; extent changes rebuild the layout.
 
 HID integrates GLib readiness with X11 and USB/focus/exit deadlines. Kaarne uses
 one session bus event loop for SNI; XEmbed clients keep their windows, SNI pixmaps
-render as 32px grayscale/alpha. DBusMenu requests one level asynchronously.
+render as 32px grayscale/alpha. SNI forwards Activate, SecondaryActivate and ContextMenu.
+DBusMenu uses asynchronous AboutToShow/GetLayout and Event, one level per request.
 Panel previews share the live slot allocator; menus use stable protocol item IDs.
 
 KOReader `+pb6263` sets `SDL_APP_ID=KOReader`, preserves XI2 and uses finite waits.

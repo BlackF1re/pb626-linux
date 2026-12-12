@@ -78,12 +78,12 @@ The active desktop selects inactivity stages and artwork using XDG configuration
 The board enforces battery, USB, network and inhibitor safeguards and synchronizes
 scanout. Automatic idle actions require a DE policy provider. Session event handlers
 provide gestures and sleep artwork; absent handlers preserve the current frame.
-Configure timers in the active desktop. Legacy inactivity files remain for migration.
+Configure timers in the active desktop. Legacy inactivity files remain for migration; their old write commands are disabled.
 
 ## Sleep presentation
 
 The idle display stage and both suspend modes use a filtered snapshot and sleeping-book
-symbol. With authentication, the private locker directory retains the filtered snapshot
+symbol. With authentication, the private locker directory stores only the filtered snapshot
 until unlock. Cold startup has no prior session image. Snapshot failure aborts sleep presentation.
 The suspend barrier submits GC16 using acknowledged panel history. Boot, explicit refresh
 and error recovery use reset paths. `pb626-final-frame.service` initializes the panel after desktop stop on poweroff.

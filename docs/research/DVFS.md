@@ -47,8 +47,8 @@ factory upper-bound bands before undervolting.
 - #111: 34 correct hashes; 768 MHz slow, then transition hung.
   [PLL N-field fix](https://github.com/BlackF1re/pb626-linux/commit/63c13c28af4ba7fc0f795d4b8a61164dae22a146):
   #112 passed 36/36 hashes across all 18 OPPs.
-Native GNU SHA also passed; its timings use a different implementation.
-Baseline uses the factory voltage grid.
+- Native GNU SHA also passed; its timings use a different implementation.
+  Baseline uses the factory voltage grid.
 
 ### Calibration
 
@@ -94,11 +94,11 @@ Workload: selected arithmetic and 4 MiB RAM. **Note:** rail readback reports the
 The distribution table uses six AXP209 steps above lowest observed PASS, capped
 at the factory band; the individual table uses three. Both margins derive from
 one reader. +150 mV is native default; +75 mV is lab-only. Recovery/charger OPPs
-are unchanged. Population endurance, temperature, native battery and deep resume
+are unchanged; there is no overclock or live voltage service. Population endurance, temperature, native battery and deep resume
 remain open.
 
 Equal-weight modeled dynamic CPU power reduction (mean of per-OPP
-\(1-(V/V_{factory})^2\)): 8.79% (+150), 19.38% (+75), 26.56% (+25).
+`1 − (V/V_factory)²`): 8.79% (+150), 19.38% (+75), 26.56% (+25).
 
 [Records and per-OPP results](../../hardware-lab/results/2026-12-10)
 · [Reproduce in Hardware Lab](../../hardware-lab/README.md).

@@ -45,7 +45,7 @@ The Bypass control switches between bypass and automatic charging while retainin
 the configured limit and capacity. Limit-mode inhibition has its own state.
 Bypass uses a hatched battery fill; external
 power has an optional bolt. Unavailable charge samples show an outline and dash.
-The charge-policy helper publishes root-owned read-only state.
+The charge-policy helper publishes root-owned read-only state; the shell reads that state.
 
 Power-supply events share a non-retriggering three-second timer. The fallback
 and critical-battery confirmation timers run independently. Battery checks have
@@ -55,7 +55,7 @@ states while preserving the coulomb-based estimate.
 
 Normal-boot battery timers start after board restoration via multi-user.target.
 Stale samples show unknown SOC and are excluded from shutdown decisions. USB wake
-is restored independently of gadget binding; failures report the sysfs path.
+is restored independently of gadget binding; failed early restoration is retried and reports the sysfs path.
 
 ## Charger-only boot
 
@@ -78,7 +78,7 @@ read-only `pb626_boot_source` and `pb626_external_present`.
 Enable only after physical acceptance using `/etc/pb626/charge-qualified`.
 Remove it or use kernel parameter `pb626.charge=off` to disable.
 Normal reboot sets a one-use normal-next-boot marker. Charger-only boot uses a
-systemd target; kernel discovery may load drivers. Charger limits and bootloaders are unchanged.
+systemd target; kernel discovery may load drivers. Charger limits, BT0, FEL and recovery DTB are unchanged.
 
 ### Display and operation
 

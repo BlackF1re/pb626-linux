@@ -30,7 +30,7 @@ See [hardware acceptance](../developer/QUALIFICATION.md) and the upstream [desig
 
 ## KOReader X11 touch routing
 
-KOReader handles its own touch input. Physical taps, swipes and menu activation
+KOReader handles its own touch input; core-pointer fallback is excluded. Physical taps, swipes and menu activation
 worked with test copy `9791a97ad6dc7b034cff1d1e3bf86d660332fad4`; simultaneous
 touches await testing. [Firmware run 48509818659](https://github.com/BlackF1re/pb626-linux/actions/runs/48509818659).
 
@@ -114,7 +114,7 @@ menu. In the tray browser the label opens the menu; the icon activates the item.
 
 The editor previews the panel using its icons, widgets and slot weights.
 Drag slots to reorder; tap to select for resizing or removal. External XEmbed
-windows appear as neutral icons. The status order editor also supports dragging.
+windows appear as neutral icons and keep their parent windows. The status order editor also supports dragging.
 
 ### Native widgets and shutter layouts
 
@@ -142,6 +142,6 @@ allowlisted navigation destination or no action. Then enable it in the home
 widget list and/or the shutter editor. Definitions are shared across surfaces
 and persisted in desktop.conf.
 
-Load displays the one-minute average; unavailable readings show a dash.
+Load displays the one-minute load average; unavailable readings show a dash.
 Each of four custom instances supports two data fields, a native renderer and
 one navigation action.

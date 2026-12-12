@@ -1,6 +1,6 @@
 # Banner sources
 
-The [banner.webp](../banner.webp) animation is built manually from these sources.
+The [banner.webp](../banner.webp) animation is built manually from these sources, outside firmware and CI.
 
 To rebuild on Linux, install the Python dependencies in `requirements.txt`,
 a C compiler, Cairo, Pillow with WebP support, and Noto Sans Mono, Lato and

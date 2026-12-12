@@ -40,7 +40,7 @@ levels. Kaarne supplies the on-screen keyboard; Matchbox is the window manager. 
 and [reliability](../developer/RELIABILITY.md).
 
 Kaarne handles power-key gestures and sleep artwork. Enable XSecureLock for
-authentication. The PMIC emergency hold operates independently. See [suspend](../developer/SUSPEND.md).
+authentication; a visual-only sleep cover provides no authentication. The PMIC emergency hold operates independently. See [suspend](../developer/SUSPEND.md).
 Settings > Power configures low battery warning (10% default) and
 critical shutdown (3% default). [Charge-only boot](POWER.md#charger-only-boot) is opt-in.
 
@@ -66,7 +66,7 @@ Target: 40–50 MiB unavailable (MemTotal minus MemAvailable) after normal boot
 with the graphical shell running. Capture `pb626-diagnostics --memory` via USB ACM
 at 60 and 180 seconds, with Wi-Fi disabled and enabled.
 Compare PSS, anonymous pages, unreclaimable slab, page tables, CMA, zram and services.
-**Note:** PSS and unavailable memory overlap. This revision has no target measurement.
+**Note:** PSS overlaps unavailable memory; subtracting it would double-count. This revision has no target measurement.
 Keep CMA and scanout allocations until restart, suspend and pressure tests pass.
 
 ## SD shutdown and diagnosis

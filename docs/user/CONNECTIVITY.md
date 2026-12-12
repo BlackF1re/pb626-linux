@@ -92,7 +92,7 @@ acceptance](../developer/QUALIFICATION.md).
 
 Settings / USB / Input device (HID) disconnects the previous data session.
 Choose Keyboard, Touchpad or Controller for a full-screen interface. Device settings
-covers keyboard page buttons, touchpad sensitivity/acceleration/scroll/pinch,
+covers keyboard page buttons, touchpad sensitivity/acceleration/scroll/pinch and physical buttons,
 and controller button mappings (0 disabled, 1–16 HID button). Graphics tablet is unsupported.
 
 The system keyboard's layout and height preferences are reused.
@@ -103,7 +103,7 @@ control for 650 ms, starting inside it and remaining inside.
 
 HID supports manual input only. One function is enumerated at a time within the
 MUSB endpoint budget. Keyboard sends physical usages; match host and reader
-layouts. Unicode-only symbols without physical mappings are omitted. Touchpad sends relative mouse events and Ctrl+wheel pinch (application
+layouts. Unicode-only symbols without physical mappings are omitted. Touchpad sends relative mouse events, two-finger scrolling and Ctrl+wheel pinch (application
 support varies). Controller provides two digital axes, 16 generic buttons and
 up to two simultaneous contacts. Windows Precision Touchpad and XInput are unsupported.
 
@@ -116,7 +116,7 @@ after GUI termination. Other USB modes require the session to be closed first.
 Fresh images default to authenticated ACM (Console). Change the saved default
 in Settings. Launch the input UI manually after selecting HID. Loss of focus,
 disconnect or exit stops input, attempts neutral reports and closes the lease.
-Full-screen mode hides panels.
+Full-screen mode hides panels. The gesture classifier waits for both sequential contact updates before selecting scroll or pinch.
 
 #### Optional touchpad trace diagnostics
 

@@ -83,7 +83,7 @@ Measure ACK/scan latency and optical ghosting separately.
 
 Enable after separate physical testing. Shared DDX uses read-only validated mapping
 and bounded server grabs. Halo adaptations use vendor HQ 0x47e8 and Shadow 0x48b8.
-Mixed mode excludes INIT, RESET, sleep and scrub; optical/electrical coupling awaits
+Mixed mode preserves exact signal order and excludes INIT, RESET, sleep and scrub; optical/electrical coupling awaits
 measurement. DMA release retains the eight-buffer queue size and waveform.
 
 Compare equal content, temperature, power, waveform and visual depth.

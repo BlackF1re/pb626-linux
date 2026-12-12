@@ -26,7 +26,7 @@ invalidation; the SPL's consume and pad checks remain essential.
 
 Native SPL checks eGON before cache access; Menu/FEL has priority. Resume selection
 follows I2C setup and precedes cold PMIC IRQ, GPIO and voltage configuration.
-ARM/Thumb consumer tests model cache I/O up to DRAM clock setup.
+ARM/Thumb consumer tests model cache I/O and stop before DRAM clock setup; TWI and DDR are outside their scope.
 
 It consumes and verifies the marker before recovery, checks CRC, the exact
 paired address, DCR and retained pads. No DDR reset or RAM sizing is permitted
@@ -43,7 +43,7 @@ artifacts.
 pb626-resume-status reads PMIC cache byte 0x05 via a read-only regmap-bypassed
 kernel attribute. Codes 16–21 identify preparation, commit, abort, missing marker,
 invalid record and cache I/O. Codes 8–15 track retention and handoff.
-**Note:** 14 records attempted cpu_resume handoff; verify return independently.
+**Note:** code 14 records arrival at cpu_resume; confirm return using the same boot ID and retained memory.
 
 ## Qualification
 

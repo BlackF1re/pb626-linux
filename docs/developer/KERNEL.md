@@ -13,7 +13,7 @@ SUN5I_PM, ARM_CPU_SUSPEND and the paired resume SPL are required. Suspend is ena
   waveform, VCOM, panel drive, queue size, pin timings or charger logic.
   The opt-in charger-only UI uses the built-in panel; recovery deliberately
   leaves it unbound, with the established PB4 off hog.
-- Keep the internal EHCI/OHCI host and rtl8xxxu for Wi-Fi. External MUSB is gadget-only, with configfs ACM and opt-in RNDIS; RAM recovery also uses NCM. No mass storage. Recovery disables the internal host and I2C2 while retaining the shared PHY and SRAM.
+- Keep the internal EHCI/OHCI host and rtl8xxxu for Wi-Fi. External MUSB is gadget-only, with configfs ACM and opt-in RNDIS; RAM recovery also uses NCM. No mass storage. Recovery disables the internal host and I2C2 while retaining the shared PHY and SRAM. Legacy touchscreen probes are disabled.
 - Disable inherited video decoder, conventional display engine and SPI2
   in all normal DTBs. The possible NOR is unconfirmed on this eMMC unit;
   MTD, SPI NOR and the SPI controller are diagnostic modules, with no
@@ -41,7 +41,7 @@ The DT and kernel fallback specify a reusable 32 MiB CMA pool within the lower 2
 Measure CmaTotal/CmaFree and test repeated allocations under memory
 pressure with and without Lima before reducing further.
 
-EXPERT enables BASE_SMALL and -Os. Use standard SLUB, stack protector strong, standard
+EXPERT enables BASE_SMALL and -Os. Use SLUB, stack protector strong, standard
 syscall/IPC, namespaces, seccomp and modules. Enable MGLRU and PSI; compare LRU
 implementations through /sys/kernel/mm/lru_gen/enabled. Keep debugfs and memory,
 power and Wi-Fi diagnostics. Enable memory, PIDs, fair CPU and block IO cgroups;
@@ -101,7 +101,7 @@ baseline and each candidate in independent trees, reports vmlinux and
 compressed kernel sizes, and verifies the kernel policy after resolving
 Kconfig.
 
-Candidate builds use isolated caches. Keep Thumb-2 and experimental dead-code/data
+Candidate builds use isolated caches and stay outside the flash kit. Keep Thumb-2 and experimental dead-code/data
 elimination out of production pending boot, recovery and driver tests. Preserve
 taskstats, Wi-Fi debugfs, wakelock ABI, module version checks and compatibility facilities.
 
@@ -133,7 +133,7 @@ See [DVFS selection and limits](../research/DVFS.md#selection-and-limits) for te
 Ondemand defaults to 20 ms sampling and 80% boost threshold, derived from stock
 interactive. The down factor approximates a 100 ms maximum-frequency hold using
 sampling-rate readback (1–5 intervals). Energy effects await measurement.
-Retain thermal QoS and saved governor choices.
+Retain thermal QoS and saved governor choices; SMP and schedutil remain disabled.
 
 Source: https://github.com/pocketbook/Platform_A13/tree/master/Kernel/arch/arm/mach-sun5i/cpu-freq
 and https://github.com/pocketbook/Platform_A13/blob/master/Kernel/drivers/cpufreq/cpufreq_interactive.c

@@ -26,7 +26,7 @@ EXT_CSD, unmounted/read-only state and RAM USB transfer. Write requires -Write a
 the exact RESTORE CID confirmation.
 Only differing blocks are written (gzip if smaller). Payloads verify before writes;
 regions relock and three full readback hashes must match before poweroff.
-**Note:** EXT_CSD is read-only; RPMB and hardware-specific state are excluded.
+**Note:** Restore reads and checks EXT_CSD without programming it; RPMB and other hardware-specific state are excluded.
 Recovery requires working FEL entry.
 
 Legacy backups without a CID file require -ExpectedCid ORIGINAL_CID. -AllowOtherCard overrides CID only and copies device-specific data; it is unsupported on unverified boards. Never bypass geometry, identity or checksum failures.

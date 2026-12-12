@@ -2,7 +2,7 @@
 
 Use the **Hardware Lab** Action and download `pb626-hardware-lab-windows`.
 The kit uses pinned Linux sources, recovery BusyBox and FEL tools with its own
-kernel, voltage patch and caches. Both MMC controllers are disabled.
+kernel, voltage patch and caches. Both MMC controllers are disabled; the kit excludes native images, installers and restore tools.
 
 ## Single host interface (Windows PowerShell 5.1)
 
@@ -29,9 +29,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\HardwareLab.ps1 -Actio
 Calibration uses the portable Python host sweep. Keep a separate journal per kit
 revision. After failure, cold FEL and H (observed hang), K (observed kernel fault),
 R (transport retry) or Q (stop). **Note:** timeout alone cannot identify electrical
-failure. The 700 mV regulator limit is unsafe as a CPU operating voltage.
-Preserve JSON, CSV and full log.
-`-MeasurePower` reports USB telemetry.
+failure. Establish safe CPU voltage by testing; 700 mV is the regulator limit.
+Preserve JSON, CSV and full log. `-MeasurePower` reports USB input telemetry.
 
 ## Build
 

@@ -15,7 +15,7 @@ rendering without reducing the queue.
 
 Each DMA buffer generates its neutral template at allocation. Two 256-word row
 patterns support sparse updates, saving about 0.89 MiB of always-touched worker
-storage. Host tests compare every template row. PIN32 timing, waveform, queue
+storage. Host tests compare every template row. PIN32 timing, voltage, protocol, waveform, queue
 and visual depth are preserved.
 
 Each X client is retried independently with backoff; X server or managed renderer failure restarts the desktop. USB login remains independent. Measure PSS, MemAvailable, CMA, zram and PSI with pb626-diagnostics --memory.
@@ -30,7 +30,7 @@ CPUWeight=200 (desktop default 100), MemoryLow=16M, OOMPolicy=stop and a
 bounded stop timeout.
 
 The parent slice propagates the 16 MiB soft reclaim preference. **Note:** MemoryLow
-provides best-effort reclaim protection. Renderer OOMScoreAdjust and nice apply only to its scope.
+provides best-effort reclaim protection without reserving RAM. Renderer OOMScoreAdjust and nice apply only to its scope.
 
 Verify the scope exists and contains only bridge/worker processes;
 record memory.current, memory.low, memory.events, pressure and CPU
@@ -43,7 +43,7 @@ previous same-service behavior.
 ## Device-driven desktop lifetime
 
 The desktop binds to dev-video0.device; udev tags and requests it on registration.
-A 30 s device timeout preserves independent USB rescue. The worker verifies driver
+A 30 s device timeout preserves independent USB rescue. The worker verifies sun5i-eink driver
 and format. PID 1 owns the runtime directory. ELAN uses a weak device dependency
 with a 5 s timeout; absence enables pointer fallback. Manual startup uses bounded
 discovery. Dynamic touch hotplug is unsupported.
@@ -70,7 +70,7 @@ In-place updates and crash-log retention await qualification. Keep verified resc
 ## Optional idle DMA queue reclamation
 
 RELEASE_QUEUE after STREAMOFF unmaps buffers and calls VIDIOC_REQBUFS(count=0).
-The worker keeps sole device ownership and packed panel history. The next update
+The worker keeps sole device ownership and acknowledged packed panel history. The next update
 allocates the full queue and neutral templates, preserving waveform and INIT policy.
 Potential DMA/CMA reclaim: about 7.1 MiB. The bridge releases after 30 s of settled
 inactivity or before acknowledged suspend using its deadline loop.

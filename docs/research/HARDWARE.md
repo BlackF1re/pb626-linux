@@ -21,7 +21,7 @@ KOReader SSH inspection of the owner's stock unit. Identifiers and logs are priv
 | SPI | spi2.0 present |
 | Power | battery and USB supply nodes reported |
 
-A second SSH inspection identified internal MMC chip 8WPD3R. Physical PCB revision is unverified.
+Read-only SSH inspection of `/sys/block/mmcblk0/device/type` reported `MMC`, chip 8WPD3R. Physical PCB revision is unverified.
 
 Stock U626.5.20.1157 exposes KOReader SSH user `reader` (UID/GID 101) with SUID sudo 1.7.4p6. The [Synacktiv command-path weakness](https://www.synacktiv.com/en/publications/e-ink-maiden-bring-your-reader-to-the-reverser.html) was unconfirmed (calibrate denied). FEL requires no stock root. Both eMMC hardware boot nodes report software write protection (`force_ro=1`).
 
@@ -82,7 +82,7 @@ See [factory boot chain](FACTORY-BOOT.md) for stock boot details.
   verified on the previously installed renderer; current builds still require on-device acceptance.
 - Frontlight: off and two brightness levels verified. PB4 enable is active
   high; keep PB2 disconnected from PWM while off. Stock PG1 VBUS sensing
-   works under vendor Linux; modern MUSB enumerated after removing it from the peripheral-only DTB.
+  works under vendor Linux; modern MUSB enumerated after removing it from the peripheral-only DTB. Physical PG1 wiring remains unverified.
 - Wi-Fi: RTL8188EU VID:PID 0bda:8179; rtl8xxxu loaded uncompressed
   rtl8188eufw.bin revision 28.0 and created wlan0. Full networking and
   suspend/resume acceptance is incomplete.

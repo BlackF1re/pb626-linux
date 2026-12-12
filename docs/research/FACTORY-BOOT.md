@@ -11,7 +11,7 @@ Hardware eMMC boot0/boot1 are zero-filled; PARTITION_CONFIG=0.
 The eGON bootloaders occupy the User Area.
 
 | Object | LBA | eMMC offset | Size |
-|---|---|---|---|
+|---|---:|---|---:|
 | MBR / EBR | 0 / 1–6 | 0x00000000 / 0x200–0xc00 | 512 bytes/sector |
 | eGON.BT0 | 16–57 | 0x00002000 | 0x5400 |
 | eGON.BT1 | 38192–38639 | 0x012a6000 | 0x38000 |
@@ -86,5 +86,5 @@ snapshot. Write new files through FAT.
 ## Native boot
 
 BT0-uncaged loads Linux directly from User Area LBA 80; see [boot chain](../developer/BOOT.md).
-The former AXF path loaded a 7602960-byte zImage at 0x42000000, overlapping
+Keep original dumps private. The former AXF path loaded a 7602960-byte zImage at 0x42000000, overlapping
 BT1 and its stacks before SVC #6. FEL bypasses BT1.

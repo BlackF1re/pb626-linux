@@ -7,7 +7,7 @@ See [source provenance](SOURCE.md), [resume ABI](RESUME.md),
 and [machine-code validation](emulator/README.md).
 
 Earlier cold Menu/FEL and deep-resume trials succeeded. External SD recovery failed.
-Use the complete same-run Windows installer. Keep original backup, calibration and
+Flash only the paired installer on the supported board. Keep original backup, calibration and
 working FEL recovery. See [hardware acceptance](../docs/developer/QUALIFICATION.md).
 
 ## Build and reference
@@ -32,7 +32,7 @@ is available, reverse the documented binary changes:
 
     python3 BT0-uncaged/build.py --recover-base BT0-uncaged.bin pb626-spl.bin
 
-Or extract the SPL from a verified **native** user-area backup:
+Or extract the exact historical uncaged SPL from its verified **native** user-area backup:
 
     dd if=pb626-emmc-user.img of=BT0-uncaged.bin bs=512 skip=16 count=48
     python3 BT0-uncaged/build.py --recover-base BT0-uncaged.bin pb626-spl.bin
