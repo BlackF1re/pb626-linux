@@ -88,7 +88,8 @@ kernel and MMC-disabled RAM kit, independently of this graph. The bootloader
 build compares the cold and resume paths with the historical reference before
 the installer is assembled.
 
-The installer checks manifests and exact same-run authorization.
+The installer checks manifests, board/CID/layout, random 4 MiB TCP transfer,
+WBF/VCOM and exact same-run SPL authorization.
 
 | Artifact | Content |
 | --- | --- |
@@ -161,3 +162,25 @@ Publish a GitHub Release after owner acceptance against [hardware criteria](QUAL
 Use a tag on that commit, the complete installer from its successful main run,
 archive SHA-256 and notes with build/run and known limitations. Verify the draft
 archive and provenance before publishing; exclude private inputs. Publish Hardware Lab separately.
+
+## Windows transfer and host tools
+
+Rootfs gzip uses independent 4 MiB members; map v3 indexes required
+extents with SHA-256. Windows scans up to 32 adjacent chunks, sends only
+changed members. Offline Validate checks every member; native install
+reads only selected members. Linux retains the streaming path.
+
+Host tools include pinned sunxi-tools source
+(`0237931bb3d66de17c441a3c94d0e4b39e1308d1`, MMU patch), portable
+Python and required DLLs. Zadig installs Microsoft's WinUSB driver;
+[Zadig source](https://github.com/pbatard/libwdi/tree/v1.5.1).
+
+The FEL launcher initializes DRAM once and verifies 64 KiB RAM chunks.
+It configures only the matching adapter (169.254.62.2/30), removes the address
+on exit and adds no default route, firewall exception or sharing.
+
+Install writes rootfs, kernel/DTB and BT0 in that order. Each changed chunk
+is synced, relocked and read back with SHA-256. RecoveryTest samples user/boot0/boot1
+in read-only 4 MiB blocks.
+
+Private session journals record operation, CID and input manifest; passwords and payloads are excluded.

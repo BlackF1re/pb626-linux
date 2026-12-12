@@ -177,3 +177,60 @@ uses native radio controls, conditional device lists and pagination in short wor
 areas; X11 tests check geometry, disjoint targets and exit capture. Widget data
 supports fixed native fields and allowlisted actions; no executable commands.
 Measure PSS, CPU wakeups, raster latency, E Ink cadence and HID behavior on the reader.
+
+## Native system layout
+
+Debian 13 trixie armhf minbase, systemd 257/udev/D-Bus, cgroup v2.
+APT/dpkg own packages; pb626-runtime owns board helpers and renderer.
+The native image installs Kaarne, pb626-settings and pb626-x11-clients.
+Native USB ACM requires login.
+The graphical session runs as unprivileged reader; narrow doas helper
+controls board state. No stock firmware binaries are distributed.
+
+## Desktop display configuration
+
+Default visual is RGB565 depth 16; set PB626_XORG_DEPTH=24 in a systemd service
+drop-in if needed. GTK/X11 high contrast is advisory; keep all 16 physical gray
+levels. Kaarne supplies the on-screen keyboard; Matchbox is the window manager. See [renderer](EINK.md)
+and [reliability](RELIABILITY.md).
+
+## Desktop integration sources
+
+One native desktop for Xorg/Matchbox. The [pinned upstream revision](../../scripts/build/kaarne-revision),
+[downstream patch](../../patches/kaarne-pb626.patch) and [device sources](../../display/kaarne)
+are assembled by [prepare-kaarne.sh](../../scripts/build/prepare-kaarne.sh).
+
+## On-screen keyboard
+
+Native fields signal ownership; other text-entry widgets use AT-SPI focus/caret events and an explicit click recovery probe. Manual toggle is independent. Mousepad and LXTerminal are the default accessible editor and terminal; the latter runs mc, htop and ncdu with monochrome TERM. KOReader has its own keyboard. Other applications need accessible text widgets for automatic show.
+
+## Desktop validation and design
+
+See [hardware acceptance](QUALIFICATION.md) and the upstream [design system](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/design-system.md) and [Penpot baseline](https://github.com/BlackF1re/kaarne/blob/9fc9b8c207d4aecb089ac6aa50c19d210e7d76cb/docs/kaarne.penpot).
+
+### KOReader X11 touch routing
+
+KOReader handles its own touch input; core-pointer fallback is excluded. Physical taps, swipes and menu activation
+worked with test copy `9791a97ad6dc7b034cff1d1e3bf86d660332fad4`; simultaneous
+touches await testing. [Firmware run 48509818659](https://github.com/BlackF1re/pb626-linux/actions/runs/48509818659).
+
+## Panel and shutter implementation
+
+Native lists use inset one-pixel separators and usually 64px touch targets.
+Pages adapt to portrait/landscape and available work area. Shutter tiles redraw
+on state or geometry changes; layout, exposure and theme changes trigger full redraw.
+
+Panel reservations preserve at least 240 pixels of desktop space per axis;
+excess reservations are hidden. The status bar is forced visible without a
+complete navigation cluster. Malformed records fall back to the old layout.
+
+The first explicit panel save migrates navigation and tabs to the universal renderer.
+Navigation and tab configuration is imported as two draft panels.
+
+XEmbed and StatusNotifier entries share a catalog with persistent identities.
+Unassigned entries appear in the status tray; explicit pins take precedence.
+
+External XEmbed windows retain their parent windows during panel preview.
+
+Legacy global widget positions are inherited until edited. Selected icon packs
+resolve semantic UI tags and app icons with KaarneUI symbolic assets as fallback.

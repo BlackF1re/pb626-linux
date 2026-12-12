@@ -37,6 +37,7 @@ battery, deep-resume and population tests. See [acceptance](docs/developer/QUALI
 | [Power](docs/user/POWER.md) | [E Ink](docs/developer/EINK.md) | [Factory E Ink](docs/research/FACTORY-EINK.md) |
 | [Diagnostics](diagnostics/README.md) | [Suspend](docs/developer/SUSPEND.md) | [Performance](docs/research/PERFORMANCE.md) |
 | | [Reliability](docs/developer/RELIABILITY.md) · [Acceptance](docs/developer/QUALIFICATION.md) | [Hardware Lab](hardware-lab/README.md) |
+| | [Power implementation](docs/developer/POWER.md) · [Network and USB implementation](docs/developer/CONNECTIVITY.md) | |
 
 ## Source layout
 
