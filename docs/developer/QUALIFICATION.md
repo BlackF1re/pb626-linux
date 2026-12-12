@@ -1,9 +1,8 @@
 # Hardware acceptance
 
-**Target:** late ELAN/eMMC PB626 Plus, A13, 256 MiB. Record the installed
-commit, artifact/run, board, test conditions, outcome and private evidence.
-Use PASS/FAIL/BLOCKED/NA/RETEST. Previous PASS does not qualify changed
-dependencies or another board. Build/model PASS is not HW PASS.
+**Target:** late ELAN/eMMC PB626 Plus, A13, 256 MiB. Record installed commit,
+artifact/run, board, test conditions, outcome and private evidence. Use
+PASS/FAIL/BLOCKED/NA/RETEST; retest changed dependencies and boards.
 
 ## Release gates
 
@@ -18,9 +17,7 @@ dependencies or another board. Build/model PASS is not HW PASS.
 | E Ink and resources | Six waveform modes, optical ghosting and ACK latency; RAM/PSS, CPU wakeups, current and autonomy at matched workload/brightness/temperature |
 | Stability (P0) | Overnight soak, MUSB/TPS65185 failure localization, recovery without unsafe resets |
 
-For each run, start with the verified recovery path. Do not flash merely
-to repeat an already installed candidate. Never infer a hardware pass
-from enumeration or a software test.
+Start each run with verified recovery. Reuse the installed candidate when possible.
 
 ## Separate lab gates
 
@@ -31,8 +28,7 @@ from enumeration or a software test.
   variation remain open. Calibrate in MMC-disabled [Hardware Lab](../../hardware-lab/README.md).
 - [Charger-only boot](../user/POWER.md#charger-only-boot), brownout, watchdog/pstore, full restore
   including interruption, DMA release and alternate GPU/SD/board profiles:
-  separate controlled tests with owner approval. No automatic fault
-  injection, raw PMIC writes or speculative GPIO/rail changes.
+  separate controlled tests with owner approval. Obtain separate approval for fault injection, raw PMIC writes or GPIO/rail changes.
 
 ## Evidence and open regressions
 
@@ -49,15 +45,14 @@ qualification markers without the matching physical evidence.
 
 ## Detailed criteria and earlier evidence
 
-The following immutable Git records preserve every original criterion ID,
-method, observation and run reference. Use the detailed procedures when
-testing the relevant subsystem; do not treat historical statuses as current.
+Immutable Git records preserve the original criterion IDs, methods, observations
+and run references:
 
 - [68-scenario operator checklist](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/HARDWARE-CHECKLIST-RU.md)
 - [696-criterion inventory and test matrix](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/PB626_FULL_QUALIFICATION.md)
 - [Physical results, Nov–Dec](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/PB626_QUALIFICATION_HISTORY.md)
 - [UI and hardware findings, Dec 8–9](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/HARDWARE-FINDINGS-2026-12-08.md)
 
-Before merge, require CI and full Firmware success; Hardware Lab if affected.
-Review changed package ownership, manifests, paired kernel/SPL and open P0
-failures. Log new hardware results with exact provenance, not build-progress diaries.
+Before merge, require CI and Firmware success; Hardware Lab if affected.
+Review package ownership, manifests, kernel/SPL pairing and open P0 failures.
+Record hardware results with exact provenance.

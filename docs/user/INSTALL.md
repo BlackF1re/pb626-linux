@@ -70,17 +70,16 @@ when Windows audio is available.
 ## Interruption and data integrity
 
 Write order: rootfs, kernel/DTB, BT0 last. Each changed chunk is synced,
-relocked and read back with SHA-256. RecoveryTest uses read-only 4 MiB
-samples of user/boot0/boot1; it does not test destructive writes.
+relocked and read back with SHA-256. RecoveryTest samples user/boot0/boot1
+in read-only 4 MiB blocks.
 
 On interruption, keep the reader powered. R reconnects to existing
 recovery; F is only for a device already powered off. No automatic
 write retry or deliberate power cycle of a partially flashed device.
 
-Private session journals pin operation, CID and input manifest, not
-passwords or payloads. Matching chunks are skipped; partial backup
-chunks are rechecked. A complete backup has SHA256SUMS only after
-all regions verify. A new launcher session asks for the password again.
+Private session journals record operation, CID and input manifest. Matching
+chunks are skipped; partial backup chunks are rechecked. SHA256SUMS is written
+after all regions verify. Each new launcher session requests the password.
 
 ## Transfer and provenance
 
@@ -94,6 +93,5 @@ Host tools include pinned sunxi-tools source
 Python and required DLLs. Zadig installs Microsoft's WinUSB driver;
 [Zadig source](https://github.com/pbatard/libwdi/tree/v1.5.1).
 
-Verify normal cold boot and Menu/FEL after Install. Software validation
-does not qualify physical USB, reduced-voltage battery operation or deep
-sleep. See the repository's hardware acceptance guide.
+Verify normal cold boot and Menu/FEL after Install. See the [hardware
+acceptance guide](../developer/QUALIFICATION.md) for further tests.

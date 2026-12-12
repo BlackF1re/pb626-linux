@@ -1,7 +1,6 @@
 # PB626 Cortex-A8 differential validation
 
-The actual private, hardware-tested 24 KiB BT0 is the reference, not a
-reconstructed approximation. Configure the Actions repository secret
+Use the private hardware-tested 24 KiB BT0 as reference. Configure the Actions repository secret
 PB626_REFERENCE_SPL_B64 from the verified binary (base64 without line
 breaks, 32768 bytes). The SHA256 is enforced; the secret is not published
 in artifacts or logs. Do not publish the historical SPL until its
@@ -19,30 +18,22 @@ starting at address zero for the Menu hook. SRAM, LRADC, GPIO PE8, clock gate
 and timer are explicit models. Candidate Menu/FEL decisions and preserved
 registers must match the reference. FEL dispatch selects BOOT_DEVICE_BOARD. The
 resume consumer exercises AXP209 record reads/writes, CRC/address/geometry,
-consume failure and replay, stopping before actual DRAM clock setup.
+consume failure and replay, stopping before DRAM clock setup.
 
-The raw-sector function is executed, with the configured user-area offset
-accounted for separately. The startup LED functions execute actual ARM
+The model executes the raw-sector function with the configured user-area offset.
+Startup LED functions execute ARM
 instructions with exact virtual timer counts, including wraparound and FEL
 skip; the resume path decides before cold animation.
 
-A full-boot probe deliberately stops at the first unmodelled access. It does
-NOT return arbitrary success values for clock, DRAM, PMIC or MMC registers.
-These controllers and the eMMC image/boot protocol still need models before a
-full end-to-end boot can be a mandatory test. No optical, electrical or
-retained-memory hardware qualification is implied.
+The full-boot probe stops at the first unmodelled access. Clock, DRAM, PMIC,
+MMC and eMMC boot protocol models are required for end-to-end coverage.
+Candidate artifacts upload before emulation for diagnosis. Missing reference
+fails differential validation after candidate-only checks.
 
-The candidate artifact is uploaded before emulation, so the report can diagnose
-failures. Missing reference fails differential validation after candidate-only
-checks; no false green reference result.
-
-Startup is cooperative: existing timer reads advance one edge after at least
-100 ms, measured from the actual previous edge. Sparse polling stretches pulses
-but cannot skip them. A native cold handoff completes any outstanding edges
-using the existing timer (up to four 100 ms waits); FEL and retained-DRAM paths
+Startup timer reads advance one edge ≥100 ms after the previous edge. Sparse
+polling stretches pulses without skipping them. A native cold handoff completes any outstanding edges
+using the timer (up to four 100 ms waits); FEL and retained-DRAM paths
 do not wait or touch PE8.
 
-The actual handoff runs in the model with an advancing timer. Optical timing
-and hardware recovery still require physical qualification.
-
-The dependency-free Menu interpreter also exercises 5249 cases per binary. The reference comparison is mandatory; no model proves real retention.
+The handoff model advances the timer. The dependency-free Menu interpreter
+exercises 5249 cases per binary; reference comparison is mandatory.

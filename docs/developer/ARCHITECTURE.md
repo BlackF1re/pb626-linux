@@ -2,12 +2,10 @@
 
 [Touch gestures](#touch-gesture-policy) · [Settings ownership](#settings-ownership-and-linux-interfaces) · [Widget API](#external-widget-api)
 
-The default reader image installs Kaarne, built from scripts/build/kaarne-revision.
-Matchbox Desktop, Panel and the old PB626 taskbar are not built or installed.
-The pb626-x11-clients package supplies the patched window manager and
-other X11 clients; Kaarne supplies its own keyboard. The board
-runtime does not require a particular DE. An administrator may provide
-/etc/pb626/session and its paired /etc/pb626/session-event executable.
+The image installs Kaarne from `scripts/build/kaarne-revision` and the patched
+Matchbox window manager in pb626-x11-clients. Kaarne supplies its keyboard.
+Administrators can replace the DE through /etc/pb626/session and its paired
+/etc/pb626/session-event executable.
 
 The active DE owns network selection, session launch and policy, application
 DPI, sleep/lock appearance, shutdown artwork, inactivity stages, physical
@@ -16,22 +14,16 @@ requests authorized CPU, storage, clock and battery policy changes. The OS owns
 authorization, drivers, critical battery protection, hardware sleep barriers
 and physical E Ink scanout.
 
-The distribution builds a specialized Kaarne from a pinned revision and its own
-fixed C settings source. Package administration is a headless, separately
-authorized native helper; no distribution-owned settings GUI remains. Raw
-physical key edges and the generic display request contract use the existing X
-connection; no daemon added.
+Package administration uses a separately authorized native helper. Physical key
+edges and generic display requests use the X connection. Settings, widgets and
+input integrations use the desktop event loop and on-demand helpers. Legacy configuration
+files are retained for manual migration.
 
-Legacy configuration files are retained for recovery/manual migration, but
-are not consulted by the renderer for DE decisions. RTC continuation and physical testing of new revisions remain separate gates; do not infer wake support from
-successful compilation. New image packaging and upgrade must be tested
-separately from unit tests.
-
-The validated device-control command is `pb626-device-ctl`. Authorization remains with the narrow doas rule and validated subcommands; it is not a general root shell.
-
-The generic X session dispatcher and board-to-session event dispatcher contain no Kaarne or Matchbox selection. The native image installs `/etc/pb626/session` and `/etc/pb626/session-event` as local policy, pointing to the independent Kaarne entry points. Replace both for another DE; no Kaarne fallback is imposed on that session. Without an event handler, no session-specific lock/wake artwork or power-key gestures are provided.
-
-Use `scripts/build/kaarne-revision` to select the newest qualified release commit. The builder verifies its SHA and package identity/architecture, not a hard-coded release filename. This keeps image builds reproducible even as independent Kaarne releases change.
+`pb626-device-ctl` exposes validated subcommands through a narrow doas rule.
+The generic X/session event dispatchers load /etc/pb626/session and
+/etc/pb626/session-event, which point to Kaarne by default. Replace both for
+another DE. Session-specific artwork and power-key gestures require an event handler.
+The builder verifies the pinned Kaarne SHA, package identity and architecture.
 
 The checked-in PB626 window-manager theme is the shipped default.
 
@@ -40,12 +32,10 @@ Firmware artifacts record `KAARNE-REVISION`; the SHA256 manifest covers the inde
 Fresh images seed the user-owned [button bindings](../../display/reader-buttons.conf).
 See [desktop controls](../user/DESKTOP.md#physical-keys).
 
-The optional connectivity provider uses the Debian HTTP connectivity endpoint
-on the associated interface, no redirects or credentials; Kaarne checks healthy
-connections every five minutes, retries failed probes after 5 and 10 seconds,
-and requires three consecutive failures before reporting limited connectivity.
-Portal responses are distinct; foreground cancellation is not a failed probe.
-It is an indication, not proof of Internet reachability.
+The connectivity provider probes Debian's HTTP endpoint on the associated interface
+without redirects or credentials. Healthy connections are checked every five minutes;
+failures retry after 5 and 10 seconds. Three failures report limited connectivity.
+Portal responses are separate and foreground cancellation is excluded.
 
 Disable external checks by creating
 `~/.config/kaarne/disable-connectivity-check` and restarting the session.
@@ -64,14 +54,12 @@ The packaged Matchbox adapter honors single-edge `_NET_WM_STRUT_PARTIAL` geometr
 
 ## Touch gesture policy
 
-The normal Kaarne keyboard process (not the HID keyboard) owns an XI2 passive
-touch grab on the ELAN device's attached master, matching the physical
-direct-touch source by XI2 Device Node and /dev/input/pb626_touch, not the Xorg
-identifier. The distributor integrates fixed C sources after the pinned
-downstream patch stack. Mouse and physical keys are not grabbed.
+Kaarne's standard keyboard process owns an XI2 passive touch grab on the ELAN
+attached master. It matches the physical direct-touch source by XI2 Device Node
+and /dev/input/pb626_touch. Mouse and physical keys remain ungrabbed.
 
 Kaarne receives its native events with a timestamped marker and handles
-horizontal page swipes using existing PREV/NEXT targets; sliders, edit fields
+horizontal page swipes using PREV/NEXT targets; sliders, edit fields
 and non-paginated surfaces retain their behavior. Native KOReader and
 secure/unknown controls are passed through. External app drag scroll is
 translated to bounded wheel steps, while hold-and-drag is native text selection
@@ -84,82 +72,56 @@ user-owned preferences, read at the next contact. The standalone file picker
 shares the swipe rules. Exceptions are exact, case-insensitive comma-separated
 WM_CLASS values. No kinetic animation.
 
-On-device testing of XI2 ownership, selection, rotation, lock, wheel behavior
-and application compatibility remains required.
-
-The optional touch-off status icon follows actual controller state. Status indicators pack the visible glyph and label bounds; the battery bolt only consumes space while visible. Wi-Fi signal refresh is independent of HTTP reachability. The storage page invokes the existing validated mount/unmount provider directly.
+Touch-off indicators follow controller state. Status indicators pack visible glyph
+and label bounds; the battery bolt consumes space only when visible. Wi-Fi signal
+refresh is independent of HTTP checks. The storage page calls the mount/unmount provider.
 
 The desktop creates one hostname-independent Xauthority record (FamilyWild,
 empty address, display :0) with a fresh 128-bit MIT-MAGIC-COOKIE-1 at each
-startup. Changing the device hostname does not require restarting the X session
-or updating credentials in running clients. Xorg remains local-only (`-nolisten
-tcp`); the credential is root-owned and readable only by the reader group
-(0640, runtime directory 0750). No access-control bypass is introduced.
-
-The host Xvfb test exercises a stale hostname record with the same cookie, the
-valid record, missing/incorrect credentials and renewal.
+startup. Hostname changes require no X session restart. Xorg uses `-nolisten tcp`;
+the credential is root-owned, reader-group readable (0640, runtime directory 0750).
 
 ## Settings ownership and Linux interfaces
 
-The reader image builds a specialized Kaarne from the revision in
-`scripts/build/kaarne-revision`. The distribution owns the complete adapted [source
-page list](../../display/kaarne/settings-pages.inc) and [settings
-backend](../../display/kaarne/settings-backend.c). The build replaces those two
-upstream source files before compiling. There are no installed page manifests,
-extension descriptors, settings providers or module hooks. All thirteen
-PocketBook pages and ordinary Kaarne pages are fixed C code in one interface.
+The build replaces the pinned upstream [page list](../../display/kaarne/settings-pages.inc)
+and [settings backend](../../display/kaarne/settings-backend.c) before compiling.
+Thirteen PocketBook pages and standard Kaarne pages form a fixed C interface.
+Review both files when updating the upstream pin.
 
-When updating the pinned revision, review the two adapted files against
-upstream.
+The disposable Kaarne worker reads state and executes actions asynchronously,
+returning values and dynamic choices for fixed fields. Board writes invoke
+`/usr/bin/doas -n` with validated arguments to `/usr/libexec/pb626/button-actions/control`.
+`pb626-package-admin` handles package-removal authorization.
 
-The existing disposable Kaarne worker reads state and executes actions
-without blocking the shell. Its responses contain only values or dynamic
-choices for fixed fields. Board writes exec `/usr/bin/doas -n` directly
-against the validated `/usr/libexec/pb626/button-actions/control` controller;
-no arbitrary commands are allowed. Package removal is separately
-authorized by `pb626-package-admin`, not by the UI. The package inventory
-helper does not describe UI pages.
-
-Critical battery protection, driver behavior and sleep barriers remain OS
-policy, independent of Kaarne. Use a physical touch-power binding before
-switching the touch controller off. USB/network disconnection, SSH changes,
-touchscreen power changes and package removal retain explicit confirmation. E
-Ink settings are saved before the restart dialog; Cancel retains them for the
-next desktop start. Wi-Fi adapter selection reads state only.
-
-Saved Wi-Fi profiles use iwd's known-network API; the root controller validates
-edits and prevents changes while tethering.
-
-Tests cover the fixed page list, state readback and exact privileged argv
-construction without invoking root. Physical device behavior still needs
-hardware qualification. No additional resident service or GUI is installed.
+Use a physical touch-power binding before disabling touch. USB/network disconnection,
+SSH changes, touch power and package removal require confirmation. E Ink settings
+save before the restart dialog; Cancel defers application. Wi-Fi adapter selection
+reads state only. Saved profiles use iwd's known-network API; the root controller
+validates edits and blocks changes during tethering.
 
 ### Standard Linux interfaces
 
 - Frontlight and power LED use the kernel backlight and LED classes; LED
   status is read directly as the unprivileged reader, writes stay in the
   validated controller for persistence.
-- CPU frequency uses cpufreq policy sysfs, not guessed clock registers.
-- Wi-Fi uses iwd D-Bus, rfkill, ip and iw (nl80211). Existing iwd profile
+- CPU frequency uses cpufreq policy sysfs.
+- Wi-Fi uses iwd D-Bus, rfkill, ip and iw (nl80211). iwd profile
   files are edited only for options not exposed as writable D-Bus properties.
 - USB uses the kernel configfs gadget API and systemd units. Mode is queried
-  without elevation when readable, otherwise through the existing doas rule.
+  without elevation when readable, otherwise through the doas rule.
 - SD storage uses sysfs, lsblk, findmnt and mount/umount with a board-specific
   external-card allowlist and USB export coordination.
 - SSH, time, hostname, locale, sleep and shutdown use standard Linux/systemd
   utilities; package inventory/removal uses Debian dpkg with separate authorization.
 - Diagnostics use power_supply, RTC, thermal/hwmon, procfs, statvfs and systemd.
-  The SoC temperature sensor is selected by its exported type/name, not by index.
-- Touch power is deliberately driver-specific: Linux runtime PM's auto/on
-  setting permits/forbids automatic power management, not forced persistent
-  disable. The ELAN driver uses the kernel regulator, IRQ and input subsystems
-  behind its touch_enabled attribute, retaining the evdev node through sleep.
-- Battery shutdown thresholds and E Ink waveform/mixed rendering are actual
-  board policies or driver-specific features, not generic Linux settings.
+  The SoC temperature sensor is selected by exported type/name.
+- The ELAN touch_enabled attribute controls regulator, IRQ and input state while
+  retaining the evdev node through sleep. **Note:** runtime PM auto/on governs
+  automatic PM only.
+- Battery thresholds and E Ink waveform/mixed rendering are board-specific policies.
 
-The standard hardware interfaces do not imply unrestricted root access.
-Keep the validated controller for writes that require privilege, persistence,
-rollback, service coordination or board-specific safety checks.
+Use the validated controller for privileged writes, persistence, rollback,
+service coordination and safety checks.
 
 For the user-facing behavior of this specialized build see [Kaarne on PocketBook](../user/DESKTOP.md).
 
@@ -186,8 +148,28 @@ appear in the live catalog and only appear in a panel after explicit placement
 They share the 24-live-entry registry and per-panel pin limits. Existing XEmbed
 and SNI clients need no changes.
 
-Example provider: [examples/panel-widget.py](../../examples/panel-widget.py) (Python GI, optional on development systems; no new Python dependency in Kaarne).
+Example provider: [examples/panel-widget.py](../../examples/panel-widget.py) (optional Python GI development dependency).
 
-Host tests cover independent session-bus ownership, publish/update, activation,
-cleanup and asynchronous DBusMenu. See [qualification](QUALIFICATION.md)
-for physical layout and memory checks.
+## Desktop resource policy
+
+The disposable icon helper resolves tags and desktop entries through the theme
+inheritance chain. Its optional `$XDG_CACHE_HOME/kaarne/raster-v1` cache (default
+`~/.cache/kaarne/raster-v1`) has 128 slots (304 KiB of 48×48 gray/alpha data).
+Source, representation and decoder/package changes invalidate entries; corruption
+is a cache miss. Unsupported inputs, files >256 KiB and SVGs with potential external
+references bypass the cache.
+Delete the cache or set `KAARNE_DISABLE_RASTER_CACHE=1` to compare fresh decoding.
+The shell has a bounded RAM icon cache and retains up to two inactive Xft font
+scales, released on preference changes or canvas close. Resource widgets and USB
+status refresh only when visible; battery safety runs independently.
+Tab title/icon changes repaint the visible tab if its extent is unchanged.
+HID integrates GLib readiness with X11 and USB/focus/exit deadlines. Kaarne uses
+one session bus event loop for SNI; XEmbed clients keep their windows, SNI pixmaps
+render as 32px grayscale/alpha. DBusMenu requests one level asynchronously.
+Panel previews share the live slot allocator; menus use stable protocol item IDs.
+KOReader `+pb6263` sets `SDL_APP_ID=KOReader`, preserves XI2 and uses finite waits.
+The ARM X11 regression checks WM_CLASS and pointer contact/release. The HID UI
+uses native radio controls, conditional device lists and pagination in short work
+areas; X11 tests check geometry, disjoint targets and exit capture. Widget data
+supports fixed native fields and allowlisted actions; no executable commands.
+Measure PSS, CPU wakeups, raster latency, E Ink cadence and HID behavior on the reader.

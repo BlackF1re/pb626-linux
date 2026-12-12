@@ -15,11 +15,10 @@ defaults off/on respectively.
 | RDP | TLS-only, one IPv4 on-link WLAN, shares :0, no extra desktop; user reader, screen PIN or optional separate yescrypt password |
 | Both | Short fail-closed nftables leases, optional disconnect-on-lock, independent manual stop/disconnect |
 
-Compare the RDP TLS fingerprint in `/run/pb626-rdp/fingerprint` using
-a trusted local console before authenticating. Pattern or absent PIN
-is not an RDP password. The managed PAM gateway validates through the
-reader's lock verifier; system-password fallback and new PAM desktop
-sessions are denied.
+Compare the RDP TLS fingerprint in `/run/pb626-rdp/fingerprint` on a trusted
+local console before authenticating. RDP requires a numeric screen PIN or a
+separate password. The managed PAM gateway uses the reader's lock verifier.
+System-password fallback and new PAM desktop sessions are disabled.
 
 Quick-access shutter entries optionally grant only the currently associated
 WLAN, including open WLAN for RDP. Grants clear on stop, sleep or association
@@ -36,27 +35,21 @@ change. Normal auto-start retains saved-network restrictions.
   five-attempt fallback applies. No Fail2ban daemon by default.
 - SSH timeout tracks channel inactivity. RDP input-idle is off or
   15/30/60 minutes; view-only sessions also expire if enabled.
-- RDP update presets 200/100/40 ms affect x11vnc, not the physical E Ink
-  mode. The 64 MiB cgroup limit is provisional.
+- RDP update presets 200/100/40 ms control x11vnc cadence; the E Ink mode
+  is configured separately. The provisional cgroup limit is 64 MiB.
 
 ## Sessions and logs
 
-Active SSH durations come from connection processes, RDP from verified
-VNC attachments and socket ownership. The structured access log uses
-the retained 8 MiB journal, up to 120 recognized events. It records
-authentication, attach/detach, duration and reason, not input or secrets.
-
-Service status and counts reuse the existing reconciliation loop.
-Disconnect all does not clear the requested service or saved permission.
-The optional lock policy pauses transport, not the local trust boundary.
+SSH duration uses connection processes; RDP uses verified VNC attachments and
+socket ownership. The 8 MiB journal exposes up to 120 authentication, attach/detach,
+duration and reason events; input and secrets are excluded.
+Disconnect all preserves service requests and saved permissions. Lock policy
+pauses transport while retaining local authentication.
 
 ## Acceptance
 
-Earlier Windows mstsc login and active connection display succeeded
-on #102 with an armhf hotfix. This does not qualify the current image.
-Retest TLS, credential rejection, network loss, sleep/lock, actual
-packet bans/persistence, idle timeout, client resize, memory and
-reconnection. [Earlier implementation and physical observations](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/REMOTE-ACCESS.md).
+Windows mstsc login and connection display worked on #102 with an armhf hotfix.
+See [hardware acceptance](../developer/QUALIFICATION.md) and [earlier observations](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/REMOTE-ACCESS.md).
 
 ## USB tethering
 Connect the reader to Wi-Fi first. In Settings > Network choose
@@ -64,9 +57,8 @@ Start USB sharing, or as root run systemctl start pb626-usb-tether.
 The gadget changes from ACM-only to RNDIS + ACM (brief disconnect).
 The host should obtain IPv4 via DHCP, gateway/DNS 192.168.77.1.
 
-Linux RNDIS hosts normally need no extra setup. Windows may require
-the built-in RNDIS driver and a fresh enumeration. Windows 11 DHCP, DNS, HTTPS and ACM worked on earlier physical images
-([evidence](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/PB626_QUALIFICATION_HISTORY.md#usb-tether-d72b1ce)). Retest current firmware, Linux hosts and unplug/Wi-Fi loss.
+Linux RNDIS hosts normally need no setup. Windows may require the built-in
+RNDIS driver and re-enumeration. [Windows 11 test results](https://github.com/BlackF1re/pb626-linux/blob/7eefa96d78750395c9767f418aadee6a46d2a3e5/docs/PB626_QUALIFICATION_HISTORY.md#usb-tether-d72b1ce).
 
 No IPv6 sharing, no automatic boot start. Do not expose the USB
 port to untrusted machines while sharing. Only DHCP and DNS are
@@ -93,80 +85,49 @@ nft list table inet pb626_tether
 systemctl --no-block stop pb626-usb-tether
 ```
 
-Hardware acceptance: DHCP, DNS, IPv4 browsing, ACM authentication,
-stop/rollback, unplug/replug, Wi-Fi loss, Windows and Linux host
-enumeration, and verified Menu/FEL recovery. If composite endpoints
-are insufficient, startup fails and restores ACM; no mass storage is
-exported. The independent RAM recovery gadget is unchanged.
+Insufficient composite endpoints trigger rollback to ACM. See [network and USB
+acceptance](../developer/QUALIFICATION.md).
 
 ## USB input peripherals
 
-Settings / USB / Input device (HID) disconnects the previous data session. The
-device list appears only in HID mode. Choose Keyboard, Touchpad or Controller
-to launch a native full-screen interface. Graphics tablet is explicitly not
-implemented. Device settings contains the keyboard page button behavior,
-touchpad sensitivity/acceleration/scroll/pinch and physical button behavior,
-and controller button mappings (0 disabled, 1–16 HID button).
+Settings / USB / Input device (HID) disconnects the previous data session.
+Choose Keyboard, Touchpad or Controller for a full-screen interface. Device settings
+covers keyboard page buttons, touchpad sensitivity/acceleration/scroll/pinch,
+and controller button mappings (0 disabled, 1–16 HID button). Graphics tablet is unsupported.
 
-The existing system keyboard's layout and height preferences are reused.
+The system keyboard's layout and height preferences are reused.
 Portrait keyboard is at the bottom, landscape uses the full area below the exit
 header. The touchpad surface and controller are static during gestures. The
 Home or Menu physical button exits on press; alternatively hold the muted back
 control for 650 ms, starting inside it and remaining inside.
 
-No keyboard data is accepted from scripts, no macro engine or autorun.
+HID supports manual input only. One function is enumerated at a time within the
+MUSB endpoint budget. Keyboard sends physical usages; match host and reader
+layouts. Unicode-only symbols without physical mappings are omitted. Touchpad sends relative mouse events and Ctrl+wheel pinch (application
+support varies). Controller provides two digital axes, 16 generic buttons and
+up to two simultaneous contacts. Windows Precision Touchpad and XInput are unsupported.
 
-One fixed HID function is enumerated at a time, to stay within the MUSB
-endpoint budget. Keyboard uses standard physical usages: the host layout must
-match the reader layout; Unicode-only symbols without a physical mapping are
-not transmitted. Touchpad sends relative mouse events, with two-finger scroll
-and pinch represented by Ctrl+wheel (application support varies); not a Windows
-Precision Touchpad.
-
-Controller uses two digital axes and 16 generic buttons, not XInput/Xbox
-emulation. It supports two simultaneous contacts, matching the ELAN driver's
-hardware limit.
-
-The existing privileged USB controller serializes gadget operations. An
+The privileged USB controller serializes gadget operations. An
 on-demand session lease owns the function and authorizes the reader's temporary
 HID character node. The UI is unprivileged; the root helper does not accept
 commands through the lease pipe. EOF restores the idle HID selection, including
 after GUI termination. Other USB modes require the session to be closed first.
 
-Fresh images default to authenticated ACM (Console); the saved USB default
-can be changed. Selecting HID does not automatically start its input UI. Recovery
-gadget unchanged. On loss of focus, disconnect, or exit the UI stops, attempts
-neutral reports and closes the lease. Physical power behavior stays
-system-owned.
-
-The build checks the actual pinned keyboard adapter, descriptor generator,
-compiled settings schema and UI self-test. Physical MUSB enumeration,
-two-touch gestures, button routing, hot-unplug, sleep/lock and host
-compatibility still require on-device qualification.
-
-The full-screen surface intentionally hides the regular desktop panels, avoiding accidental navigation and making room for the controller and keyboard. A muted back control and physical Home/Menu provide exit. The gesture classifier waits for both sequential contact updates before choosing scroll versus pinch.
-
-The USB selector uses native radio controls and a compact conditional device list; only work areas too short for that layout use the general paginated form. Controller controls occupy the lower part of the portrait screen and the available landscape area. Real X11 layout checks run without opening any HID node or USB session, in both orientations, and check bounds, disjoint hit targets and the exit capture rule.
+Fresh images default to authenticated ACM (Console). Change the saved default
+in Settings. Launch the input UI manually after selecting HID. Loss of focus,
+disconnect or exit stops input, attempts neutral reports and closes the lease.
+Full-screen mode hides panels.
 
 #### Optional touchpad trace diagnostics
 
-From the reader's normal graphical session, explicitly launch
-`/usr/libexec/pb626/hid-ui --record-pad /path/to/new-trace.txt` instead of
-starting another HID UI. This uses the ordinary touchpad session lease and
-preferences. Only touchpad contact coordinates, X timestamps, event source,
-pacing ticks and physical button actions are recorded; no keyboard events, USB
-payloads or other application data. The file is created with mode 0600 and is
-never overwritten.
+From the graphical session run `/usr/libexec/pb626/hid-ui --record-pad /path/to/new-trace.txt`.
+The trace uses the touchpad lease and preferences. It records contact coordinates,
+X timestamps, event source, pacing ticks and physical button actions only. Files
+are created with mode 0600 and never overwritten. Recording stops at 20,000 records,
+resize or exit; timing may be affected.
 
-Recording ends after 20,000 records, on resize, or when the session exits.
-Recording can perturb timing and should only be used for diagnosis; regular
-operation does not open a trace file.
-
-`hid-ui --replay-pad /path/to/trace.txt` reads that versioned text trace and
-prints the generated HID reports in hexadecimal, with no X display, USB access,
-privileges, preferences or actual mouse/keyboard action. It preserves the
-recorded event and tick order, not wall-clock delays. It does not model USB
-backpressure; the existing busy-endpoint self-test covers that separately.
-Initial and final neutral reports from the USB session are not included.
+`hid-ui --replay-pad /path/to/trace.txt` prints hexadecimal HID reports offline
+without X, USB or privileges. Replay preserves event/tick order; wall-clock delays,
+USB backpressure and initial/final neutral session reports are excluded.
 
 Keep traces private unless deliberately sharing them for analysis.

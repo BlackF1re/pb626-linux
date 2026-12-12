@@ -1,8 +1,7 @@
 # PocketBook 626 Plus: observed hardware profile
 
-Evidence: read-only [hardware inventory](../../diagnostics/probe-device.sh) and KOReader SSH inspection of the owner's unit under stock firmware. Identifiers and raw device logs were intentionally
-omitted. This is an observed firmware inventory, not confirmation that the
-upstream Linux port operates all peripherals.
+Evidence: read-only [hardware inventory](../../diagnostics/probe-device.sh) and
+KOReader SSH inspection of the owner's stock unit. Identifiers and logs are private.
 
 ## Confirmed from the stock kernel
 
@@ -22,25 +21,22 @@ upstream Linux port operates all peripherals.
 | SPI | spi2.0 present |
 | Power | battery and USB supply nodes reported |
 
-A second read-only SSH inspection confirmed `/sys/block/mmcblk0/device/type`
-reports `MMC`, with chip name `8WPD3R`. This confirms the internal eMMC
-storage type. Its physical PCB revision remains unverified.
+A second SSH inspection identified internal MMC chip 8WPD3R. Physical PCB revision is unverified.
 
-Stock U626.5.20.1157 exposes an unprivileged KOReader SSH account `reader` (UID/GID 101). Its SUID `sudo` is 1.7.4p6; the [Synacktiv command-path weakness](https://www.synacktiv.com/en/publications/e-ink-maiden-bring-your-reader-to-the-reverser.html) was not reproduced (calibrate denied). FEL recovery does not need stock root. Both hardware eMMC boot nodes report `force_ro=1`; this is a software safeguard, not an immutable region.
+Stock U626.5.20.1157 exposes KOReader SSH user `reader` (UID/GID 101) with SUID sudo 1.7.4p6. The [Synacktiv command-path weakness](https://www.synacktiv.com/en/publications/e-ink-maiden-bring-your-reader-to-the-reverser.html) was unconfirmed (calibrate denied). FEL requires no stock root. Both eMMC hardware boot nodes report software write protection (`force_ro=1`).
 
 Observed filesystem mounts:
 - `/dev/mmcblk0p2` at `/boot` (VFAT, read-only).
 - `/dev/mmcblk0p8` at `/ebrmain` (ext2, read-only).
 - `/dev/mmcblk0p9` at `/mnt/secure` (ext2, read-write).
 
-The stock display uses the vendor framebuffer, not `/dev/eink-panel`. The secure partition can contain private device state; never publish its contents.
+The stock display uses the vendor framebuffer. Keep secure-partition contents private.
 
 
 ## Board wiring and revisions
 
-The vendor image (kernel 3.0.8) has a single FEX covering several hardware
-revisions. Its ctp_name=ft5x_ts at I2C2 0x24 is NOT the actual touchscreen on
-every unit: p7/etc/init.d/rcS chooses a driver by hwconfig.app device_touchpanel.
+The vendor kernel 3.0.8 uses one FEX for several revisions (ctp_name=ft5x_ts,
+I2C2 0x24). p7/etc/init.d/rcS selects the driver by hwconfig.app device_touchpanel.
 
 | Stock touch type | Factory module | FEL board variant | New kernel status |
 | --- | --- | --- | --- |
@@ -76,7 +72,7 @@ can damage the display. Never embed factory waveform files, host SSH keys,
 MMC IDs or user settings in the public repository.
 
 
-Factory signed updates and board revision checks are separate from this native port. See [factory boot chain](FACTORY-BOOT.md).
+See [factory boot chain](FACTORY-BOOT.md) for stock boot details.
 
 ## Current hardware validation
 
@@ -86,16 +82,15 @@ Factory signed updates and board revision checks are separate from this native p
   verified on the previously installed renderer; current builds still require on-device acceptance.
 - Frontlight: off and two brightness levels verified. PB4 enable is active
   high; keep PB2 disconnected from PWM while off. Stock PG1 VBUS sensing
-  works under vendor Linux; modern MUSB enumerated after removing that GPIO
-  from the peripheral-only DTB. This does not establish that PG1 is miswired.
+   works under vendor Linux; modern MUSB enumerated after removing it from the peripheral-only DTB.
 - Wi-Fi: RTL8188EU VID:PID 0bda:8179; rtl8xxxu loaded uncompressed
   rtl8188eufw.bin revision 28.0 and created wlan0. Full networking and
   suspend/resume acceptance is incomplete.
 - AXP209 battery/USB voltage/current and capacity exported; charger-only
-  boot remains unqualified. Earlier s2idle/deep and RTC wake passed; retest current DVFS.
-- External microSD I/O previously stalled; independent SD recovery failed.
-  Native MMC0 is enabled with a 12.5 MHz limit; eMMC recovery and Hardware Lab disable it. No proven independent SD recovery if SPL cannot enter FEL.
-- GPU/Lima is not qualified and is disabled in the desktop.
+  boot awaits qualification. Earlier s2idle/deep and RTC wake passed.
+- External microSD I/O stalled and independent SD recovery failed. Native MMC0
+  runs at up to 12.5 MHz; recovery and Hardware Lab disable it.
+- GPU/Lima is disabled in the desktop pending qualification.
 
 Sources: https://linux-sunxi.org/PocketBook_Touch_Lux_3 ,
 https://github.com/pocketbook/Platform_A13 ,

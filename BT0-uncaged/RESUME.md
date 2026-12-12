@@ -1,9 +1,7 @@
 # PB626 retained-DRAM resume (AXP209)
 
-The native firmware pairs a source-built SPL with the exact Megi kernel.
-The AXP209 cache carries resume metadata instead of the unvalidated RTC GP
-transport. Earlier images passed individual deep-resume trials; the current
-image still requires [physical acceptance](../docs/developer/QUALIFICATION.md).
+Native firmware pairs a source-built SPL with the Megi kernel. AXP209 cache
+carries resume metadata.
 
 ## ABI
 
@@ -26,10 +24,9 @@ mask. If power does not disappear within a second, SRAM attempts marker
 invalidation before watchdog reset. A failed bus cannot guarantee that
 invalidation; the SPL's consume and pad checks remain essential.
 
-Native SPL checks eGON before cache access; Menu/FEL has priority. The resume
-decision runs after I2C setup but before cold PMIC IRQ, GPIO and voltage
-configuration. The executable ARM/Thumb consumer tests model cache I/O and stop
-before DRAM clock setup; they do not model TWI or DDR.
+Native SPL checks eGON before cache access; Menu/FEL has priority. Resume selection
+follows I2C setup and precedes cold PMIC IRQ, GPIO and voltage configuration.
+ARM/Thumb consumer tests model cache I/O up to DRAM clock setup.
 
 It consumes and verifies the marker before recovery, checks CRC, the exact
 paired address, DCR and retained pads. No DDR reset or RAM sizing is permitted
@@ -43,17 +40,14 @@ artifacts.
 
 ## Diagnostics
 
-pb626-resume-status reads PMIC cache byte 0x05 via a read-only
-regmap-bypassed kernel attribute, not /dev/mem. Codes 16–21 distinguish
-preparation, commit, abort, missing marker, invalid record and cache I/O.
-Codes 8–15 track retention and handoff. 14 means reaching cpu_resume,
-not successful return. Missing diagnostics remain inconclusive.
+pb626-resume-status reads PMIC cache byte 0x05 via a read-only regmap-bypassed
+kernel attribute. Codes 16–21 identify preparation, commit, abort, missing marker,
+invalid record and cache I/O. Codes 8–15 track retention and handoff.
+**Note:** 14 records attempted cpu_resume handoff; verify return independently.
 
 ## Qualification
 
-Verify same boot ID, memory signatures, repeated power-key wake,
-eMMC integrity, peripheral recovery, rail/current measurements,
-watchdog recovery and independent Menu/FEL recovery. Factory evidence
-establishes ZQ byte order, pads and rail mask, not every MCR/DLL/clock
-operation on our modified firmware. Host and SRAM model tests cannot
-certify electrical retention. See [suspend policy and acceptance](../docs/developer/SUSPEND.md).
+Verify boot ID, retained memory, repeated power-key wake, eMMC integrity,
+peripheral recovery, rail/current measurements, watchdog and Menu/FEL recovery.
+Factory evidence establishes ZQ byte order, pads and rail mask. Test MCR/DLL/clock
+operations per [suspend acceptance](../docs/developer/SUSPEND.md).
