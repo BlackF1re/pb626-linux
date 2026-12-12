@@ -88,6 +88,9 @@ for variant in "${variants[@]}"; do
     pb626-elan-display.dtb) sd_status=disabled ;;
     pb626-elan-emmc-native.dtb)
       emmc_status=okay; sd_status=okay; fdtget "$dtb" /chosen pb626,emmc-root >/dev/null
+      adc_phandle=$(fdtget -t x "$dtb" /soc/i2c@1c2ac00/pmic@34/adc phandle)
+      test "$(fdtget -t s "$dtb" /pmic-system-voltage compatible)" = iio-hwmon
+      test "$(fdtget -t x "$dtb" /pmic-system-voltage io-channels)" = "$adc_phandle 7"
       test "$(fdtget -t u "$dtb" /cpus/cpu@0 operating-points)" = "1008000 1375000 960000 1325000 912000 1325000 864000 1275000 816000 1250000 768000 1225000 744000 1200000 720000 1200000 696000 1200000 672000 1175000 648000 1150000 624000 1150000 600000 1125000 576000 1100000 528000 1075000 480000 1050000 432000 1000000 408000 1000000"
       ;;
     pb626-elan-charge.dtb)

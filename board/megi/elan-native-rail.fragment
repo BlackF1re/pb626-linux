@@ -2,3 +2,11 @@
 &reg_dcdc2 {
   regulator-min-microvolt = <900000>;
 };
+
+/ {
+  pmic-system-voltage {
+    compatible = "iio-hwmon";
+    /* Entry 7 in the AXP209 IIO channel table is IPSOUT voltage. */
+    io-channels = <&axp_adc 7>;
+  };
+};

@@ -62,7 +62,7 @@ power_report() (
     root=$1
     # Read-only device PM telemetry in the same report; do not wake devices
     # with raw I2C/USB accesses. sysfs battery samples may be instantaneous.
-    printf '\nPower supplies (kernel units: uA, uV, uAh, uWh):\n'
+    printf '\nPower supplies (kernel units: uA, uV, uW, uAh, uWh):\n'
     for supply in "$root"/sys/class/power_supply/*; do
         [ -d "$supply" ] || continue
         printf '%s:\n' "${supply##*/}"
@@ -340,13 +340,18 @@ stamp() { if [ -n "$clock_helper" ]; then "$clock_helper" stamp; else echo 'unav
 snapshot() {
     section "snapshot $1"
     for f in /proc/uptime /proc/meminfo /proc/stat /proc/interrupts /proc/diskstats /proc/swaps /proc/modules /proc/net/dev /proc/pressure/* /sys/block/zram0/mm_stat /sys/power/state /sys/power/mem_sleep /sys/power/pm_test /sys/kernel/debug/wakeup_sources; do read_file "$f"; done
-    for d in /sys/class/power_supply/*; do fields "$d" $power_supply_fields; done
+    for d in /sys/class/power_supply/*; do
+        fields "$d" $power_supply_fields health voltage_ocv charge_full_design energy_full_design \
+            charge_behaviour constant_charge_current input_current_limit axp209_coulomb axp209_rdc_microohms
+    done
     for d in /sys/class/thermal/thermal_zone* /sys/class/hwmon/hwmon*; do fields "$d" type name temp temp1_input; done
+    run sensors -u
     for d in /sys/class/backlight/* /sys/class/leds/*; do fields "$d" brightness actual_brightness max_brightness bl_power trigger; done
     for d in /sys/class/rtc/rtc*; do fields "$d" name date time since_epoch wakealarm; done
     for d in /sys/class/input/event*/device; do fields "$d" name capabilities/key capabilities/abs; done
     for d in /sys/class/video4linux/video*; do fields "$d" name device/power/control device/power/runtime_status device/power/runtime_active_time device/power/runtime_suspended_time device/power/autosuspend_delay_ms; done
-    for d in /sys/class/mmc_host/mmc*/mmc*:* /sys/class/block/mmcblk*; do fields "$d" type name size ro stat; done
+    for d in /sys/class/mmc_host/mmc*/mmc*:*; do fields "$d" type name life_time pre_eol_info; done
+    for d in /sys/class/block/mmcblk*; do fields "$d" size ro stat; done
     for d in /sys/class/net/* /sys/class/rfkill/rfkill*; do fields "$d" operstate carrier speed type soft hard; done
     for d in /sys/devices/system/cpu/cpu*/cpufreq; do fields "$d" scaling_cur_freq scaling_min_freq scaling_max_freq scaling_governor scaling_available_frequencies scaling_available_governors stats/time_in_state stats/total_trans; done
     for d in /sys/devices/system/cpu/cpu*/cpuidle/state*; do fields "$d" name latency residency usage time disable; done

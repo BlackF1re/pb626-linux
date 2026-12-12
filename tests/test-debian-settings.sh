@@ -222,6 +222,12 @@ sed -e "s|/usr/libexec/pb626/power-policy|$tmp/power-policy|g" \
     boot/debian/pb626-device-ctl >"$tmp/admin"
 chmod 700 "$tmp/admin"
 admin() { sh "$tmp/admin" "$@"; }
+cat >"$tmp/bin/lsblk" <<'MOCK'
+#!/bin/sh
+test "$*" = "-dn -o SIZE $PB626_TEST_SD/dev/mmcblk0p1" || exit 1
+printf '%s\n' 29.5G
+MOCK
+chmod 755 "$tmp/bin/lsblk"
 admin wifi-mode wlan-test monitor
 test "$(cat "$PB626_TEST_MODE")" = monitor
 admin wifi-mode wlan-test managed
@@ -309,6 +315,7 @@ test "$(cat "$tmp/locale.conf")" = 'LANG=ru_RU.UTF-8'
 platform locale C.UTF-8
 test "$(cat "$tmp/locale.conf")" = 'LANG=C.UTF-8'
 test "$(admin sd-status)" = "Available: $tmp/dev/mmcblk0p1"
+test "$(admin storage-list)" = "[{\"path\":\"$tmp/dev/mmcblk0p1\",\"label\":\"SD\",\"size\":\"29.5G\",\"mountpoints\":[]}]"
 if admin sd-mount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test ! -e "$tmp/mounted"
 # Persistent automount preference controls only future automatic insertions.
@@ -329,6 +336,7 @@ if admin storage-mount || admin storage-unmount ||
    admin storage-mount "$tmp/dev/mmcblk0p1" extra; then exit 1; fi
 admin storage-mount "$tmp/dev/mmcblk0p1"
 test "$(admin sd-status)" = mounted
+test "$(admin storage-list)" = "[{\"path\":\"$tmp/dev/mmcblk0p1\",\"label\":\"SD\",\"size\":\"29.5G\",\"mountpoints\":[\"$tmp/media/sdcard\"]}]"
 if admin storage-unmount "$tmp/dev/mmcblk2p1"; then exit 1; fi
 test -e "$tmp/mounted"
 admin storage-unmount "$tmp/dev/mmcblk0p1"

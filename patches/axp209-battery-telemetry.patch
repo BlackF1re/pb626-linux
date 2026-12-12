@@ -1,5 +1,5 @@
 diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
-index fffaa47..f91fe81 100644
+index fffaa47..f2335d6 100644
 --- a/drivers/mfd/axp20x.c
 +++ b/drivers/mfd/axp20x.c
 @@ -85,7 +85,7 @@ static const struct regmap_range axp20x_volatile_ranges[] = {
@@ -12,10 +12,18 @@ index fffaa47..f91fe81 100644
  
  static const struct regmap_access_table axp20x_writeable_table = {
 diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
-index d16ef16..662f083 100644
+index d16ef16..d70b9b1 100644
 --- a/drivers/power/supply/axp20x_battery.c
 +++ b/drivers/power/supply/axp20x_battery.c
-@@ -28,6 +28,7 @@
+@@ -17,6 +17,7 @@
+  * GNU General Public License for more details.
+  */
+ 
++#include <linux/math64.h>
+ #include <linux/bitfield.h>
+ #include <linux/err.h>
+ #include <linux/interrupt.h>
+@@ -28,6 +29,7 @@
  #include <linux/regmap.h>
  #include <linux/slab.h>
  #include <linux/time.h>
@@ -23,7 +31,7 @@ index d16ef16..662f083 100644
  #include <linux/iio/iio.h>
  #include <linux/iio/consumer.h>
  #include <linux/mfd/axp20x.h>
-@@ -287,19 +288,13 @@ static int axp717_get_constant_charge_current(struct axp20x_batt_ps *axp,
+@@ -287,19 +289,13 @@ static int axp717_get_constant_charge_current(struct axp20x_batt_ps *axp,
  static int axp20x_get_ocv_voltage(struct axp20x_batt_ps *axp, int *val)
  {
  	int ret;
@@ -46,7 +54,60 @@ index d16ef16..662f083 100644
  	return 0;
  }
  
-@@ -1254,6 +1249,61 @@ static void axp20x_put_battery_info(void *data)
+@@ -394,6 +390,20 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
+ 		val->intval = axp20x_batt->max_ccc;
+ 		break;
+ 
++	case POWER_SUPPLY_PROP_POWER_NOW: {
++		union power_supply_propval voltage, current_now;
++
++		ret = axp20x_battery_get_prop(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &voltage);
++		if (ret)
++			return ret;
++
++		ret = axp20x_battery_get_prop(psy, POWER_SUPPLY_PROP_CURRENT_NOW, &current_now);
++		if (ret)
++			return ret;
++
++		val->intval = div_s64((s64)voltage.intval * current_now.intval, 1000000);
++		return 0;
++	}
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 		ret = regmap_read(axp20x_batt->regmap, AXP20X_PWR_INPUT_STATUS,
+ 				  &reg);
+@@ -407,7 +417,8 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
+ 		} else {
+ 			ret = iio_read_channel_processed_scale(axp20x_batt->batt_dischrg_i,
+ 							       &val1, 1000);
+-			val->intval = -val1;
++			if (!ret)
++				val->intval = -val1;
+ 		}
+ 		if (ret)
+ 			return ret;
+@@ -465,9 +476,10 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
+ 		break;
+ 
+ 	case POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN:
+-		val->intval = 0;
+-		if (axp20x_batt->info)
+-			val->intval = axp20x_batt->info->energy_full_design_uwh;
++		if (!power_supply_battery_info_has_prop(axp20x_batt->info,
++							POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN))
++			return -ENODATA;
++		val->intval = axp20x_batt->info->energy_full_design_uwh;
+ 		return 0;
+ 
+ 	case POWER_SUPPLY_PROP_ENERGY_EMPTY_DESIGN:
+@@ -921,6 +933,7 @@ static enum power_supply_property axp20x_battery_props[] = {
+ 	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
++	POWER_SUPPLY_PROP_POWER_NOW,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
+ 	POWER_SUPPLY_PROP_HEALTH,
+@@ -1254,6 +1267,61 @@ static void axp20x_put_battery_info(void *data)
  	power_supply_put_battery_info(axp20x_batt->batt, axp20x_batt->info);
  }
  
@@ -108,7 +169,7 @@ index d16ef16..662f083 100644
  static int axp20x_power_probe(struct platform_device *pdev)
  {
  	struct axp20x_dev *axp20x = dev_get_drvdata(pdev->dev.parent);
-@@ -1278,6 +1328,14 @@ static int axp20x_power_probe(struct platform_device *pdev)
+@@ -1278,6 +1346,14 @@ static int axp20x_power_probe(struct platform_device *pdev)
  
  	psy_cfg.drv_data = axp20x_batt;
  	psy_cfg.fwnode = dev_fwnode(&pdev->dev);
@@ -124,10 +185,39 @@ index d16ef16..662f083 100644
  	axp20x_batt->data = (struct axp_data *)of_device_get_match_data(dev);
  
 diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp20x_usb_power.c
-index 20c9c04..342d1e7 100644
+index 20c9c04..22211d7 100644
 --- a/drivers/power/supply/axp20x_usb_power.c
 +++ b/drivers/power/supply/axp20x_usb_power.c
-@@ -445,10 +445,11 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
+@@ -12,6 +12,7 @@
+ #include <linux/init.h>
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
++#include <linux/math64.h>
+ #include <linux/mfd/axp20x.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+@@ -250,6 +251,20 @@ static int axp20x_usb_power_get_property(struct power_supply *psy,
+ 			val->intval = power->axp_data->curr_lim_table[
+ 				power->axp_data->curr_lim_table_size - 1];
+ 		return 0;
++	case POWER_SUPPLY_PROP_POWER_NOW: {
++		union power_supply_propval voltage, current_now;
++
++		ret = axp20x_usb_power_get_property(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &voltage);
++		if (ret)
++			return ret;
++
++		ret = axp20x_usb_power_get_property(psy, POWER_SUPPLY_PROP_CURRENT_NOW, &current_now);
++		if (ret)
++			return ret;
++
++		val->intval = div_s64((s64)voltage.intval * current_now.intval, 1000000);
++		return 0;
++	}
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 		if (IS_ENABLED(CONFIG_AXP20X_ADC)) {
+ 			/*
+@@ -445,10 +460,11 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
  						    int intval)
  {
  	int ret;
@@ -141,7 +231,7 @@ index 20c9c04..342d1e7 100644
  		return -EINVAL;
  
  	if (power->max_input_cur && (intval > power->max_input_cur)) {
-@@ -458,6 +459,18 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
+@@ -458,6 +474,18 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
  		intval = power->max_input_cur;
  	}
  
@@ -160,7 +250,7 @@ index 20c9c04..342d1e7 100644
  	/*
  	 * BC1.2 detection can cause a race condition if we try to set a current
  	 * limit while it's in progress. When it finishes it will overwrite the
-@@ -471,10 +484,6 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
+@@ -471,10 +499,6 @@ static int axp20x_usb_power_set_input_current_limit(struct axp20x_usb_power *pow
  			return ret;
  	}
  
@@ -171,3 +261,11 @@ index 20c9c04..342d1e7 100644
  	dev_dbg(power->dev, "setting input current limit reg to %d (%d uA), requested %d uA",
  		reg, power->axp_data->curr_lim_table[reg], intval);
  
+@@ -633,6 +657,7 @@ static enum power_supply_property axp20x_usb_power_properties[] = {
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
++	POWER_SUPPLY_PROP_POWER_NOW,
+ };
+ 
+ static enum power_supply_property axp22x_usb_power_properties[] = {

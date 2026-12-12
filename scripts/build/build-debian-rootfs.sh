@@ -15,6 +15,7 @@ build="$work/build"
 pkg="$work/pkg"
 keys="$work/keys"
 cd "$repo"
+content_commit=$(git rev-parse HEAD)
 source board/megi/mmc0.sh
 
 # Fail before the expensive foreign-architecture bootstrap if a host
@@ -386,6 +387,8 @@ for v in 3 4; do sudo install -D -m 644 display/gtk-settings.ini "$root/etc/gtk-
 printf 'pb626\n' | sudo tee "$root/etc/hostname" >/dev/null
 printf '127.0.0.1 localhost pb626\n::1 localhost\n' | sudo tee "$root/etc/hosts" >/dev/null
 printf 'pb626-native-debian13-armhf-v1\n' | sudo tee "$root/etc/pb626-image-id" >/dev/null
+printf '%s\n' "$content_commit" | sudo tee "$root/etc/pb626-build-commit" >/dev/null
+sudo install -D -m 644 boot/debian/sensors-pb626.conf "$root/etc/sensors.d/pb626.conf"
 sudo ln -snf /usr/share/zoneinfo/UTC "$root/etc/localtime"
 printf 'UTC\n' | sudo tee "$root/etc/timezone" >/dev/null
 in_root groupadd -f netdev
@@ -595,6 +598,8 @@ in_root test ! -e /usr/share/kaarne/providers.d/pb626.conf
 in_root test ! -e /usr/share/kaarne/builtin-settings.tsv
 in_root sh -c 'kaarne --features | grep -Fxq monolithic-settings-v1'
 in_root /usr/libexec/kaarne/settings-backend --pb626-self-test
+in_root grep -Fxq "$content_commit" /etc/pb626-build-commit
+for dir in misc 75dpi; do in_root test -s "/usr/share/fonts/X11/$dir/fonts.dir"; done
 
 grep -Fxq 'MemorySleepMode=' "$root/etc/systemd/sleep.conf.d/60-pb626.conf"
 mkdir -p "$out"
@@ -617,7 +622,7 @@ printf 'package\tversion\tinstalled_kib\tpriority\tessential\tpre-depends\tdepen
 in_root dpkg-query -W -f='${binary:Package}\t${Version}\t${Installed-Size}\t${Priority}\t${Essential}\t${Pre-Depends}\t${Depends}\n' | LC_ALL=C sort >> "$out/review/packages.tsv"
 in_root apt-mark showmanual | LC_ALL=C sort > "$out/review/manual-packages.txt"
 in_root env LC_ALL=C apt-get -s autoremove > "$out/review/autoremove.txt"
-git rev-parse HEAD > "$out/review/BUILD-COMMIT"
+printf '%s\n' "$content_commit" > "$out/review/BUILD-COMMIT"
 
 # Inventory names, types, modes, ownership and symlink targets without
 # rereading file contents. The existing rootfs archive hash covers bytes.
@@ -653,7 +658,7 @@ assert len(personalized) == len(raw) and slot not in personalized and waveform i
 installer["validate_native_pair"](personalized, (out / "pb626-native-zImage").read_bytes(),
                                   (out / "pb626-elan-emmc-native.dtb").read_bytes())
 PY
-git rev-parse HEAD > "$out/BUILD-COMMIT"
+printf '%s\n' "$content_commit" > "$out/BUILD-COMMIT"
 cp "$out/BUILD-COMMIT" "$out/CONTENT-BUILD-COMMIT"
 (cd "$out" && sha256sum pb626-* kaarne_armhf.deb KAARNE-REVISION KERNELRELEASE KERNEL-SOURCE.txt BUILD-COMMIT CONTENT-BUILD-COMMIT raw-linux.img DEBIAN-PACKAGES.txt > SHA256SUMS)
 echo "Debian 13 armhf rootfs (on eMMC): $(sudo du -sm "$root" | cut -f1) MiB"

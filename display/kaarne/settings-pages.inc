@@ -477,6 +477,7 @@
       .en="About system", .ru="О системе", .confirm_en="", .confirm_ru="",
       .count=4, .fields=(const FieldDef[]){
         { .id="version", .type=KS_STATUS, .en="Kaarne UI", .ru="Kaarne UI", },
+        { .id="build", .type=KS_STATUS, .en="Firmware build", .ru="Сборка прошивки", },
         { .id="os", .type=KS_STATUS, .en="Operating system", .ru="Операционная система", },
         { .id="kernel", .type=KS_STATUS, .en="Kernel", .ru="Ядро", },
         { .id="session", .type=KS_STATUS, .en="Session", .ru="Сессия", },

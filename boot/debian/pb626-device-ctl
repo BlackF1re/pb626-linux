@@ -681,11 +681,13 @@ storage-list)
     [ "$#" -eq 1 ] || exit 2
     device=$(sd_device) || { echo '[]'; exit 0; }
     case "$device" in /dev/mmcblk[0-9]|/dev/mmcblk[0-9][0-9]|/dev/mmcblk[0-9]p1|/dev/mmcblk[0-9][0-9]p1) ;; *) exit 2 ;; esac
+    size=$(LC_ALL=C lsblk -dn -o SIZE "$device" 2>/dev/null) || size=
+    case "$size" in *[!0-9.KMGTPEZY]*) size= ;; esac
+    mountpoints=
     if [ "$(findmnt -n -o SOURCE --mountpoint /media/sdcard 2>/dev/null || :)" = "$device" ]; then
-        printf '[{"path":"%s","label":"SD","size":"","mountpoints":["/media/sdcard"]}]\n' "$device"
-    else
-        printf '[{"path":"%s","label":"SD","size":"","mountpoints":[]}]\n' "$device"
+        mountpoints='"/media/sdcard"'
     fi
+    printf '[{"path":"%s","label":"SD","size":"%s","mountpoints":[%s]}]\n' "$device" "$size" "$mountpoints"
     ;;
 sd-status)
     [ "$#" -eq 1 ] || exit 2

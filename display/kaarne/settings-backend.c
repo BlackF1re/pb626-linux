@@ -400,7 +400,11 @@ static bool about(void){
     struct utsname u;if(uname(&u))return false;
     g_autofree char *r=file("/etc/os-release"),*name=property(r,"PRETTY_NAME",'=');
     g_autofree char *unquoted=g_shell_unquote(name,NULL);
-    value("version","0.2.1");value("os",unquoted?unquoted:name);value("kernel",u.release);value("session","X11");return true;
+    g_autofree char *commit=file("/etc/pb626-build-commit");
+    bool has_commit=strlen(commit)==40&&strspn(commit,"0123456789abcdef")==40;
+    if(has_commit)commit[12]=0;
+    value("version","0.2.1");value("os",unquoted?unquoted:name);value("build",has_commit?commit:"—");
+    value("kernel",u.release);value("session","X11");return true;
 }
 static void system_options(const char *field,bool settings){
     const char *path=getenv("KAARNE_BUTTON_CATALOG");if(!path||path[0]!='/')return;
