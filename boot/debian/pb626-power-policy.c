@@ -96,7 +96,10 @@ static void estimate_battery(PbBatterySample *next, const PbBatterySample *old,
     if (full || !old)
         return;
 
-    next->soc = old->soc;
+    /* A checkpoint is valid across boots only with a plausible counter delta.
+     * Within one boot, retain the estimate if the counter becomes unreliable. */
+    if (same_boot)
+        next->soc = old->soc;
     if (old->rate != next->rate || old->full != next->full)
         return;
     long long elapsed = same_boot ? next->boot - old->boot : 0;
@@ -409,6 +412,15 @@ static int self_test(void){
     estimate_battery(&next, &old, 100, false, true);
     if (next.soc != 100000) {
         fputs("Battery test: full charge recalibration\n", stderr);
+        return 1;
+    }
+    PbBatterySample checkpoint = {.boot=60035, .active=9931, .counter=4294965572U,
+                                  .rate=100, .full=1500000, .soc=89622, .usb=1};
+    next = (PbBatterySample){.boot=738, .active=738, .counter=4294956723U,
+                             .rate=100, .full=1500000, .usb=1};
+    estimate_battery(&next, &checkpoint, 35, false, false);
+    if (next.soc != 35000 || next.window != 0) {
+        fputs("Battery test: stale checkpoint must fall back to the gauge\n", stderr);
         return 1;
     }
     next = (PbBatterySample){.boot=160, .active=103, .counter=10, .rate=100, .full=1500000, .flow=-1};
