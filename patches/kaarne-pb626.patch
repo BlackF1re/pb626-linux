@@ -6261,7 +6261,7 @@ diff --git a/src/shell.c b/src/shell.c
 -    ku_battery(&s->ui,x,y+(s->battery_label_visible?0:8),s->battery,s->battery_state.status==BAT_CHARGING,
 -               s->battery_state.status==BAT_FULL,s->battery_label_visible?label:"");
 +static int status_wifi_state(Shell *s){
-+    if(s->wifi<0&&s->wifi_enabled!=0&&!s->wifi_monitor)return 0;
++    if(s->wifi<0&&s->wifi_enabled<0&&!s->wifi_monitor)return 0;
 +    if(s->wifi_enabled==0)return 1;
 +    if(s->wifi_monitor)return 3;
 +    return s->wifi==1?(pb_conn_warning(s->wifi_connectivity)?2:0):1;
@@ -6436,9 +6436,9 @@ diff --git a/src/shell.c b/src/shell.c
 +            gauge=(KuRect){x,y+top,w,gauge_bottom-top};
 +        }
 +    }
-+    if(s->status_mask&STATUS_WIFI){
++    if((s->status_mask&STATUS_WIFI)&&s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor)){
 +        int dbm=wifi_link_dbm(s);
-+        bool labeled=s->wifi_label_visible&&(dbm||(s->wifi_enabled!=0&&!s->wifi_monitor&&s->wifi!=0));
++        bool labeled=s->wifi_label_visible&&s->wifi==1&&!s->wifi_monitor;
 +        char signal[24]="";int h=0,labelw=0;
 +        if(labeled){
 +            if(dbm)snprintf(signal,sizeof signal,"%d dBm",dbm);
@@ -9361,7 +9361,7 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
          for(int page=0;page<q.pages;page++){
              quick_page=page;quick_draw(s);
              XWindowAttributes bounds;
-@@ -374,8 +504,401 @@
+@@ -374,8 +504,421 @@
      XDestroyWindow(s->d,probe);
      fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
  }
@@ -9385,6 +9385,26 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +    assert(XGetPixel(image,0,0)==s->ui.colors[KU_PAPER].pixel);XDestroyImage(image);
 +    ku_target(&s->ui,s->win);XFreePixmap(s->d,pix);status_valid=false;
 +    fprintf(stderr,"UX audit: status slots repaint locally and erase removed items OK\n");
++}
++static void audit_wifi_status(Shell *s){
++    s->top=XCreateSimpleWindow(s->d,s->root,0,0,240,64,0,0,0);
++    assert(s->top);
++    s->font_percent=100;s->status_mask=STATUS_WIFI;s->wifi_label_visible=1;
++    s->wifi_enabled=1;s->wifi=-1;
++    draw_status(s);
++    assert(status_previous[ST_WIFI].area.w>0&&status_previous[ST_WIFI].mode==1);
++    assert(status_previous[ST_WIFI].caption.h==0);
++    s->wifi=0;
++    draw_status(s);
++    assert(status_previous[ST_WIFI].area.w>0&&status_previous[ST_WIFI].mode==1);
++    s->wifi=1;s->wifi_connectivity=PB_CONN_UNKNOWN;
++    draw_status(s);
++    assert(status_previous[ST_WIFI].area.w>0&&status_previous[ST_WIFI].mode==0);
++    s->wifi_enabled=0;
++    draw_status(s);
++    assert(status_previous[ST_WIFI].area.w==0&&status_previous[ST_WIFI].area.h==0);
++    assert(status_wifi_state(s)==1); /* The quick settings tile still shows radio off. */
++    ku_target(&s->ui,s->win);XDestroyWindow(s->d,s->top);s->top=None;status_valid=false;
 +}
 +static void audit_tab_damage(Shell *s){
 +    /* A title update with the same extent must not clear a neighboring cell. */
@@ -9756,14 +9776,14 @@ diff --git a/tests/export-shell.c b/tests/export-shell.c
 +        s->d=XOpenDisplay(NULL);assert(s->d);int screen=DefaultScreen(s->d);
 +        s->root=s->win=RootWindow(s->d,screen);
 +        assert(ku_open(&s->ui,s->d,s->root,DefaultVisual(s->d,screen),DefaultColormap(s->d,screen)));
-+        audit_status_damage(s);audit_tab_damage(s);ku_close(&s->ui);XCloseDisplay(s->d);free(s);return 0;
++        audit_status_damage(s);audit_wifi_status(s);audit_tab_damage(s);ku_close(&s->ui);XCloseDisplay(s->d);free(s);return 0;
 +    }
      bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
 +    if(argc==3&&!strcmp(argv[1],"--snapshots"))snapshot_dir=argv[2];
      if(argc!=3&&!compiled_only)return 2;
      setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
      Shell *s=calloc(1,sizeof *s);assert(s);
-@@ -383,7 +906,52 @@
+@@ -383,7 +926,52 @@
      config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
      assert(setup(s));XSync(s->d,False);
      fixture_icons(s);
