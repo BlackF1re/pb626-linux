@@ -551,6 +551,31 @@ if admin led on; then exit 1; fi
 test "$(cat "$tmp/leds/led/trigger")" = heartbeat
 printf '1\n' >"$tmp/leds/led/max_brightness"
 admin led on
+rm "$tmp/state/led"
+mkdir "$tmp/state/led"
+result=0
+admin led off || result=$?
+test "$result" -eq 1
+test "$(admin led-status)" = on
+test "$(cat "$tmp/leds/led/trigger")" = none
+printf 'none [heartbeat] default-on\n' >"$tmp/leds/led/trigger"
+result=0
+admin led off || result=$?
+test "$result" -eq 1
+test "$(cat "$tmp/leds/led/trigger")" = heartbeat
+test -z "$(ls -A "$tmp/state/led")"
+rmdir "$tmp/state/led"
+printf 'none [heartbeat] default-on\n' >"$tmp/leds/led/trigger"
+mv "$tmp/leds/led/brightness" "$tmp/leds/led/brightness.fixture"
+mkdir "$tmp/leds/led/brightness"
+result=0
+admin led on || result=$?
+test "$result" -eq 1
+test "$(cat "$tmp/leds/led/trigger")" = heartbeat
+test ! -e "$tmp/state/led"
+rmdir "$tmp/leds/led/brightness"
+mv "$tmp/leds/led/brightness.fixture" "$tmp/leds/led/brightness"
+admin led on
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/brightness")" = 1
 test "$(cat "$tmp/leds/rtl8xxxu-usb1-1/trigger")" = none
 # If the PE8 node is absent, do not fall back to the Wi-Fi driver's LED.

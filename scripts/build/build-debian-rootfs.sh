@@ -16,6 +16,11 @@ pkg="$work/pkg"
 keys="$work/keys"
 cd "$repo"
 content_commit=$(git rev-parse HEAD)
+if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+    echo 'Full Git history is required to version PB626 packages' >&2
+    exit 1
+fi
+version="0.3+$(git rev-list --count "$content_commit")+git${content_commit:0:12}"
 source board/megi/mmc0.sh
 
 # Fail before the expensive foreign-architecture bootstrap if a host
@@ -191,7 +196,8 @@ move_payload "$matchbox_pkg" usr/share/themes/PB626
 # is applied as local administrator policy below, not by overwriting
 # package-owned executables. The .deb is also emitted for local upgrades.
 sudo install -d "$pkg/DEBIAN"
-version="0.2+$(git rev-parse --short=12 HEAD)"
+sudo install -d "$pkg/usr/lib/pb626"
+printf '%s\n' "$version" | sudo tee "$pkg/usr/lib/pb626/runtime-version" >/dev/null
 sudo tee "$pkg/DEBIAN/control" >/dev/null <<CONTROL
 Package: pb626-runtime
 Version: $version
@@ -449,6 +455,10 @@ test "$(sudo stat -c '%a:%u:%g' "$root/usr/bin/doas")" = 4755:0:0
 sudo install -m 755 tests/check-installed-packages.sh "$root/tmp/pb626-check-installed-packages"
 in_root /tmp/pb626-check-installed-packages
 sudo rm "$root/tmp/pb626-check-installed-packages"
+in_root grep -Fxq "$version" /usr/lib/pb626/runtime-version
+for package in pb626-runtime pb626-settings pb626-x11-clients; do
+    test "$(in_root dpkg-query -W -f='${Version}' "$package")" = "$version"
+done
 in_root /bin/bash -euo pipefail -c '
   test "$(dpkg --print-architecture)" = armhf
   test -s /var/lib/dpkg/info/pb626-runtime.md5sums
@@ -598,6 +608,12 @@ in_root test ! -e /usr/share/kaarne/providers.d/pb626.conf
 in_root test ! -e /usr/share/kaarne/builtin-settings.tsv
 in_root sh -c 'kaarne --features | grep -Fxq monolithic-settings-v1'
 in_root /usr/libexec/kaarne/settings-backend --pb626-self-test
+about=$(in_root /usr/libexec/kaarne/settings-backend settings-read kaarne.about)
+grep -Fxq "$(printf 'value\tbuild\t%s' "${content_commit:0:12}")" <<<"$about"
+grep -Fxq "$(printf 'value\truntime-version\t%s' "$version")" <<<"$about"
+sudo install -m 644 tests/test-font-settings.sh "$root/tmp/pb626-test-font-settings"
+in_root runuser -u reader -- sh /tmp/pb626-test-font-settings /usr/libexec/kaarne/settings-backend
+sudo rm "$root/tmp/pb626-test-font-settings"
 in_root grep -Fxq "$content_commit" /etc/pb626-build-commit
 for dir in misc 75dpi; do in_root test -s "/usr/share/fonts/X11/$dir/fonts.dir"; done
 

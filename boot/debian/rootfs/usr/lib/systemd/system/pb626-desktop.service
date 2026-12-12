@@ -7,8 +7,7 @@ ConditionPathExists=/proc/device-tree/chosen/pb626,emmc-root
 Wants=pb626-board.service dev-input-pb626_touch.device pb626-usb.service
 BindsTo=dev-video0.device
 After=local-fs.target systemd-udev-trigger.service pb626-board.service dev-video0.device dev-input-pb626_touch.device pb626-usb.service
-StartLimitIntervalSec=120
-StartLimitBurst=3
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -18,6 +17,8 @@ ExecStart=/usr/sbin/pb626-native-desktop
 ExecStopPost=-/usr/sbin/pb626-device-ctl sleep-indicator awake
 Restart=always
 RestartSec=5s
+RestartSteps=4
+RestartMaxDelaySec=120s
 TimeoutStopSec=20s
 KillMode=control-group
 OOMPolicy=continue

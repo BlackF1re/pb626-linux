@@ -107,8 +107,8 @@ atomic_save() (
        read_scalar "$state/$file" && [ "$scalar" = "$1" ]; then
         return 0
     fi
-    tmp=$(mktemp "$state/.settings.XXXXXX")
-    if ! printf '%s\n' "$@" >"$tmp" || ! mv -f "$tmp" "$state/$file"; then
+    tmp=$(mktemp "$state/.settings.XXXXXX") || return 1
+    if ! printf '%s\n' "$@" >"$tmp" || ! mv -fT "$tmp" "$state/$file"; then
         rm -f "$tmp"
         return 1
     fi
@@ -400,7 +400,7 @@ tune_ondemand() {
 led_path() {
     led=/sys/class/leds/led
     [ -d "$led" ] && [ -r "$led/max_brightness" ] || return 1
-    }
+}
 apply_led() {
     case "$1" in on|off|heartbeat) ;; *) return 2 ;; esac
     led_path || return 1
@@ -418,6 +418,33 @@ apply_led() {
 apply_preferred_led() {
     if [ -e /run/pb626-sleep-indicator ]; then apply_led off
     else apply_led "$1"; fi
+}
+read_led_state() {
+    led_path || return 1
+    active_trigger=
+    if [ -e "$led/trigger" ]; then
+        read_scalar "$led/trigger" || return 1
+        case "$scalar" in
+            *'['*']'*) active_trigger=${scalar#*\[}; active_trigger=${active_trigger%%\]*} ;;
+            *) active_trigger=$scalar ;;
+        esac
+        case "$active_trigger" in ''|*[!a-zA-Z0-9_.:-]*) return 1 ;; esac
+    fi
+    brightness=
+    case "$active_trigger" in
+        ''|none)
+            read_scalar "$led/brightness" || return 1
+            case "$scalar" in ''|*[!0-9]*) return 1 ;; esac
+            brightness=$scalar ;;
+    esac
+}
+restore_led_state() {
+    if read_led_state && [ "$active_trigger" = "$1" ] && [ "$brightness" = "$2" ]; then
+        return 0
+    fi
+    if [ -n "$1" ]; then printf '%s\n' "$1" >"$led/trigger" || return 1; fi
+    # Writing zero brightness detaches a trigger. Restore brightness only in manual mode.
+    if [ -n "$2" ]; then printf '%s\n' "$2" >"$led/brightness" || return 1; fi
 }
 # Only an SD card physically attached to external MMC0 is eligible.
 # The soldered MMC2 root cannot match this check.
@@ -664,8 +691,16 @@ led)
     [ "$#" -eq 2 ] || exit 2
     case "$2" in on|off|heartbeat) ;; *) exit 2 ;; esac
     lock_state
-    apply_preferred_led "$2"
-    atomic_save led "$2"
+    read_led_state || exit 1
+    previous_trigger=$active_trigger
+    previous_brightness=$brightness
+    if ! apply_preferred_led "$2" || ! atomic_save led "$2"; then
+        if ! restore_led_state "$previous_trigger" "$previous_brightness"; then
+            echo 'Could not restore the previous LED state' >&2
+            exit 3
+        fi
+        exit 1
+    fi
     ;;
 led-status)
     [ "$#" -eq 1 ] || exit 2

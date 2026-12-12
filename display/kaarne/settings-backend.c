@@ -8,6 +8,8 @@
 #include <sys/utsname.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/file.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -354,13 +356,59 @@ static GHashTable *font_families(void){
     if(pat)FcPatternDestroy(pat);
     return families;
 }
-static bool font_alias(const char *family){
-    g_autofree char *dir=g_build_filename(g_get_user_config_dir(),"fontconfig","conf.d",NULL);
-    g_autofree char *path=g_build_filename(dir,"99-kaarne-ui.conf",NULL);
+static bool font_alias(const char *path,const char *family){
     if(!family)return unlink(path)==0||errno==ENOENT;
     g_autofree char *escaped=g_markup_escape_text(family,-1);
     g_autofree char *xml=g_strdup_printf("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig><match target=\"pattern\"><test name=\"family\" qual=\"any\"><string>sans-serif</string></test><edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>%s</string></edit></match></fontconfig>\n",escaped);
-    return g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(path,xml,-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL);
+    return g_file_set_contents_full(path,xml,-1,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL);
+}
+static bool font_update(const char *family,const char *config){
+    g_autofree char *dir=g_build_filename(g_get_user_config_dir(),"fontconfig","conf.d",NULL);
+    g_autofree char *path=g_build_filename(dir,"99-kaarne-ui.conf",NULL);
+    if(family&&g_mkdir_with_parents(dir,0700)<0)return false;
+    struct stat st;
+    bool had_alias=lstat(path,&st)==0;
+    if(!had_alias&&errno!=ENOENT)return false;
+
+    g_autofree char *backup_dir=NULL,*backup=NULL;
+    if(had_alias){
+        // Keep the original inode so rollback needs no write of the old XML.
+        backup_dir=g_build_filename(dir,".kaarne-font-XXXXXX",NULL);
+        if(!mkdtemp(backup_dir))return false;
+        backup=g_build_filename(backup_dir,"alias",NULL);
+        if(link(path,backup)<0){rmdir(backup_dir);return false;}
+    }
+
+    bool changed=font_alias(path,family);
+    bool ok=changed&&(config?save("ui-font",config):clear_pref("ui-font"));
+    if(changed&&!ok){
+        bool restored=had_alias?rename(backup,path)==0:font_alias(path,NULL);
+        if(!restored){
+            uncertain=true;
+            fprintf(stderr,"Could not restore Fontconfig alias%s%s\n",backup?"; backup: ":"",backup?backup:"");
+            return false;
+        }
+    }
+    if(backup){unlink(backup);rmdir(backup_dir);}
+    return ok;
+}
+static bool font_import(const char *target,const char *data,gsize len,const char *family,const char *config){
+    struct stat st;
+    bool existed=lstat(target,&st)==0;
+    if(existed){
+        g_autofree char *previous=NULL;
+        gsize size=0;
+        if(!S_ISREG(st.st_mode)||st.st_size!=(off_t)len||
+           !g_file_get_contents(target,&previous,&size,NULL)||size!=len||memcmp(previous,data,len))return false;
+    }else if(errno!=ENOENT||
+             !g_file_set_contents_full(target,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL))return false;
+
+    if(font_update(family,config))return true;
+    if(!existed&&!uncertain&&unlink(target)<0&&errno!=ENOENT){
+        uncertain=true;
+        fprintf(stderr,"Could not remove failed font import: %s\n",target);
+    }
+    return false;
 }
 static bool font_read(void){
     GHashTable *t=font_families();
@@ -372,11 +420,11 @@ static bool font_read(void){
     value("current",*p?p:"System default");value("path","");value("operation","none");
     g_list_free(keys);g_hash_table_unref(t);return true;
 }
-static bool font_write(const char *path,const char *op,const char *selected){
-    if(!strcmp(op,"reset"))return font_alias(NULL)&&clear_pref("ui-font");
+static bool font_write_locked(const char *path,const char *op,const char *selected){
+    if(!strcmp(op,"reset"))return font_update(NULL,NULL);
     if(!strcmp(op,"select")){
         GHashTable *t=font_families();const char *f=g_hash_table_lookup(t,selected);
-        bool ok=false;if(f){g_autofree char *conf=g_strdup_printf("%s\n%s\n",selected,f);ok=font_alias(selected)&&save("ui-font",conf);}
+        bool ok=false;if(f){g_autofree char *conf=g_strdup_printf("%s\n%s\n",selected,f);ok=font_update(selected,conf);}
         g_hash_table_unref(t);return ok;
     }
     if(strcmp(op,"import")||path[0]!='/'||(!g_str_has_suffix(path,".ttf")&&!g_str_has_suffix(path,".otf")))return false;
@@ -391,19 +439,30 @@ static bool font_write(const char *path,const char *op,const char *selected){
             g_autofree char *name=g_strconcat(digest,g_str_has_suffix(path,".ttf")?".ttf":".otf",NULL);
             g_autofree char *target=g_build_filename(dir,name,NULL);
             g_autofree char *conf=g_strdup_printf("%s\n%s\n",(char *)family,target);
-            ok=g_mkdir_with_parents(dir,0700)==0&&g_file_set_contents_full(target,data,(gssize)len,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL)&&font_alias((char *)family)&&save("ui-font",conf);
+            ok=g_mkdir_with_parents(dir,0700)==0&&font_import(target,data,len,(char *)family,conf);
         }
     }
     FcPatternDestroy(pattern);return ok;
+}
+static bool font_write(const char *path,const char *op,const char *selected){
+    g_autofree char *dir=cfg("");
+    if(g_mkdir_with_parents(dir,0700)<0)return false;
+    int fd=open(dir,O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    if(fd<0)return false;
+    bool ok=flock(fd,LOCK_EX)==0&&font_write_locked(path,op,selected);
+    close(fd);
+    return ok;
 }
 static bool about(void){
     struct utsname u;if(uname(&u))return false;
     g_autofree char *r=file("/etc/os-release"),*name=property(r,"PRETTY_NAME",'=');
     g_autofree char *unquoted=g_shell_unquote(name,NULL);
     g_autofree char *commit=file("/etc/pb626-build-commit");
+    g_autofree char *runtime=file("/usr/lib/pb626/runtime-version");
     bool has_commit=strlen(commit)==40&&strspn(commit,"0123456789abcdef")==40;
     if(has_commit)commit[12]=0;
     value("version","0.2.1");value("os",unquoted?unquoted:name);value("build",has_commit?commit:"—");
+    value("runtime-version",*runtime?runtime:"—");
     value("kernel",u.release);value("session","X11");return true;
 }
 static void system_options(const char *field,bool settings){

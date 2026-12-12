@@ -475,9 +475,10 @@
 
     { .id="kaarne.about", .group=3, .slot="about", .parent="root", .icon="dialog-information",
       .en="About system", .ru="О системе", .confirm_en="", .confirm_ru="",
-      .count=4, .fields=(const FieldDef[]){
+      .count=5, .fields=(const FieldDef[]){
         { .id="version", .type=KS_STATUS, .en="Kaarne UI", .ru="Kaarne UI", },
-        { .id="build", .type=KS_STATUS, .en="Firmware build", .ru="Сборка прошивки", },
+        { .id="build", .type=KS_STATUS, .en="Image build", .ru="Сборка образа", },
+        { .id="runtime-version", .type=KS_STATUS, .en="PB626 packages", .ru="Пакеты PB626", },
         { .id="os", .type=KS_STATUS, .en="Operating system", .ru="Операционная система", },
         { .id="kernel", .type=KS_STATUS, .en="Kernel", .ru="Ядро", },
         { .id="session", .type=KS_STATUS, .en="Session", .ru="Сессия", },
