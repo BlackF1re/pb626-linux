@@ -107,18 +107,15 @@ index d16ef16..d70b9b1 100644
  	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
  	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
  	POWER_SUPPLY_PROP_HEALTH,
-@@ -1254,6 +1267,61 @@ static void axp20x_put_battery_info(void *data)
+@@ -1254,6 +1267,85 @@ static void axp20x_put_battery_info(void *data)
  	power_supply_put_battery_info(axp20x_batt->batt, axp20x_batt->info);
  }
  
 +/* The two running counters use the battery current ADC sample rate. */
-+static ssize_t axp209_coulomb_show(struct device *dev,
-+				  struct device_attribute *attr, char *buf)
++static int axp209_read_counters(struct device *dev, u8 *data, unsigned int *hz)
 +{
 +	struct axp20x_batt_ps *batt = power_supply_get_drvdata(to_power_supply(dev));
 +	unsigned int ctl, rate;
-+	u8 data[8];
-+	u32 net;
 +	int ret;
 +
 +	ret = regmap_read(batt->regmap, AXP20X_CC_CTRL, &ctl);
@@ -130,14 +127,40 @@ index d16ef16..d70b9b1 100644
 +	ret = regmap_read(batt->regmap, AXP20X_ADC_RATE, &rate);
 +	if (ret)
 +		return ret;
-+	ret = regmap_bulk_read(batt->regmap, AXP20X_CHRG_CC_31_24, data, sizeof(data));
++	ret = regmap_bulk_read(batt->regmap, AXP20X_CHRG_CC_31_24, data, 8);
 +	if (ret)
 +		return ret;
++	*hz = 25U << FIELD_GET(GENMASK(7, 6), rate);
++	return 0;
++}
 +
-+	net = get_unaligned_be32(data) - get_unaligned_be32(data + 4);
-+	return sysfs_emit(buf, "%u %u\n", net, 25U << FIELD_GET(GENMASK(7, 6), rate));
++static ssize_t axp209_coulomb_show(struct device *dev,
++				  struct device_attribute *attr, char *buf)
++{
++	u8 data[8];
++	unsigned int hz;
++	int ret = axp209_read_counters(dev, data, &hz);
++
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "%u %u\n",
++			  get_unaligned_be32(data) - get_unaligned_be32(data + 4), hz);
 +}
 +static DEVICE_ATTR_RO(axp209_coulomb);
++
++static ssize_t axp209_coulomb_raw_show(struct device *dev,
++				      struct device_attribute *attr, char *buf)
++{
++	u8 data[8];
++	unsigned int hz;
++	int ret = axp209_read_counters(dev, data, &hz);
++
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "%u %u %u\n", get_unaligned_be32(data),
++			  get_unaligned_be32(data + 4), hz);
++}
++static DEVICE_ATTR_RO(axp209_coulomb_raw);
 +
 +static ssize_t axp209_rdc_microohms_show(struct device *dev,
 +					struct device_attribute *attr, char *buf)
@@ -161,6 +184,7 @@ index d16ef16..d70b9b1 100644
 +
 +static struct attribute *axp209_attrs[] = {
 +	&dev_attr_axp209_coulomb.attr,
++	&dev_attr_axp209_coulomb_raw.attr,
 +	&dev_attr_axp209_rdc_microohms.attr,
 +	NULL,
 +};
@@ -169,7 +193,7 @@ index d16ef16..d70b9b1 100644
  static int axp20x_power_probe(struct platform_device *pdev)
  {
  	struct axp20x_dev *axp20x = dev_get_drvdata(pdev->dev.parent);
-@@ -1278,6 +1346,14 @@ static int axp20x_power_probe(struct platform_device *pdev)
+@@ -1278,6 +1370,14 @@ static int axp20x_power_probe(struct platform_device *pdev)
  
  	psy_cfg.drv_data = axp20x_batt;
  	psy_cfg.fwnode = dev_fwnode(&pdev->dev);

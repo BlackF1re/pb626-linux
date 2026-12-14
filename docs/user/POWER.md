@@ -34,6 +34,12 @@ screen shows FULL only after confirmed completion. USB input current can remain
 nonzero because it also powers the reader. Charging & battery status shows
 USB input current and signed battery current separately.
 
+The device also saves a bounded measurement history during Debian operation.
+For troubleshooting, copy `/var/lib/pb626/battery-history.csv` and its rotated
+`.csv.1` file if present (root access required). These contain internal cell
+measurements, not external USB-meter estimates. A calibration reset clears
+the history. The isolated RAM charger does not write to storage.
+
 **Note:** the displayed AXP209 compensation resistance is uncalibrated.
 
 A hatched battery fill indicates bypass, an optional bolt indicates external

@@ -1136,6 +1136,43 @@ test ! -e "$tmp/state/battery-health"
 test ! -e "$tmp/run/pb626-battery-partial"
 unset PB626_TEST_CLOCK
 
+# Verify separate raw counters, measured cell/USB current and bounded history.
+printf 'auto 80 0\n' >"$tmp/state/charge-policy"
+printf '80\n' >"$tmp/power_supply/battery/capacity"
+printf 'Charging\n' >"$tmp/power_supply/battery/status"
+printf '100000\n' >"$tmp/power_supply/battery/current_now"
+printf '4100000\n' >"$tmp/power_supply/battery/voltage_now"
+printf '4000000\n' >"$tmp/power_supply/battery/voltage_ocv"
+printf '5000000\n' >"$tmp/power_supply/usb/voltage_now"
+printf '230000\n' >"$tmp/power_supply/usb/current_now"
+printf '20000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+printf '30000 10000 100\n' >"$tmp/power_supply/battery/axp209_coulomb_raw"
+printf '1\n' >"$tmp/power_supply/usb/online"
+export PB626_TEST_CLOCK=100000
+"$tmp/power-policy" battery-tick
+test -s "$tmp/state/battery-history.csv"
+python3 - "$tmp/state/battery-history.csv" <<'PY'
+import csv,sys
+with open(sys.argv[1]) as f:
+    row=list(csv.DictReader(f))[-1]
+assert row["charge_count"]=="30000" and row["discharge_count"]=="10000"
+assert row["current_uA"]=="100000" and row["usb_current_uA"]=="230000"
+assert row["voltage_uV"]=="4100000" and row["status"]=="charging"
+PY
+size=$(wc -c <"$tmp/state/battery-history.csv")
+advance_clock 10
+"$tmp/power-policy" battery-tick
+test "$(wc -c <"$tmp/state/battery-history.csv")" = "$size"
+truncate -s 524288 "$tmp/state/battery-history.csv"
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test -s "$tmp/state/battery-history.csv.1"
+test "$(wc -c <"$tmp/state/battery-history.csv")" -lt 2048
+admin battery-health-reset
+test ! -e "$tmp/state/battery-history.csv"
+test ! -e "$tmp/state/battery-history.csv.1"
+unset PB626_TEST_CLOCK
+
 # Session appearance is no longer part of the privileged board interface.
 if admin shutdown-image-status; then exit 1; fi
 if admin shutdown-image-save; then exit 1; fi

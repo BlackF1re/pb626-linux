@@ -65,6 +65,32 @@ Charging, load, suspend or an observation gap over 150 seconds interrupt
 correction. A qualified quiet wake after long unplugged suspend can provide
 a partial reference. The raw shutdown guard remains independent.
 
+## Battery measurement history
+
+The AXP209 driver exposes separate unsigned 32-bit charge and discharge
+counters plus ADC frequency in `axp209_coulomb_raw`. The existing net counter
+ABI remains unchanged. Raw counts convert to uAh with
+`delta_count * 32768000 / (3600 * adc_hz)`; unwrap modulo 2^32 and reject
+implausible deltas, counter resets and rate changes.
+
+The locked battery sampler records internal telemetry in
+`/var/lib/pb626/battery-history.csv` with one 512 KiB rotated file.
+Rows include boot ID, wall time (zero if invalid), boot/awake time, raw and
+estimated SOC, capacity, cell current/voltage, OCV, PMIC resistance, charger
+state, USB current/voltage, raw counters and SOH evidence. Missing unsigned
+measurements use -1 (raw ADC rate zero). Counter snapshots are independently
+read and may differ from the SOC snapshot by a small sampling delay.
+
+History is diagnostic only; it cannot change charging or protection policy.
+The existing sampler writes at minute boundaries, on observed power/flow
+changes and orderly checkpoints. Missing telemetry and sleep leave gaps.
+The storage-isolated RAM charger cannot append records, but a later Debian
+boot can read its surviving hardware counters. Do not infer continuous
+CV duration or gross charge across unverified counter discontinuities.
+
+Battery calibration reset removes both history files as well as learned state.
+No additional daemon, raw register writes or forced battery cycling is needed.
+
 ## USB wake
 
 USB wake uses power/wakeup on axp20x-usb and the VBUS_PLUGIN wake IRQ.
