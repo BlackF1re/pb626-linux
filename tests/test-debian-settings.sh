@@ -176,6 +176,7 @@ sed -e "s|/run/pb626-battery-health|$tmp/run/pb626-battery-health|g" \
     -e "s|/sys/class/power_supply/axp20x-usb/|$tmp/power_supply/usb/|g" \
     -e 's/O_WRONLY|O_CLOEXEC/O_WRONLY|O_CLOEXEC|O_TRUNC/' \
     -e 's/if(geteuid()!=0||argc<2)/if(argc<2)/' \
+    -e '/return clock_gettime(clock, /i\    const char *fake = getenv("PB626_TEST_CLOCK"); if (fake) return strtoll(fake, NULL, 10);' \
     boot/debian/pb626-power-policy.c >"$tmp/power-policy.c"
 cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy-native"
 export PB626_TEST_POWER_POLICY="$tmp/power-policy-native" PB626_TEST_POWER_LOG="$tmp/power-policy.log"
@@ -999,22 +1000,15 @@ printf '0\n' >"$tmp/power_supply/battery/present"
 test ! -e "$tmp/run/pb626-battery-sample"
 test ! -e "$tmp/state/battery-sample"
 
-# Full-to-low observations: use the real counter integration path.
-# Age only the sample timestamps to model long intervals without real waits.
+# Full-to-low observations: integrate actual counter samples against a
+# deterministic virtual clock, independent of the CI runner's boot age.
 printf '1\n' >"$tmp/power_supply/battery/present"
 printf 'auto 80 0\n' >"$tmp/state/charge-policy"
 printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
-age_sample() {
-    python3 - "$tmp" "$1" <<'PY'
-import sys, time
-from pathlib import Path
-p = Path(sys.argv[1]) / "run" / "pb626-battery-sample"
-fields = p.read_text().split()
-age = int(sys.argv[2])
-fields[:2] = [str(int(time.clock_gettime(time.CLOCK_BOOTTIME))-age),
-              str(int(time.monotonic())-age)]
-p.write_text(" ".join(fields) + "\n")
-PY
+export PB626_TEST_CLOCK=100000
+advance_clock() {
+    PB626_TEST_CLOCK=$((PB626_TEST_CLOCK+$1))
+    export PB626_TEST_CLOCK
 }
 health_full() {
     printf '100\n' >"$tmp/power_supply/battery/capacity"
@@ -1032,16 +1026,16 @@ health_discharge() {
     printf '45\n' >"$tmp/power_supply/battery/capacity"
     printf '3800000\n' >"$tmp/power_supply/battery/voltage_now"
     printf '15000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
-    age_sample 18000
+    advance_clock 18000
     "$tmp/power-policy" battery-tick
     test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '455111 0'
     printf '6\n' >"$tmp/power_supply/battery/capacity"
     printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
     printf '%s 100\n' "$1" >"$tmp/power_supply/battery/axp209_coulomb"
-    age_sample 18000
+    advance_clock 18000
     "$tmp/power-policy" battery-tick
     test "$(cut -d' ' -f2 "$tmp/run/pb626-battery-health-cycle")" = 1
-    age_sample 60
+    advance_clock 60
     "$tmp/power-policy" battery-tick
     test ! -e "$tmp/run/pb626-battery-health-cycle"
 }
@@ -1054,11 +1048,25 @@ test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2'
 test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2'
 "$tmp/power-policy" battery-tick
 test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920052
+
+# Charge limit follows the estimated SOC, not a voltage-induced raw rebound.
+# The previous measured discharge has left the estimated SOC below 80%.
+printf '99\n' >"$tmp/power_supply/battery/capacity"
+printf 'Charging\n' >"$tmp/power_supply/battery/status"
+printf '100000\n' >"$tmp/power_supply/battery/current_now"
+printf '1\n' >"$tmp/power_supply/usb/online"
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test "$("$tmp/power-policy" battery-percent)" -lt 80
+"$tmp/power-policy" charge-set limit 80 0
+test "$(cat "$tmp/power_supply/battery/charge_behaviour")" = auto
+
 # A reset must clear both persistent and live state under the board lock.
 admin battery-health-reset
 test ! -e "$tmp/state/battery-health"
 test ! -e "$tmp/run/pb626-battery-health"
 test ! -e "$tmp/run/pb626-battery-sample"
+unset PB626_TEST_CLOCK
 
 # Session appearance is no longer part of the privileged board interface.
 if admin shutdown-image-status; then exit 1; fi
