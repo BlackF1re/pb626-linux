@@ -18,6 +18,7 @@ Battery SOC is estimated from the AXP209 net coulomb counter, anchored to its
 hardware gauge and confirmed full charge. Charge is accumulated exactly in
 1/45 microamp-hour units, with rounding only at publication. A capacity
 calibration change preserves fractional SOC until the next full anchor.
+
 The panel, normal-boot charge limit,
 warning, shutdown threshold and charge-only systemd target use the same rounded
 estimate. The hardware gauge remains an independent conservative shutdown guard and
@@ -47,7 +48,8 @@ A quiet, unplugged battery with current within 10 mA and terminal voltage within
 25 mV of reported OCV can slowly correct SOC towards the PMIC estimate after
 30 minutes of continuous observation (at most one percentage point per ten
 minutes). This uses the PMIC reference rather than an assumed cell-specific
-OCV curve. Charging, load, suspend or missing telemetry interrupt correction.
+OCV curve. Charging, load, suspend or an observation gap over 150 seconds
+interrupt correction.
 The raw shutdown guard remains independent; a low raw reading alone does not
 overwrite the integrated charge.
 

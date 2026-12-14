@@ -101,9 +101,15 @@ static Health health_read(int design)
 {
     Health h = { .design = design };
     g_autofree char *s = read_text(STATE HEALTH_STATE);
-    int d, u, n, pending = 0; char extra;
-    int fields = s ? sscanf(s, "%d %d %d %d %c", &d, &u, &n, &pending, &extra) : 0;
-    if ((fields == 3 || fields == 4) && d == design && n > 0 && n <= 1000 &&
+    int d, u, n, pending = 0, end = 0;
+    if (!s) return h;
+    int fields = sscanf(s, "%d %d %d %d%n", &d, &u, &n, &pending, &end);
+    if (fields == 3) {
+        pending = 0;
+        fields = sscanf(s, "%d %d %d%n", &d, &u, &n, &end);
+    }
+    if ((fields == 3 || fields == 4) && end > 0 && !s[end] &&
+        d == design && n > 0 && n <= 1000 &&
         pb626_health_candidate(d, u) &&
         (!pending || (n >= 2 && pb626_health_candidate(d, pending)))) {
         h.usable = u; h.cycles = n; h.pending = pending;
@@ -519,16 +525,20 @@ static int self_test(void){
         PbBatterySample many = anchor, single = anchor;
         for (int i = 1; i <= 1800; ++i) {
             PbBatterySample n = {.boot=1+i*10,.active=1+i*10,
-                .counter=anchor.counter-(unsigned)(i*hz/10),.rate=hz,
+                .counter=anchor.counter-(unsigned)(i*hz/40),.rate=hz,
                 .full=anchor.full,.flow=-1};
             pb626_estimate_battery(&n,&many,50,true,false,n.full/33);
             many=n;
         }
         single.boot=many.boot; single.active=many.active; single.counter=many.counter;
         pb626_estimate_battery(&single,&anchor,50,true,false,single.full/33);
-        if (single.charge45 != many.charge45 || single.soc != many.soc) return 1;
+        long long expected = pb626_charge_from_soc(anchor.full, anchor.soc) -
+                             (anchor.counter-many.counter)*2048LL*(200/hz);
+        if (single.charge45 != many.charge45 || single.soc != many.soc ||
+            expected <= 0 || expected >= anchor.full*45LL ||
+            pb626_charge45(&many) != expected) return 1;
         PbBatterySample changed = many;
-        changed.full=900000; changed.counter -= (unsigned)(hz/10);
+        changed.full=900000; changed.counter -= (unsigned)(hz/40+1);
         changed.boot+=10; changed.active+=10;
         pb626_estimate_battery(&changed,&many,95,true,false,changed.full/33);
         if (changed.soc > many.soc || many.soc-changed.soc > 100 || changed.window) return 1;
