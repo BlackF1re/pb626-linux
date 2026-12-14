@@ -999,6 +999,47 @@ printf '0\n' >"$tmp/power_supply/battery/present"
 test ! -e "$tmp/run/pb626-battery-sample"
 test ! -e "$tmp/state/battery-sample"
 
+# Full-to-low observations use the actual counter, not the difference of
+# two raw gauge percentages. Use monotonic fixture anchors with a 60 s gap.
+printf '1\n' >"$tmp/power_supply/battery/present"
+printf 'auto 80 0\n' >"$tmp/state/charge-policy"
+printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
+printf '100\n' >"$tmp/power_supply/battery/capacity"
+printf 'Full\n' >"$tmp/power_supply/battery/status"
+printf '0\n' >"$tmp/power_supply/battery/current_now"
+printf '1\n' >"$tmp/power_supply/usb/online"
+"$tmp/power-policy" battery-tick
+test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '0 0'
+printf '6\n' >"$tmp/power_supply/battery/capacity"
+printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
+printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
+printf '0\n' >"$tmp/power_supply/usb/online"
+printf '9982 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+health_anchor() {
+    python3 - "$tmp" <<'PY'
+import sys, time
+from pathlib import Path
+p = Path(sys.argv[1]) / "run" / "pb626-battery-sample"
+p.write_text(f"{int(time.clock_gettime(time.CLOCK_BOOTTIME))-60} {int(time.monotonic())-60} 10000 100 1500000 6000 0 0 -1 0\n")
+PY
+}
+health_anchor
+printf '898362 1\n' >"$tmp/run/pb626-battery-health-cycle"
+"$tmp/power-policy" battery-tick
+test "$(cat "$tmp/state/battery-health")" = '1500000 900000 1'
+health_anchor
+printf '938362 1\n' >"$tmp/run/pb626-battery-health-cycle"
+"$tmp/power-policy" battery-tick
+test "$(cat "$tmp/state/battery-health")" = '1500000 920000 2'
+test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920000 2'
+"$tmp/power-policy" battery-tick
+test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920000
+"$tmp/power-policy" battery-health-reset
+test ! -e "$tmp/state/battery-health"
+test ! -e "$tmp/run/pb626-battery-health"
+test ! -e "$tmp/run/pb626-battery-sample"
+
 # Session appearance is no longer part of the privileged board interface.
 if admin shutdown-image-status; then exit 1; fi
 if admin shutdown-image-save; then exit 1; fi

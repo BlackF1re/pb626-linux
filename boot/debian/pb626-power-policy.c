@@ -239,10 +239,6 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
         age = (long long)(wall - checkpoint_stat.st_mtime);
     pb626_estimate_battery(&next, have_old ? &old : NULL, raw, same_boot, is_full,
                           pb626_cross_boot_limit(next.full, age));
-    if (!checkpoint) {
-        health_observe(&health, &next, have_old ? &old : NULL, same_boot, is_full, raw, current);
-        if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
-    }
     g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d\n",
                                            next.boot, next.active, next.counter, next.rate, next.full,
                                            next.soc, next.average, next.window, next.flow, next.usb);
@@ -253,6 +249,10 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     mode_t previous_mask = umask(022);
     bool ok = g_file_set_contents_full(SAMPLE, line, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, NULL);
     umask(previous_mask);
+    if (ok) {
+        health_observe(&health, &next, have_old ? &old : NULL, same_boot, is_full, raw, current);
+        if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
+    }
     return ok ? SAMPLE_UPDATED : SAMPLE_FAILED;
 }
 

@@ -679,8 +679,8 @@ restore-board|restore-light)
     if [ "$1" = restore-board ]; then
         restore_cpu_policy
         tune_ondemand
-        "$power_policy" charge-apply || echo "Charge policy restore failed" >&2
         "$power_policy" battery-tick || echo "Battery telemetry update failed" >&2
+        "$power_policy" charge-apply || echo "Charge policy restore failed" >&2
         "$power_policy" wake-restore || echo "USB wake restore failed" >&2
         "$power_policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
         solar_tick || echo "Solar frontlight restore failed" >&2
@@ -1023,6 +1023,7 @@ system-sleep-prepare|system-sleep-finish)
     alarm=$rtc/wakealarm
     if [ "$1" = system-sleep-finish ]; then
         rm -f /run/pb626-sleep-request /run/pb626-sleep-active
+        "$power_policy" battery-tick || echo "Battery telemetry resume failed" >&2
         "$power_policy" charge-apply || echo "Charge policy resume failed" >&2
         systemctl --no-block start pb626-battery.service || :
         if [ -r /run/pb626-sleep-alarm ]; then

@@ -354,9 +354,10 @@
 
     { .id="pb626.diagnostics", .group=3, .slot="-", .parent="root", .icon="utilities-system-monitor",
       .en="Device diagnostics", .ru="Диагностика устройства", .confirm_en="", .confirm_ru="",
-      .count=10, .fields=(const FieldDef[]){
+      .count=11, .fields=(const FieldDef[]){
         { .id="kernel", .type=KS_STATUS, .en="Kernel", .ru="Ядро", },
-        { .id="battery", .type=KS_STATUS, .en="Battery capacity (%)", .ru="Заряд аккумулятора (%)", },
+        { .id="battery", .type=KS_STATUS, .en="Battery SOC (%)", .ru="Заряд аккумулятора (%)", },
+        { .id="battery_raw", .type=KS_STATUS, .en="AXP209 raw SOC (%)", .ru="Исходная оценка AXP209 (%)", },
         { .id="battery_state", .type=KS_STATUS, .en="Battery status", .ru="Состояние аккумулятора", },
         { .id="battery_voltage", .type=KS_STATUS, .en="Battery voltage (µV)", .ru="Напряжение аккумулятора (мкВ)", },
         { .id="temperature", .type=KS_STATUS, .en="SoC temperature (m°C)", .ru="Температура SoC (м°C)", },

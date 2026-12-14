@@ -25,11 +25,13 @@ Automatic capacity uses the reported design capacity until two consistent
 full-to-low discharge observations are available. The user-entered capacity
 overrides automatic capacity. Charging & battery status shows observed usable
 capacity and its percentage of design capacity, with the observation count.
+
 An observation starts at confirmed full and ends at two low-gauge, low-voltage,
 light-load samples within the same boot. Interrupted charging, implausible
 counter changes and long unobserved gaps invalidate the observation.
 The estimate measures usable capacity rather than chemical capacity; no forced
 discharge or extra cycling is performed. One observation is provisional.
+
 After replacing the battery, run
 `sudo /usr/libexec/pb626/power-policy battery-health-reset` before collecting
 new measurements. ETA requires available measurements and excludes CV taper.

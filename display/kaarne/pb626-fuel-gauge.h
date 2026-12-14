@@ -43,6 +43,9 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
         return;
 
     long long soc = old->soc + delta * 100000 / next->full;
+    if (!same_boot && llabs(delta) > next->full / 33 &&
+        llabs(pb626_min(pb626_max(soc, 0), 100000) - raw * 1000LL) > 35000)
+        return;
     /* On unplug/replug the interval can straddle actual charging. Only
      * constrain its sign when both endpoints were on battery. */
     if (!old->usb && !next->usb && delta > 0)

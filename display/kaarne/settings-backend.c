@@ -995,6 +995,7 @@ static char *pb_cpu_temperature(const char *root){
     }
     return g_strdup("-");
 }
+static bool pb_soc_sample(PbBatterySample *sample);
 static bool pb_diagnostics_read(void){
     struct utsname u;if(uname(&u))return false;value("kernel",u.release);
     GDir *dir=g_dir_open("/sys/class/power_supply",0,NULL);const char *name;
@@ -1006,11 +1007,17 @@ static bool pb_diagnostics_read(void){
         }
         g_dir_close(dir);
     }
-    const char *attrs[]={"capacity","status","voltage_now"},*fields[]={"battery","battery_state","battery_voltage"};
+    const char *attrs[]={"capacity","status","voltage_now"},*fields[]={"battery_raw","battery_state","battery_voltage"};
     for(int i=0;i<3;i++){
         g_autofree char *path=battery?g_build_filename(battery,attrs[i],NULL):NULL;
         g_autofree char *v=path?pb_attr(path):g_strdup("-");value(fields[i],v);
     }
+    PbBatterySample sample;
+    if (battery && pb_soc_sample(&sample)) number("battery", pb626_sample_percent(sample.soc));
+    else if (battery && !g_file_test("/run/pb626-battery-sample", G_FILE_TEST_EXISTS)) {
+        g_autofree char *path = g_build_filename(battery, "capacity", NULL), *raw = pb_attr(path);
+        value("battery", raw);
+    } else value("battery", "-");
     g_autofree char *temp=pb_cpu_temperature("/sys");
     value("temperature",temp);
     g_autofree char *date=pb_attr("/sys/class/rtc/rtc0/date"),*time=pb_attr("/sys/class/rtc/rtc0/time"),*rtc=g_strdup_printf("%s %s",date,time);
@@ -1034,11 +1041,18 @@ static bool pb_read_int64(const char *path,long long *out){
 #define PB_BAT "/sys/class/power_supply/axp20x-battery/"
 #define PB_VBUS "/sys/class/power_supply/axp20x-usb/online"
 
-static bool pb_battery_sample(PbBatterySample *sample)
+static bool pb_soc_sample(PbBatterySample *sample)
 {
     g_autofree char *text = file("/run/pb626-battery-sample");
     struct timespec now, awake;
     return pb626_sample_parse(text, sample) &&
+           !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
+           pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, true);
+}
+static bool pb_battery_sample(PbBatterySample *sample)
+{
+    struct timespec now, awake;
+    return pb_soc_sample(sample) &&
            !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
            pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, false) &&
            sample->window >= 45;
@@ -1090,6 +1104,8 @@ static void pb_charge_telemetry(const char *mode, int limit)
     bool charging = !strcmp(state, "Charging");
     PbBatterySample sample = {0};
     bool stable = usb_known && measured && pb_battery_sample(&sample) && sample.usb == online;
+    PbBatterySample soc_sample;
+    bool soc_valid = usb_known && measured && pb_soc_sample(&soc_sample) && soc_sample.usb == online;
     g_autofree char *health = file("/run/pb626-battery-health");
     int design, usable, cycles; char health_extra;
     if (battery && health && sscanf(health, "%d %d %d %c", &design, &usable, &cycles, &health_extra) == 3 &&
@@ -1121,8 +1137,8 @@ static void pb_charge_telemetry(const char *mode, int limit)
     bool reached = false;
     if (!bypass && usb_known && online && measured && !charging &&
         pb_read_int64(PB_BAT "capacity", &percent) &&
-        ((target < 100 && stable && pb626_sample_percent(sample.soc) >= target) ||
-         (target == 100 && percent == 100 && stable && pb626_sample_percent(sample.soc) == 100))) {
+        ((target < 100 && soc_valid && pb626_sample_percent(soc_sample.soc) >= target) ||
+         (target == 100 && percent == 100 && soc_valid && pb626_sample_percent(soc_sample.soc) == 100))) {
         reached = target < 100 ? inhibited :
                   charger_auto && !strcmp(state, "Full") && llabs(current) < 10000;
     }
