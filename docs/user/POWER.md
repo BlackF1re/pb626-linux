@@ -15,7 +15,10 @@ automatic charging for the RAM charger. **Note:** the charge limit applies only
 during normal boot. Preferences take effect when saved.
 
 Battery SOC is estimated from the AXP209 net coulomb counter, anchored to its
-hardware gauge and confirmed full charge. The panel, normal-boot charge limit,
+hardware gauge and confirmed full charge. Charge is accumulated exactly in
+1/45 microamp-hour units, with rounding only at publication. A capacity
+calibration change preserves fractional SOC until the next full anchor.
+The panel, normal-boot charge limit,
 warning, shutdown threshold and charge-only systemd target use the same rounded
 estimate. The hardware gauge remains an independent conservative shutdown guard and
 warns at its critical threshold;
@@ -32,11 +35,21 @@ light-load samples within the same boot. Interrupted charging, implausible
 counter changes and long unobserved gaps invalidate the observation.
 The estimate measures usable capacity rather than chemical capacity; no forced
 discharge or extra cycling is performed. One observation is provisional.
+An established estimate is replaced only after two consistent outlying
+observations; a single unusual discharge does not reset calibration.
 
 After replacing the battery, run
 `sudo /usr/sbin/pb626-device-ctl battery-health-reset` before collecting
 new measurements. ETA requires available measurements and excludes CV taper.
 The displayed resistance is the uncalibrated AXP209 compensation coefficient.
+
+A quiet, unplugged battery with current within 10 mA and terminal voltage within
+25 mV of reported OCV can slowly correct SOC towards the PMIC estimate after
+30 minutes of continuous observation (at most one percentage point per ten
+minutes). This uses the PMIC reference rather than an assumed cell-specific
+OCV curve. Charging, load, suspend or missing telemetry interrupt correction.
+The raw shutdown guard remains independent; a low raw reading alone does not
+overwrite the integrated charge.
 
 USB wake uses power/wakeup on axp20x-usb and the VBUS_PLUGIN wake IRQ.
 This controls suspend/resume only.

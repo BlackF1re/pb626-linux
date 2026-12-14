@@ -1017,7 +1017,7 @@ health_full() {
     printf '1\n' >"$tmp/power_supply/usb/online"
     printf '20000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
     "$tmp/power-policy" battery-tick
-    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '0 0'
+    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '0 0 2'
 }
 health_discharge() {
     printf 'Discharging\n' >"$tmp/power_supply/battery/status"
@@ -1028,7 +1028,7 @@ health_discharge() {
     printf '15000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
     advance_clock 18000
     "$tmp/power-policy" battery-tick
-    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '455111 0'
+    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 2'
     printf '6\n' >"$tmp/power_supply/battery/capacity"
     printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
     printf '%s 100\n' "$1" >"$tmp/power_supply/battery/axp209_coulomb"
@@ -1041,10 +1041,10 @@ health_discharge() {
 }
 health_full
 health_discharge 10112
-test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1'
+test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 0'
 health_full
 health_discharge 9672
-test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2'
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 0'
 test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2'
 "$tmp/power-policy" battery-tick
 test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920052

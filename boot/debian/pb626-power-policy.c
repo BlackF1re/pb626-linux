@@ -96,15 +96,17 @@ static void estimate_battery(PbBatterySample *next, const PbBatterySample *old,
 #define HEALTH "/run/pb626-battery-health"
 #define CYCLE "/run/pb626-battery-health-cycle"
 #define HEALTH_STATE "battery-health"
-typedef struct { int design, usable, cycles; } Health;
+typedef struct { int design, usable, cycles, pending; } Health;
 static Health health_read(int design)
 {
     Health h = { .design = design };
     g_autofree char *s = read_text(STATE HEALTH_STATE);
-    int d, u, n; char extra;
-    if (s && sscanf(s, "%d %d %d %c", &d, &u, &n, &extra) == 3 &&
-        d == design && n > 0 && n <= 1000 && pb626_health_candidate(d, u)) {
-        h.usable = u; h.cycles = n;
+    int d, u, n, pending = 0; char extra;
+    int fields = s ? sscanf(s, "%d %d %d %d %c", &d, &u, &n, &pending, &extra) : 0;
+    if ((fields == 3 || fields == 4) && d == design && n > 0 && n <= 1000 &&
+        pb626_health_candidate(d, u) &&
+        (!pending || (n >= 2 && pb626_health_candidate(d, pending)))) {
+        h.usable = u; h.cycles = n; h.pending = pending;
     }
     return h;
 }
@@ -121,40 +123,43 @@ static void health_observe(Health *h, const PbBatterySample *next,
                            bool is_full, int raw, int current)
 {
     if (is_full) {
-        if (!g_file_set_contents(CYCLE, "0 0\n", -1, NULL)) unlink(CYCLE);
+        if (!g_file_set_contents(CYCLE, "0 0 2\n", -1, NULL)) unlink(CYCLE);
         return;
     }
     g_autofree char *s = read_text(CYCLE);
-    long long delivered; int low; char extra;
+    long long delivered; int low, version; char extra;
     if (!s) return;
     if (!same_boot || !old || next->usb || next->rate != old->rate ||
         (old->usb && old->soc != 100000) ||
-        sscanf(s, "%lld %d %c", &delivered, &low, &extra) != 2 ||
-        delivered < 0 || delivered > h->design * 12LL / 10 || low < 0 || low > 1) {
+        sscanf(s, "%lld %d %d %c", &delivered, &low, &version, &extra) != 3 || version != 2 ||
+        delivered < 0 || delivered > h->design * 54LL || low < 0 || low > 1) {
         unlink(CYCLE); return;
     }
     long long elapsed = next->boot - old->boot;
-    long long delta = pb626_counter_delta(next, old);
-    if (elapsed < 0 || elapsed > 86400 || delta > 300 ||
-        llabs(delta) > elapsed * 2000000LL / 3600 + 300) {
+    long long delta = pb626_counter_delta45(next, old);
+    if (elapsed < 0 || elapsed > 86400 || delta > 300 * 45 ||
+        llabs(delta) > (elapsed * 2000000LL / 3600 + 300) * 45) {
         unlink(CYCLE); return;
     }
     delivered -= delta;
     if (delivered < 0) delivered = 0;
-    if (delivered > h->design * 12LL / 10) { unlink(CYCLE); return; }
+    if (delivered > h->design * 54LL) { unlink(CYCLE); return; }
     int voltage;
     bool endpoint = read_int(BAT "voltage_now", 2500000, 5000000, &voltage) &&
                     pb626_health_endpoint(raw, voltage, current);
-    if (endpoint && low && elapsed >= 10 && pb626_health_candidate(h->design, delivered)) {
+    if (endpoint && low && elapsed >= 10 && elapsed <= 150 &&
+        pb626_health_candidate(h->design, delivered / 45)) {
         Health updated = *h;
-        updated.usable = pb626_health_update(h->design, h->usable, &updated.cycles, delivered);
-        g_autofree char *line = g_strdup_printf("%d %d %d\n", updated.design, updated.usable, updated.cycles);
+        updated.usable = pb626_health_update(h->design, h->usable, &updated.cycles,
+                                             &updated.pending, delivered / 45);
+        g_autofree char *line = g_strdup_printf("%d %d %d %d\n", updated.design,
+                                               updated.usable, updated.cycles, updated.pending);
         if (save(HEALTH_STATE, line)) *h = updated;
         else fputs("Battery health checkpoint failed\n", stderr);
         unlink(CYCLE);
         return;
     }
-    g_autofree char *line = g_strdup_printf("%lld %d\n", delivered, endpoint ? 1 : 0);
+    g_autofree char *line = g_strdup_printf("%lld %d 2\n", delivered, endpoint ? 1 : 0);
     if (!g_file_set_contents(CYCLE, line, -1, NULL)) unlink(CYCLE);
 }
 static int battery_percent(int raw)
@@ -240,9 +245,16 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
         age = (long long)(wall - checkpoint_stat.st_mtime);
     pb626_estimate_battery(&next, have_old ? &old : NULL, raw, same_boot, is_full,
                           pb626_cross_boot_limit(next.full, age));
-    g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d\n",
+    int voltage, ocv;
+    bool quiet = read_int(BAT "voltage_now", 3000000, 4350000, &voltage) &&
+                 read_int(BAT "voltage_ocv", 3000000, 4350000, &ocv) &&
+                 pb626_quiet_battery(current, voltage, ocv);
+    if (!is_full)
+        pb626_relax_battery(&next, have_old ? &old : NULL, same_boot, quiet, raw);
+    g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d %lld %d\n",
                                            next.boot, next.active, next.counter, next.rate, next.full,
-                                           next.soc, next.average, next.window, next.flow, next.usb);
+                                           next.soc, next.average, next.window, next.flow, next.usb,
+                                           next.charge45, next.rest);
     if (checkpoint)
         return save(CHECKPOINT, line) ? SAMPLE_UPDATED : SAMPLE_FAILED;
     /* The privileged controller normally runs with umask 077. Publish the
@@ -490,16 +502,65 @@ static int self_test(void){
     if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))return 1;
     if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))return 1;
     if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))return 1;
-    int cycles = 0;
-    int learned = pb626_health_update(1500000, 0, &cycles, 900000);
+    int cycles = 0, pending = 0;
+    int learned = pb626_health_update(1500000, 0, &cycles, &pending, 900000);
     if (learned != 900000 || cycles != 1 || !pb626_health_endpoint(6, 3500000, -100000) ||
         pb626_health_endpoint(6, 3700000, -100000) ||
         pb626_health_endpoint(6, 3500000, -300000) ||
-        pb626_health_update(1500000, learned, &cycles, 1000) != learned || cycles != 1 ||
-        pb626_health_update(1500000, learned, &cycles, 940000) != 920000 || cycles != 2 ||
+        pb626_health_update(1500000, learned, &cycles, &pending, 1000) != learned || cycles != 1 ||
+        pb626_health_update(1500000, learned, &cycles, &pending, 940000) != 920000 || cycles != 2 ||
         pb626_cross_boot_limit(1500000, -1) != 1500000 / 33 ||
         pb626_cross_boot_limit(1500000, 3600) != 1500000) return 1;
-    puts("Power policy, fuel gauge, solar horizon and schedule validation: OK");return 0;
+    /* Exact accumulation: one large interval and thousands of tiny
+     * intervals must give the same charge, for every ADC frequency. */
+    for (int hz = 25; hz <= 200; hz *= 2) {
+        PbBatterySample anchor = {.boot=1,.active=1,.counter=200000,.rate=hz,
+            .full=1500000,.soc=90000,.flow=-1};
+        PbBatterySample many = anchor, single = anchor;
+        for (int i = 1; i <= 1800; ++i) {
+            PbBatterySample n = {.boot=1+i*10,.active=1+i*10,
+                .counter=anchor.counter-(unsigned)(i*hz/10),.rate=hz,
+                .full=anchor.full,.flow=-1};
+            pb626_estimate_battery(&n,&many,50,true,false,n.full/33);
+            many=n;
+        }
+        single.boot=many.boot; single.active=many.active; single.counter=many.counter;
+        pb626_estimate_battery(&single,&anchor,50,true,false,single.full/33);
+        if (single.charge45 != many.charge45 || single.soc != many.soc) return 1;
+        PbBatterySample changed = many;
+        changed.full=900000; changed.counter -= (unsigned)(hz/10);
+        changed.boot+=10; changed.active+=10;
+        pb626_estimate_battery(&changed,&many,95,true,false,changed.full/33);
+        if (changed.soc > many.soc || many.soc-changed.soc > 100 || changed.window) return 1;
+    }
+    PbBatterySample calm={.boot=1,.active=1,.counter=100,.rate=100,
+        .full=1500000,.soc=50000,.rest=1};
+    for (int i=1; i<=40; ++i) {
+        PbBatterySample n={.boot=1+i*60,.active=1+i*60,.counter=100,.rate=100,
+            .full=1500000};
+        pb626_estimate_battery(&n,&calm,80,true,false,n.full/33);
+        pb626_relax_battery(&n,&calm,true,true,80);
+        if (i<=30 && n.soc != 50000) return 1;
+        calm=n;
+    }
+    if (calm.soc != 51000 || calm.rest != 1801) return 1;
+    PbBatterySample loaded=calm;
+    loaded.boot+=60; loaded.active+=60; loaded.flow=-1;
+    pb626_relax_battery(&loaded,&calm,true,false,10);
+    if (loaded.rest || loaded.soc != calm.soc ||
+        !pb626_quiet_battery(0,3800000,3800000) ||
+        pb626_quiet_battery(-100000,3800000,3800000) ||
+        pb626_quiet_battery(0,3700000,3800000)) return 1;
+    cycles=2; pending=0;
+    learned=pb626_health_update(1500000,920000,&cycles,&pending,500000);
+    if(learned!=920000||cycles!=2||pending!=500000) return 1;
+    learned=pb626_health_update(1500000,learned,&cycles,&pending,520000);
+    if(learned!=510000||cycles!=2||pending) return 1;
+    if (!pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 0",&parsed) ||
+        pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 1 0",&parsed) ||
+        pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 1802",&parsed))
+        return 1;
+    puts("Power policy, exact fuel gauge, solar horizon and schedule validation: OK");return 0;
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();

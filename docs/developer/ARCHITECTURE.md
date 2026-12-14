@@ -181,7 +181,10 @@ Measure PSS, CPU wakeups, raster latency, E Ink cadence and HID behavior on the 
 ## Battery fuel gauge
 
 The portable `display/kaarne/pb626-fuel-gauge.h` defines counter wrap,
-SOC integration, cross-boot plausibility and health observation arithmetic.
+exact charge integration (1/45 uAh), bounded rested-reference correction,
+cross-boot plausibility and health observation arithmetic. The sample format
+accepts legacy ten-field checkpoints and publishes two additional fields
+for exact charge and quiet-observation duration.
 `pb626-power-policy` owns the normal-boot sample and persistent checkpoint;
 the desktop and charger target consume the rounded estimate. The isolated
 RAM charger uses the same arithmetic with a volatile anchor and DT capacity;
@@ -190,3 +193,4 @@ The independent raw-gauge shutdown guard and hardware protection are preserved.
 Health observations are accumulated in RAM over a qualified full-to-low
 interval and only completed observations are saved atomically. Two consistent
 observations are required before learned usable capacity affects automatic SOC.
+A single outlier does not replace an established capacity.

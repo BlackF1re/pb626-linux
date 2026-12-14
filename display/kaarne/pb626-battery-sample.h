@@ -12,6 +12,10 @@ typedef struct {
     long long boot, active;
     unsigned int counter;
     int rate, full, soc, average, window, flow, usb;
+    /* Charge in 1/45 uAh, encoded as q+1; zero is a legacy anchor.
+     * rest is seconds of observed quiet plus one (zero means not quiet). */
+    long long charge45;
+    int rest;
 } PbBatterySample;
 
 static inline bool pb626_counter_rate(int rate)
@@ -21,26 +25,37 @@ static inline bool pb626_counter_rate(int rate)
 
 static inline bool pb626_sample_parse(const char *text, PbBatterySample *out)
 {
-    long long v[10];
+    long long v[12] = {0};
+    unsigned count = 0;
     if (!text) return false;
-    for (unsigned i = 0; i < 10; i++) {
+    for (unsigned i = 0; i < 12; i++) {
         while (isspace((unsigned char)*text)) text++;
+        if (!*text) break;
         char *end;
         errno = 0;
         v[i] = strtoll(text, &end, 10);
         if (errno || end == text || (*end && !isspace((unsigned char)*end)))
             return false;
         text = end;
+        count++;
     }
     while (isspace((unsigned char)*text)) text++;
-    if (*text || v[1] < 0 || v[0] < v[1] || v[2] < 0 || v[2] > UINT32_MAX ||
+    if (*text || (count != 10 && count != 12) || v[1] < 0 || v[0] < v[1] || v[2] < 0 || v[2] > UINT32_MAX ||
         v[3] < 25 || v[3] > 200 || !pb626_counter_rate((int)v[3]) ||
         v[4] < 50000 || v[4] > 10000000 || v[5] < 0 || v[5] > 100000 ||
         v[6] < -2000000 || v[6] > 2000000 || v[7] < 0 || v[7] > 180 ||
         v[8] < -1 || v[8] > 1 || (v[9] != 0 && v[9] != 1))
         return false;
-    *out = (PbBatterySample){v[0], v[1], (unsigned int)v[2], (int)v[3],
-        (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9]};
+    if (count == 12) {
+        long long maximum = v[4] * 45;
+        if (v[10] < 1 || v[10] > maximum + 1 || v[11] < 0 || v[11] > 1801 ||
+            ((v[10] - 1) * 100000 + maximum / 2) / maximum != v[5])
+            return false;
+    }
+    *out = (PbBatterySample){.boot=v[0], .active=v[1], .counter=(unsigned int)v[2],
+        .rate=(int)v[3], .full=(int)v[4], .soc=(int)v[5], .average=(int)v[6],
+        .window=(int)v[7], .flow=(int)v[8], .usb=(int)v[9],
+        .charge45=v[10], .rest=(int)v[11]};
     return true;
 }
 
