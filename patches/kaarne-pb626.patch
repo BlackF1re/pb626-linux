@@ -10051,7 +10051,56 @@ index 22422dae1ae7b0bb9365c8db977f300c6cfa63f9..5b9987d174bb1851c2c4f87cffbec9ba
 diff --git a/tests/keyboard.py b/tests/keyboard.py
 --- a/tests/keyboard.py
 +++ b/tests/keyboard.py
-@@ -214,6 +214,40 @@
+@@ -109,8 +109,46 @@
+             app = subprocess.Popen([sys.executable, __file__, "--client", str(state)])
+             wait_for(state.exists, "GTK application did not start")
+ 
+-            def mapped():
+-                return "Map State: IsViewable" in run("xwininfo", "-id", kid)
++            def mapped():
++                # xwininfo also queries the WM frame geometry. Openbox can
++                # destroy that frame between requests while unmapping the
++                # still-live client window. Query only the client's map state.
++                class Attributes(ctypes.Structure):
++                    _fields_ = [
++                        ("x", ctypes.c_int), ("y", ctypes.c_int),
++                        ("width", ctypes.c_int), ("height", ctypes.c_int),
++                        ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
++                        ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong),
++                        ("window_class", ctypes.c_int),
++                        ("bit_gravity", ctypes.c_int), ("win_gravity", ctypes.c_int),
++                        ("backing_store", ctypes.c_int),
++                        ("backing_planes", ctypes.c_ulong),
++                        ("backing_pixel", ctypes.c_ulong),
++                        ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong),
++                        ("map_installed", ctypes.c_int), ("map_state", ctypes.c_int),
++                        ("all_event_masks", ctypes.c_long),
++                        ("your_event_mask", ctypes.c_long),
++                        ("do_not_propagate_mask", ctypes.c_long),
++                        ("override_redirect", ctypes.c_int),
++                        ("screen", ctypes.c_void_p),
++                    ]
++                assert keyboard.poll() is None, "keyboard process exited"
++                x11 = ctypes.CDLL("libX11.so.6")
++                x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
++                x11.XOpenDisplay.restype = ctypes.c_void_p
++                x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
++                x11.XGetWindowAttributes.argtypes = [
++                    ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(Attributes)]
++                x11.XGetWindowAttributes.restype = ctypes.c_int
++                display = x11.XOpenDisplay(None)
++                assert display, "cannot open X display"
++                try:
++                    attrs = Attributes()
++                    assert x11.XGetWindowAttributes(display, int(kid, 16),
++                                                    ctypes.byref(attrs)), "keyboard window disappeared"
++                    return attrs.map_state == 2  # IsViewable
++                finally:
++                    x11.XCloseDisplay(display)
+ 
+             def click(xy):
+                 run("xdotool", "mousemove", *map(str, xy), "click", "1")
+@@ -214,6 +252,40 @@
                  wait_for(lambda: not mapped(), "keyboard did not hide again")
                  wait_for(lambda: pixmap_bytes(kid) <= hidden_bytes + 4096,
                           "keyboard pixmaps accumulated after hide/show")
