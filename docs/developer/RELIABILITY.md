@@ -144,3 +144,22 @@ Cold/watchdog boot may overwrite RAM; retained resume preserves it and restores
 against SPL/ROM initialization, image ranges and CMA, and physical retention
 across reset is verified. Obtain owner approval before inducing a panic/reset.
 Until then, use persistent journal, soak and independent recovery.
+
+## Idle memory qualification
+
+Target: 40–50 MiB unavailable (MemTotal minus MemAvailable) after normal boot
+with the graphical shell running. Capture `pb626-diagnostics --memory` via USB ACM
+at 60 and 180 seconds, with Wi-Fi disabled and enabled.
+Compare PSS, anonymous pages, unreclaimable slab, page tables, CMA, zram and services.
+**Note:** PSS overlaps unavailable memory; subtracting it would double-count. This revision has no target measurement.
+Keep CMA and scanout allocations until restart, suspend and pressure tests pass.
+
+The persistent journal is bounded (8 MiB disk / 4 MiB runtime).
+Zram: 128 MiB logical, LZ4, priority 100; /tmp on eMMC.
+
+## External SD storage
+
+Native MMC0 is limited to 12.5 MHz with 1.8 V/SDIO/MMC probing disabled.
+The SD service stops after desktop and MTP. Eject flushes the filesystem and
+requires successful unmount; physical removal of a mounted card permits lazy detach.
+Compare kernel and SD-unit logs for shutdown, reboot, eject and hot removal.
