@@ -1136,6 +1136,8 @@ test ! -e "$tmp/state/battery-health"
 test ! -e "$tmp/run/pb626-battery-partial"
 unset PB626_TEST_CLOCK
 
+python3 scripts/experiments/battery-history.py --self-test
+
 # Verify separate raw counters, measured cell/USB current and bounded history.
 printf 'auto 80 0\n' >"$tmp/state/charge-policy"
 printf '80\n' >"$tmp/power_supply/battery/capacity"
@@ -1168,6 +1170,12 @@ advance_clock 60
 "$tmp/power-policy" battery-tick
 test -s "$tmp/state/battery-history.csv.1"
 test "$(wc -c <"$tmp/state/battery-history.csv")" -lt 2048
+printf '0\n' >"$tmp/power_supply/battery/present"
+"$tmp/power-policy" battery-tick
+test "$(tail -1 "$tmp/state/battery-history.csv" | cut -d, -f15)" = absent
+printf '1\n' >"$tmp/power_supply/battery/present"
+python3 scripts/experiments/battery-history.py "$tmp/state/battery-history.csv" >"$tmp/history-summary.json"
+test -s "$tmp/history-summary.json"
 admin battery-health-reset
 test ! -e "$tmp/state/battery-history.csv"
 test ! -e "$tmp/state/battery-history.csv.1"

@@ -88,6 +88,12 @@ The storage-isolated RAM charger cannot append records, but a later Debian
 boot can read its surviving hardware counters. Do not infer continuous
 CV duration or gross charge across unverified counter discontinuities.
 
+The host-side `scripts/experiments/battery-history.py` reports observed
+cell charge/discharge, covered hours and rejected intervals from the CSV
+files (oldest first). It uses separate hardware counters, handles wraps,
+and skips unknown rates, missing rows, detected battery absence and
+cross-boot intervals rather than assigning unverified charge.
+
 Battery calibration reset removes both history files as well as learned state.
 No additional daemon, raw register writes or forced battery cycling is needed.
 

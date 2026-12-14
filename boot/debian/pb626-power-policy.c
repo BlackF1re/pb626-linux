@@ -324,7 +324,7 @@ static void battery_history(const PbBatterySample *n,const PbBatterySample *old,
     if (!id || strlen(id)!=36 || strspn(id,"0123456789abcdef-")!=36) return;
     g_autofree char *counts=read_text(BAT "axp209_coulomb_raw");
     unsigned in=0,out=0; int hz=0; char extra;
-    bool have=counts && sscanf(counts,"%u %u %d %c",&in,&out,&hz,&extra)==3 &&
+    bool have=raw>=0 && counts && sscanf(counts,"%u %u %d %c",&in,&out,&hz,&extra)==3 &&
               pb626_counter_rate(hz);
     int usb_v=n->usb?history_int(USB "voltage_now",0,6000000):-1;
     int usb_i=n->usb?history_int(USB "current_now",0,3000000):-1;
@@ -332,7 +332,8 @@ static void battery_history(const PbBatterySample *n,const PbBatterySample *old,
     const char *st=!strcmp(status,"Charging")?"charging":
         !strcmp(status,"Discharging")?"discharging":
         !strcmp(status,"Full")?"full":
-        !strcmp(status,"Not charging")?"idle":"unknown";
+        !strcmp(status,"Not charging")?"idle":
+        !strcmp(status,"Absent")?"absent":"unknown";
     int enabled=charge_state();
     time_t now=time(NULL);
     g_autofree char *line=g_strdup_printf(
@@ -371,6 +372,15 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     if (!read_int(BAT "present", 0, 1, &present))
         return SAMPLE_FAILED;
     if (!present) {
+        /* No integration across a known absent battery. Record a boundary
+         * once, before removing the live sample. */
+        if (g_file_test(SAMPLE,G_FILE_TEST_EXISTS)) {
+            PbBatterySample boundary={0};
+            boundary.boot=seconds(CLOCK_BOOTTIME);
+            boundary.active=seconds(CLOCK_MONOTONIC);
+            if (boundary.active>=0 && boundary.boot>=boundary.active)
+                battery_history(&boundary,NULL,false,false,-1,0,0,0,"Absent",false,(Health){0});
+        }
         bool ok = unlink(SAMPLE) == 0 || errno == ENOENT;
         if (unlink(STATE CHECKPOINT) && errno != ENOENT) ok = false;
         unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL);

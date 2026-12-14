@@ -39,6 +39,8 @@ For troubleshooting, copy `/var/lib/pb626/battery-history.csv` and its rotated
 `.csv.1` file if present (root access required). These contain internal cell
 measurements, not external USB-meter estimates. A calibration reset clears
 the history. The isolated RAM charger does not write to storage.
+Use `scripts/experiments/battery-history.py` on a computer with Python 3
+to summarize the copied files, oldest first.
 
 **Note:** the displayed AXP209 compensation resistance is uncalibrated.
 
