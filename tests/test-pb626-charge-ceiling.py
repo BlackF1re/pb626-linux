@@ -49,7 +49,7 @@ static int axp20x_get_constant_charge_current(struct axp20x_batt_ps *b, int *v)
     *v = (reg & 15) * b->data->ccc_scale + b->data->ccc_offset;
     return 0;
 }
-""" + function("axp20x_set_constant_charge_current") + "\n" + function("axp20x_set_max_constant_charge_current") + r"""
+""" + function("pb626_charge_ceiling") + "\n" + function("axp20x_set_constant_charge_current") + "\n" + function("axp20x_set_max_constant_charge_current") + r"""
 int main(void)
 {
     const struct axp_data d = {300000, 100000};
@@ -69,6 +69,21 @@ int main(void)
     assert(axp20x_set_constant_charge_current(&b,400000)==-EINVAL);
     assert(!axp20x_set_max_constant_charge_current(&b,300000));
     assert(b.max_ccc==300000);
+    /* An explicitly qualified board description may select 500 mA.
+     * A missing or unsupported description must fall back to 300 mA. */
+    assert(pb626_charge_ceiling(0)==300000);
+    assert(pb626_charge_ceiling(300000)==300000);
+    assert(pb626_charge_ceiling(400000)==400000);
+    assert(pb626_charge_ceiling(500000)==500000);
+    assert(pb626_charge_ceiling(450000)==300000);
+    assert(pb626_charge_ceiling(600000)==300000);
+    assert(pb626_charge_ceiling(1800000)==300000);
+    b.board_ccc_limit=pb626_charge_ceiling(500000);
+    assert(!axp20x_set_max_constant_charge_current(&b,500000));
+    assert(!axp20x_set_constant_charge_current(&b,500000));
+    assert(reg==0xa2);
+    assert(axp20x_set_constant_charge_current(&b,600000)==-EINVAL);
+    assert(axp20x_set_max_constant_charge_current(&b,600000)==-EINVAL);
     /* Other AXP boards keep their existing programmable range. */
     b.board_ccc_limit=0;
     assert(!axp20x_set_max_constant_charge_current(&b,700000));
@@ -89,7 +104,9 @@ with tempfile.TemporaryDirectory() as temp:
 # Check the physical-board scope and ordering of the initialization guard.
 probe = function("axp20x_power_probe")
 assert 'of_machine_is_compatible("pocketbook,touch-lux-3")' in probe
-assert probe.index("board_ccc_limit = 300000") < probe.index("devm_power_supply_register")
+assert probe.index("board_ccc_limit = pb626_charge_ceiling(ceiling)") < probe.index("devm_power_supply_register")
+assert 'of_parse_phandle(dev->of_node, "monitored-battery", 0)' in probe
+assert '"constant-charge-current-max-microamp"' in probe
 assert "current_cc != axp20x_batt->board_ccc_limit" in probe
-assert "ccc > axp_batt->board_ccc_limit" in source
+assert "ccc = axp_batt->board_ccc_limit;" in source
 print("PB626 charge ceiling: probe scope, early programming and verification OK")

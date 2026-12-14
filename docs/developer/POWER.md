@@ -14,15 +14,19 @@ Shutdown restores automatic charging for the RAM charger.
 AXP209 terminates the CC/CV cycle in hardware when cell current falls below
 10% or 15% of the configured charge current, and can recharge after cell
 voltage drops by about 100 mV (datasheet §9.3). SOC saturation does not inhibit
-the charger. The board DT and the PB626 AXP209 driver enforce the factory 300 mA
-ceiling, including when battery information is absent or a sysfs writer
-requests a higher maximum. The driver sets and verifies the current at
+the charger. The PB626 AXP209 driver validates the immutable board ceiling from the
+monitored-battery DT node. The shipped board uses 300 mA; missing or invalid
+data falls back to 300 mA. Qualified board descriptions may use the
+supported 400 or 500 mA levels, but neither is enabled in the shipped DT.
+Sysfs cannot exceed the board ceiling. The driver sets and verifies the current at
 probe in native and RAM boot. USB input current and signed battery current
 are separate measurements. FULL does not change charger limits.
 
 AXP209 automatically adapts charging to available input power and handles
 CC/CV and termination; no periodic software current regulator is required.
-300 mA is its minimum programmable constant charge current. Battery SOH
+300 mA is its minimum programmable constant charge current. Precharge and
+termination currents scale in hardware with the configured CC value; voltage,
+temperature thresholds and safety timers are unchanged. Battery SOH
 does not establish a safe faster rate. PB626 cell-temperature sensing and
 higher current are not qualified; do not use SoC or PMIC die temperature
 as a cell-temperature substitute. The probe reports the current settings,
