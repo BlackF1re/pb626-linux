@@ -177,3 +177,16 @@ uses native radio controls, conditional device lists and pagination in short wor
 areas; X11 tests check geometry, disjoint targets and exit capture. Widget data
 supports fixed native fields and allowlisted actions; no executable commands.
 Measure PSS, CPU wakeups, raster latency, E Ink cadence and HID behavior on the reader.
+
+## Battery fuel gauge
+
+The portable `display/kaarne/pb626-fuel-gauge.h` defines counter wrap,
+SOC integration, cross-boot plausibility and health observation arithmetic.
+`pb626-power-policy` owns the normal-boot sample and persistent checkpoint;
+the desktop and charger target consume the rounded estimate. The isolated
+RAM charger uses the same arithmetic with a volatile anchor and DT capacity;
+it does not enable eMMC, modify BT0 or allocate PMIC scratch registers.
+The independent raw-gauge shutdown guard and hardware protection are preserved.
+Health observations are accumulated in RAM over a qualified full-to-low
+interval and only completed observations are saved atomically. Two consistent
+observations are required before learned usable capacity affects automatic SOC.

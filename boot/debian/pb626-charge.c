@@ -25,6 +25,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "pb626-fuel-gauge.h"
 
 enum { W = 758, H = 1024, SAMPLE_MS = 15000, CONFIRM_MS = 1000 };
 static uint8_t image[W * H];
@@ -79,7 +80,7 @@ static int external_present(void)
     return -1;
 }
 
-static int capacity(void)
+static int raw_capacity(void)
 {
     char path[128], s[32];
     snprintf(path, sizeof(path), "%s/present", battery);
@@ -87,6 +88,63 @@ static int capacity(void)
         return -1;
     snprintf(path, sizeof(path), "%s/capacity", battery);
     return read_text(path, s, sizeof(s)) ? -1 : parse_percent(s);
+}
+
+static int command(const char *program, char *const args[], int limit_ms);
+static bool read_full(void);
+static int capacity(void)
+{
+    int raw = raw_capacity();
+    if (raw < 0) return -1;
+    if (getpid() != 1) {
+        const char *helper = "/usr/libexec/pb626/power-policy";
+        char *argv[] = {(char *)helper, "battery-tick", NULL};
+        if (command(helper, argv, 2000)) return -1;
+        char line[160];
+        PbBatterySample sample;
+        struct timespec boot, active;
+        if (read_text("/run/pb626-battery-sample", line, sizeof(line)) ||
+            !pb626_sample_parse(line, &sample) ||
+            clock_gettime(CLOCK_BOOTTIME, &boot) || clock_gettime(CLOCK_MONOTONIC, &active) ||
+            !pb626_sample_fresh(&sample, boot.tv_sec, active.tv_sec, true)) return -1;
+        return pb626_sample_percent(sample.soc);
+    }
+    /* The RAM charger deliberately has no persistent storage. */
+    static PbBatterySample old;
+    static bool have_old;
+    PbBatterySample next = {0};
+    char line[96], path[128], extra;
+    int current;
+    struct timespec boot, active;
+    snprintf(path, sizeof(path), "%s/axp209_coulomb", battery);
+    if (read_text(path, line, sizeof(line)) ||
+        sscanf(line, "%u %d %c", &next.counter, &next.rate, &extra) != 2 ||
+        !pb626_counter_rate(next.rate)) return -1;
+    snprintf(path, sizeof(path), "%s/current_now", battery);
+    if (read_text(path, line, sizeof(line)) ||
+        sscanf(line, "%d %c", &current, &extra) != 1 || current < -2000000 || current > 2000000 ||
+        clock_gettime(CLOCK_BOOTTIME, &boot) || clock_gettime(CLOCK_MONOTONIC, &active)) return -1;
+    next.boot = boot.tv_sec; next.active = active.tv_sec;
+    next.usb = external_present();
+    if (next.usb != 1) return -1;
+    next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
+    uint8_t design[4];
+    FILE *file = fopen("/sys/firmware/devicetree/base/battery/charge-full-design-microamp-hours", "rb");
+    if (!file) return -1;
+    size_t n = fread(design, 1, sizeof(design), file);
+    fclose(file);
+    if (n != sizeof(design)) return -1;
+    uint32_t full = (uint32_t)design[0] << 24 | (uint32_t)design[1] << 16 |
+                    (uint32_t)design[2] << 8 | design[3];
+    if (full < 50000 || full > 10000000) return -1;
+    next.full = (int)full;
+    bool is_full = raw == 100 && next.flow == 0 && read_full();
+    if (have_old && next.active - old.active < 10 && next.rate == old.rate &&
+        next.flow == old.flow && !is_full) return pb626_sample_percent(old.soc);
+    pb626_estimate_battery(&next, have_old ? &old : NULL, raw, have_old, is_full,
+                          next.full / 33);
+    old = next; have_old = true;
+    return pb626_sample_percent(next.soc);
 }
 
 static int make_marker(const char *path)
@@ -668,7 +726,7 @@ static bool early_charge(void)
                 s.next = now + EARLY_SAMPLE_MS;
             } else if (present == 1) {
                 s.next = now + EARLY_SAMPLE_MS;
-                desired_full = level >= 0 && read_full();
+                desired_full = level == 100 && raw_capacity() == 100 && read_full();
                 desired = desired_full ? 100 : level;
             }
         }
@@ -844,7 +902,7 @@ int main(int argc, char **argv)
             strcpy(source, "unknown");
         int key = input_named("axp20x-pek");
         printf("boot_source=%s\nexternal_present=%d\ncapacity=%d\npek_available=%d\nqualified=%d\n",
-               source, external_present(), capacity(), key >= 0, access(qualified, F_OK) == 0);
+               source, external_present(), raw_capacity(), key >= 0, access(qualified, F_OK) == 0);
         if (key >= 0) close(key);
         return 0;
     }

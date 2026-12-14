@@ -14,10 +14,26 @@ During sleep, limit mode inhibits charging to avoid overshoot. Shutdown restores
 automatic charging for the RAM charger. **Note:** the charge limit applies only
 during normal boot. Preferences take effect when saved.
 
-Charging telemetry uses charge_full, charge_full_design, energy_full_design or
-user-entered capacity. ETA requires available measurements and excludes CV taper.
-Resistance uses internal_resistance when available; otherwise it is estimated
-from OCV/current. **Note:** this estimate is uncalibrated.
+Battery SOC is estimated from the AXP209 net coulomb counter, anchored to its
+hardware gauge and confirmed full charge. The panel, normal-boot charge limit,
+warning, shutdown threshold and charge-only systemd target use the same rounded
+estimate. The hardware gauge remains an independent conservative shutdown guard;
+a confirmed low-battery shutdown logs raw and estimated SOC, voltage and current.
+PMIC hardware voltage/current protection remains unchanged.
+
+Automatic capacity uses the reported design capacity until two consistent
+full-to-low discharge observations are available. The user-entered capacity
+overrides automatic capacity. Charging & battery status shows observed usable
+capacity and its percentage of design capacity, with the observation count.
+An observation starts at confirmed full and ends at two low-gauge, low-voltage,
+light-load samples within the same boot. Interrupted charging, implausible
+counter changes and long unobserved gaps invalidate the observation.
+The estimate measures usable capacity rather than chemical capacity; no forced
+discharge or extra cycling is performed. One observation is provisional.
+After replacing the battery, run
+`sudo /usr/libexec/pb626/power-policy battery-health-reset` before collecting
+new measurements. ETA requires available measurements and excludes CV taper.
+The displayed resistance is the uncalibrated AXP209 compensation coefficient.
 
 USB wake uses power/wakeup on axp20x-usb and the VBUS_PLUGIN wake IRQ.
 This controls suspend/resume only.
@@ -54,7 +70,8 @@ enabled charging and near-zero current. Inhibition suppresses stale Full/Chargin
 states while preserving the coulomb-based estimate.
 
 Normal-boot battery timers start after board restoration via multi-user.target.
-Stale samples show unknown SOC and are excluded from shutdown decisions. USB wake
+Stale estimated samples show unknown SOC and are excluded from estimated
+shutdown decisions; the independent raw guard remains active. USB wake
 is restored independently of gadget binding; failed early restoration is retried and reports the sysfs path.
 
 ## Charger-only boot
@@ -84,6 +101,11 @@ systemd target; kernel discovery may load drivers. Charger limits, BT0, FEL and 
 
 The 758×1024 binary battery uses 9× Kaarne body/terminal proportions. Unknown
 SOC shows --%. Integer SOC changes trigger updates via power_supply and a 15 s fallback.
+The isolated early RAM charger uses the same coulomb estimator and DT design
+capacity, with a fresh hardware-gauge anchor at each cold boot because eMMC is
+disabled. Its transient estimate is not a persistent health observation.
+Normal Debian restores a valid checkpoint using elapsed RTC time to bound the
+counter delta; without a usable clock the conservative 3% cross-boot limit applies.
 
 First and every tenth changed percentage: full quality; otherwise
 GL16. Partial render failure retries full quality. The poweroff service

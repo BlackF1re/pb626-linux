@@ -1090,6 +1090,20 @@ static void pb_charge_telemetry(const char *mode, int limit)
     bool charging = !strcmp(state, "Charging");
     PbBatterySample sample = {0};
     bool stable = usb_known && measured && pb_battery_sample(&sample) && sample.usb == online;
+    g_autofree char *health = file("/run/pb626-battery-health");
+    int design, usable, cycles; char health_extra;
+    if (battery && health && sscanf(health, "%d %d %d %c", &design, &usable, &cycles, &health_extra) == 3 &&
+        design >= 50000 && design <= 10000000 && usable >= design / 10 &&
+        usable <= design * 12LL / 10 && cycles > 0 && cycles <= 1000) {
+        g_autofree char *capacity_label = g_strdup_printf("%d / %d mAh", usable / 1000, design / 1000);
+        g_autofree char *health_label = g_strdup_printf("%lld%% (%d %s)", usable * 100LL / design,
+            cycles, ru ? "набл." : "obs.");
+        value("usable-capacity", capacity_label);
+        value("health", health_label);
+    } else {
+        value("usable-capacity", "-");
+        value("health", "-");
+    }
 
     const char *source = "-";
     if (usb_known && !online && battery)
@@ -1106,7 +1120,9 @@ static void pb_charge_telemetry(const char *mode, int limit)
     int target = !strcmp(mode, "limit") ? limit : 100;
     bool reached = false;
     if (!bypass && usb_known && online && measured && !charging &&
-        pb_read_int64(PB_BAT "capacity", &percent) && percent >= target && percent <= 100) {
+        pb_read_int64(PB_BAT "capacity", &percent) &&
+        ((target < 100 && stable && pb626_sample_percent(sample.soc) >= target) ||
+         (target == 100 && percent == 100 && stable && pb626_sample_percent(sample.soc) == 100))) {
         reached = target < 100 ? inhibited :
                   charger_auto && !strcmp(state, "Full") && llabs(current) < 10000;
     }

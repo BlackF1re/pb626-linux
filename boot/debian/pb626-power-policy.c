@@ -15,7 +15,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "pb626-battery-sample.h"
+#include "pb626-fuel-gauge.h"
 #define STATE "/var/lib/pb626/"
 #define BAT "/sys/class/power_supply/axp20x-battery/"
 #define CHARGE BAT "charge_behaviour"
@@ -87,58 +87,84 @@ static long long seconds(clockid_t clock)
     return clock_gettime(clock, &ts) ? -1 : ts.tv_sec;
 }
 
-/* Preserve the gauge as a reference and use coulombs to reject voltage
- * rebound. The raw gauge anchors a new cell and the empty/full endpoints. */
+/* The original conservative cross-boot limit is retained for unit fixtures. */
 static void estimate_battery(PbBatterySample *next, const PbBatterySample *old,
                              int raw, bool same_boot, bool full)
 {
-    next->soc = raw * 1000;
-    if (full || !old)
-        return;
-
-    /* A checkpoint is valid across boots only with a plausible counter delta.
-     * Within one boot, retain the estimate if the counter becomes unreliable. */
-    if (same_boot)
-        next->soc = old->soc;
-    if (old->rate != next->rate || old->full != next->full)
-        return;
-    long long elapsed = same_boot ? next->boot - old->boot : 0;
-    long long active = same_boot ? next->active - old->active : 0;
-    uint32_t wrapped = next->counter - old->counter;
-    long long counts = wrapped;
-    if (wrapped > INT32_MAX)
-        counts -= 1LL << 32;
-    /* X-Powers AXP209: 65536 * 0.5 mA / (3600 * ADC Hz), in microAh. */
-    long long delta = counts * 32768000 / (3600 * next->rate);
-    long long max_delta = same_boot ? MIN(elapsed, 86400) * 2000000 / 3600 + 300
-                                    : next->full / 33;
-    if (elapsed < 0 || active < 0 || active > elapsed + 1 || llabs(delta) > max_delta)
-        return;
-
-    long long soc = old->soc + delta * 100000 / next->full;
-    /* On unplug/replug the interval can straddle actual charging. Only
-     * constrain its sign when both endpoints were on battery. */
-    if (!old->usb && !next->usb && delta > 0)
-        soc = old->soc;
-    if (!next->usb && next->flow < 0 && raw <= 2)
-        soc = MIN(soc, raw * 1000);
-    next->soc = (int)CLAMP(soc, 0, 100000);
-
-    /* Only active time at the same power source and flow feeds the ETA. */
-    if (!same_boot || elapsed - active > 2 || elapsed > 150 ||
-        next->usb != old->usb || next->flow != old->flow)
-        return;
-    if (active < 10) {
-        next->average = old->average;
-        next->window = old->window;
+    pb626_estimate_battery(next, old, raw, same_boot, full, next->full / 33);
+}
+#define HEALTH "/run/pb626-battery-health"
+#define CYCLE "/run/pb626-battery-health-cycle"
+#define HEALTH_STATE "battery-health"
+typedef struct { int design, usable, cycles; } Health;
+static Health health_read(int design)
+{
+    Health h = { .design = design };
+    g_autofree char *s = read_text(STATE HEALTH_STATE);
+    int d, u, n; char extra;
+    if (s && sscanf(s, "%d %d %d %c", &d, &u, &n, &extra) == 3 &&
+        d == design && n > 0 && n <= 1000 && pb626_health_candidate(d, u)) {
+        h.usable = u; h.cycles = n;
+    }
+    return h;
+}
+static bool health_publish(Health h)
+{
+    g_autofree char *s = g_strdup_printf("%d %d %d\n", h.design, h.usable, h.cycles);
+    mode_t mask = umask(022);
+    bool ok = g_file_set_contents_full(HEALTH, s, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, NULL);
+    umask(mask);
+    return ok;
+}
+static void health_observe(Health *h, const PbBatterySample *next,
+                           const PbBatterySample *old, bool same_boot,
+                           bool is_full, int raw, int current)
+{
+    if (is_full) {
+        if (!g_file_set_contents(CYCLE, "0 0\n", -1, NULL)) unlink(CYCLE);
         return;
     }
-    long long rate = delta * 3600 / active;
-    if (llabs(rate) > 2000000 || (next->flow && rate * next->flow <= 0))
+    g_autofree char *s = read_text(CYCLE);
+    long long delivered; int low; char extra;
+    if (!s) return;
+    if (!same_boot || !old || next->usb || next->rate != old->rate ||
+        (old->usb && old->soc != 100000) ||
+        sscanf(s, "%lld %d %c", &delivered, &low, &extra) != 2 ||
+        delivered < 0 || delivered > h->design * 12LL / 10 || low < 0 || low > 1) {
+        unlink(CYCLE); return;
+    }
+    long long elapsed = next->boot - old->boot;
+    long long delta = pb626_counter_delta(next, old);
+    if (elapsed < 0 || elapsed > 86400 || delta > 300 ||
+        llabs(delta) > elapsed * 2000000LL / 3600 + 300) {
+        unlink(CYCLE); return;
+    }
+    if (delta < 0) delivered -= delta;
+    if (delivered > h->design * 12LL / 10) { unlink(CYCLE); return; }
+    int voltage;
+    bool endpoint = read_int(BAT "voltage_now", 2500000, 5000000, &voltage) &&
+                    pb626_health_endpoint(raw, voltage, current);
+    if (endpoint && low && elapsed >= 10 && pb626_health_candidate(h->design, delivered)) {
+        Health updated = *h;
+        updated.usable = pb626_health_update(h->design, h->usable, &updated.cycles, delivered);
+        g_autofree char *line = g_strdup_printf("%d %d %d\n", updated.design, updated.usable, updated.cycles);
+        if (save(HEALTH_STATE, line)) *h = updated;
+        else fputs("Battery health checkpoint failed\n", stderr);
+        unlink(CYCLE);
         return;
-    long long window = old->window + active;
-    next->window = (int)MIN(window, 180);
-    next->average = (int)((old->average * (long long)old->window + rate * active) / window);
+    }
+    g_autofree char *line = g_strdup_printf("%lld %d\n", delivered, endpoint ? 1 : 0);
+    if (!g_file_set_contents(CYCLE, line, -1, NULL)) unlink(CYCLE);
+}
+static int battery_percent(int raw)
+{
+    g_autofree char *s = read_text(SAMPLE);
+    if (!s) return g_file_test(SAMPLE, G_FILE_TEST_EXISTS) ? -1 : raw;
+    PbBatterySample sample;
+    long long boot = seconds(CLOCK_BOOTTIME), active = seconds(CLOCK_MONOTONIC);
+    if (!pb626_sample_parse(s, &sample) || !pb626_sample_fresh(&sample, boot, active, true))
+        return -1;
+    return pb626_sample_percent(sample.soc);
 }
 
 enum SampleResult { SAMPLE_UPDATED, SAMPLE_DEFERRED, SAMPLE_FAILED, SAMPLE_ABSENT };
@@ -153,6 +179,8 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     if (!present) {
         bool ok = unlink(SAMPLE) == 0 || errno == ENOENT;
         if (unlink(STATE CHECKPOINT) && errno != ENOENT) ok = false;
+        unlink(CYCLE); unlink(HEALTH);
+        if (unlink(STATE HEALTH_STATE) && errno != ENOENT) ok = false;
         return ok ? SAMPLE_ABSENT : SAMPLE_FAILED;
     }
     g_autofree char *counter = read_text(BAT "axp209_coulomb");
@@ -170,10 +198,8 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     next.boot = seconds(CLOCK_BOOTTIME);
     if (next.active < 0 || next.boot < next.active)
         return SAMPLE_FAILED;
-    if (c.mah)
-        full = c.mah * 1000;
-    else if (!read_int(BAT "charge_full", 50000, 10000000, &full) &&
-             !read_int(BAT "charge_full_design", 50000, 10000000, &full)) {
+    if (!read_int(BAT "charge_full_design", 50000, 10000000, &full) &&
+        !read_int(BAT "charge_full", 50000, 10000000, &full)) {
         /* The AXP driver need not expose the monitored battery's DT design
          * capacity as a power_supply property. Read the board value in uAh. */
         g_autofree char *data = NULL;
@@ -188,6 +214,9 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
             return SAMPLE_FAILED;
         full = (int)design;
     }
+    Health health = health_read(full);
+    if (c.mah) full = c.mah * 1000;
+    else if (health.cycles >= 2) full = health.usable;
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
     bool is_full = c.mode != BYPASS && raw == 100 && next.usb && next.flow == 0 &&
@@ -201,7 +230,19 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
         return SAMPLE_DEFERRED;
     g_autofree char *stored = same_boot ? NULL : read_text(STATE CHECKPOINT);
     bool have_old = same_boot || pb626_sample_parse(stored, &old);
-    estimate_battery(&next, have_old ? &old : NULL, raw, same_boot, is_full);
+    struct stat checkpoint_stat;
+    time_t wall = time(NULL);
+    long long age = -1;
+    if (!same_boot && have_old && wall >= 1700000000 &&
+        !stat(STATE CHECKPOINT, &checkpoint_stat) &&
+        checkpoint_stat.st_mtime >= 1700000000 && wall >= checkpoint_stat.st_mtime)
+        age = (long long)(wall - checkpoint_stat.st_mtime);
+    pb626_estimate_battery(&next, have_old ? &old : NULL, raw, same_boot, is_full,
+                          pb626_cross_boot_limit(next.full, age));
+    if (!checkpoint) {
+        health_observe(&health, &next, have_old ? &old : NULL, same_boot, is_full, raw, current);
+        if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
+    }
     g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d\n",
                                            next.boot, next.active, next.counter, next.rate, next.full,
                                            next.soc, next.average, next.window, next.flow, next.usb);
@@ -232,6 +273,8 @@ static bool charge_apply(Charge c,bool sleep)
     if (old < 0 || !read_int(BAT "present", 1, 1, &present) ||
         !read_int(BAT "capacity", 0, 100, &cap))
         return false;
+    cap = battery_percent(cap);
+    if (cap < 0) return false;
     return charge_write(charge_target(c, cap, old));
 }
 /* Publish the saved policy, not the hardware inhibit bit (LIMIT also inhibits). */
@@ -444,7 +487,16 @@ static int self_test(void){
     if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))return 1;
     if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))return 1;
     if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))return 1;
-    puts("Power policy, solar horizon and schedule validation: OK");return 0;
+    int cycles = 0;
+    int learned = pb626_health_update(1500000, 0, &cycles, 900000);
+    if (learned != 900000 || cycles != 1 || !pb626_health_endpoint(6, 3500000, -100000) ||
+        pb626_health_endpoint(6, 3700000, -100000) ||
+        pb626_health_endpoint(6, 3500000, -300000) ||
+        pb626_health_update(1500000, learned, &cycles, 1000) != learned || cycles != 1 ||
+        pb626_health_update(1500000, learned, &cycles, 940000) != 920000 || cycles != 2 ||
+        pb626_cross_boot_limit(1500000, -1) != 1500000 / 33 ||
+        pb626_cross_boot_limit(1500000, 3600) != 1500000) return 1;
+    puts("Power policy, fuel gauge, solar horizon and schedule validation: OK");return 0;
 }
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
@@ -458,6 +510,17 @@ int main(int argc,char **argv){
     if(!strcmp(op,"bypass-toggle")&&argc==2)return charge_config(&c)&&charge_set(charge_toggle(c))?0:1;
     if (!strcmp(op,"battery-tick") && argc == 2)
         return charge_config(&c) && battery_sample(c, false) != SAMPLE_FAILED ? 0 : 1;
+    if (!strcmp(op,"battery-percent") && argc == 2) {
+        int raw, percent;
+        if (!read_int(BAT "capacity", 0, 100, &raw) || (percent = battery_percent(raw)) < 0) return 1;
+        printf("%d\n", percent); return 0;
+    }
+    if (!strcmp(op,"battery-health-reset") && argc == 2) {
+        const char *const paths[] = {STATE HEALTH_STATE, STATE CHECKPOINT, HEALTH, CYCLE, SAMPLE};
+        for (size_t i = 0; i < sizeof(paths)/sizeof(paths[0]); ++i)
+            if (unlink(paths[i]) && errno != ENOENT) return 1;
+        return 0;
+    }
     if((!strcmp(op,"charge-apply")||!strcmp(op,"charge-suspend")||!strcmp(op,"charge-reset"))&&argc==2){
         if(!strcmp(op,"charge-reset") && charge_config(&c) && battery_sample(c, true) == SAMPLE_FAILED)
             fputs("Battery checkpoint failed\n", stderr);

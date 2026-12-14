@@ -168,7 +168,8 @@ printf '%s\n' '#!/bin/sh' 'exit 99' >"$tmp/session-handler"
 chmod 755 "$tmp/session-event" "$tmp/session-handler"
 chmod 755 "$tmp/bin/"*
 # Compile the native helper against the disposable sysfs fixture only.
-sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
+sed -e "s|/run/pb626-battery-health|$tmp/run/pb626-battery-health|g" \
+    -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
     -e "s|/var/lib/pb626/|$tmp/state/|g" \
     -e "s|/sys/class/backlight/|$tmp/backlight/|g" \
     -e "s|/sys/class/power_supply/axp20x-battery/|$tmp/power_supply/battery/|g" \

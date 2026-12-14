@@ -110,7 +110,7 @@ jobs:
           python3 tests/test-network-install.py
           python3 -m py_compile scripts/windows/windows-fel.py
           python3 tests/test-windows-flasher.py
-          gcc -O2 -Wall -Wextra -Werror boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
+          gcc -O2 -Wall -Wextra -Werror -I display/kaarne boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
           /tmp/test-pb626-charge --self-test
           python3 tests/test-storage-policy.py
           if ! pkg-config --exists glib-2.0; then bash scripts/build/install-ubuntu-build-tools.sh libglib2.0-dev; fi
