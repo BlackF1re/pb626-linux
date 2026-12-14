@@ -582,13 +582,17 @@ bypass-toggle)
     lock_state
     exec "$power_policy" bypass-toggle
     ;;
-reset-charge-policy|charger-battery-tick|battery-health-reset)
+battery-health-reset)
+    [ "$#" -eq 1 ] || exit 2
+    lock_state
+    exec "$power_policy" battery-health-reset
+    ;;
+reset-charge-policy|charger-battery-tick)
     [ "$#" -eq 1 ] && [ -z "${DOAS_USER:-}" ] || exit 2
     lock_state
     case "$1" in
         reset-charge-policy) exec "$power_policy" charge-reset;;
         charger-battery-tick) exec "$power_policy" battery-tick;;
-        battery-health-reset) exec "$power_policy" battery-health-reset;;
     esac
     ;;
 touch-toggle)

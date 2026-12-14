@@ -96,6 +96,14 @@
         { .id="usable-capacity", .type=KS_STATUS, .en="Observed usable / design capacity", .ru="Измеренная доступная / паспортная ёмкость" },
         { .id="health", .type=KS_STATUS, .en="Estimated usable battery health", .ru="Оценка состояния АКБ" },
       } },
+    { .id="pb626.battery-calibration", .group=0, .slot="-", .parent="power", .icon="battery",
+      .en="Battery calibration", .ru="Калибровка аккумулятора",
+      .confirm_en="Reset all learned battery capacity and charge history? Use after replacing the battery.",
+      .confirm_ru="Сбросить оценку ёмкости и историю заряда? Используй после замены аккумулятора.",
+      .count=2, .fields=(const FieldDef[]){
+        { .id="notice", .type=KS_STATUS, .en="Calibration", .ru="Калибровка" },
+        { .id="reset", .type=KS_ACTION, .en="Reset battery calibration", .ru="Сбросить калибровку АКБ" },
+      } },
     { .id="pb626.battery", .group=0, .slot="battery", .parent="power", .icon="battery",
       .en="Battery protection", .ru="Защита аккумулятора", .confirm_en="", .confirm_ru="", .autosave=true,
       .count=2, .fields=(const FieldDef[]){

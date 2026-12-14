@@ -26,32 +26,41 @@ warns at its critical threshold;
 a confirmed low-battery shutdown logs raw and estimated SOC, voltage and current.
 PMIC hardware voltage/current protection remains unchanged.
 
-Automatic capacity uses the reported design capacity until two consistent
-full-to-low discharge observations are available. The user-entered capacity
-overrides automatic capacity. Charging & battery status shows observed usable
-capacity and its percentage of design capacity, with the observation count.
+Automatic capacity starts at the reported design capacity. Charging & battery
+status shows usable/design capacity and SOH, evidence type, observation count
+and provisional/confirmed status. A user-entered capacity overrides automatic
+SOC capacity; set it to zero for adaptive operation.
 
-An observation starts at confirmed full and ends at two low-gauge, low-voltage,
-light-load samples within the same boot. Interrupted charging, implausible
-counter changes and long unobserved gaps invalidate the observation.
-The estimate measures usable capacity rather than chemical capacity; no forced
-discharge or extra cycling is performed. One observation is provisional.
-An established estimate is replaced only after two consistent outlying
-observations; a single unusual discharge does not reset calibration.
+A direct observation starts at confirmed full and ends at two low-gauge,
+low-voltage, light-load samples within the same boot. Two consistent direct
+observations establish capacity. No forced deep discharge is performed.
 
-After replacing the battery, run
-`sudo /usr/sbin/pb626-device-ctl battery-health-reset` before collecting
-new measurements. ETA requires available measurements and excludes CV taper.
-The displayed resistance is the uncalibrated AXP209 compensation coefficient.
+Partial observations use independent-of-userspace-SOC settled PMIC readings
+with at least 30 percentage points and 100 mV of same-direction OCV change.
+Net measured charge must dominate total throughput. A five-point span margin
+makes the capacity estimate conservative. Three consistent partial windows
+establish capacity. PMIC references are not a validated cell-specific OCV curve;
+partial estimates are less reliable than direct measurements.
 
-A quiet, unplugged battery with current within 10 mA and terminal voltage within
-25 mV of reported OCV can slowly correct SOC towards the PMIC estimate after
+Partial windows survive orderly shutdown with a matching counter checkpoint,
+valid elapsed time and plausible counter changes. Interrupted or inconsistent
+windows are discarded. Confirmed capacity decreases only after a further
+consistent series of lower observations; a provisional estimate can change
+either way. Reset learned SOC, SOH and pending windows after replacing the
+battery in Power & Battery → Battery calibration, or run
+`sudo /usr/sbin/pb626-device-ctl battery-health-reset`.
+Manual capacity and charging preferences are retained.
+
+ETA requires available measurements and excludes CV taper. The displayed
+resistance is the uncalibrated AXP209 compensation coefficient.
+
+A quiet battery with current within 10 mA and terminal voltage within 25 mV
+of reported OCV can slowly correct SOC towards the PMIC estimate after
 30 minutes of continuous observation (at most one percentage point per ten
-minutes). This uses the PMIC reference rather than an assumed cell-specific
-OCV curve. Charging, load, suspend or an observation gap over 150 seconds
-interrupt correction.
-The raw shutdown guard remains independent; a low raw reading alone does not
-overwrite the integrated charge.
+minutes). This includes a stationary external supply with no active charging.
+Charging, load, suspend or an observation gap over 150 seconds interrupt
+correction. A qualified quiet wake after long unplugged suspend can provide
+a partial reference. The raw shutdown guard remains independent.
 
 USB wake uses power/wakeup on axp20x-usb and the VBUS_PLUGIN wake IRQ.
 This controls suspend/resume only.

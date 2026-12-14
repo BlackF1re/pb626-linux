@@ -192,7 +192,13 @@ RAM charger uses the same arithmetic with a volatile anchor and DT capacity;
 it does not enable eMMC, modify BT0 or allocate PMIC scratch registers.
 The independent raw-gauge shutdown guard and hardware protection are preserved.
 
-Health observations are accumulated in RAM over a qualified full-to-low
-interval and only completed observations are saved atomically. Two consistent
-observations are required before learned usable capacity affects automatic SOC.
-A single outlier does not replace an established capacity.
+Health observations use qualified full-to-low intervals or non-overlapping
+partial windows between settled PMIC reference readings. Partial windows
+checkpoint with SOC on orderly shutdown; the saved pair is consumed once
+and rejected on discontinuity, invalid clock or mismatched counter/rate.
+
+Two consistent direct observations or three partial observations establish
+automatic capacity. Partial estimates are conservative and not a calibrated
+cell OCV curve. Confirmed usable capacity only decreases after a new consistent
+series; provisional estimates may change either way. An explicit, confirmed
+settings action resets learned state after battery replacement.

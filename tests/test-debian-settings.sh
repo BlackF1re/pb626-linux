@@ -170,6 +170,7 @@ chmod 755 "$tmp/bin/"*
 # Compile the native helper against the disposable sysfs fixture only.
 sed -e "s|/run/pb626-battery-health|$tmp/run/pb626-battery-health|g" \
     -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
+    -e "s|/run/pb626-battery-partial|$tmp/run/pb626-battery-partial|g" \
     -e "s|/var/lib/pb626/|$tmp/state/|g" \
     -e "s|/sys/class/backlight/|$tmp/backlight/|g" \
     -e "s|/sys/class/power_supply/axp20x-battery/|$tmp/power_supply/battery/|g" \
@@ -1041,11 +1042,11 @@ health_discharge() {
 }
 health_full
 health_discharge 10112
-test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 0'
+test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 0 2 0 0'
 health_full
 health_discharge 9672
-test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 0'
-test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2'
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 0 2 0 0'
+test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2 2 0'
 "$tmp/power-policy" battery-tick
 test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920052
 
@@ -1061,11 +1062,78 @@ test "$("$tmp/power-policy" battery-percent)" -lt 80
 "$tmp/power-policy" charge-set limit 80 0
 test "$(cat "$tmp/power_supply/battery/charge_behaviour")" = auto
 
+# A transient absence is not a replacement and cannot increase health.
+printf '0\n' >"$tmp/power_supply/battery/present"
+"$tmp/power-policy" battery-tick
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 0 2 0 0'
+printf '1\n' >"$tmp/power_supply/battery/present"
+
 # A reset must clear both persistent and live state under the board lock.
-admin battery-health-reset
+DOAS_USER=reader admin battery-health-reset
 test ! -e "$tmp/state/battery-health"
 test ! -e "$tmp/run/pb626-battery-health"
 test ! -e "$tmp/run/pb626-battery-sample"
+test ! -e "$tmp/state/battery-partial"
+test ! -e "$tmp/run/pb626-battery-partial"
+
+# Learn from actual partial charging/discharging intervals, with independent
+# rested raw/OCV endpoints. No full-charge flag or low endpoint is supplied.
+printf 'limit 80 0\n' >"$tmp/state/charge-policy"
+printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
+partial_rest() {
+    printf '%s\n' "$1" >"$tmp/power_supply/battery/capacity"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/voltage_now"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/voltage_ocv"
+    printf '0\n' >"$tmp/power_supply/battery/current_now"
+    printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+    printf '1\n' >"$tmp/power_supply/usb/online"
+    printf '%s 100\n' "$3" >"$tmp/power_supply/battery/axp209_coulomb"
+    advance_clock 60
+    "$tmp/power-policy" battery-tick
+    i=0
+    while [ "$i" -lt 32 ]; do
+        advance_clock 60
+        "$tmp/power-policy" battery-tick
+        i=$((i+1))
+    done
+}
+partial_move() {
+    printf '%s\n' "$1" >"$tmp/power_supply/battery/current_now"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/status"
+    printf '%s\n' "$3" >"$tmp/power_supply/usb/online"
+    printf '%s 100\n' "$4" >"$tmp/power_supply/battery/axp209_coulomb"
+    advance_clock 18000
+    "$tmp/power-policy" battery-tick
+}
+partial_rest 80 4050000 20000
+test -s "$tmp/run/pb626-battery-partial"
+# Checkpoint the anchor and recover it after an orderly boot.
+"$tmp/power-policy" charge-reset
+test -s "$tmp/state/battery-partial"
+rm "$tmp/run/pb626-battery-sample" "$tmp/run/pb626-battery-partial"
+PB626_TEST_CLOCK=10
+"$tmp/power-policy" battery-tick
+test -s "$tmp/run/pb626-battery-partial"
+test ! -e "$tmp/state/battery-partial"
+partial_move -100000 Discharging 0 15056
+partial_rest 30 3750000 15056
+test "$(cut -d' ' -f3,5 "$tmp/state/battery-health")" = '1 1'
+partial_move 100000 Charging 1 20000
+partial_rest 80 4050000 20000
+test "$(cut -d' ' -f3,5 "$tmp/state/battery-health")" = '2 1'
+partial_move -100000 Discharging 0 15056
+partial_rest 30 3750000 15056
+test "$(cut -d' ' -f3,5 "$tmp/state/battery-health")" = '3 1'
+learned=$(cut -d' ' -f2 "$tmp/state/battery-health")
+test "$learned" -ge 999000 && test "$learned" -le 1001000
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = "$learned"
+# Repeated readings at the same endpoint do not create another observation.
+test "$(cut -d' ' -f3 "$tmp/state/battery-health")" = 3
+admin battery-health-reset
+test ! -e "$tmp/state/battery-health"
+test ! -e "$tmp/run/pb626-battery-partial"
 unset PB626_TEST_CLOCK
 
 # Session appearance is no longer part of the privileged board interface.
