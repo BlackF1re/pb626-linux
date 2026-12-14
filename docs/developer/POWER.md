@@ -59,6 +59,14 @@ A direct observation starts at confirmed full and ends at two low-gauge,
 low-voltage, light-load samples within the same boot. Two consistent direct
 observations establish capacity. No forced deep discharge is performed.
 
+USB in bypass (or another verified charging-inhibited state) can preserve
+a direct window, including actual cell discharge on a weak supply. Separate
+hardware charge/discharge counters must remain valid; actual charging,
+unverified inhibition while USB is present, counter discontinuity or more
+than 300 microamp-hours of cumulative recharge invalidate the observation.
+SOC and partial learning can still use the legacy net counter if directional
+telemetry is unavailable. Direct windows remain same-boot only.
+
 Partial observations use independent-of-userspace-SOC settled PMIC readings
 with at least 30 percentage points and 100 mV of same-direction OCV change.
 Net measured charge must dominate total throughput. A five-point span margin

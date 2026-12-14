@@ -1011,14 +1011,21 @@ advance_clock() {
     PB626_TEST_CLOCK=$((PB626_TEST_CLOCK+$1))
     export PB626_TEST_CLOCK
 }
+health_counts() {
+    # Independent directional counters share a single net snapshot.
+    printf '%s %s 100\n' "$1" "$2" >"$tmp/power_supply/battery/axp209_coulomb_raw"
+    printf '%s 100\n' "$(( ( $1 - $2 ) & 4294967295 ))" >"$tmp/power_supply/battery/axp209_coulomb"
+}
 health_full() {
+    printf 'auto 80 0\n' >"$tmp/state/charge-policy"
+    printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
     printf '100\n' >"$tmp/power_supply/battery/capacity"
     printf 'Full\n' >"$tmp/power_supply/battery/status"
     printf '0\n' >"$tmp/power_supply/battery/current_now"
     printf '1\n' >"$tmp/power_supply/usb/online"
-    printf '20000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+    health_counts 30000 10000
     "$tmp/power-policy" battery-tick
-    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '0 0 2'
+    test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '0 0 3 0'
 }
 health_discharge() {
     printf 'Discharging\n' >"$tmp/power_supply/battery/status"
@@ -1026,13 +1033,33 @@ health_discharge() {
     printf '0\n' >"$tmp/power_supply/usb/online"
     printf '45\n' >"$tmp/power_supply/battery/capacity"
     printf '3800000\n' >"$tmp/power_supply/battery/voltage_now"
-    printf '15000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+    health_counts 30000 15000
     advance_clock 18000
     "$tmp/power-policy" battery-tick
-    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 2'
+    test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 3 0'
+    if [ "${2:-}" = bypass ]; then
+        "$tmp/power-policy" charge-set bypass 80 0
+        printf '1\n' >"$tmp/power_supply/usb/online"
+        printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+        printf '0\n' >"$tmp/power_supply/battery/current_now"
+        advance_clock 1800
+        "$tmp/power-policy" battery-tick
+        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 3 0'
+        # Weak USB source: real cell discharge must still be accumulated.
+        printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+        printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
+        health_counts 30000 15100
+        advance_clock 600
+        "$tmp/power-policy" battery-tick
+        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20889600 0 3 0'
+        printf '0\n' >"$tmp/power_supply/usb/online"
+        advance_clock 60
+        "$tmp/power-policy" battery-tick
+        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20889600 0 3 0'
+    fi
     printf '6\n' >"$tmp/power_supply/battery/capacity"
     printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
-    printf '%s 100\n' "$1" >"$tmp/power_supply/battery/axp209_coulomb"
+    health_counts 30000 "$((30000 - $1))"
     advance_clock 18000
     "$tmp/power-policy" battery-tick
     test "$(cut -d' ' -f2 "$tmp/run/pb626-battery-health-cycle")" = 1
@@ -1041,7 +1068,7 @@ health_discharge() {
     test ! -e "$tmp/run/pb626-battery-health-cycle"
 }
 health_full
-health_discharge 10112
+health_discharge 10112 bypass
 test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 2 900027 1 0 0'
 health_full
 health_discharge 9672
@@ -1075,6 +1102,37 @@ test ! -e "$tmp/run/pb626-battery-health"
 test ! -e "$tmp/run/pb626-battery-sample"
 test ! -e "$tmp/state/battery-partial"
 test ! -e "$tmp/run/pb626-battery-partial"
+
+# Reject active charging, hidden recharge, missing directional telemetry,
+# and implausible counter resets even while bypass is selected.
+health_full
+"$tmp/power-policy" charge-set bypass 80 0
+printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+health_counts 30010 10020
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-health-cycle" # 10 counts charge > 300 uAh
+health_full
+printf 'Charging\n' >"$tmp/power_supply/battery/status"
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-health-cycle"
+health_full
+"$tmp/power-policy" charge-set bypass 80 0
+printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+rm "$tmp/power_supply/battery/axp209_coulomb_raw"
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-health-cycle"
+health_full
+"$tmp/power-policy" charge-set bypass 80 0
+printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+health_counts 1 2
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-health-cycle"
+rm "$tmp/power_supply/battery/axp209_coulomb_raw"
+admin battery-health-reset
 
 # Learn from actual partial charging/discharging intervals, with independent
 # rested raw/OCV endpoints. No full-charge flag or low endpoint is supplied.

@@ -23,6 +23,12 @@ apart; no forced deep discharge is needed. Before sufficient observations,
 health may be unavailable or provisional. Confirmed SOH only decreases after
 a further consistent series of lower measurements.
 
+Bypass does not stop battery learning. A full-to-low observation can
+continue across USB connection and disconnection if charging is inhibited
+while connected and the hardware directional counters confirm no significant
+recharge. Rested measurements in bypass can also support partial learning.
+A weak USB source may still discharge the battery.
+
 After battery replacement, open **Power & Battery → Battery calibration**
 and confirm the reset. Charging preferences and manual capacity are retained;
 set capacity to 0 to resume automatic learning. A reset does not discharge
