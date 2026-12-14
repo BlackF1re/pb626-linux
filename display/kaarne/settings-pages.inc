@@ -80,7 +80,7 @@
 
     { .id="pb626.charging", .group=0, .slot="-", .parent="power", .icon="battery",
       .en="Charging & battery status", .ru="Зарядка и состояние АКБ", .confirm_en="Apply charging policy? Bypass inhibits charging, but a weak USB supply may still draw from the battery.", .confirm_ru="Применить политику зарядки? В обходном режиме зарядка отключена, но слабый USB-источник может не покрывать нагрузку.",
-      .count=10, .fields=(const FieldDef[]){
+      .count=12, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Charging mode", .ru="Режим зарядки", .option_count=3, .options=(const OptionDef[]){
             {"auto","Normal","Обычный"},
             {"limit","Limit","Лимит"},
@@ -95,6 +95,8 @@
         { .id="resistance", .type=KS_STATUS, .en="AXP209 compensation resistance (mΩ)", .ru="Сопротивление коррекции AXP209 (мОм)" },
         { .id="usable-capacity", .type=KS_STATUS, .en="Observed usable / design capacity", .ru="Измеренная доступная / паспортная ёмкость" },
         { .id="health", .type=KS_STATUS, .en="Estimated usable battery health", .ru="Оценка состояния АКБ" },
+        { .id="usb-current", .type=KS_STATUS, .en="USB input current", .ru="Входной ток USB" },
+        { .id="battery-current", .type=KS_STATUS, .en="Battery current (+ charge, − discharge)", .ru="Ток АКБ (+ заряд, − разряд)" },
       } },
     { .id="pb626.battery-calibration", .group=0, .slot="-", .parent="power", .icon="battery",
       .en="Battery calibration", .ru="Калибровка аккумулятора",

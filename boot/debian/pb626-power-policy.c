@@ -352,8 +352,8 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     else if (pb626_health_confirmed(&health)) full = health.usable;
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
-    bool is_full = c.mode != BYPASS && raw == 100 && next.usb && next.flow == 0 &&
-                   !strcmp(status, "Full") && charge_state() == 0;
+    bool is_full = pb626_charge_complete(raw,next.usb,c.mode!=BYPASS&&charge_state()==0,
+                                         !strcmp(status,"Full"),current);
     g_autofree char *previous = read_text(SAMPLE);
     bool same_boot = pb626_sample_parse(previous, &old) && old.boot <= next.boot && old.active <= next.active;
     /* Uevents can arrive in bursts. Keep one integration baseline. */

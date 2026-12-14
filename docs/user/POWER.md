@@ -28,6 +28,12 @@ and confirm the reset. Charging preferences and manual capacity are retained;
 set capacity to 0 to resume automatic learning. A reset does not discharge
 or charge the battery. See [battery telemetry implementation](../developer/POWER.md#charging-and-telemetry).
 
+100% SOC does not mean charging has finished. AXP209 terminates charging
+automatically when cell current tapers to its hardware threshold; the charger
+screen shows FULL only after confirmed completion. USB input current can remain
+nonzero because it also powers the reader. Charging & battery status shows
+USB input current and signed battery current separately.
+
 **Note:** the displayed AXP209 compensation resistance is uncalibrated.
 
 A hatched battery fill indicates bypass, an optional bolt indicates external

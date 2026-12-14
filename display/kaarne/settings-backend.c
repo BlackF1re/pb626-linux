@@ -1102,6 +1102,16 @@ static void pb_charge_telemetry(const char *mode, int limit)
     bool inhibited = strstr(behaviour, "[inhibit-charge]") || !strcmp(behaviour, "inhibit-charge");
     bool charger_auto = strstr(behaviour, "[auto]") || !strcmp(behaviour, "auto");
     bool charging = !strcmp(state, "Charging");
+    long long input_current;
+    if (usb_known && online && pb_read_int64("/sys/class/power_supply/axp20x-usb/current_now",&input_current) &&
+        input_current>=0 && input_current<=3000000) {
+        g_autofree char *v=g_strdup_printf("%lld %s",input_current/1000,ru?"мА":"mA");
+        value("usb-current",v);
+    } else value("usb-current","-");
+    if (measured) {
+        g_autofree char *v=g_strdup_printf("%+lld %s",current/1000,ru?"мА":"mA");
+        value("battery-current",v);
+    } else value("battery-current","-");
     PbBatterySample sample = {0};
     bool stable = usb_known && measured && pb_battery_sample(&sample) && sample.usb == online;
     PbBatterySample soc_sample;
@@ -1147,10 +1157,12 @@ static void pb_charge_telemetry(const char *mode, int limit)
         ((target < 100 && soc_valid && pb626_sample_percent(soc_sample.soc) >= target) ||
          (target == 100 && percent == 100 && soc_valid && pb626_sample_percent(soc_sample.soc) == 100))) {
         reached = target < 100 ? inhibited :
-                  charger_auto && !strcmp(state, "Full") && llabs(current) < 10000;
+                  pb626_charge_complete((int)percent,true,charger_auto,!strcmp(state,"Full"),current);
     }
     if (reached)
         value("remaining", ru ? "Цель достигнута" : "Target reached");
+    else if (!bypass && online && charging && target==100 && soc_valid && pb626_sample_percent(soc_sample.soc)==100)
+        value("remaining",ru?"Завершение зарядки":"Finishing charge");
     else if (!bypass && stable && online && charging && current >= 10000 && sample.flow == 1)
         pb_battery_duration("remaining", &sample, target * 1000 - sample.soc, sample.average, ru);
     else

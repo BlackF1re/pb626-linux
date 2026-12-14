@@ -11,6 +11,13 @@ fallback battery timer with 3-point hysteresis.
 
 Shutdown restores automatic charging for the RAM charger.
 
+AXP209 terminates the CC/CV cycle in hardware when cell current falls below
+10% or 15% of the configured charge current, and can recharge after cell
+voltage drops by about 100 mV (datasheet §9.3). SOC saturation does not inhibit
+the charger. The board DT sets a 300 mA maximum; actual settings are available
+through sysfs. USB input current and signed battery current are separate
+measurements. No charger register or safety limits are changed by FULL.
+
 Battery SOC is estimated from the AXP209 net coulomb counter, anchored to its
 hardware gauge and confirmed full charge. Charge is accumulated exactly in
 1/45 microamp-hour units, with rounding only at publication. A capacity
@@ -120,7 +127,16 @@ drivers. Charger limits, BT0, FEL and recovery DTB are unchanged.
 ### Display and operation
 
 The 758×1024 binary battery uses 9× Kaarne body/terminal proportions. Unknown
-SOC shows --%. Integer SOC changes trigger updates via power_supply and a 15 s fallback.
+SOC shows --%. A numeric 100% remains distinct from FULL. Both charger
+screens require raw and estimated 100%, external power, enabled charging,
+hardware Full status and battery current within 10 mA of zero. A transition
+between 100% and FULL redraws even when SOC has not changed.
+
+The RAM charger polls at 2 s while charging and 15 s when full with working
+uevents; keys and power events remain active. The systemd charger uses a
+15 s fallback. No automatic suspend or poweroff on FULL is enabled pending
+hardware qualification. The probe reports separate input and cell currents,
+voltages, charger state and configured current.
 
 The isolated early RAM charger uses the same coulomb estimator and DT design
 capacity, with a fresh hardware-gauge anchor at each cold boot because eMMC is

@@ -67,6 +67,14 @@ static inline bool pb626_sample_fresh(const PbBatterySample *s,
     return (awake_only ? active - s->active : boot - s->boot) <= 150;
 }
 
+/* Gauge saturation is not charge termination. The hardware charger must
+ * report non-charging Full with a quiet cell and an enabled charger. */
+static inline bool pb626_charge_complete(int raw, bool external, bool enabled,
+                                         bool full_status, long long current)
+{
+    return raw == 100 && external && enabled && full_status &&
+           current > -10000 && current < 10000;
+}
 static inline int pb626_sample_percent(int soc)
 {
     return (soc + 500) / 1000;

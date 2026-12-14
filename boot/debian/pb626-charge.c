@@ -92,6 +92,27 @@ static int raw_capacity(void)
 
 static int command(const char *program, char *const args[], int limit_ms);
 static bool read_full(void);
+static bool charger_enabled(void)
+{
+    char behaviour[64];
+    return !read_text("/sys/class/power_supply/axp20x-battery/charge_behaviour",
+                      behaviour,sizeof(behaviour)) &&
+           (!strcmp(behaviour,"auto") || strstr(behaviour,"[auto]"));
+}
+static bool read_number(const char *path, int minimum, int maximum, int *value)
+{
+    char line[64],extra;
+    return !read_text(path,line,sizeof(line)) &&
+           sscanf(line,"%d %c",value,&extra)==1 && *value>=minimum && *value<=maximum;
+}
+static bool charge_complete(int level, int present)
+{
+    int current;
+    return level==100 && present==1 &&
+           read_number("/sys/class/power_supply/axp20x-battery/current_now",
+                       -2000000,2000000,&current) &&
+           pb626_charge_complete(raw_capacity(),true,charger_enabled(),read_full(),current);
+}
 static int capacity(void)
 {
     int raw = raw_capacity();
@@ -138,11 +159,7 @@ static int capacity(void)
                     (uint32_t)design[2] << 8 | design[3];
     if (full < 50000 || full > 10000000) return -1;
     next.full = (int)full;
-    char behaviour[64];
-    bool enabled = !read_text("/sys/class/power_supply/axp20x-battery/charge_behaviour",
-                              behaviour, sizeof(behaviour)) &&
-                   (!strcmp(behaviour, "auto") || strstr(behaviour, "[auto]"));
-    bool is_full = raw == 100 && next.flow == 0 && read_full() && enabled;
+    bool is_full = pb626_charge_complete(raw,true,charger_enabled(),read_full(),current);
     if (have_old && next.active - old.active < 10 && next.rate == old.rate &&
         next.flow == old.flow && !is_full) return pb626_sample_percent(old.soc);
     pb626_estimate_battery(&next, have_old ? &old : NULL, raw, have_old, is_full,
@@ -294,10 +311,8 @@ static void charge_battery(int percent)
 }
 
 /* Seven-segment digits, no font library or X server required. */
-static void digit(int x, int y, int n)
+static void segments(int x,int y,unsigned int mask)
 {
-    static const uint8_t bits[] = {0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
-    unsigned int mask = n < 0 ? 0x40 : bits[n];
     const int a[7][4] = {{12,0,52,12},{64,12,12,48},{64,72,12,48},
                         {12,120,52,12},{0,72,12,48},{0,12,12,48},{12,60,52,12}};
     for (int i = 0; i < 7; i++)
@@ -305,6 +320,11 @@ static void digit(int x, int y, int n)
             rect(x + a[i][0], y + a[i][1], a[i][2], a[i][3], 0);
 }
 
+static void digit(int x,int y,int n)
+{
+    static const uint8_t bits[] = {0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+    segments(x,y,n<0?0x40:bits[n]);
+}
 static void battery_image(int percent)
 {
     memset(image, 255, sizeof(image));
@@ -327,9 +347,17 @@ static void battery_image(int percent)
         rect(x + 72 - i * 66 / 108, 676 + i, 12, 1, 0);
 }
 
-static int render(int percent, bool full)
+static void completed_image(void)
 {
-    battery_image(percent);
+    memset(image,255,sizeof(image));
+    charge_battery(100);
+    /* F U L L in the same binary segment style as the percentage. */
+    const unsigned int masks[]={0x71,0x3e,0x38,0x38};
+    for (int i=0;i<4;i++) segments((W-352)/2+i*92,660,masks[i]);
+}
+static int render(int percent, bool completed, bool clean)
+{
+    if (completed) completed_image(); else battery_image(percent);
     char path[] = "/run/pb626-charge.XXXXXX";
     int fd = mkstemp(path);
     if (fd < 0) return -1;
@@ -343,9 +371,9 @@ static int render(int percent, bool full)
         fwrite(image, 1, sizeof(image), f) == sizeof(image);
     if (fclose(f)) ok = 0;
     char *args[] = {"/usr/bin/pb626-epd", "/lib/firmware/pb626/default.wbf",
-        full ? "full" : "partial", path, NULL};
+        clean ? "full" : "partial", path, NULL};
     int ret = ok ? command(args[0], args, 45000) : -1;
-    if (ret && ret != COMMAND_TIMEOUT && ok && !full) {
+    if (ret && ret != COMMAND_TIMEOUT && ok && !clean) {
         /* The chosen factory waveform can reject a transition in partial
          * mode. Reacquire the panel through the ordinary full-quality
          * recovery path instead of abandoning the charging session. */
@@ -427,14 +455,14 @@ enum action { WAIT, DRAW_FULL, DRAW_PARTIAL, POWER_OFF, BOOT_NORMAL, TELEMETRY_E
 struct charge_state {
     int last, updates, failures;
     int64_t absent_since, next;
-    bool armed;
+    bool armed, last_full;
 };
 
 /* All decisions use actual PMIC presence, not the uevent's payload.
  * Two absent samples separated by one second are required. A reconnect
  * or unknown sample cancels the decision. A missing gauge does not
  * mean a missing battery or an unplug. */
-static enum action sample(struct charge_state *s, int64_t now, int present, int level)
+static enum action sample(struct charge_state *s, int64_t now, int present, int level,bool complete)
 {
     if (present < 0) {
         s->absent_since = -1;
@@ -449,7 +477,7 @@ static enum action sample(struct charge_state *s, int64_t now, int present, int 
     }
     s->absent_since = -1;
     s->next = now + SAMPLE_MS;
-    if (level == s->last) return WAIT;
+    if (level == s->last && complete==s->last_full) return WAIT;
     return s->updates % 10 == 0 ? DRAW_FULL : DRAW_PARTIAL;
 }
 
@@ -505,7 +533,8 @@ static int run_charge(void)
         if (now < s.next) continue;
         int present = external_present();
         int level = present == 1 ? capacity() : -1;
-        enum action act = sample(&s, now, present, level);
+        bool complete=charge_complete(level,present);
+        enum action act = sample(&s, now, present, level,complete);
         if (act == POWER_OFF) {
             /* Check again immediately before committing to shutdown.
              * Existing poweroff-screen restores the configured image. */
@@ -515,12 +544,16 @@ static int run_charge(void)
                 s.next = 0;
                 continue;
             }
-            close(key); close(events);
             /* The normal board service is not active in this target. */
             const char *helper = "/usr/sbin/pb626-device-ctl";
             char *argv[] = {(char *)helper, "reset-charge-policy", NULL};
             if (command(helper, argv, 8000))
                 fputs("PB626 charge: battery checkpoint failed\n", stderr);
+            if (external_present()!=0) {
+                s.absent_since=-1; s.next=0;
+                continue;
+            }
+            close(key); close(events);
             return systemctl("poweroff", NULL);
         }
         if (act == TELEMETRY_ERROR) {
@@ -528,9 +561,10 @@ static int run_charge(void)
             return -1;
         }
         if (act == DRAW_FULL || act == DRAW_PARTIAL) {
-            if (render(level, act == DRAW_FULL))
+            if (render(level,complete,act == DRAW_FULL))
                 return -1;
             s.last = level;
+            s.last_full=complete;
             s.updates++;
             /* An unplug may have happened during the physical scan. */
             s.next = 0;
@@ -722,7 +756,8 @@ static bool early_charge(void)
             pending_sample = false;
             int present = external_present();
             int level = present == 1 ? capacity() : -1;
-            enum action act = sample(&s, now, present, level);
+            bool complete=charge_complete(level,present);
+            enum action act = sample(&s, now, present, level,complete);
             if (act == POWER_OFF) {
                 if (external_present() == 0) {
                     unplugged = true;
@@ -734,8 +769,10 @@ static bool early_charge(void)
                 s.failures = 1;
                 s.next = now + EARLY_SAMPLE_MS;
             } else if (present == 1) {
-                s.next = now + EARLY_SAMPLE_MS;
-                desired_full = level == 100 && raw_capacity() == 100 && read_full();
+                /* Retain the fast fallback if uevents are unavailable.
+                 * Full cells need fewer polls; keys and unplug events stay live. */
+                s.next = now + (complete && p[4].fd>=0 ? SAMPLE_MS : EARLY_SAMPLE_MS);
+                desired_full = complete;
                 desired = desired_full ? 100 : level;
             }
         }
@@ -753,6 +790,9 @@ static bool early_charge(void)
             }
         }
         int64_t next = s.next;
+        for (size_t i=0;i<4;i++)
+            if (p[i].fd<0 && input_retry<next) next=input_retry;
+        if (p[4].fd<0 && now+EARLY_SAMPLE_MS<next) next=now+EARLY_SAMPLE_MS;
         if (light_deadline && light_deadline < next)
             next = light_deadline;
         if (drawing > 0 && draw_deadline && now + 50 < next)
@@ -791,6 +831,7 @@ static bool early_charge(void)
         if (p[4].revents & (POLLERR | POLLHUP | POLLNVAL)) {
             close(p[4].fd);
             p[4].fd = -1;
+            pending_sample=true;
         }
     }
     charge_light(false);
@@ -876,21 +917,35 @@ static void self_test(void)
     assert(normal_key(KEY_MENU) && normal_key(KEY_HOME) && normal_key(KEY_LEFT)
         && normal_key(KEY_RIGHT) && normal_key(KEY_POWER) && !normal_key(BTN_TOUCH));
     struct charge_state s = { .last = -2, .absent_since = -1, .armed = true };
-    assert(sample(&s, 0, 1, 0) == DRAW_FULL);
+    assert(sample(&s, 0, 1, 0,false) == DRAW_FULL);
     s.last = 0; s.updates = 1;
-    assert(sample(&s, 10, 1, 0) == WAIT && s.next == 15010);
-    assert(sample(&s, 100, 1, 1) == DRAW_PARTIAL);
-    assert(sample(&s, 1000, 0, -1) == WAIT && s.next == 2000);
-    assert(sample(&s, 1500, 0, -1) == WAIT);
-    assert(sample(&s, 1999, 1, 1) == DRAW_PARTIAL);
-    assert(sample(&s, 2100, 0, -1) == WAIT);
-    assert(sample(&s, 3100, 0, -1) == POWER_OFF);
-    assert(sample(&s, 3101, -1, -1) == WAIT && s.absent_since == -1);
-    assert(sample(&s, 4101, -1, -1) == WAIT);
-    assert(sample(&s, 5101, -1, -1) == TELEMETRY_ERROR);
-    assert(sample(&s, 5200, 1, -1) == DRAW_PARTIAL && s.failures == 0);
+    assert(sample(&s, 10, 1, 0,false) == WAIT && s.next == 15010);
+    assert(sample(&s, 100, 1, 1,false) == DRAW_PARTIAL);
+    assert(sample(&s, 1000, 0, -1,false) == WAIT && s.next == 2000);
+    assert(sample(&s, 1500, 0, -1,false) == WAIT);
+    assert(sample(&s, 1999, 1, 1,false) == DRAW_PARTIAL);
+    assert(sample(&s, 2100, 0, -1,false) == WAIT);
+    assert(sample(&s, 3100, 0, -1,false) == POWER_OFF);
+    assert(sample(&s, 3101, -1, -1,false) == WAIT && s.absent_since == -1);
+    assert(sample(&s, 4101, -1, -1,false) == WAIT);
+    assert(sample(&s, 5101, -1, -1,false) == TELEMETRY_ERROR);
+    assert(sample(&s, 5200, 1, -1,false) == DRAW_PARTIAL && s.failures == 0);
     s.last = -1; s.updates = 10;
-    assert(sample(&s, 5300, 1, 100) == DRAW_FULL);
+    assert(sample(&s, 5300, 1, 100,false) == DRAW_FULL);
+    s.last=100;s.updates=11;
+    assert(sample(&s,5400,1,100,false)==WAIT);
+    assert(sample(&s,5500,1,100,true)==DRAW_PARTIAL);
+    s.last_full=true;
+    assert(sample(&s,5600,1,100,true)==WAIT);
+    assert(sample(&s,5700,1,100,false)==DRAW_PARTIAL);
+    assert(pb626_charge_complete(100,true,true,true,0));
+    assert(!pb626_charge_complete(100,true,true,false,0));
+    assert(!pb626_charge_complete(100,true,true,true,230000));
+    assert(!pb626_charge_complete(100,true,false,true,0));
+    assert(!pb626_charge_complete(100,false,true,true,0));
+    assert(!pb626_charge_complete(99,true,true,true,0));
+    completed_image();
+    assert(image[660*W+(W-352)/2+12]==0);
     assert(key_action(&s, 2) == WAIT);
     assert(key_action(&s, 1) == BOOT_NORMAL);
     assert(key_action(&s, 1) == WAIT);
@@ -913,6 +968,20 @@ int main(int argc, char **argv)
         printf("boot_source=%s\nexternal_present=%d\ncapacity=%d\npek_available=%d\nqualified=%d\n",
                source, external_present(), raw_capacity(), key >= 0, access(qualified, F_OK) == 0);
         if (key >= 0) close(key);
+        const char *const names[]={"battery_status","charge_behaviour","battery_current_uA",
+            "battery_voltage_uV","usb_current_uA","usb_voltage_uV","charge_current_set_uA"};
+        const char *const paths[]={"/sys/class/power_supply/axp20x-battery/status",
+            "/sys/class/power_supply/axp20x-battery/charge_behaviour",
+            "/sys/class/power_supply/axp20x-battery/current_now",
+            "/sys/class/power_supply/axp20x-battery/voltage_now",
+            "/sys/class/power_supply/axp20x-usb/current_now",
+            "/sys/class/power_supply/axp20x-usb/voltage_now",
+            "/sys/class/power_supply/axp20x-battery/constant_charge_current"};
+        for (size_t i=0;i<sizeof(names)/sizeof(*names);i++) {
+            char v[64];
+            printf("%s=%s\n",names[i],read_text(paths[i],v,sizeof(v))?"unknown":v);
+        }
+        printf("hardware_full=%d\n",charge_complete(100,external_present()));
         return 0;
     }
     if (!strcmp(argv[1], "select")) return select_boot() ? 1 : 0;
