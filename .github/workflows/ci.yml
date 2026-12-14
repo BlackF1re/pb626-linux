@@ -9,6 +9,7 @@ on:
       - 'tests/**'
       - '!tests/test-docs.py'
       - '!tests/test-a13-pll.py'
+      - '!tests/test-pb626-charge-ceiling.py'
       - '!tests/test-suspend-sram.py'
       - '!tests/test-powershell51.ps1'
       - '!tests/test-windows-flasher.py'
@@ -349,6 +350,7 @@ jobs:
           mkdir -p /tmp/pb626-uapi/linux
           bash scripts/build/kernel-patches.sh apply "$root"
           python3 tests/test-a13-pll.py "$root"
+          python3 tests/test-pb626-charge-ceiling.py "$root"
           cp "$root/include/uapi/linux/sun5i-eink.h" /tmp/pb626-uapi/linux/sun5i-eink.h
       - name: Test renderer
         run: |

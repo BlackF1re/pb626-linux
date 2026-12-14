@@ -35,6 +35,7 @@ on:
       - 'scripts/restore/**'
       - 'boot/recovery/**'
       - 'tests/test-a13-pll.py'
+      - 'tests/test-pb626-charge-ceiling.py'
       - 'LICENSE'
       - '!**/*.md'
       - 'hardware-lab/README.md'
@@ -82,13 +83,13 @@ jobs:
         id: kernel
         with:
           path: lab-kernel-cache
-          key: pb626-hardware-lab-kernel-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build/build-megi-kernel.sh', 'scripts/build/configure-megi-kernel.sh', 'scripts/build/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py') }}
+          key: pb626-hardware-lab-kernel-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build/build-megi-kernel.sh', 'scripts/build/configure-megi-kernel.sh', 'scripts/build/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py', 'tests/test-pb626-charge-ceiling.py') }}
       - name: Restore lab DTB
         uses: actions/cache@v5
         id: dtb
         with:
           path: lab-dtb-cache
-          key: pb626-hardware-lab-dtb-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build/build-megi-kernel.sh', 'scripts/build/configure-megi-kernel.sh', 'scripts/build/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py', 'board/megi/common.fragment', 'board/megi/elan.fragment', 'board/megi/elan-emmc-backup.fragment', 'board/megi/mmc0.sh', 'scripts/build/build-megi-variants.sh') }}
+          key: pb626-hardware-lab-dtb-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.fingerprint }}-${{ steps.tools.outputs.patches }}-${{ hashFiles('hardware-lab/build-kernel.sh', 'hardware-lab/kernel.patch', 'scripts/build/build-megi-kernel.sh', 'scripts/build/configure-megi-kernel.sh', 'scripts/build/kernel-patches.sh', 'BT0-uncaged/pb626-resume-contract.h', 'tests/test-a13-pll.py', 'tests/test-pb626-charge-ceiling.py', 'board/megi/common.fragment', 'board/megi/elan.fragment', 'board/megi/elan-emmc-backup.fragment', 'board/megi/mmc0.sh', 'scripts/build/build-megi-variants.sh') }}
       - name: Restore pinned Linux source
         if: steps.kernel.outputs.cache-hit != 'true' || steps.dtb.outputs.cache-hit != 'true'
         id: linux-source

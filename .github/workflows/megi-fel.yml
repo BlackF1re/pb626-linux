@@ -25,6 +25,7 @@ on:
       - 'scripts/restore/**'
       - 'scripts/windows/**'
       - 'tests/test-a13-pll.py'
+      - 'tests/test-pb626-charge-ceiling.py'
       - 'tests/test-suspend-sram.py'
       - 'tests/test-powershell51.ps1'
       - 'tests/test-windows-flasher.py'

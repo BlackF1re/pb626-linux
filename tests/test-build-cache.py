@@ -156,6 +156,7 @@ for path, expected in {
     "scripts/experiments/audit-epd-footprint.sh": (False, False, True, False),
     "tests/test-build-cache.py": (False, False, True, False),
     "tests/test-a13-pll.py": (True, True, False, False),
+    "tests/test-pb626-charge-ceiling.py": (True, True, False, False),
     "tests/run-x11-test.sh": (True, False, False, False),
     ".github/firmware-build-request": (True, False, False, False),
     ".github/hardware-lab-build-request": (False, True, False, False),

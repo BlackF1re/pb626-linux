@@ -332,7 +332,7 @@ index d16ef16..d70b9b1 100644
  	 */
 -	axp20x_get_constant_charge_current(axp20x_batt, &axp20x_batt->max_ccc);
 +	if (axp20x_batt->board_ccc_limit) {
-+		unsigned int current_cc;
++		int current_cc;
 +
 +		ret = axp20x_get_constant_charge_current(axp20x_batt, &current_cc);
 +		if (ret)
