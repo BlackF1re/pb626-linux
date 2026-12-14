@@ -114,9 +114,9 @@ static inline void pb626_relax_battery(PbBatterySample *next, const PbBatterySam
                                       bool same_boot, bool quiet, int raw)
 {
     next->rest = 0;
-    if (!quiet || next->usb || next->flow) return;
+    if (!quiet || next->flow) return;
     next->rest = 1;
-    if (!same_boot || !old || !old->rest || old->usb || old->flow ||
+    if (!same_boot || !old || !old->rest || old->usb != next->usb || old->flow ||
         next->rate != old->rate || next->full != old->full) return;
     long long elapsed = next->boot - old->boot;
     long long active = next->active - old->active;
@@ -145,32 +145,78 @@ static inline bool pb626_health_candidate(int design, long long delivered)
     return design >= 50000 && delivered >= design / 10 &&
            delivered <= design * 12LL / 10 && delivered <= 10000000;
 }
-static inline int pb626_health_update(int design, int prior, int *cycles,
-                                     int *pending, long long delivered)
+/* Partial capacity uses two settled PMIC references, not the integrated SOC
+ * or an invented cell-specific OCV curve. Allow five points of span error. */
+enum { PB_HEALTH_PARTIAL=1, PB_HEALTH_FULL=2 };
+typedef struct { int design, usable, cycles, pending, source, pending_count, pending_source; } PbBatteryHealth;
+static inline int pb626_health_required(int source)
 {
-    if (!pb626_health_candidate(design, delivered)) return prior;
-    if (*cycles <= 0 || !pb626_health_candidate(design, prior)) {
-        *cycles = 1; *pending = 0;
-        return (int)delivered;
-    }
-    if (llabs(delivered - prior) > prior / 5) {
-        if (*cycles < 2) {
-            *cycles = 1; *pending = 0;
-            return (int)delivered;
+    return source == PB_HEALTH_FULL ? 2 : 3;
+}
+static inline bool pb626_health_confirmed(const PbBatteryHealth *h)
+{
+    return h->source >= PB_HEALTH_PARTIAL && h->source <= PB_HEALTH_FULL &&
+           h->cycles >= pb626_health_required(h->source);
+}
+static inline int pb626_partial_capacity(int design, int raw0, int raw1,
+                                        int ocv0, int ocv1,
+                                        long long net45, long long gross45)
+{
+    int span = raw1 - raw0, volts = ocv1 - ocv0;
+    if (raw0 < 10 || raw0 > 100 || raw1 < 10 || raw1 > 100 ||
+        ocv0 < 3300000 || ocv0 > 4350000 || ocv1 < 3300000 || ocv1 > 4350000 ||
+        abs(span) < 30 || abs(volts) < 100000 ||
+        (span > 0) != (volts > 0) || (span > 0) != (net45 > 0) ||
+        !net45 || gross45 < llabs(net45) ||
+        gross45 > design * 135LL ||
+        llabs(net45) * 5 < gross45 * 4)
+        return 0;
+    long long central = llabs(net45) * 100 / (45LL * abs(span));
+    if (!pb626_health_candidate(design, central)) return 0;
+    long long conservative = llabs(net45) * 100 / (45LL * (abs(span) - 5));
+    return (int)pb626_min(conservative, design);
+}
+/* A provisional estimate may change either way. Once confirmed, a lower
+ * capacity requires a separate series of mutually consistent observations. */
+static inline void pb626_health_learn(PbBatteryHealth *h, int source, long long delivered)
+{
+    if ((source != PB_HEALTH_PARTIAL && source != PB_HEALTH_FULL) ||
+        !pb626_health_candidate(h->design, delivered)) return;
+    int candidate = (int)pb626_min(delivered, h->design);
+    int tolerance = source == PB_HEALTH_FULL ? 20 : 12;
+    if (!pb626_health_confirmed(h)) {
+        if (h->cycles && h->source == PB_HEALTH_FULL && source == PB_HEALTH_PARTIAL)
+            return;
+        if (!h->cycles || h->source != source ||
+            llabs((long long)candidate - h->usable) * 100 > h->usable * (long long)tolerance) {
+            h->usable=candidate; h->cycles=1; h->source=source;
+        } else {
+            h->usable=(int)((h->usable*(long long)h->cycles+candidate)/(h->cycles+1));
+            h->cycles++;
         }
-        /* A single outlier cannot discard an established calibration. */
-        if (pb626_health_candidate(design, *pending) &&
-            llabs(delivered - *pending) <= *pending / 5) {
-            int revised = (int)((delivered + *pending) / 2);
-            *cycles = 2; *pending = 0;
-            return revised;
-        }
-        *pending = (int)delivered;
-        return prior;
+        h->pending=0; h->pending_count=0; h->pending_source=0;
+        return;
     }
-    *pending = 0;
-    int weight = *cycles < 4 ? *cycles : 4;
-    if (*cycles < 1000) ++*cycles;
-    return (int)((prior * (long long)weight + delivered) / (weight + 1));
+    int deadband = source == PB_HEALTH_FULL ? 2 : 5;
+    if ((long long)candidate * 100 >= h->usable * (100LL-deadband)) {
+        if (h->pending_source <= source) {
+            h->pending=0; h->pending_count=0; h->pending_source=0;
+        }
+        return;
+    }
+    if (h->pending_count && h->pending_source == PB_HEALTH_FULL && source == PB_HEALTH_PARTIAL)
+        return;
+    if (!h->pending_count || h->pending_source != source ||
+        llabs((long long)candidate - h->pending) * 100 > h->pending * (long long)tolerance) {
+        h->pending=candidate; h->pending_count=1; h->pending_source=source;
+    } else {
+        h->pending=(int)((h->pending*(long long)h->pending_count+candidate)/(h->pending_count+1));
+        h->pending_count++;
+    }
+    if (h->pending_count >= pb626_health_required(source)) {
+        h->usable=(int)pb626_min(h->usable,h->pending);
+        h->source=source; h->cycles=h->pending_count;
+        h->pending=0; h->pending_count=0; h->pending_source=0;
+    }
 }
 #endif
