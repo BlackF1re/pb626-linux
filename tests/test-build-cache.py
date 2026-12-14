@@ -48,7 +48,8 @@ for profile in ("renderer", "charge", "xorg", "matchbox"):
     assert "debian-compiled-cache/" + profile in production
 excludes(cache_key(production, "pb626-native-xorg-"), "pb626-charge.c", "kaarne")
 excludes(cache_key(production, "pb626-native-matchbox-"), "pb626-epd.c", "pb626-charge.c")
-includes(cache_key(production, "pb626-native-charge-"), "boot/debian/pb626-charge.c")
+includes(cache_key(production, "pb626-native-charge-"), "boot/debian/pb626-charge.c",
+         "display/kaarne/pb626-battery-sample.h", "display/kaarne/pb626-fuel-gauge.h")
 for workflow, kind in ((production, "production"), (lab, "lab")):
     key = cache_key(workflow, "pb626-ccache-" + kind + "-")
     assert "CCACHE_COMPILERCHECK: content" in workflow

@@ -168,13 +168,16 @@ printf '%s\n' '#!/bin/sh' 'exit 99' >"$tmp/session-handler"
 chmod 755 "$tmp/session-event" "$tmp/session-handler"
 chmod 755 "$tmp/bin/"*
 # Compile the native helper against the disposable sysfs fixture only.
-sed -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
+sed -e "s|/run/pb626-battery-health|$tmp/run/pb626-battery-health|g" \
+    -e "s|/run/pb626-battery-sample|$tmp/run/pb626-battery-sample|g" \
+    -e "s|/run/pb626-battery-partial|$tmp/run/pb626-battery-partial|g" \
     -e "s|/var/lib/pb626/|$tmp/state/|g" \
     -e "s|/sys/class/backlight/|$tmp/backlight/|g" \
     -e "s|/sys/class/power_supply/axp20x-battery/|$tmp/power_supply/battery/|g" \
     -e "s|/sys/class/power_supply/axp20x-usb/|$tmp/power_supply/usb/|g" \
     -e 's/O_WRONLY|O_CLOEXEC/O_WRONLY|O_CLOEXEC|O_TRUNC/' \
     -e 's/if(geteuid()!=0||argc<2)/if(argc<2)/' \
+    -e '/return clock_gettime(clock, /i\    const char *fake = getenv("PB626_TEST_CLOCK"); if (fake) return strtoll(fake, NULL, 10);' \
     boot/debian/pb626-power-policy.c >"$tmp/power-policy.c"
 cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne "$tmp/power-policy.c" $(pkg-config --cflags --libs glib-2.0) -lm -o "$tmp/power-policy-native"
 export PB626_TEST_POWER_POLICY="$tmp/power-policy-native" PB626_TEST_POWER_LOG="$tmp/power-policy.log"
@@ -456,7 +459,7 @@ test "$(cat "$tmp/backlight/panel/bl_power")" = 4
 : >"$PB626_TEST_POWER_LOG"
 admin restore-board
 # CPUFreq iteration must not replace the executable used by power policy.
-printf '%s\n' 'light-transition 0 37' charge-apply battery-tick wake-restore schedule-restore >"$tmp/expected-power-log"
+printf '%s\n' 'light-transition 0 37' battery-tick charge-apply wake-restore schedule-restore >"$tmp/expected-power-log"
 cmp "$tmp/expected-power-log" "$PB626_TEST_POWER_LOG"
 test "$(cat "$tmp/cpufreq/policy0/scaling_min_freq")" = 120000
 test "$(cat "$tmp/cpufreq/policy0/scaling_max_freq")" = 1008000
@@ -997,6 +1000,141 @@ printf '0\n' >"$tmp/power_supply/battery/present"
 "$tmp/power-policy" battery-tick
 test ! -e "$tmp/run/pb626-battery-sample"
 test ! -e "$tmp/state/battery-sample"
+
+# Full-to-low observations: integrate actual counter samples against a
+# deterministic virtual clock, independent of the CI runner's boot age.
+printf '1\n' >"$tmp/power_supply/battery/present"
+printf 'auto 80 0\n' >"$tmp/state/charge-policy"
+printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
+export PB626_TEST_CLOCK=100000
+advance_clock() {
+    PB626_TEST_CLOCK=$((PB626_TEST_CLOCK+$1))
+    export PB626_TEST_CLOCK
+}
+health_full() {
+    printf '100\n' >"$tmp/power_supply/battery/capacity"
+    printf 'Full\n' >"$tmp/power_supply/battery/status"
+    printf '0\n' >"$tmp/power_supply/battery/current_now"
+    printf '1\n' >"$tmp/power_supply/usb/online"
+    printf '20000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+    "$tmp/power-policy" battery-tick
+    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '0 0 2'
+}
+health_discharge() {
+    printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+    printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
+    printf '0\n' >"$tmp/power_supply/usb/online"
+    printf '45\n' >"$tmp/power_supply/battery/capacity"
+    printf '3800000\n' >"$tmp/power_supply/battery/voltage_now"
+    printf '15000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+    advance_clock 18000
+    "$tmp/power-policy" battery-tick
+    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 2'
+    printf '6\n' >"$tmp/power_supply/battery/capacity"
+    printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
+    printf '%s 100\n' "$1" >"$tmp/power_supply/battery/axp209_coulomb"
+    advance_clock 18000
+    "$tmp/power-policy" battery-tick
+    test "$(cut -d' ' -f2 "$tmp/run/pb626-battery-health-cycle")" = 1
+    advance_clock 60
+    "$tmp/power-policy" battery-tick
+    test ! -e "$tmp/run/pb626-battery-health-cycle"
+}
+health_full
+health_discharge 10112
+test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 2 900027 1 0 0'
+health_full
+health_discharge 9672
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 2 0 0 0 0'
+test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2 2 0'
+"$tmp/power-policy" battery-tick
+test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920052
+
+# Charge limit follows the estimated SOC, not a voltage-induced raw rebound.
+# The previous measured discharge has left the estimated SOC below 80%.
+printf '99\n' >"$tmp/power_supply/battery/capacity"
+printf 'Charging\n' >"$tmp/power_supply/battery/status"
+printf '100000\n' >"$tmp/power_supply/battery/current_now"
+printf '1\n' >"$tmp/power_supply/usb/online"
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test "$("$tmp/power-policy" battery-percent)" -lt 80
+"$tmp/power-policy" charge-set limit 80 0
+test "$(cat "$tmp/power_supply/battery/charge_behaviour")" = auto
+
+# A transient absence is not a replacement and cannot increase health.
+printf '0\n' >"$tmp/power_supply/battery/present"
+"$tmp/power-policy" battery-tick
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 2 0 0 0 0'
+printf '1\n' >"$tmp/power_supply/battery/present"
+
+# A reset must clear both persistent and live state under the board lock.
+DOAS_USER=reader admin battery-health-reset
+test ! -e "$tmp/state/battery-health"
+test ! -e "$tmp/run/pb626-battery-health"
+test ! -e "$tmp/run/pb626-battery-sample"
+test ! -e "$tmp/state/battery-partial"
+test ! -e "$tmp/run/pb626-battery-partial"
+
+# Learn from actual partial charging/discharging intervals, with independent
+# rested raw/OCV endpoints. No full-charge flag or low endpoint is supplied.
+printf 'limit 80 0\n' >"$tmp/state/charge-policy"
+printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
+partial_rest() {
+    printf '%s\n' "$1" >"$tmp/power_supply/battery/capacity"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/voltage_now"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/voltage_ocv"
+    printf '0\n' >"$tmp/power_supply/battery/current_now"
+    printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+    printf '1\n' >"$tmp/power_supply/usb/online"
+    printf '%s 100\n' "$3" >"$tmp/power_supply/battery/axp209_coulomb"
+    advance_clock 60
+    "$tmp/power-policy" battery-tick
+    i=0
+    while [ "$i" -lt 32 ]; do
+        advance_clock 60
+        "$tmp/power-policy" battery-tick
+        i=$((i+1))
+    done
+}
+partial_move() {
+    printf '%s\n' "$1" >"$tmp/power_supply/battery/current_now"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/status"
+    printf '%s\n' "$3" >"$tmp/power_supply/usb/online"
+    printf '%s 100\n' "$4" >"$tmp/power_supply/battery/axp209_coulomb"
+    advance_clock 18000
+    "$tmp/power-policy" battery-tick
+}
+partial_rest 80 4050000 20000
+test -s "$tmp/run/pb626-battery-partial"
+# Checkpoint the anchor and recover it after an orderly boot.
+"$tmp/power-policy" charge-reset
+test -s "$tmp/state/battery-partial"
+rm "$tmp/run/pb626-battery-sample" "$tmp/run/pb626-battery-partial"
+PB626_TEST_CLOCK=10
+"$tmp/power-policy" battery-tick
+test -s "$tmp/run/pb626-battery-partial"
+test ! -e "$tmp/state/battery-partial"
+partial_move -100000 Discharging 0 15056
+partial_rest 30 3750000 15056
+test "$(cut -d' ' -f3,4 "$tmp/state/battery-health")" = '1 1'
+partial_move 100000 Charging 1 20000
+partial_rest 80 4050000 20000
+test "$(cut -d' ' -f3,4 "$tmp/state/battery-health")" = '2 1'
+partial_move -100000 Discharging 0 15056
+partial_rest 30 3750000 15056
+test "$(cut -d' ' -f3,4 "$tmp/state/battery-health")" = '3 1'
+learned=$(cut -d' ' -f2 "$tmp/state/battery-health")
+test "$learned" -ge 999000 && test "$learned" -le 1001000
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = "$learned"
+# Repeated readings at the same endpoint do not create another observation.
+test "$(cut -d' ' -f3 "$tmp/state/battery-health")" = 3
+admin battery-health-reset
+test ! -e "$tmp/state/battery-health"
+test ! -e "$tmp/run/pb626-battery-partial"
+unset PB626_TEST_CLOCK
 
 # Session appearance is no longer part of the privileged board interface.
 if admin shutdown-image-status; then exit 1; fi

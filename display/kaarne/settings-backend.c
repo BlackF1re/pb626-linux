@@ -995,6 +995,7 @@ static char *pb_cpu_temperature(const char *root){
     }
     return g_strdup("-");
 }
+static bool pb_soc_sample(PbBatterySample *sample);
 static bool pb_diagnostics_read(void){
     struct utsname u;if(uname(&u))return false;value("kernel",u.release);
     GDir *dir=g_dir_open("/sys/class/power_supply",0,NULL);const char *name;
@@ -1006,11 +1007,17 @@ static bool pb_diagnostics_read(void){
         }
         g_dir_close(dir);
     }
-    const char *attrs[]={"capacity","status","voltage_now"},*fields[]={"battery","battery_state","battery_voltage"};
+    const char *attrs[]={"capacity","status","voltage_now"},*fields[]={"battery_raw","battery_state","battery_voltage"};
     for(int i=0;i<3;i++){
         g_autofree char *path=battery?g_build_filename(battery,attrs[i],NULL):NULL;
         g_autofree char *v=path?pb_attr(path):g_strdup("-");value(fields[i],v);
     }
+    PbBatterySample sample;
+    if (battery && pb_soc_sample(&sample)) number("battery", pb626_sample_percent(sample.soc));
+    else if (battery && !g_file_test("/run/pb626-battery-sample", G_FILE_TEST_EXISTS)) {
+        g_autofree char *path = g_build_filename(battery, "capacity", NULL), *raw = pb_attr(path);
+        value("battery", raw);
+    } else value("battery", "-");
     g_autofree char *temp=pb_cpu_temperature("/sys");
     value("temperature",temp);
     g_autofree char *date=pb_attr("/sys/class/rtc/rtc0/date"),*time=pb_attr("/sys/class/rtc/rtc0/time"),*rtc=g_strdup_printf("%s %s",date,time);
@@ -1034,11 +1041,18 @@ static bool pb_read_int64(const char *path,long long *out){
 #define PB_BAT "/sys/class/power_supply/axp20x-battery/"
 #define PB_VBUS "/sys/class/power_supply/axp20x-usb/online"
 
-static bool pb_battery_sample(PbBatterySample *sample)
+static bool pb_soc_sample(PbBatterySample *sample)
 {
     g_autofree char *text = file("/run/pb626-battery-sample");
     struct timespec now, awake;
     return pb626_sample_parse(text, sample) &&
+           !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
+           pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, true);
+}
+static bool pb_battery_sample(PbBatterySample *sample)
+{
+    struct timespec now, awake;
+    return pb_soc_sample(sample) &&
            !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
            pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, false) &&
            sample->window >= 45;
@@ -1090,6 +1104,29 @@ static void pb_charge_telemetry(const char *mode, int limit)
     bool charging = !strcmp(state, "Charging");
     PbBatterySample sample = {0};
     bool stable = usb_known && measured && pb_battery_sample(&sample) && sample.usb == online;
+    PbBatterySample soc_sample;
+    bool soc_valid = usb_known && measured && pb_soc_sample(&soc_sample) && soc_sample.usb == online;
+    g_autofree char *health = file("/run/pb626-battery-health");
+    int design, usable, cycles, kind=0, pending=0; char health_extra;
+    int health_fields=health?sscanf(health,"%d %d %d %d %d %c",
+                                    &design,&usable,&cycles,&kind,&pending,&health_extra):0;
+    if (health_fields==3) kind=2; /* legacy direct observations */
+    if (battery && (health_fields==3||health_fields==5) &&
+        design >= 50000 && design <= 10000000 && usable >= design / 10 &&
+        usable <= design && cycles > 0 && cycles <= 1000 &&
+        (kind==1||kind==2) && pending>=0 && pending<=3) {
+        bool confirmed=cycles>=(kind==1?3:2);
+        g_autofree char *capacity_label = g_strdup_printf("%d / %d mAh", usable / 1000, design / 1000);
+        const char *label=kind==1?(ru?"част.":"partial"):(ru?"полн.":"full");
+        const char *confidence=confirmed?(ru?"подтв.":"confirmed"):(ru?"предв.":"provisional");
+        g_autofree char *health_label = g_strdup_printf("%lld%% (%s, %d %s, %s)",
+            usable*100LL/design,label,cycles,ru?"набл.":"obs.",confidence);
+        value("usable-capacity", capacity_label);
+        value("health", health_label);
+    } else {
+        value("usable-capacity", "-");
+        value("health", "-");
+    }
 
     const char *source = "-";
     if (usb_known && !online && battery)
@@ -1106,7 +1143,9 @@ static void pb_charge_telemetry(const char *mode, int limit)
     int target = !strcmp(mode, "limit") ? limit : 100;
     bool reached = false;
     if (!bypass && usb_known && online && measured && !charging &&
-        pb_read_int64(PB_BAT "capacity", &percent) && percent >= target && percent <= 100) {
+        pb_read_int64(PB_BAT "capacity", &percent) &&
+        ((target < 100 && soc_valid && pb626_sample_percent(soc_sample.soc) >= target) ||
+         (target == 100 && percent == 100 && soc_valid && pb626_sample_percent(soc_sample.soc) == 100))) {
         reached = target < 100 ? inhibited :
                   charger_auto && !strcmp(state, "Full") && llabs(current) < 10000;
     }
@@ -1177,6 +1216,9 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
         return false;
     }
     if(invoke){
+        if(!strcmp(page,"pb626.battery-calibration")&&n==1&&!strcmp(v[0],"reset")){
+            args[4]="battery-health-reset";args[5]=NULL;return true;
+        }
         if(strcmp(page,"pb626.eink")||n!=1||strcmp(v[0],"restart"))return false;
         args[4]="restart-desktop";args[5]=NULL;return true;
     }
@@ -1518,6 +1560,11 @@ static int pb_settings(const char *verb,const char *page,int n,char **v){
     if(!strcmp(page,"pb626.usb"))ok=pb_usb_read();
     else if(!strcmp(page,"pb626.battery"))ok=pb_battery_read();
     else if(!strcmp(page,"pb626.charging"))ok=pb_charging_read();
+    else if(!strcmp(page,"pb626.battery-calibration")){
+        const char *lang=g_getenv("LANGUAGE");if(!lang||!*lang)lang=g_getenv("LANG");
+        value("notice",lang&&!strncmp(lang,"ru",2)?"После замены АКБ; ёмкость 0 = авто":"After battery replacement; capacity 0 = auto");
+        ok=true;
+    }
     else if(!strcmp(page,"pb626.usb-wake"))ok=pb_usb_wake_read();
     else if(!strcmp(page,"pb626.solar-light"))ok=pb_solar_read();
     else if(!strcmp(page,"pb626.power-schedule"))ok=pb_schedule_read();
@@ -1588,6 +1635,11 @@ static int pb_self_test(void){
     if(!pb_write_args("pb626.rdp",1,remote_start,true,args)||strcmp(args[4],"remote-manual")||strcmp(args[5],"rdp"))return 1;
     if(!pb_write_args("pb626.applications",2,package,false,args)||strcmp(args[2],PB_PACKAGES)||strcmp(args[3],"remove"))return 1;
     if(!pb_write_args("pb626.eink",1,restart,true,args)||strcmp(args[4],"restart-desktop")||args[5])return 1;
+    char *calibrate[]={"reset"};
+    if(!pb_write_args("pb626.battery-calibration",1,calibrate,true,args)||
+       strcmp(args[4],"battery-health-reset")||args[5]||
+       pb_write_args("pb626.battery-calibration",1,calibrate,false,args)||
+       pb_write_args("pb626.battery-calibration",1,restart,true,args))return 1;
     touch[1]="unknown";battery[3]="20";wifi[1]="../wlan0";eink[11]="unknown";usb[1]="invalid";
     if(pb_write_args("pb626.touch",2,touch,false,args)||pb_write_args("pb626.battery",4,battery,false,args)||
        pb_write_args("pb626.wifi-mode",4,wifi,false,args)||pb_write_args("pb626.eink",12,eink,false,args)||

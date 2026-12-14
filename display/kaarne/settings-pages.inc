@@ -80,7 +80,7 @@
 
     { .id="pb626.charging", .group=0, .slot="-", .parent="power", .icon="battery",
       .en="Charging & battery status", .ru="Зарядка и состояние АКБ", .confirm_en="Apply charging policy? Bypass inhibits charging, but a weak USB supply may still draw from the battery.", .confirm_ru="Применить политику зарядки? В обходном режиме зарядка отключена, но слабый USB-источник может не покрывать нагрузку.",
-      .count=8, .fields=(const FieldDef[]){
+      .count=10, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Charging mode", .ru="Режим зарядки", .option_count=3, .options=(const OptionDef[]){
             {"auto","Normal","Обычный"},
             {"limit","Limit","Лимит"},
@@ -93,6 +93,16 @@
         { .id="runtime", .type=KS_STATUS, .en="Estimated time to safe shutdown", .ru="Примерное время до выключения" },
         { .id="source", .type=KS_STATUS, .en="Power source", .ru="Источник питания" },
         { .id="resistance", .type=KS_STATUS, .en="AXP209 compensation resistance (mΩ)", .ru="Сопротивление коррекции AXP209 (мОм)" },
+        { .id="usable-capacity", .type=KS_STATUS, .en="Observed usable / design capacity", .ru="Измеренная доступная / паспортная ёмкость" },
+        { .id="health", .type=KS_STATUS, .en="Estimated usable battery health", .ru="Оценка состояния АКБ" },
+      } },
+    { .id="pb626.battery-calibration", .group=0, .slot="-", .parent="power", .icon="battery",
+      .en="Battery calibration", .ru="Калибровка аккумулятора",
+      .confirm_en="Reset all learned battery capacity and charge history? Use after replacing the battery.",
+      .confirm_ru="Сбросить оценку ёмкости и историю заряда? Используй после замены аккумулятора.",
+      .count=2, .fields=(const FieldDef[]){
+        { .id="notice", .type=KS_STATUS, .en="Calibration", .ru="Калибровка" },
+        { .id="reset", .type=KS_ACTION, .en="Reset battery calibration", .ru="Сбросить калибровку АКБ" },
       } },
     { .id="pb626.battery", .group=0, .slot="battery", .parent="power", .icon="battery",
       .en="Battery protection", .ru="Защита аккумулятора", .confirm_en="", .confirm_ru="", .autosave=true,
@@ -352,9 +362,10 @@
 
     { .id="pb626.diagnostics", .group=3, .slot="-", .parent="root", .icon="utilities-system-monitor",
       .en="Device diagnostics", .ru="Диагностика устройства", .confirm_en="", .confirm_ru="",
-      .count=10, .fields=(const FieldDef[]){
+      .count=11, .fields=(const FieldDef[]){
         { .id="kernel", .type=KS_STATUS, .en="Kernel", .ru="Ядро", },
-        { .id="battery", .type=KS_STATUS, .en="Battery capacity (%)", .ru="Заряд аккумулятора (%)", },
+        { .id="battery", .type=KS_STATUS, .en="Battery SOC (%)", .ru="Заряд аккумулятора (%)", },
+        { .id="battery_raw", .type=KS_STATUS, .en="AXP209 raw SOC (%)", .ru="Исходная оценка AXP209 (%)", },
         { .id="battery_state", .type=KS_STATUS, .en="Battery status", .ru="Состояние аккумулятора", },
         { .id="battery_voltage", .type=KS_STATUS, .en="Battery voltage (µV)", .ru="Напряжение аккумулятора (мкВ)", },
         { .id="temperature", .type=KS_STATUS, .en="SoC temperature (m°C)", .ru="Температура SoC (м°C)", },

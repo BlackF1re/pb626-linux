@@ -430,7 +430,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: debian-compiled-cache/charge
-          key: pb626-native-charge-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'scripts/build/compile-debian-native.sh', 'kernel-stage/uapi/linux/sun5i-eink.h', 'boot/debian/pb626-charge.c', 'display/pb626-epd.c', 'display/pb626-epd.h', 'display/pb626-rotation.h', 'display/pb626-ddx-fb.h') }}
+          key: pb626-native-charge-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('debian-base/SHA256SUMS', 'scripts/build/compile-debian-native.sh', 'kernel-stage/uapi/linux/sun5i-eink.h', 'boot/debian/pb626-charge.c', 'display/kaarne/pb626-battery-sample.h', 'display/kaarne/pb626-fuel-gauge.h', 'display/pb626-epd.c', 'display/pb626-epd.h', 'display/pb626-rotation.h', 'display/pb626-ddx-fb.h') }}
       - name: Restore native xorg
         if: steps.native-content.outputs.cache-hit != 'true'
         uses: actions/cache@v5

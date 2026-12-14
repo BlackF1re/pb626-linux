@@ -11,9 +11,52 @@ fallback battery timer with 3-point hysteresis.
 
 Shutdown restores automatic charging for the RAM charger.
 
-Charging telemetry uses charge_full, charge_full_design, energy_full_design or
-user-entered capacity. ETA requires available measurements and excludes CV taper.
-Resistance uses internal_resistance when available; the fallback estimates OCV/current.
+Battery SOC is estimated from the AXP209 net coulomb counter, anchored to its
+hardware gauge and confirmed full charge. Charge is accumulated exactly in
+1/45 microamp-hour units, with rounding only at publication. A capacity
+calibration change preserves fractional SOC until the next full anchor.
+
+The panel, charge limit, warning, shutdown threshold and charge-only systemd
+target use the same rounded estimate. The raw PMIC gauge remains an independent
+conservative shutdown guard and warns at its critical threshold. Confirmed
+low-battery shutdown logs both SOC estimates, voltage and current. PMIC hardware
+voltage/current protection remains unchanged.
+
+Automatic capacity starts at the reported design capacity. Charging & battery
+status shows usable/design capacity and SOH, evidence type, observation count
+and provisional/confirmed status. A user-entered capacity overrides automatic
+SOC capacity; set it to zero for adaptive operation.
+
+A direct observation starts at confirmed full and ends at two low-gauge,
+low-voltage, light-load samples within the same boot. Two consistent direct
+observations establish capacity. No forced deep discharge is performed.
+
+Partial observations use independent-of-userspace-SOC settled PMIC readings
+with at least 30 percentage points and 100 mV of same-direction OCV change.
+Net measured charge must dominate total throughput. A five-point span margin
+makes the capacity estimate conservative. Three consistent partial windows
+establish capacity. PMIC references are not a validated cell-specific OCV curve;
+partial estimates are less reliable than direct measurements.
+
+Partial windows survive orderly shutdown with a matching counter checkpoint,
+valid elapsed time and plausible counter changes. Interrupted or inconsistent
+windows are discarded. Confirmed capacity decreases only after a further
+consistent series of lower observations; a provisional estimate can change
+either way. Reset learned SOC, SOH and pending windows after replacing the
+battery in Power & Battery → Battery calibration, or run
+`sudo /usr/sbin/pb626-device-ctl battery-health-reset`.
+Manual capacity and charging preferences are retained.
+
+ETA requires available measurements and excludes CV taper. The displayed
+resistance is the uncalibrated AXP209 compensation coefficient.
+
+A quiet battery with current within 10 mA and terminal voltage within 25 mV
+of reported OCV can slowly correct SOC towards the PMIC estimate after
+30 minutes of continuous observation (at most one percentage point per ten
+minutes). This includes a stationary external supply with no active charging.
+Charging, load, suspend or an observation gap over 150 seconds interrupt
+correction. A qualified quiet wake after long unplugged suspend can provide
+a partial reference. The raw shutdown guard remains independent.
 
 ## USB wake
 
@@ -47,8 +90,10 @@ enabled charging and near-zero current. Inhibition suppresses stale Full/Chargin
 states while preserving the coulomb-based estimate.
 
 Normal-boot battery timers start after board restoration via multi-user.target.
-Stale samples show unknown SOC and are excluded from shutdown decisions. USB wake
-is restored independently of gadget binding; failed early restoration is retried and reports the sysfs path.
+Stale estimated samples show unknown SOC and are excluded from estimated
+shutdown decisions; the independent raw guard remains active. USB wake is
+restored independently of gadget binding; failed early restoration is retried
+and reports the sysfs path.
 
 ## Charger-only boot
 
@@ -76,6 +121,12 @@ drivers. Charger limits, BT0, FEL and recovery DTB are unchanged.
 
 The 758×1024 binary battery uses 9× Kaarne body/terminal proportions. Unknown
 SOC shows --%. Integer SOC changes trigger updates via power_supply and a 15 s fallback.
+
+The isolated early RAM charger uses the same coulomb estimator and DT design
+capacity, with a fresh hardware-gauge anchor at each cold boot because eMMC is
+disabled. Its transient estimate is not a persistent health observation.
+Normal Debian restores a valid checkpoint using elapsed RTC time to bound the
+counter delta; without a usable clock the conservative 3% cross-boot limit applies.
 
 First and every tenth changed percentage: full quality; otherwise
 GL16. Partial render failure retries full quality. The poweroff service

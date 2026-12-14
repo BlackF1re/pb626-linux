@@ -12,7 +12,7 @@ sudo install -d "$build/tmp/pb626-build"
 sudo install -m 644 display/{pb626-epd.c,pb626-epd.h,pb626-rotation.h,pb626-ddx-fb.h,pb626-x11-epd.c,test-pb626-epd.c,test-pb626-x11-epd.c} "$build/tmp/pb626-build/"
 sudo install -d "$build/tmp/pb626-build/uapi"
 sudo cp -a "$kernel/uapi/." "$build/tmp/pb626-build/uapi/"
-sudo install -m 644 boot/debian/pb626-charge.c "$build/tmp/pb626-build/"
+sudo install -m 644 boot/debian/pb626-charge.c display/kaarne/{pb626-battery-sample.h,pb626-fuel-gauge.h} "$build/tmp/pb626-build/"
 sudo install -m 644 display/{prepare-matchbox-wm.py,test-matchbox-wm.c,xorg-dummy-pb626-shared.patch,xorg-dummy-pb626-rotation.patch} "$build/tmp/pb626-build/"
 
 in_build /bin/bash -euc '

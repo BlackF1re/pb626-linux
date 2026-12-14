@@ -12,8 +12,23 @@ limit and capacity.
 
 The charge limit applies during normal operation. Shutdown restores automatic
 charging; charging is inhibited during sleep in limit mode.
-Battery telemetry shows available measurements and an estimated charge time.
-**Note:** estimated internal resistance is uncalibrated.
+Battery telemetry shows current charge (SOC), estimated charge/runtime and
+observed usable versus design capacity. The estimated health (SOH) includes
+the evidence type, observation count and provisional/confirmed status.
+Set battery capacity to 0 (auto) for adaptive operation.
+
+The system learns during ordinary charging and discharging, including partial
+cycles. A partial estimate needs settled readings at least 30 percentage points
+apart; no forced deep discharge is needed. Before sufficient observations,
+health may be unavailable or provisional. Confirmed SOH only decreases after
+a further consistent series of lower measurements.
+
+After battery replacement, open **Power & Battery → Battery calibration**
+and confirm the reset. Charging preferences and manual capacity are retained;
+set capacity to 0 to resume automatic learning. A reset does not discharge
+or charge the battery. See [battery telemetry implementation](../developer/POWER.md#charging-and-telemetry).
+
+**Note:** the displayed AXP209 compensation resistance is uncalibrated.
 
 A hatched battery fill indicates bypass, an optional bolt indicates external
 power, and an outline with a dash indicates an unavailable sample.
