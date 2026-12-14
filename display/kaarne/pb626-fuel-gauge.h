@@ -148,7 +148,10 @@ static inline bool pb626_health_candidate(int design, long long delivered)
 /* Partial capacity uses two settled PMIC references, not the integrated SOC
  * or an invented cell-specific OCV curve. Allow five points of span error. */
 enum { PB_HEALTH_PARTIAL=1, PB_HEALTH_FULL=2 };
-typedef struct { int design, usable, cycles, pending, source, pending_count, pending_source; } PbBatteryHealth;
+typedef struct {
+    int design, usable, cycles, source;
+    int full_candidate, full_count, partial_candidate, partial_count;
+} PbBatteryHealth;
 static inline int pb626_health_required(int source)
 {
     return source == PB_HEALTH_FULL ? 2 : 3;
@@ -176,47 +179,42 @@ static inline int pb626_partial_capacity(int design, int raw0, int raw1,
     long long conservative = llabs(net45) * 100 / (45LL * (abs(span) - 5));
     return (int)pb626_min(conservative, design);
 }
-/* A provisional estimate may change either way. Once confirmed, a lower
- * capacity requires a separate series of mutually consistent observations. */
-static inline void pb626_health_learn(PbBatteryHealth *h, int source, long long delivered)
+/* Separate evidence buckets prevent one direct measurement from blocking
+ * partial-cycle learning (or vice versa). */
+static inline void pb626_health_bucket(int *value,int *count,int candidate,int tolerance)
 {
-    if ((source != PB_HEALTH_PARTIAL && source != PB_HEALTH_FULL) ||
-        !pb626_health_candidate(h->design, delivered)) return;
-    int candidate = (int)pb626_min(delivered, h->design);
-    int tolerance = source == PB_HEALTH_FULL ? 20 : 12;
-    if (!pb626_health_confirmed(h)) {
-        if (h->cycles && h->source == PB_HEALTH_FULL && source == PB_HEALTH_PARTIAL)
-            return;
-        if (!h->cycles || h->source != source ||
-            llabs((long long)candidate - h->usable) * 100 > h->usable * (long long)tolerance) {
-            h->usable=candidate; h->cycles=1; h->source=source;
-        } else {
-            h->usable=(int)((h->usable*(long long)h->cycles+candidate)/(h->cycles+1));
-            h->cycles++;
-        }
-        h->pending=0; h->pending_count=0; h->pending_source=0;
-        return;
-    }
-    int deadband = source == PB_HEALTH_FULL ? 2 : 5;
-    if ((long long)candidate * 100 >= h->usable * (100LL-deadband)) {
-        if (h->pending_source <= source) {
-            h->pending=0; h->pending_count=0; h->pending_source=0;
-        }
-        return;
-    }
-    if (h->pending_count && h->pending_source == PB_HEALTH_FULL && source == PB_HEALTH_PARTIAL)
-        return;
-    if (!h->pending_count || h->pending_source != source ||
-        llabs((long long)candidate - h->pending) * 100 > h->pending * (long long)tolerance) {
-        h->pending=candidate; h->pending_count=1; h->pending_source=source;
+    if (!*count || llabs((long long)candidate-*value)*100 > *value*(long long)tolerance) {
+        *value=candidate; *count=1;
     } else {
-        h->pending=(int)((h->pending*(long long)h->pending_count+candidate)/(h->pending_count+1));
-        h->pending_count++;
+        *value=(int)((*value*(long long)*count+candidate)/(*count+1));
+        ++*count;
     }
-    if (h->pending_count >= pb626_health_required(source)) {
-        h->usable=(int)pb626_min(h->usable,h->pending);
-        h->source=source; h->cycles=h->pending_count;
-        h->pending=0; h->pending_count=0; h->pending_source=0;
+}
+static inline void pb626_health_learn(PbBatteryHealth *h,int source,long long delivered)
+{
+    if ((source!=PB_HEALTH_PARTIAL && source!=PB_HEALTH_FULL) ||
+        !pb626_health_candidate(h->design,delivered)) return;
+    int candidate=(int)pb626_min(delivered,h->design);
+    bool confirmed=pb626_health_confirmed(h);
+    int *value=source==PB_HEALTH_FULL?&h->full_candidate:&h->partial_candidate;
+    int *count=source==PB_HEALTH_FULL?&h->full_count:&h->partial_count;
+    int tolerance=source==PB_HEALTH_FULL?20:12;
+    int deadband=source==PB_HEALTH_FULL?2:5;
+    if (confirmed && (long long)candidate*100>=h->usable*(100LL-deadband)) {
+        *value=0; *count=0;
+        return;
+    }
+    pb626_health_bucket(value,count,candidate,tolerance);
+    if (*count>=pb626_health_required(source)) {
+        h->usable=confirmed?(int)pb626_min(h->usable,*value):*value;
+        h->cycles=*count; h->source=source;
+        h->full_candidate=h->full_count=h->partial_candidate=h->partial_count=0;
+    } else if (!confirmed) {
+        /* Prefer direct evidence for provisional display without discarding
+         * the independent series. Either can establish the baseline. */
+        h->source=h->full_count?PB_HEALTH_FULL:PB_HEALTH_PARTIAL;
+        h->usable=h->full_count?h->full_candidate:h->partial_candidate;
+        h->cycles=h->full_count?h->full_count:h->partial_count;
     }
 }
 #endif

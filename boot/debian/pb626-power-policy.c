@@ -99,62 +99,80 @@ static void estimate_battery(PbBatterySample *next, const PbBatterySample *old,
 #define PARTIAL "/run/pb626-battery-partial"
 #define PARTIAL_STATE "battery-partial"
 typedef PbBatteryHealth Health;
+static bool health_bucket_valid(int design,int value,int count,int source)
+{
+    return count>=0 && count<pb626_health_required(source) &&
+           ((!count&&!value) || (count&&value<=design&&pb626_health_candidate(design,value)));
+}
 static Health health_read(int design)
 {
-    Health h = { .design = design }, stored = {0};
-    g_autofree char *s = read_text(STATE HEALTH_STATE);
+    Health h={.design=design}, stored={0};
+    g_autofree char *s=read_text(STATE HEALTH_STATE);
     if (!s) return h;
-    int end = 0;
-    int n = sscanf(s, "%d %d %d %d %d %d %d%n", &stored.design, &stored.usable,
-        &stored.cycles, &stored.pending, &stored.source, &stored.pending_count,
-        &stored.pending_source, &end);
-    if (n == 3 || n == 4) {
-        end=0;
-        n=sscanf(s,"%d %d %d %d%n",&stored.design,&stored.usable,
-                 &stored.cycles,&stored.pending,&end);
-        if (n==3) {
-            stored.pending=0;
-            n=sscanf(s,"%d %d %d%n",&stored.design,&stored.usable,&stored.cycles,&end);
+    int end=0;
+    int n=sscanf(s,"%d %d %d %d %d %d %d %d%n",&stored.design,&stored.usable,
+        &stored.cycles,&stored.source,&stored.full_candidate,&stored.full_count,
+        &stored.partial_candidate,&stored.partial_count,&end);
+    if (n==3 || n==4 || n==7) {
+        int pending=0, pending_count=0, pending_source=0;
+        stored=(Health){0}; end=0;
+        n=sscanf(s,"%d %d %d %d %d %d %d%n",&stored.design,&stored.usable,
+            &stored.cycles,&pending,&stored.source,&pending_count,&pending_source,&end);
+        if(n==3 || n==4) {
+            end=0;
+            n=sscanf(s,"%d %d %d %d%n",&stored.design,&stored.usable,&stored.cycles,&pending,&end);
+            if(n==3) { pending=0; n=sscanf(s,"%d %d %d%n",&stored.design,&stored.usable,&stored.cycles,&end); }
+            stored.source=PB_HEALTH_FULL;
+            pending_count=pending>0&&pending<stored.usable&&stored.cycles>=2?1:0;
+            pending_source=pending_count?PB_HEALTH_FULL:0;
+        } else if(n!=7) return h;
+        if(stored.usable>design) stored.usable=design;
+        if(!pb626_health_confirmed(&stored)) {
+            if(stored.source==PB_HEALTH_FULL) {
+                stored.full_candidate=stored.usable;stored.full_count=stored.cycles;
+            } else {
+                stored.partial_candidate=stored.usable;stored.partial_count=stored.cycles;
+            }
+        } else if(pending_count) {
+            if(pending_source==PB_HEALTH_FULL) {
+                stored.full_candidate=pending;stored.full_count=pending_count;
+            } else if(pending_source==PB_HEALTH_PARTIAL) {
+                stored.partial_candidate=pending;stored.partial_count=pending_count;
+            } else return h;
         }
-        stored.source=PB_HEALTH_FULL;
-        stored.pending_count=stored.pending > 0 && stored.pending < stored.usable &&
-            stored.cycles>=2 ? 1 : 0;
-        stored.pending_source=stored.pending_count ? PB_HEALTH_FULL : 0;
-        if (!stored.pending_count) stored.pending=0;
-    } else if (n!=7) return h;
-    if (!end || s[end] || stored.design!=design || stored.cycles<1 || stored.cycles>1000 ||
-        !pb626_health_candidate(design,stored.usable) ||
-        stored.source<PB_HEALTH_PARTIAL || stored.source>PB_HEALTH_FULL ||
-        stored.pending_count<0 || stored.pending_count>2 ||
-        (stored.pending_count &&
-         (!pb626_health_confirmed(&stored) ||
-          stored.pending_source<PB_HEALTH_PARTIAL || stored.pending_source>PB_HEALTH_FULL ||
-          stored.pending_count>=pb626_health_required(stored.pending_source) ||
-          !pb626_health_candidate(design,stored.pending) || stored.pending>=stored.usable)) ||
-        (!stored.pending_count && (stored.pending || stored.pending_source))) return h;
-    stored.usable=(int)pb626_min(stored.usable,design);
+    } else if(n!=8) return h;
+    if(!end || s[end] || stored.design!=design || stored.cycles<1 || stored.cycles>1000 ||
+       stored.usable>design || !pb626_health_candidate(design,stored.usable) ||
+       stored.source<PB_HEALTH_PARTIAL || stored.source>PB_HEALTH_FULL ||
+       !health_bucket_valid(design,stored.full_candidate,stored.full_count,PB_HEALTH_FULL) ||
+       !health_bucket_valid(design,stored.partial_candidate,stored.partial_count,PB_HEALTH_PARTIAL))
+        return h;
+    if(pb626_health_confirmed(&stored)) {
+        if((stored.full_count&&stored.full_candidate>=stored.usable) ||
+           (stored.partial_count&&stored.partial_candidate>=stored.usable)) return h;
+    } else if(stored.source==PB_HEALTH_FULL) {
+        if(stored.cycles!=stored.full_count || stored.usable!=stored.full_candidate) return h;
+    } else if(stored.full_count || stored.cycles!=stored.partial_count ||
+              stored.usable!=stored.partial_candidate) return h;
     return stored;
 }
-static void health_record(Health *h, int source, long long candidate)
+static void health_record(Health *h,int source,long long candidate)
 {
     Health updated=*h;
     pb626_health_learn(&updated,source,candidate);
-    if (updated.usable==h->usable && updated.cycles==h->cycles &&
-        updated.source==h->source && updated.pending==h->pending &&
-        updated.pending_count==h->pending_count && updated.pending_source==h->pending_source)
-        return;
-    g_autofree char *line=g_strdup_printf("%d %d %d %d %d %d %d\n",updated.design,
-        updated.usable,updated.cycles,updated.pending,updated.source,
-        updated.pending_count,updated.pending_source);
-    if (save(HEALTH_STATE,line)) *h=updated;
+    if(!memcmp(&updated,h,sizeof updated)) return;
+    g_autofree char *line=g_strdup_printf("%d %d %d %d %d %d %d %d\n",updated.design,
+        updated.usable,updated.cycles,updated.source,updated.full_candidate,
+        updated.full_count,updated.partial_candidate,updated.partial_count);
+    if(save(HEALTH_STATE,line)) *h=updated;
     else fputs("Battery health checkpoint failed\n",stderr);
 }
 static bool health_publish(Health h)
 {
-    g_autofree char *s = g_strdup_printf("%d %d %d %d %d\n", h.design, h.usable,
-                                       h.cycles,h.source,h.pending_count);
-    mode_t mask = umask(022);
-    bool ok = g_file_set_contents_full(HEALTH, s, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, NULL);
+    int pending=pb626_health_confirmed(&h)?h.full_count+h.partial_count:0;
+    g_autofree char *s=g_strdup_printf("%d %d %d %d %d\n",h.design,h.usable,h.cycles,h.source,pending);
+    mode_t mask=umask(022);
+    bool ok=g_file_set_contents_full(HEALTH,s,-1,G_FILE_SET_CONTENTS_CONSISTENT,0644,NULL);
     umask(mask);
     return ok;
 }
@@ -692,9 +710,9 @@ static int self_test(void){
         pb626_quiet_battery(-100000,3800000,3800000) ||
         pb626_quiet_battery(0,3700000,3800000)) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     pb626_health_learn(&learned,PB_HEALTH_FULL,500000);
-    if(learned.usable!=920000||learned.pending!=500000||learned.pending_count!=1) return 1;
+    if(learned.usable!=920000||learned.full_candidate!=500000||learned.full_count!=1) return 1;
     pb626_health_learn(&learned,PB_HEALTH_FULL,520000);
-    if(learned.usable!=510000||learned.pending||learned.pending_count) return 1;
+    if(learned.usable!=510000||learned.full_candidate||learned.full_count) return 1;
     pb626_health_learn(&learned,PB_HEALTH_FULL,1000000);
     if(learned.usable!=510000) return 1;
     long long q=450000*45LL;
@@ -710,11 +728,24 @@ static int self_test(void){
     if(!pb626_health_confirmed(&weak)||weak.usable!=1000000) return 1;
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,700000);
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,710000);
-    if(weak.usable!=1000000||weak.pending_count!=2) return 1;
+    if(weak.usable!=1000000||weak.partial_count!=2) return 1;
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,720000);
-    if(weak.usable!=710000||weak.pending_count) return 1;
+    if(weak.usable!=710000||weak.partial_count) return 1;
     pb626_health_learn(&weak,PB_HEALTH_FULL,1100000);
     if(weak.usable!=710000) return 1;
+    Health mixed={.design=1500000};
+    pb626_health_learn(&mixed,PB_HEALTH_FULL,850000);
+    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,1000000);
+    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,1010000);
+    if(mixed.full_count!=1||mixed.partial_count!=2||pb626_health_confirmed(&mixed)) return 1;
+    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,1020000);
+    if(mixed.usable!=1010000||!pb626_health_confirmed(&mixed)) return 1;
+    pb626_health_learn(&mixed,PB_HEALTH_FULL,800000);
+    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,880000);
+    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,890000);
+    if(mixed.full_count!=1||mixed.partial_count!=2) return 1;
+    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,900000);
+    if(mixed.usable!=890000||mixed.full_count||mixed.partial_count) return 1;
     if (!pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 1 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 1802",&parsed))

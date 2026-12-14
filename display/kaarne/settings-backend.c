@@ -1114,7 +1114,7 @@ static void pb_charge_telemetry(const char *mode, int limit)
     if (battery && (health_fields==3||health_fields==5) &&
         design >= 50000 && design <= 10000000 && usable >= design / 10 &&
         usable <= design && cycles > 0 && cycles <= 1000 &&
-        (kind==1||kind==2) && pending>=0 && pending<=2) {
+        (kind==1||kind==2) && pending>=0 && pending<=3) {
         bool confirmed=cycles>=(kind==1?3:2);
         g_autofree char *capacity_label = g_strdup_printf("%d / %d mAh", usable / 1000, design / 1000);
         const char *label=kind==1?(ru?"част.":"partial"):(ru?"полн.":"full");

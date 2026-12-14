@@ -1042,10 +1042,10 @@ health_discharge() {
 }
 health_full
 health_discharge 10112
-test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 0 2 0 0'
+test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 2 900027 1 0 0'
 health_full
 health_discharge 9672
-test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 0 2 0 0'
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 2 0 0 0 0'
 test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2 2 0'
 "$tmp/power-policy" battery-tick
 test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920052
@@ -1065,7 +1065,7 @@ test "$(cat "$tmp/power_supply/battery/charge_behaviour")" = auto
 # A transient absence is not a replacement and cannot increase health.
 printf '0\n' >"$tmp/power_supply/battery/present"
 "$tmp/power-policy" battery-tick
-test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 0 2 0 0'
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 2 0 0 0 0'
 printf '1\n' >"$tmp/power_supply/battery/present"
 
 # A reset must clear both persistent and live state under the board lock.
@@ -1117,13 +1117,13 @@ test -s "$tmp/run/pb626-battery-partial"
 test ! -e "$tmp/state/battery-partial"
 partial_move -100000 Discharging 0 15056
 partial_rest 30 3750000 15056
-test "$(cut -d' ' -f3,5 "$tmp/state/battery-health")" = '1 1'
+test "$(cut -d' ' -f3,4 "$tmp/state/battery-health")" = '1 1'
 partial_move 100000 Charging 1 20000
 partial_rest 80 4050000 20000
-test "$(cut -d' ' -f3,5 "$tmp/state/battery-health")" = '2 1'
+test "$(cut -d' ' -f3,4 "$tmp/state/battery-health")" = '2 1'
 partial_move -100000 Discharging 0 15056
 partial_rest 30 3750000 15056
-test "$(cut -d' ' -f3,5 "$tmp/state/battery-health")" = '3 1'
+test "$(cut -d' ' -f3,4 "$tmp/state/battery-health")" = '3 1'
 learned=$(cut -d' ' -f2 "$tmp/state/battery-health")
 test "$learned" -ge 999000 && test "$learned" -le 1001000
 advance_clock 60
