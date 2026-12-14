@@ -38,15 +38,16 @@
   vcom-microvolt = <2440000>;
 };
 
-/* ELAN PB626 nominal capacity and conservative 300 mA ceiling.
- * The AXP209 driver validates this board value and falls back to 300 mA
- * on missing/invalid data. Higher values require physical qualification.
+/* ELAN PB626 nominal capacity and owner-selected 500 mA ceiling.
+ * This is not a physically qualified charge rate for the original cell.
+ * The AXP209 driver validates this value and falls back to 300 mA
+ * on missing/invalid data.
  */
 / {
   pb626_battery: battery {
     compatible = "simple-battery";
     charge-full-design-microamp-hours = <1500000>;
-    constant-charge-current-max-microamp = <300000>;
+    constant-charge-current-max-microamp = <500000>;
   };
 };
 

@@ -21,11 +21,12 @@ Start each run with verified recovery. Reuse the installed candidate when possib
 
 ## Separate lab gates
 
-- Faster charging is not qualified. Before changing the factory 300 mA
-  ceiling, establish the installed cell manufacturer's limits, verify
-  battery temperature sensing, input power and board thermal limits.
-  Confirm safe operation independently in normal, sleep, early RAM charge
-  and off states. Do not use capacity estimates as proof of charge safety.
+- The selected 500 mA ceiling is an owner-requested change from the
+  original 300 mA and is not physically qualified. Before using the higher
+  rate, establish the installed cell manufacturer's limits and verify
+  input power, board thermal limits and battery temperature protection.
+  Confirm safe operation in normal, sleep, early RAM charge and off
+  states. Do not use capacity estimates as proof of charge safety.
 
 - [Suspend](SUSPEND.md): same boot ID, retained RAM signature, eMMC digest,
   RTC/power-key wake and repeated cycles; test on battery and USB.
