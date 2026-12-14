@@ -28,6 +28,11 @@ and confirm the reset. Charging preferences and manual capacity are retained;
 set capacity to 0 to resume automatic learning. A reset does not discharge
 or charge the battery. See [battery telemetry implementation](../developer/POWER.md#charging-and-telemetry).
 
+Charge current is managed by the AXP209 controller, including adaptation to
+the available input power. The firmware preserves the factory 300 mA
+ceiling; no user current profiles or automatic over-current experiments
+are provided.
+
 100% SOC does not mean charging has finished. AXP209 terminates charging
 automatically when cell current tapers to its hardware threshold; the charger
 screen shows FULL only after confirmed completion. USB input current can remain

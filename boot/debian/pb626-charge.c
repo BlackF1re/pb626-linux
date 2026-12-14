@@ -969,14 +969,19 @@ int main(int argc, char **argv)
                source, external_present(), raw_capacity(), key >= 0, access(qualified, F_OK) == 0);
         if (key >= 0) close(key);
         const char *const names[]={"battery_status","charge_behaviour","battery_current_uA",
-            "battery_voltage_uV","usb_current_uA","usb_voltage_uV","charge_current_set_uA"};
+            "battery_voltage_uV","usb_current_uA","usb_voltage_uV","charge_current_set_uA",
+            "charge_current_max_uA","usb_input_limit_uA","battery_temp_dC","battery_health"};
         const char *const paths[]={"/sys/class/power_supply/axp20x-battery/status",
             "/sys/class/power_supply/axp20x-battery/charge_behaviour",
             "/sys/class/power_supply/axp20x-battery/current_now",
             "/sys/class/power_supply/axp20x-battery/voltage_now",
             "/sys/class/power_supply/axp20x-usb/current_now",
             "/sys/class/power_supply/axp20x-usb/voltage_now",
-            "/sys/class/power_supply/axp20x-battery/constant_charge_current"};
+            "/sys/class/power_supply/axp20x-battery/constant_charge_current",
+            "/sys/class/power_supply/axp20x-battery/constant_charge_current_max",
+            "/sys/class/power_supply/axp20x-usb/input_current_limit",
+            "/sys/class/power_supply/axp20x-battery/temp",
+            "/sys/class/power_supply/axp20x-battery/health"};
         for (size_t i=0;i<sizeof(names)/sizeof(*names);i++) {
             char v[64];
             printf("%s=%s\n",names[i],read_text(paths[i],v,sizeof(v))?"unknown":v);

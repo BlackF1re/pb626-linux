@@ -38,7 +38,9 @@
   vcom-microvolt = <2440000>;
 };
 
-/* Stock ELAN PB626 nominal capacity and the current firmware's 300 mA setting. */
+/* Stock ELAN PB626 nominal capacity and factory 300 mA ceiling.
+ * The PB626 AXP209 driver also enforces this limit if DT data is missing.
+ */
 / {
   pb626_battery: battery {
     compatible = "simple-battery";

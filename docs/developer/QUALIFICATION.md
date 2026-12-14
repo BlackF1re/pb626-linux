@@ -21,6 +21,12 @@ Start each run with verified recovery. Reuse the installed candidate when possib
 
 ## Separate lab gates
 
+- Faster charging is not qualified. Before changing the factory 300 mA
+  ceiling, establish the installed cell manufacturer's limits, verify
+  battery temperature sensing, input power and board thermal limits.
+  Confirm safe operation independently in normal, sleep, early RAM charge
+  and off states. Do not use capacity estimates as proof of charge safety.
+
 - [Suspend](SUSPEND.md): same boot ID, retained RAM signature, eMMC digest,
   RTC/power-key wake and repeated cycles; test on battery and USB.
 - [DVFS](../research/DVFS.md): +75 mV qualified in RAM on one chip; +150 mV default is
