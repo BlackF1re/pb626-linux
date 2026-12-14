@@ -23,8 +23,6 @@ FEL; a backup alone cannot recover an inaccessible device.
    Reuse running RAM recovery while the device remains powered.
 4. Install erases native rootfs user files. Enter the root password and
    explicit approval (default cancel).
-   The console checks manifests, board/CID/layout, random 4 MiB
-   TCP transfer, WBF/VCOM and same-run SPL authorization.
 
 The exact Zadig 2.9 SHA-256 is
 `4ecaa95df3da3621486a043aef8b3050b8bafe7c901402871e816229ef82039b`;
@@ -62,35 +60,21 @@ when Windows audio is available.
   COM driver, select USB Composite Device using Device Manager and
   `C:\Windows\INF\usb.inf`. Keep the reader powered; use
   `-UseRunningRecovery`. Do not delete unrelated drivers.
-- FEL initializes DRAM once and verifies 64 KiB RAM chunks. **Never
-  repeat SPL in one power cycle.** The launcher configures only the
-  matching adapter, 169.254.62.2/30, and removes the address on exit.
-  No default route, firewall exception or sharing is added.
+- **Never repeat SPL in one power cycle.** The recovery adapter receives
+  169.254.62.2/30 until the launcher exits.
 
 ## Interruption and data integrity
-
-Write order: rootfs, kernel/DTB, BT0 last. Each changed chunk is synced,
-relocked and read back with SHA-256. RecoveryTest samples user/boot0/boot1
-in read-only 4 MiB blocks.
 
 On interruption, keep the reader powered. R reconnects to existing
 recovery; F is only for a device already powered off. No automatic
 write retry or deliberate power cycle of a partially flashed device.
 
-Private session journals record operation, CID and input manifest; passwords and payloads are excluded. Matching
-chunks are skipped; partial backup chunks are rechecked. SHA256SUMS is written
-after all regions verify. Each new launcher session requests the password.
+ResumeBackup rechecks partial chunks and skips verified matches. SHA256SUMS is
+written after all regions verify. Each new launcher session requests the password.
 
 ## Transfer and provenance
 
-Rootfs gzip uses independent 4 MiB members; map v3 indexes required
-extents with SHA-256. Windows scans up to 32 adjacent chunks, sends only
-changed members. Offline Validate checks every member; native install
-reads only selected members. Linux retains the streaming path.
-
-Host tools include pinned sunxi-tools source
-(`0237931bb3d66de17c441a3c94d0e4b39e1308d1`, MMU patch), portable
-Python and required DLLs. Zadig installs Microsoft's WinUSB driver;
-[Zadig source](https://github.com/pbatard/libwdi/tree/v1.5.1).
+Host FEL tools use sunxi-tools `0237931bb3d66de17c441a3c94d0e4b39e1308d1`.
+See the [build reference](https://github.com/BlackF1re/pb626-linux/blob/main/docs/developer/BUILD.md#windows-transfer-and-host-tools) for provenance.
 
 Verify normal cold boot and Menu/FEL after Install. See the [hardware acceptance guide](https://github.com/BlackF1re/pb626-linux/blob/main/docs/developer/QUALIFICATION.md).

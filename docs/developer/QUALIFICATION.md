@@ -26,7 +26,7 @@ Start each run with verified recovery. Reuse the installed candidate when possib
 - [DVFS](../research/DVFS.md): +75 mV qualified in RAM on one chip; +150 mV default is
   not population-qualified. Native battery/deep resume and temperature
   variation remain open. Calibrate in MMC-disabled [Hardware Lab](../../hardware-lab/README.md).
-- [Charger-only boot](../user/POWER.md#charger-only-boot), brownout, watchdog/pstore, full restore
+- [Charger-only boot](POWER.md#charger-only-boot), brownout, watchdog/pstore, full restore
   including interruption, DMA release and alternate GPU/SD/board profiles:
   separate controlled tests with owner approval. Avoid automatic fault injection, raw PMIC writes and unverified GPIO/rail changes.
 
