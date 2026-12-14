@@ -434,12 +434,12 @@ static int self_test(void){
         pb626_sample_parse("100 80 1 75 1500000 50000 0 0 0 0", &parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 garbage", &parsed) ||
         pb626_sample_parse("99999999999999999999999 80 1 100 1500000 50000 0 0 0 0", &parsed))
-        return 1;
+        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     if(!parse_charge("limit","80","1500",&c)||!charge_target(c,80,false)||!charge_target(c,78,true)||charge_target(c,77,true)||charge_target(c,79,false)||
-       !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))return 1;
-    if(!parse_charge("limit","75","1500",&c))return 1;
-    c=charge_toggle(c);if(c.mode!=BYPASS||c.limit!=75||c.mah!=1500)return 1;
-    c=charge_toggle(c);if(c.mode!=AUTO||c.limit!=75||c.mah!=1500)return 1;
+       !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if(!parse_charge("limit","75","1500",&c))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    c=charge_toggle(c);if(c.mode!=BYPASS||c.limit!=75||c.mah!=1500)do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    c=charge_toggle(c);if(c.mode!=AUTO||c.limit!=75||c.mah!=1500)do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     PbBatterySample old = {.boot=100, .active=100, .counter=10, .rate=100,
                          .full=1500000, .soc=99000, .flow=-1};
     /* 18 counts across wraparound at 100 Hz give 1638 uAh in 60 seconds. */
@@ -449,7 +449,7 @@ static int self_test(void){
     if (next.soc != 98891 || pb626_sample_percent(next.soc) != 99 ||
         next.average != -98280 || next.window != 60) {
         fputs("Battery test: counter wraparound and voltage rebound\n", stderr);
-        return 1;
+        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     }
     /* With a stationary coulomb counter, a 100 -> 99 gauge change is not discharge. */
     PbBatterySample steady = {.boot=160, .active=160, .counter=10, .rate=100,
@@ -457,13 +457,13 @@ static int self_test(void){
     PbBatterySample charged = old;
     charged.soc=100000;charged.flow=0;charged.usb=1;
     estimate_battery(&steady, &charged, 99, true, false);
-    if (steady.soc != 100000 || pb626_sample_percent(steady.soc) != 100) return 1;
+    if (steady.soc != 100000 || pb626_sample_percent(steady.soc) != 100) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     PbBatterySample discharging = old;
     discharging.soc = 50000;
     for (int raw = 50; raw <= 55; raw++) {
         PbBatterySample rebound = next;
         estimate_battery(&rebound, &discharging, raw, true, false);
-        if (rebound.soc != 49891) return 1;
+        if (rebound.soc != 49891) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     }
     old.average = -98280;
     old.window = 60;
@@ -471,12 +471,12 @@ static int self_test(void){
     estimate_battery(&next, &old, 100, false, false);
     if (next.soc != old.soc || next.window != 0) {
         fputs("Battery test: state-of-charge anchor across reboot\n", stderr);
-        return 1;
+        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     }
     estimate_battery(&next, &old, 100, false, true);
     if (next.soc != 100000) {
         fputs("Battery test: full charge recalibration\n", stderr);
-        return 1;
+        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     }
     PbBatterySample checkpoint = {.boot=60035, .active=9931, .counter=4294965572U,
                                   .rate=100, .full=1500000, .soc=89622, .usb=1};
@@ -485,29 +485,29 @@ static int self_test(void){
     estimate_battery(&next, &checkpoint, 35, false, false);
     if (next.soc != 35000 || next.window != 0) {
         fputs("Battery test: stale checkpoint must fall back to the gauge\n", stderr);
-        return 1;
+        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     }
     next = (PbBatterySample){.boot=160, .active=103, .counter=10, .rate=100, .full=1500000, .flow=-1};
     estimate_battery(&next, &old, 100, true, false);
     if (next.soc != old.soc || next.window != 0) {
         fputs("Battery test: state-of-charge anchor across suspend\n", stderr);
-        return 1;
+        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     }
     /* Capacity/rate change and implausible reset keep the SOC anchor but
      * invalidate the current averaging window; a real full charge reanchors. */
     next = (PbBatterySample){.boot=160, .active=160, .counter=10, .rate=50,
                            .full=2000000, .flow=-1};
     estimate_battery(&next, &old, 70, true, false);
-    if (next.soc != old.soc || next.window != 0) return 1;
+    if (next.soc != old.soc || next.window != 0) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     next = (PbBatterySample){.boot=160, .active=160, .counter=1000000000, .rate=100,
                            .full=1500000, .flow=-1};
     estimate_battery(&next, &old, 70, true, false);
-    if (next.soc != old.soc || next.window != 0) return 1;
-    if (!parse_charge("limit","100","0",&c) || charge_target(c,100,false)) return 1;
-    if(inhibited("[auto] inhibit-charge")!=0||inhibited("auto [inhibit-charge]")!=1||inhibited("unknown")!=-1)return 1;
-    if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))return 1;
-    if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))return 1;
-    if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))return 1;
+    if (next.soc != old.soc || next.window != 0) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if (!parse_charge("limit","100","0",&c) || charge_target(c,100,false)) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if(inhibited("[auto] inhibit-charge")!=0||inhibited("auto [inhibit-charge]")!=1||inhibited("unknown")!=-1)do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     int cycles = 0, pending = 0;
     int learned = pb626_health_update(1500000, 0, &cycles, &pending, 900000);
     if (learned != 900000 || cycles != 1 || !pb626_health_endpoint(6, 3500000, -100000) ||
@@ -516,7 +516,7 @@ static int self_test(void){
         pb626_health_update(1500000, learned, &cycles, &pending, 1000) != learned || cycles != 1 ||
         pb626_health_update(1500000, learned, &cycles, &pending, 940000) != 920000 || cycles != 2 ||
         pb626_cross_boot_limit(1500000, -1) != 1500000 / 33 ||
-        pb626_cross_boot_limit(1500000, 3600) != 1500000) return 1;
+        pb626_cross_boot_limit(1500000, 3600) != 1500000) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     /* Exact accumulation: one large interval and thousands of tiny
      * intervals must give the same charge, for every ADC frequency. */
     for (int hz = 25; hz <= 200; hz *= 2) {
@@ -536,13 +536,25 @@ static int self_test(void){
                              (anchor.counter-many.counter)*2048LL*(200/hz);
         if (single.charge45 != many.charge45 || single.soc != many.soc ||
             expected <= 0 || expected >= anchor.full*45LL ||
-            pb626_charge45(&many) != expected) return 1;
+            pb626_charge45(&many) != expected) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
         PbBatterySample changed = many;
         changed.full=900000; changed.counter -= (unsigned)(hz/40+1);
         changed.boot+=10; changed.active+=10;
         pb626_estimate_battery(&changed,&many,95,true,false,changed.full/33);
-        if (changed.soc > many.soc || many.soc-changed.soc > 100 || changed.window) return 1;
+        if (changed.soc > many.soc || many.soc-changed.soc > 100 || changed.window) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     }
+    /* Signed measurement noise and raw low-voltage excursions must not
+     * manufacture a loss of charge. No rounding between samples. */
+    PbBatterySample base={.boot=100,.active=100,.counter=UINT32_MAX-2,
+        .rate=100,.full=1500000,.soc=50000,.flow=-1};
+    PbBatterySample noisy={.boot=160,.active=160,.counter=2,
+        .rate=100,.full=1500000,.flow=-1};
+    pb626_estimate_battery(&noisy,&base,0,true,false,noisy.full/33);
+    if (pb626_charge45(&noisy) != pb626_charge45(&base)+5*4096LL) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    PbBatterySample recovered={.boot=220,.active=220,.counter=base.counter,
+        .rate=100,.full=1500000,.flow=-1};
+    pb626_estimate_battery(&recovered,&noisy,99,true,false,recovered.full/33);
+    if (pb626_charge45(&recovered)!=pb626_charge45(&base) || recovered.soc!=50000) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     PbBatterySample calm={.boot=1,.active=1,.counter=100,.rate=100,
         .full=1500000,.soc=50000,.rest=1};
     for (int i=1; i<=40; ++i) {
@@ -550,26 +562,26 @@ static int self_test(void){
             .full=1500000};
         pb626_estimate_battery(&n,&calm,80,true,false,n.full/33);
         pb626_relax_battery(&n,&calm,true,true,80);
-        if (i<=30 && n.soc != 50000) return 1;
+        if (i<=30 && n.soc != 50000) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
         calm=n;
     }
-    if (calm.soc != 51000 || calm.rest != 1801) return 1;
+    if (calm.soc != 51000 || calm.rest != 1801) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     PbBatterySample loaded=calm;
     loaded.boot+=60; loaded.active+=60; loaded.flow=-1;
     pb626_relax_battery(&loaded,&calm,true,false,10);
     if (loaded.rest || loaded.soc != calm.soc ||
         !pb626_quiet_battery(0,3800000,3800000) ||
         pb626_quiet_battery(-100000,3800000,3800000) ||
-        pb626_quiet_battery(0,3700000,3800000)) return 1;
+        pb626_quiet_battery(0,3700000,3800000)) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     cycles=2; pending=0;
     learned=pb626_health_update(1500000,920000,&cycles,&pending,500000);
-    if(learned!=920000||cycles!=2||pending!=500000) return 1;
+    if(learned!=920000||cycles!=2||pending!=500000) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     learned=pb626_health_update(1500000,learned,&cycles,&pending,520000);
-    if(learned!=510000||cycles!=2||pending) return 1;
+    if(learned!=510000||cycles!=2||pending) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     if (!pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 1 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 1802",&parsed))
-        return 1;
+        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     puts("Power policy, exact fuel gauge, solar horizon and schedule validation: OK");return 0;
 }
 int main(int argc,char **argv){

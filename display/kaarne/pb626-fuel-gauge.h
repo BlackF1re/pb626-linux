@@ -53,6 +53,9 @@ static inline long long pb626_cross_boot_limit(int full, long long age)
 static inline void pb626_estimate_battery(PbBatterySample *next, const PbBatterySample *old,
                              int raw, bool same_boot, bool full, long long cross_boot_limit)
 {
+    next->average = 0;
+    next->window = 0;
+    next->rest = 0;
     pb626_set_charge45(next, pb626_charge_from_soc(next->full, full ? 100000 : raw * 1000));
     if (full || !old)
         return;
@@ -81,11 +84,9 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
     if (!same_boot && llabs(delta45) > next->full * 45LL / 33 &&
         llabs(candidate * 100000 / maximum - raw * 1000LL) > 35000)
         return;
-    /* On unplug/replug the interval can straddle actual charging. Only
-     * constrain its sign when both endpoints were on battery. */
-    if (same_boot && !old->usb && !next->usb && delta45 > 0)
-        charge = baseline;
-    /* AXP209's independent raw shutdown guard is deliberately separate.
+    /* Integrate both signs, including small ADC noise: rectifying individual
+     * intervals would create a sampling-dependent discharge bias.
+     * AXP209's independent raw shutdown guard is deliberately separate.
      * Do not turn a brief low-voltage excursion into an irreversible SOC jump. */
     pb626_set_charge45(next, charge);
 
