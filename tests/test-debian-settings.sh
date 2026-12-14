@@ -457,7 +457,7 @@ test "$(cat "$tmp/backlight/panel/bl_power")" = 4
 : >"$PB626_TEST_POWER_LOG"
 admin restore-board
 # CPUFreq iteration must not replace the executable used by power policy.
-printf '%s\n' 'light-transition 0 37' charge-apply battery-tick wake-restore schedule-restore >"$tmp/expected-power-log"
+printf '%s\n' 'light-transition 0 37' battery-tick charge-apply wake-restore schedule-restore >"$tmp/expected-power-log"
 cmp "$tmp/expected-power-log" "$PB626_TEST_POWER_LOG"
 test "$(cat "$tmp/cpufreq/policy0/scaling_min_freq")" = 120000
 test "$(cat "$tmp/cpufreq/policy0/scaling_max_freq")" = 1008000
@@ -999,43 +999,63 @@ printf '0\n' >"$tmp/power_supply/battery/present"
 test ! -e "$tmp/run/pb626-battery-sample"
 test ! -e "$tmp/state/battery-sample"
 
-# Full-to-low observations use the actual counter, not the difference of
-# two raw gauge percentages. Use monotonic fixture anchors with a 60 s gap.
+# Full-to-low observations: use the real counter integration path.
+# Age only the sample timestamps to model long intervals without real waits.
 printf '1\n' >"$tmp/power_supply/battery/present"
 printf 'auto 80 0\n' >"$tmp/state/charge-policy"
 printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
-printf '100\n' >"$tmp/power_supply/battery/capacity"
-printf 'Full\n' >"$tmp/power_supply/battery/status"
-printf '0\n' >"$tmp/power_supply/battery/current_now"
-printf '1\n' >"$tmp/power_supply/usb/online"
-"$tmp/power-policy" battery-tick
-test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '0 0'
-printf '6\n' >"$tmp/power_supply/battery/capacity"
-printf 'Discharging\n' >"$tmp/power_supply/battery/status"
-printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
-printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
-printf '0\n' >"$tmp/power_supply/usb/online"
-printf '9982 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
-health_anchor() {
-    python3 - "$tmp" <<'PY'
+age_sample() {
+    python3 - "$tmp" "$1" <<'PY'
 import sys, time
 from pathlib import Path
 p = Path(sys.argv[1]) / "run" / "pb626-battery-sample"
-p.write_text(f"{int(time.clock_gettime(time.CLOCK_BOOTTIME))-60} {int(time.monotonic())-60} 10000 100 1500000 6000 0 0 -1 0\n")
+fields = p.read_text().split()
+age = int(sys.argv[2])
+fields[:2] = [str(int(time.clock_gettime(time.CLOCK_BOOTTIME))-age),
+              str(int(time.monotonic())-age)]
+p.write_text(" ".join(fields) + "\n")
 PY
 }
-health_anchor
-printf '898362 1\n' >"$tmp/run/pb626-battery-health-cycle"
+health_full() {
+    printf '100\n' >"$tmp/power_supply/battery/capacity"
+    printf 'Full\n' >"$tmp/power_supply/battery/status"
+    printf '0\n' >"$tmp/power_supply/battery/current_now"
+    printf '1\n' >"$tmp/power_supply/usb/online"
+    printf '20000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+    "$tmp/power-policy" battery-tick
+    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '0 0'
+}
+health_discharge() {
+    printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+    printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
+    printf '0\n' >"$tmp/power_supply/usb/online"
+    printf '45\n' >"$tmp/power_supply/battery/capacity"
+    printf '3800000\n' >"$tmp/power_supply/battery/voltage_now"
+    printf '15000 100\n' >"$tmp/power_supply/battery/axp209_coulomb"
+    age_sample 18000
+    "$tmp/power-policy" battery-tick
+    test "$(cat "$tmp/run/pb626-battery-health-cycle")" = '455111 0'
+    printf '6\n' >"$tmp/power_supply/battery/capacity"
+    printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
+    printf '%s 100\n' "$1" >"$tmp/power_supply/battery/axp209_coulomb"
+    age_sample 18000
+    "$tmp/power-policy" battery-tick
+    test "$(cut -d' ' -f2 "$tmp/run/pb626-battery-health-cycle")" = 1
+    age_sample 60
+    "$tmp/power-policy" battery-tick
+    test ! -e "$tmp/run/pb626-battery-health-cycle"
+}
+health_full
+health_discharge 10112
+test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1'
+health_full
+health_discharge 9672
+test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2'
+test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2'
 "$tmp/power-policy" battery-tick
-test "$(cat "$tmp/state/battery-health")" = '1500000 900000 1'
-health_anchor
-printf '938362 1\n' >"$tmp/run/pb626-battery-health-cycle"
-"$tmp/power-policy" battery-tick
-test "$(cat "$tmp/state/battery-health")" = '1500000 920000 2'
-test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920000 2'
-"$tmp/power-policy" battery-tick
-test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920000
-"$tmp/power-policy" battery-health-reset
+test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920052
+# A reset must clear both persistent and live state under the board lock.
+admin battery-health-reset
 test ! -e "$tmp/state/battery-health"
 test ! -e "$tmp/run/pb626-battery-health"
 test ! -e "$tmp/run/pb626-battery-sample"

@@ -97,9 +97,9 @@ static int capacity(void)
     int raw = raw_capacity();
     if (raw < 0) return -1;
     if (getpid() != 1) {
-        const char *helper = "/usr/libexec/pb626/power-policy";
-        char *argv[] = {(char *)helper, "battery-tick", NULL};
-        if (command(helper, argv, 2000)) return -1;
+        const char *helper = "/usr/sbin/pb626-device-ctl";
+        char *argv[] = {(char *)helper, "charger-battery-tick", NULL};
+        if (command(helper, argv, 8000)) return -1;
         char line[160];
         PbBatterySample sample;
         struct timespec boot, active;
@@ -138,7 +138,11 @@ static int capacity(void)
                     (uint32_t)design[2] << 8 | design[3];
     if (full < 50000 || full > 10000000) return -1;
     next.full = (int)full;
-    bool is_full = raw == 100 && next.flow == 0 && read_full();
+    char behaviour[64];
+    bool enabled = !read_text("/sys/class/power_supply/axp20x-battery/charge_behaviour",
+                              behaviour, sizeof(behaviour)) &&
+                   (!strcmp(behaviour, "auto") || strstr(behaviour, "[auto]"));
+    bool is_full = raw == 100 && next.flow == 0 && read_full() && enabled;
     if (have_old && next.active - old.active < 10 && next.rate == old.rate &&
         next.flow == old.flow && !is_full) return pb626_sample_percent(old.soc);
     pb626_estimate_battery(&next, have_old ? &old : NULL, raw, have_old, is_full,
@@ -512,6 +516,11 @@ static int run_charge(void)
                 continue;
             }
             close(key); close(events);
+            /* The normal board service is not active in this target. */
+            const char *helper = "/usr/sbin/pb626-device-ctl";
+            char *argv[] = {(char *)helper, "reset-charge-policy", NULL};
+            if (command(helper, argv, 8000))
+                fputs("PB626 charge: battery checkpoint failed\n", stderr);
             return systemctl("poweroff", NULL);
         }
         if (act == TELEMETRY_ERROR) {

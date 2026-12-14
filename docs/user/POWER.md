@@ -17,7 +17,8 @@ during normal boot. Preferences take effect when saved.
 Battery SOC is estimated from the AXP209 net coulomb counter, anchored to its
 hardware gauge and confirmed full charge. The panel, normal-boot charge limit,
 warning, shutdown threshold and charge-only systemd target use the same rounded
-estimate. The hardware gauge remains an independent conservative shutdown guard;
+estimate. The hardware gauge remains an independent conservative shutdown guard and
+warns at its critical threshold;
 a confirmed low-battery shutdown logs raw and estimated SOC, voltage and current.
 PMIC hardware voltage/current protection remains unchanged.
 
@@ -33,7 +34,7 @@ The estimate measures usable capacity rather than chemical capacity; no forced
 discharge or extra cycling is performed. One observation is provisional.
 
 After replacing the battery, run
-`sudo /usr/libexec/pb626/power-policy battery-health-reset` before collecting
+`sudo /usr/sbin/pb626-device-ctl battery-health-reset` before collecting
 new measurements. ETA requires available measurements and excludes CV taper.
 The displayed resistance is the uncalibrated AXP209 compensation coefficient.
 

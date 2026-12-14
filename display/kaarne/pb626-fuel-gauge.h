@@ -24,7 +24,7 @@ static inline long long pb626_cross_boot_limit(int full, long long age)
 static inline void pb626_estimate_battery(PbBatterySample *next, const PbBatterySample *old,
                              int raw, bool same_boot, bool full, long long cross_boot_limit)
 {
-    next->soc = raw * 1000;
+    next->soc = full ? 100000 : raw * 1000;
     if (full || !old)
         return;
 
@@ -48,7 +48,7 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
         return;
     /* On unplug/replug the interval can straddle actual charging. Only
      * constrain its sign when both endpoints were on battery. */
-    if (!old->usb && !next->usb && delta > 0)
+    if (same_boot && !old->usb && !next->usb && delta > 0)
         soc = old->soc;
     if (!next->usb && next->flow < 0 && raw <= 2)
         soc = pb626_min(soc, raw * 1000);

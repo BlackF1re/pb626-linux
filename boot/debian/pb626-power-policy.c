@@ -139,7 +139,8 @@ static void health_observe(Health *h, const PbBatterySample *next,
         llabs(delta) > elapsed * 2000000LL / 3600 + 300) {
         unlink(CYCLE); return;
     }
-    if (delta < 0) delivered -= delta;
+    delivered -= delta;
+    if (delivered < 0) delivered = 0;
     if (delivered > h->design * 12LL / 10) { unlink(CYCLE); return; }
     int voltage;
     bool endpoint = read_int(BAT "voltage_now", 2500000, 5000000, &voltage) &&
@@ -205,17 +206,17 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
         g_autofree char *data = NULL;
         gsize len;
         guint32 design;
-        if (!g_file_get_contents("/sys/firmware/devicetree/base/battery/charge-full-design-microamp-hours",
-                                 &data, &len, NULL) || len != sizeof design)
-            return SAMPLE_FAILED;
-        memcpy(&design, data, sizeof design);
-        design = GUINT32_FROM_BE(design);
-        if (design < 50000 || design > 10000000)
-            return SAMPLE_FAILED;
-        full = (int)design;
+        if (g_file_get_contents("/sys/firmware/devicetree/base/battery/charge-full-design-microamp-hours",
+                                &data, &len, NULL) && len == sizeof design) {
+            memcpy(&design, data, sizeof design);
+            design = GUINT32_FROM_BE(design);
+            full = design >= 50000 && design <= 10000000 ? (int)design : 0;
+        } else full = 0;
     }
+    if (!full && c.mah < 50) return SAMPLE_FAILED;
     Health health = health_read(full);
-    if (c.mah) full = c.mah * 1000;
+    if (c.mah >= 50) full = c.mah * 1000;
+    else if (c.mah) return SAMPLE_FAILED;
     else if (health.cycles >= 2) full = health.usable;
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
@@ -250,7 +251,9 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     bool ok = g_file_set_contents_full(SAMPLE, line, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0644, NULL);
     umask(previous_mask);
     if (ok) {
-        health_observe(&health, &next, have_old ? &old : NULL, same_boot, is_full, raw, current);
+        if (health.design)
+            health_observe(&health, &next, have_old ? &old : NULL, same_boot, is_full, raw, current);
+        else unlink(CYCLE);
         if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
     }
     return ok ? SAMPLE_UPDATED : SAMPLE_FAILED;
