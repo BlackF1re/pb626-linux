@@ -1133,7 +1133,7 @@ static void pb_charge_telemetry(const char *mode, int limit)
     int segments=0,trial=0;
     if (health_fields==6 && sscanf(health,"%d %d %d %d %d %d %d %c",
             &design,&usable,&cycles,&kind,&pending,&segments,&trial,&health_extra)==7 &&
-            segments>=0 && segments<900 && (trial==0 || trial==1)) health_fields=5;
+            segments>=0 && segments<900 && (trial>=0 && trial<=3)) health_fields=5;
     if (health_fields==3) kind=2; /* legacy direct observations */
     if (battery && (health_fields==3||health_fields==5) &&
         design >= 50000 && design <= 10000000 && usable >= design / 10 &&
@@ -1142,7 +1142,8 @@ static void pb_charge_telemetry(const char *mode, int limit)
         bool confirmed=cycles>=(kind==1?3:2);
         g_autofree char *capacity_label = g_strdup_printf("%d / %d mAh", usable / 1000, design / 1000);
         const char *label=kind==1?(ru?"част.":"partial"):(ru?"полн.":"full");
-        const char *confidence=cycles>=6?(ru?"стаб.":"stable"):
+        const char *confidence=trial==2?(ru?"узкий диапазон":"limited range"):
+            cycles>=6?(ru?"стаб.":"stable"):
             confirmed?(ru?"уточн.":"refining"):(ru?"предв.":"provisional");
         g_autofree char *health_label = g_strdup_printf("%lld%% (%s, %d %s, %s)",
             usable*100LL/design,label,cycles,ru?"набл.":"obs.",confidence);
@@ -1150,7 +1151,8 @@ static void pb_charge_telemetry(const char *mode, int limit)
         g_autofree char *votes=pending?g_strdup_printf(" +%d",pending):NULL;
         g_autofree char *shorts=segments?g_strdup_printf(ru?" · коротких %d":" · short %d",segments):NULL;
         g_autofree char *progress=g_strconcat(health_label,votes?votes:"",shorts?shorts:"",
-            trial?(ru?" · проверка снижения":" · verifying loss"):"",NULL);
+            trial==1?(ru?" · проверка снижения":" · verifying loss"):
+            trial==3?(ru?" · расхождение оценок":" · conflicting estimates"):"",NULL);
         value("health",progress);
     } else if (battery && health_fields==5 && design>=50000 && design<=10000000 &&
                !cycles && !kind && !usable && !pending) {

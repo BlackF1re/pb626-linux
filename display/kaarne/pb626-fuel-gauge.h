@@ -107,6 +107,12 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
     next->average = (int)((old->average * (long long)old->window + rate * active) / window);
 }
 
+/* Linear confidence in thousandths. Inputs are validated telemetry. */
+static inline int pb626_ramp(int x,int start,int end)
+{
+    return (int)pb626_min(1000,pb626_max(0,(x-start)*1000LL/(end-start)));
+}
+
 /* Correct a sustained discharge discrepancy without feeding the correction
  * back into SOH or the current average. Require two agreeing errors. */
 static inline void pb626_track_discharge(PbBatterySample *n, const PbBatterySample *old,
@@ -114,41 +120,73 @@ static inline void pb626_track_discharge(PbBatterySample *n, const PbBatterySamp
 {
     n->residual=0;
     if (!old || n->flow!=-1 || n->window<60 || n->average>=0 ||
-        current > -10000 || current < -500000 || voltage<3000000 ||
-        ocv<voltage || ocv-voltage>150000 || ocv>4350000 ||
-        (raw<=10 && ocv>3550000) || (raw>=95 && ocv<4000000)) return;
+        current > -10000 || current < -700000 || voltage<3000000 ||
+        ocv<voltage || ocv-voltage>150000 || ocv>4350000) return;
+    /* Voltage limits how far an implausible endpoint can pull the
+     * estimate. Clamp the target, not the gain as a function of raw SOC:
+     * a lower raw reading must never cause a higher corrected SOC. */
+    int floor_soc=10*pb626_ramp(ocv,3550000,3680000);
+    int ceiling_soc=90000+10*pb626_ramp(ocv,3900000,4050000);
+    int load=1000-pb626_ramp(-current,400000,700000);
+    if (!load) return;
     long long dt=n->active-old->active;
     long long delta=pb626_counter_delta45(n,old);
     if (dt<10 || dt>150 || delta>=0 || n->boot-old->boot>dt+2) return;
-    int error=raw*1000-n->soc;
+    int target=(int)pb626_min(ceiling_soc,pb626_max(raw*1000,floor_soc));
+    int error=target-n->soc;
+    /* Clipping an endpoint cannot reverse the indicated direction. */
+    if ((target>raw*1000 && error>=0) || (target<raw*1000 && error<=0)) return;
     n->residual=error;
-    if (!old->residual || (error<0)!=(old->residual<0)) return;
+    if (!old->residual || (error<0)!=(old->residual<0) ||
+        abs(error-old->residual)>5000) return;
     /* Widen the dead band with load. Filter over six minutes and cap
      * slew at 0.6 percentage points/min. Never rise during discharge. */
     int band=1000+(ocv-voltage)/50;
     int excess=(int)pb626_min(abs(error),abs(old->residual))-band;
     if (excess<=0) return;
     long long step=pb626_min(excess,3600)*dt*n->full*45LL/36000000;
+    step=step*load/1000;
     long long corrected=pb626_charge45(n)+(error<0 ? -step : pb626_min(step,-delta/2));
     pb626_set_charge45(n,pb626_min(corrected,pb626_charge45(old)));
 }
 
-/* During fast charge AXP can lead integrated SOC by tens of points.
- * Only use persistent high OCV during taper, never declare Full here. */
-static inline void pb626_track_taper(PbBatterySample *n,const PbBatterySample *old,
-                                    int raw,int current,int voltage,int ocv)
+/* AXP often races ahead during constant-current charge. Give a small
+ * sustained discrepancy limited weight, rejecting large leads until the
+ * voltage plateau and falling current corroborate the upper endpoint. */
+static inline void pb626_track_charge(PbBatterySample *n,const PbBatterySample *old,
+                                     int raw,int current,int voltage,int ocv)
 {
     n->residual=0;
     if (!old || !n->usb || n->flow!=1 || n->window<60 || n->average<=0 ||
-        current<10000 || current>n->full/10 || raw!=100 || ocv<4150000 ||
-        voltage<ocv || voltage>4350000 || voltage-ocv>50000) return;
+        current<10000 || ocv<3000000 || voltage<ocv || voltage>4350000 ||
+        voltage-ocv>150000) return;
     long long dt=n->active-old->active;
     long long delta=pb626_counter_delta45(n,old);
     if (dt<10 || dt>150 || delta<=0 || n->boot-old->boot>dt+2) return;
-    n->residual=(int)pb626_max(0,99000-n->soc);
-    if (old->residual<=0 || !n->residual) return;
-    long long step=pb626_min(3600,pb626_min(n->residual,old->residual))*dt*n->full*45LL/36000000;
-    pb626_set_charge45(n,pb626_charge45(n)+pb626_min(step,delta));
+    /* Leave the last point for actual termination. Never drag a previous
+     * full indication down just because the charger restarted. */
+    long long ceiling=pb626_max(pb626_charge45(old),pb626_charge_from_soc(n->full,99000));
+    if (pb626_charge45(n)>ceiling) pb626_set_charge45(n,ceiling);
+    int error=(int)pb626_min(99000,raw*1000)-n->soc;
+    int taper=pb626_ramp(ocv,4050000,4150000)*
+        (1000-pb626_ramp(current,n->full/10,n->full/4))/1000;
+    taper=taper*pb626_ramp(raw,85,98)/1000;
+    int bulk=(1000-pb626_ramp(abs(error),5000,15000))*
+        (1000-pb626_ramp(voltage-ocv,25000,150000))/4000;
+    int trust=(int)pb626_max(bulk,taper)*
+        (1000-pb626_ramp(abs(current-n->average),100000,300000))/1000;
+    if (!trust) return;
+    n->residual=error;
+    if (!old->residual || (error<0)!=(old->residual<0)) return;
+    int band=(1000-taper)*(1000+(voltage-ocv)/50)/1000;
+    long long excess=pb626_min(abs(error),abs(old->residual))-band;
+    if (excess<=0) return;
+    long long step=pb626_min(3600,excess)*dt*n->full*45LL/36000000;
+    step=step*trust/1000;
+    long long charge=pb626_charge45(n);
+    if (error>0) charge+=pb626_min(step,delta);
+    else charge=pb626_max(pb626_charge45(old),charge-pb626_min(step,delta/2));
+    pb626_set_charge45(n,pb626_min(charge,ceiling));
 }
 
 /* A rested PMIC estimate is a weak reference, not an independent OCV curve.
@@ -197,7 +235,8 @@ enum { PB_HEALTH_PARTIAL=1, PB_HEALTH_FULL=2 };
 typedef struct {
     int design, usable, cycles, source;
     int full_candidate, full_count, partial_candidate, partial_count;
-    int wear_trial, segments, weight, centers, last_center;
+    int wear_trial, available;
+    int segments, weight, pool_mask, coverage, repeats, local, conflict;
     long long sum, squares; /* weighted mAh and mAh squared */
 } PbBatteryHealth;
 
@@ -210,6 +249,20 @@ static inline bool pb626_health_confirmed(const PbBatteryHealth *h)
     return h->source >= PB_HEALTH_PARTIAL && h->source <= PB_HEALTH_FULL &&
            h->cycles >= pb626_health_required(h->source);
 }
+/* One bit per five percentage points. Neighbouring bin centres within
+ * ten points are correlated. Keep every occupied bin, not their mean. */
+static inline int pb626_region(int center)
+{
+    return 1 << (center/5);
+}
+static inline int pb626_neighbours(int mask)
+{
+    return mask | (mask<<1) | (mask>>1) | (mask<<2) | (mask>>2);
+}
+static inline bool pb626_agree(int a,int b,int percent)
+{
+    return llabs((long long)a-b)*100<=b*(long long)percent;
+}
 /* For independent short spans the quantisation error is roughly inversely
  * proportional to depth. Cap each vote and require at least three spans.
  * Aggregate to one partial observation only after checking dispersion. */
@@ -218,30 +271,47 @@ static inline int pb626_pool_segment(PbBatteryHealth *h,int candidate,int weight
     if (!pb626_health_candidate(h->design,candidate) || weight<1 || weight>400 || center<1 || center>99) return 0;
     long long mah=(candidate+500)/1000;
     if (h->weight && llabs(mah*h->weight-h->sum)*5 > h->sum) {
-        h->segments=h->weight=h->centers=0; h->sum=h->squares=0;
+        h->segments=h->weight=h->pool_mask=0; h->sum=h->squares=0;
     }
     ++h->segments;
     h->weight+=weight;
-    h->centers+=center*weight;
+    h->pool_mask=h->pool_mask | pb626_region(center);
     h->sum+=mah*weight;
     h->squares+=mah*mah*weight;
     if (h->weight<900) return 0;
     long long variance=h->squares*h->weight-h->sum*h->sum;
     int value=variance*100<=h->sum*h->sum ? (int)(h->sum*1000/h->weight) : 0;
-    center=h->centers/h->weight;
-    h->segments=h->weight=h->centers=0; h->sum=h->squares=0;
+    int regions=h->pool_mask;
+    h->segments=h->weight=h->pool_mask=0; h->sum=h->squares=0;
     if (!value) return 0;
-    /* Repeating one part of a nonlinear gauge curve can be precise but
-     * biased. Refine that provisional estimate without adding votes. */
-    if (h->last_center && abs(center-h->last_center)<15) {
-        if (!pb626_health_confirmed(h) && h->partial_count==1 &&
-            llabs(value-(long long)h->partial_candidate)*100<=h->partial_candidate*12LL) {
-            h->partial_candidate=(3*h->partial_candidate+value)/4;
-            if (!h->full_count) h->usable=h->partial_candidate;
-        }
-        return 0;
+    /* A contradictory series starts with its own coverage. Nearby repeats
+     * refine the provisional value. Four consistent repeats can contribute
+     * one discounted vote, never evidence of permanent wear. */
+    if (h->partial_count && !pb626_agree(value,h->partial_candidate,12)) {
+        h->coverage=h->repeats=0;
+        if (!pb626_health_confirmed(h)) h->local=0;
     }
-    h->last_center=center;
+    if ((regions & ~pb626_neighbours(h->coverage))==0) {
+        if (!h->partial_count) return 0;
+        if (pb626_health_confirmed(h)) {
+            /* A local calibration may keep improving inside its range.
+             * Never age a settled baseline on correlated repeats. */
+            if (h->local && h->cycles<6 && !h->full_count &&
+                pb626_agree(value,h->usable,12)) {
+                h->partial_candidate=(3*h->partial_candidate+value)/4;
+                h->usable=(7*h->usable+h->partial_candidate)/8;
+            }
+            return 0;
+        }
+        h->partial_candidate=(3*h->partial_candidate+value)/4;
+        if (!h->full_count) h->usable=h->partial_candidate;
+        ++h->repeats;
+        if (h->repeats<4) return 0;
+        h->local=1;
+        value=h->partial_candidate;
+    }
+    h->coverage=h->coverage | regions;
+    h->repeats=0;
     return value;
 }
 static inline int pb626_partial_capacity(int design, int raw0, int raw1,
@@ -265,7 +335,7 @@ static inline int pb626_partial_capacity(int design, int raw0, int raw1,
  * partial-cycle learning (or vice versa). */
 static inline void pb626_health_bucket(int *value,int *count,int candidate,int tolerance)
 {
-    if (!*count || llabs((long long)candidate-*value)*100 > *value*(long long)tolerance) {
+    if (!*count || !pb626_agree(candidate,*value,tolerance)) {
         *value=candidate; *count=1;
     } else {
         *value=(int)((*value*(long long)*count+candidate)/(*count+1));
@@ -280,38 +350,63 @@ static inline void pb626_health_learn(PbBatteryHealth *h,int source,long long de
     bool confirmed=pb626_health_confirmed(h);
     int *value=source==PB_HEALTH_FULL?&h->full_candidate:&h->partial_candidate;
     int *count=source==PB_HEALTH_FULL?&h->full_count:&h->partial_count;
-    /* A completed batch must be internally consistent. Until six
-     * observations the baseline can move either way. Once settled, only
-     * repeated downward evidence outside the noise band changes capacity. */
-    pb626_health_bucket(value,count,candidate,source==PB_HEALTH_FULL?10:12);
+    bool direct=source==PB_HEALTH_FULL;
+    if (!direct && *count && !pb626_agree(candidate,*value,12)) {
+        h->conflict=0;
+        h->repeats=0;
+    }
+    if (direct && *count && !pb626_agree(candidate,*value,10)) h->conflict=0;
+    pb626_health_bucket(value,count,candidate,direct?10:12);
     if (*count>=pb626_health_required(source)) {
-        if (!confirmed) h->usable=*value;
+        int estimate=*value;
+        /* A conflicting partial batch cannot erase a direct observation.
+         * Require independent corroboration. A stale single full reading
+         * must not indefinitely veto a consistent new series. */
+        int reference=h->full_count?h->full_candidate:
+            (confirmed && h->source==PB_HEALTH_FULL?h->usable:0);
+        if (!direct && reference && !pb626_agree(estimate,reference,12)) {
+            if (!h->conflict || !pb626_agree(estimate,h->conflict,12) || (h->local && !confirmed)) {
+                h->conflict=estimate;
+                h->partial_candidate=h->partial_count=h->coverage=h->repeats=0;
+                if (!confirmed) h->local=0;
+                return;
+            }
+            estimate=(2*reference+estimate+h->conflict)/4;
+        } else if (!direct && h->full_count) {
+            estimate=(2*reference+estimate)/3;
+        }
+        if (!confirmed) h->usable=estimate;
         else {
-            bool direct=source==PB_HEALTH_FULL;
             int band=direct?1:3;
-            long long change=(long long)*value-h->usable;
+            long long change=(long long)estimate-h->usable;
             if (h->cycles<6) {
-                /* Give a full discharge precedence over partial estimates. */
                 int weight=direct?2:1;
                 int prior=h->source==PB_HEALTH_FULL?2:1;
-                h->usable=(int)((prior*(long long)h->usable+weight*(long long)*value)/(prior+weight));
+                h->usable=(int)((prior*(long long)h->usable+weight*(long long)estimate)/(prior+weight));
             } else if (-change*100>h->usable*(long long)band) {
-                /* A temporary capacity dip must survive another independent
-                 * batch. Take the smaller supported loss, then limit slew. */
-                if (h->wear_trial && llabs(*value-(long long)h->wear_trial)*100<=h->wear_trial*6LL) {
-                    long long loss=pb626_min(-change,h->usable-h->wear_trial);
-                    h->usable-=(int)pb626_min(loss/(direct?2:4),h->usable/20);
-                    h->wear_trial=0;
-                } else h->wear_trial=*value;
-            } else h->wear_trial=0;
+                /* The second consistent batch changes only the working
+                 * capacity for SOC. Require a third before recording wear. */
+                if (!h->wear_trial || !pb626_agree(estimate,h->wear_trial,6)) {
+                    h->wear_trial=estimate;
+                    h->available=0;
+                } else {
+                    h->wear_trial=(int)pb626_max(estimate,h->wear_trial);
+                    long long loss=h->usable-h->wear_trial;
+                    int reduced=h->usable-(int)pb626_min(loss/(direct?2:4),h->usable/20);
+                    if (!h->available) h->available=reduced;
+                    else {
+                        h->usable=(int)pb626_max(reduced,h->available);
+                        h->available=h->wear_trial=0;
+                    }
+                }
+            } else h->available=h->wear_trial=0;
         }
         h->cycles=confirmed?(int)pb626_min(1000,h->cycles+*count):*count;
         h->source=source;
+        if (direct || confirmed) h->local=0;
         h->full_candidate=h->full_count=h->partial_candidate=h->partial_count=0;
-        h->last_center=0;
+        h->coverage=h->repeats=h->conflict=0;
     } else if (!confirmed) {
-        /* Prefer direct evidence for provisional display without discarding
-         * the independent series. Either can establish the baseline. */
         h->source=h->full_count?PB_HEALTH_FULL:PB_HEALTH_PARTIAL;
         h->usable=h->full_count?h->full_candidate:h->partial_candidate;
         h->cycles=h->full_count?h->full_count:h->partial_count;

@@ -1194,10 +1194,14 @@ printf '3447400\n' >"$tmp/power_supply/battery/voltage_now"
 printf '3477100\n' >"$tmp/power_supply/battery/voltage_ocv"
 printf '%s\n' -147500 >"$tmp/power_supply/battery/current_now"
 health_counts 15909 28138
+before_low=$(cut -d' ' -f6 "$tmp/run/pb626-battery-sample")
 advance_clock 81
 "$tmp/power-policy" battery-tick
+after_low=$(cut -d' ' -f6 "$tmp/run/pb626-battery-sample")
+test "$after_low" -lt "$before_low"
+test "$after_low" -ge "$((before_low-1100))"
 test "$(cut -d' ' -f2-4 "$tmp/state/battery-health")" = '1325546 1 2'
-test "$("$tmp/power-policy" battery-percent)" = 3
+test "$("$tmp/power-policy" battery-percent)" = 14
 admin battery-health-reset
 
 # A matching shutdown checkpoint can be consumed only once.
@@ -1432,7 +1436,7 @@ for leg in 1 2 3; do
         test ! -e "$tmp/state/battery-observations"
     fi
 done
-test "$(cat "$tmp/state/battery-health")" = '1500000 1300000 1 1 0 0 1300000 1 0 0 0 0 0 0 70'
+test "$(cat "$tmp/state/battery-health")" = '1500000 1300000 1 1 0 0 1300000 1 v2 0 0 0 0 0 0 16384 0 0 0 0'
 test "$(wc -l <"$tmp/state/battery-observations")" -eq 1
 admin battery-health-reset
 

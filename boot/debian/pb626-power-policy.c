@@ -107,10 +107,9 @@ static bool health_bucket_valid(int design,int value,int count,int source)
     return count>=0 && count<pb626_health_required(source) &&
            ((!count&&!value) || (count&&value<=design&&pb626_health_candidate(design,value)));
 }
-static Health health_read(int design)
+static Health health_parse(int design,const char *s)
 {
     Health h={.design=design}, stored={0};
-    g_autofree char *s=read_text(STATE HEALTH_STATE);
     if (!s) return h;
     int end=0;
     int n=sscanf(s,"%d %d %d %d %d %d %d %d%n",&stored.design,&stored.usable,
@@ -146,13 +145,31 @@ static Health health_read(int design)
     } else if(n!=8) return h;
     if (n==8 && end && s[end] && stored.design==design) {
         char extra;
-        if (sscanf(s+end," %d %d %d %lld %lld %d %d %c",&stored.wear_trial,&stored.segments,
-                   &stored.weight,&stored.sum,&stored.squares,&stored.centers,&stored.last_center,&extra)!=7 ||
-            stored.last_center<0 || stored.last_center>99 || (stored.last_center && !stored.partial_count) ||
+        if (s[end]==' ' && s[end+1]=='v') {
+            if (sscanf(s+end," v2 %d %d %d %lld %lld %d %d %d %d %d %d %c",
+                &stored.wear_trial,&stored.segments,&stored.weight,&stored.sum,&stored.squares,
+                &stored.pool_mask,&stored.coverage,&stored.repeats,&stored.local,
+                &stored.conflict,&stored.available,&extra)!=11) return h;
+        } else {
+            int centers,last;
+            if (sscanf(s+end," %d %d %d %lld %lld %d %d %c",&stored.wear_trial,&stored.segments,
+                &stored.weight,&stored.sum,&stored.squares,&centers,&last,&extra)!=7 ||
+                last<0 || last>99 || centers<stored.weight || centers>99LL*stored.weight) return h;
+            if (last) stored.coverage=pb626_region(last);
+            if (stored.weight>0) stored.pool_mask=pb626_region(centers/stored.weight);
+        }
+        if (stored.pool_mask<0 || stored.pool_mask>=(1<<20) || stored.coverage<0 ||
+            stored.coverage>=(1<<20) || (!!stored.pool_mask != !!stored.weight) ||
+            (stored.coverage && !stored.partial_count) ||
+            stored.repeats<0 || stored.repeats>3 || (stored.repeats && !stored.coverage) ||
+            stored.local<0 || stored.local>1 || (stored.local && !stored.cycles) ||
+            (stored.conflict && (!stored.cycles || stored.conflict>design ||
+                !pb626_health_candidate(design,stored.conflict))) ||
+            (stored.available && (!stored.wear_trial || stored.available>=stored.usable ||
+                stored.available<stored.wear_trial)) ||
             (stored.wear_trial && (stored.cycles<6 || stored.wear_trial>=stored.usable ||
                 !pb626_health_candidate(design,stored.wear_trial))) ||
             stored.weight<0 || stored.weight>=900 || stored.segments<0 ||
-            stored.centers<stored.weight || stored.centers>99*stored.weight ||
             stored.segments>stored.weight || stored.weight>stored.segments*400 ||
             stored.sum<0 || stored.sum>10000LL*stored.weight ||
             stored.squares<0 || stored.squares>100000000LL*stored.weight ||
@@ -176,6 +193,11 @@ static Health health_read(int design)
     }
     return stored;
 }
+static Health health_read(int design)
+{
+    g_autofree char *s=read_text(STATE HEALTH_STATE);
+    return health_parse(design,s);
+}
 /* Keep the latest 64 accepted observations beyond detailed CSV rotation. */
 #define OBSERVATIONS "battery-observations"
 static void health_log(const Health *h,int source,long long candidate)
@@ -192,19 +214,30 @@ static void health_log(const Health *h,int source,long long candidate)
         tail,*tail?"\n":"",(long long)time(NULL),h->design,source,candidate,h->usable,h->cycles);
     if (!save(OBSERVATIONS,line)) fputs("Battery observation log failed\n",stderr);
 }
+static char *health_format(Health updated)
+{
+    g_autofree char *base=g_strdup_printf("%d %d %d %d %d %d %d %d",updated.design,
+        updated.usable,updated.cycles,updated.source,updated.full_candidate,
+        updated.full_count,updated.partial_candidate,updated.partial_count);
+    if (!updated.wear_trial && !updated.segments && !updated.coverage &&
+        !updated.local && !updated.conflict) return g_strconcat(base,"\n",NULL);
+    return g_strdup_printf("%s v2 %d %d %d %lld %lld %d %d %d %d %d %d\n",base,
+        updated.wear_trial,updated.segments,updated.weight,updated.sum,updated.squares,
+        updated.pool_mask,updated.coverage,updated.repeats,updated.local,
+        updated.conflict,updated.available);
+}
 static void health_accept(Health *h,int source,int candidate,int weight,int center)
 {
     Health updated=*h;
     if (weight) candidate=pb626_pool_segment(&updated,candidate,weight,center);
-    else if (source==PB_HEALTH_PARTIAL) updated.last_center=0;
+    else if (source==PB_HEALTH_PARTIAL && updated.partial_count &&
+             !pb626_agree(candidate,updated.partial_candidate,12)) {
+        updated.coverage=updated.repeats=0;
+        if (!pb626_health_confirmed(&updated)) updated.local=0;
+    }
     if (candidate) pb626_health_learn(&updated,source,candidate);
     if(!memcmp(&updated,h,sizeof updated)) return;
-    g_autofree char *base=g_strdup_printf("%d %d %d %d %d %d %d %d",updated.design,
-        updated.usable,updated.cycles,updated.source,updated.full_candidate,
-        updated.full_count,updated.partial_candidate,updated.partial_count);
-    g_autofree char *line=updated.wear_trial || updated.segments || updated.last_center ?
-        g_strdup_printf("%s %d %d %d %lld %lld %d %d\n",base,updated.wear_trial,updated.segments,
-                        updated.weight,updated.sum,updated.squares,updated.centers,updated.last_center) : g_strconcat(base,"\n",NULL);
+    g_autofree char *line=health_format(updated);
     if(save(HEALTH_STATE,line)) {
         *h=updated;
         if (candidate) health_log(h,source,candidate);
@@ -215,9 +248,9 @@ static bool health_publish(Health h)
 {
     int pending=pb626_health_confirmed(&h)?h.full_count+h.partial_count:
                 h.full_count?h.partial_count:0;
-    g_autofree char *s=h.segments || h.wear_trial ?
+    g_autofree char *s=h.segments || h.wear_trial || h.local || h.conflict ?
         g_strdup_printf("%d %d %d %d %d %d %d\n",h.design,h.usable,h.cycles,h.source,pending,
-                        h.segments,h.wear_trial!=0) :
+                        h.segments,h.conflict?3:h.local?2:h.wear_trial!=0) :
         g_strdup_printf("%d %d %d %d %d\n",h.design,h.usable,h.cycles,h.source,pending);
     g_autofree char *previous=NULL;
     if (g_file_get_contents(HEALTH,&previous,NULL,NULL) && !strcmp(previous,s)) return true;
@@ -697,7 +730,7 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
     if (c.mah >= 50) full = c.mah * 1000;
     else if (c.mah) return SAMPLE_FAILED;
     Health health = health_read(full);
-    if (!c.mah && pb626_health_confirmed(&health)) full = health.usable;
+    if (!c.mah && pb626_health_confirmed(&health)) full = health.available ? health.available : health.usable;
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
     int inhibit=charge_state();
@@ -732,10 +765,10 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
     if (!is_full && counters.valid && same_boot && !strcmp(status,"Discharging"))
         pb626_track_discharge(&next,&old,raw,current,voltage,ocv);
     if (c.mode!=BYPASS && inhibit==0 && counters.valid && same_boot && !strcmp(status,"Charging"))
-        pb626_track_taper(&next,&old,raw,current,voltage,ocv);
+        pb626_track_charge(&next,&old,raw,current,voltage,ocv);
     bool drift=rest_drift(&next,same_boot?&old:NULL,counters,raw,ocv);
-    /* A brief load sag cannot re-anchor SOC. Require matching OCV and
-     * two consecutive discharge samples, independent of shutdown settings. */
+    /* Confirm low endpoints for SOH only. Display SOC follows the bounded
+     * correction above. The independent raw shutdown guard stays active. */
     bool low=false,new_low=false;
     if (raw<=10 && current<=-10000 && current>=-500000 && !strcmp(status,"Discharging") &&
         voltage>=2500000 && ocv>=voltage && ocv<=3550000 && ocv-voltage<=150000) {
@@ -747,8 +780,6 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
         new_low=low && !confirmed;
         g_autofree char *mark=g_strdup_printf("%lld %d",next.boot,low);
         (void)g_file_set_contents(LOW_SAMPLE,mark,-1,NULL);
-        if (low && next.soc>raw*1000)
-            pb626_set_charge45(&next,pb626_charge_from_soc(next.full,raw*1000));
     } else if (same_boot && old.flow<0) unlink(LOW_SAMPLE);
     g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d %lld %d %d\n",
                                            next.boot, next.active, next.counter, next.rate, next.full,
@@ -950,6 +981,7 @@ static bool schedule_set(int e,const char *time){
     if(save("poweroff-schedule",s))return true;
     (void)schedule_apply(old,previous);return false;
 }
+#define TEST_FAIL() do { fprintf(stderr, "Power policy self-test failed at %s:%d\n", __FILE__, __LINE__); return 1; } while (0)
 static int self_test(void){
     Charge c;Solar s;
     PbBatterySample parsed;
@@ -962,12 +994,12 @@ static int self_test(void){
         pb626_sample_parse("100 80 1 75 1500000 50000 0 0 0 0", &parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 garbage", &parsed) ||
         pb626_sample_parse("99999999999999999999999 80 1 100 1500000 50000 0 0 0 0", &parsed))
-        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        TEST_FAIL();
     if(!parse_charge("limit","80","1500",&c)||!charge_target(c,80,false)||!charge_target(c,78,true)||charge_target(c,77,true)||charge_target(c,79,false)||
-       !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    if(!parse_charge("limit","75","1500",&c))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    c=charge_toggle(c);if(c.mode!=BYPASS||c.limit!=75||c.mah!=1500)do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    c=charge_toggle(c);if(c.mode!=AUTO||c.limit!=75||c.mah!=1500)do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+       !parse_charge("bypass","80","0",&c)||!charge_target(c,0,false)||parse_charge("limit","40","0",&c)||parse_charge("unknown","80","0",&c))TEST_FAIL();
+    if(!parse_charge("limit","75","1500",&c))TEST_FAIL();
+    c=charge_toggle(c);if(c.mode!=BYPASS||c.limit!=75||c.mah!=1500)TEST_FAIL();
+    c=charge_toggle(c);if(c.mode!=AUTO||c.limit!=75||c.mah!=1500)TEST_FAIL();
     PbBatterySample old = {.boot=100, .active=100, .counter=10, .rate=100,
                          .full=1500000, .soc=99000, .flow=-1};
     /* 18 counts across wraparound at 100 Hz give 1638 uAh in 60 seconds. */
@@ -977,7 +1009,7 @@ static int self_test(void){
     if (next.soc != 98891 || pb626_sample_percent(next.soc) != 99 ||
         next.average != -98280 || next.window != 60) {
         fputs("Battery test: counter wraparound and voltage rebound\n", stderr);
-        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        TEST_FAIL();
     }
     /* With a stationary coulomb counter, a 100 -> 99 gauge change is not discharge. */
     PbBatterySample steady = {.boot=160, .active=160, .counter=10, .rate=100,
@@ -985,13 +1017,13 @@ static int self_test(void){
     PbBatterySample charged = old;
     charged.soc=100000;charged.flow=0;charged.usb=1;
     estimate_battery(&steady, &charged, 99, true, false);
-    if (steady.soc != 100000 || pb626_sample_percent(steady.soc) != 100) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if (steady.soc != 100000 || pb626_sample_percent(steady.soc) != 100) TEST_FAIL();
     PbBatterySample discharging = old;
     discharging.soc = 50000;
     for (int raw = 50; raw <= 55; raw++) {
         PbBatterySample rebound = next;
         estimate_battery(&rebound, &discharging, raw, true, false);
-        if (rebound.soc != 49891) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        if (rebound.soc != 49891) TEST_FAIL();
     }
     old.average = -98280;
     old.window = 60;
@@ -999,12 +1031,12 @@ static int self_test(void){
     estimate_battery(&next, &old, 100, false, false);
     if (next.soc != old.soc || next.window != 0) {
         fputs("Battery test: state-of-charge anchor across reboot\n", stderr);
-        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        TEST_FAIL();
     }
     estimate_battery(&next, &old, 100, false, true);
     if (next.soc != 100000) {
         fputs("Battery test: full charge recalibration\n", stderr);
-        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        TEST_FAIL();
     }
     PbBatterySample checkpoint = {.boot=60035, .active=9931, .counter=4294965572U,
                                   .rate=100, .full=1500000, .soc=89622, .usb=1};
@@ -1013,55 +1045,55 @@ static int self_test(void){
     estimate_battery(&next, &checkpoint, 35, false, false);
     if (next.soc != 35000 || next.window != 0) {
         fputs("Battery test: stale checkpoint must fall back to the gauge\n", stderr);
-        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        TEST_FAIL();
     }
     next = (PbBatterySample){.boot=160, .active=103, .counter=10, .rate=100, .full=1500000, .flow=-1};
     estimate_battery(&next, &old, 100, true, false);
     if (next.soc != old.soc || next.window != 0) {
         fputs("Battery test: state-of-charge anchor across suspend\n", stderr);
-        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        TEST_FAIL();
     }
     /* Capacity/rate change and implausible reset keep the SOC anchor but
      * invalidate the current averaging window; a real full charge reanchors. */
     next = (PbBatterySample){.boot=160, .active=160, .counter=10, .rate=50,
                            .full=2000000, .flow=-1};
     estimate_battery(&next, &old, 70, true, false);
-    if (next.soc != old.soc || next.window != 0) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if (next.soc != old.soc || next.window != 0) TEST_FAIL();
     next = (PbBatterySample){.boot=160, .active=160, .counter=1000000000, .rate=100,
                            .full=1500000, .flow=-1};
     estimate_battery(&next, &old, 70, true, false);
-    if (next.soc != old.soc || next.window != 0) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    if (!parse_charge("limit","100","0",&c) || charge_target(c,100,false)) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    if(inhibited("[auto] inhibit-charge")!=0||inhibited("auto [inhibit-charge]")!=1||inhibited("unknown")!=-1)do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if (next.soc != old.soc || next.window != 0) TEST_FAIL();
+    if (!parse_charge("limit","100","0",&c) || charge_target(c,100,false)) TEST_FAIL();
+    if(inhibited("[auto] inhibit-charge")!=0||inhibited("auto [inhibit-charge]")!=1||inhibited("unknown")!=-1)TEST_FAIL();
+    if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))TEST_FAIL();
+    if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))TEST_FAIL();
+    if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))TEST_FAIL();
     /* Identical reading sessions, with and without overnight standby. */
     RestBalance pauses={.last=100};
     Health baseline={.design=1500000,.usable=1300000,.source=PB_HEALTH_FULL,.cycles=6};
     for (int day=0;day<10;day++) {
         int level=100-9*(day+1);
         if (!balance_step(&pauses,level,3600,3600,false,-117000*45LL,117000*45LL) ||
-            !balance_step(&pauses,level,23*3600,5,false,0,0)) return 1;
+            !balance_step(&pauses,level,23*3600,5,false,0,0)) TEST_FAIL();
     }
     if (pauses.span || pauses.net45 ||
         capacity_evidence(&baseline,pauses,-90,-1170000*45LL,1300000)!=1300000 ||
         !balance_step(&pauses,5,30*86400,0,true,0,0) ||
         capacity_evidence(&baseline,pauses,-95,-1170000*45LL,1231578)!=1300000 ||
         !balance_step(&pauses,10,60,60,true,0,0) || pauses.span ||
-        balance_step(&pauses,10,-1,0,false,0,0)) return 1;
+        balance_step(&pauses,10,-1,0,false,0,0)) TEST_FAIL();
     /* Real standby current counts, even if there was also unmetered loss. */
     RestBalance sleep_loss={.last=80};
     if (!balance_step(&sleep_loss,74,82800,2,false,-52000*45LL,52000*45LL) ||
         capacity_evidence(&baseline,sleep_loss,-56,-702000*45LL,1253571)!=1300000 ||
         capacity_evidence(&baseline,sleep_loss,-56,-652000*45LL,1164285)!=1200000 ||
-        capacity_evidence(&baseline,sleep_loss,-6,-52000*45LL,866666)!=0) return 1;
+        capacity_evidence(&baseline,sleep_loss,-6,-52000*45LL,866666)!=0) TEST_FAIL();
     Health initial={.design=1500000};
     RestBalance recovery={.span=1,.net45=-40960};
     if (capacity_evidence(&initial,recovery,-97,-14126LL*4096,1325546)!=1325546 ||
         capacity_evidence(&initial,sleep_loss,-56,-702000*45LL,1253571)!=1300000 ||
         capacity_evidence(&initial,sleep_loss,44,598000*45LL,1359090)!=1300000 ||
-        capacity_evidence(&initial,sleep_loss,-31,-377000*45LL,1216129)!=0) return 1;
+        capacity_evidence(&initial,sleep_loss,-31,-377000*45LL,1216129)!=0) TEST_FAIL();
     Health learned={.design=1500000};
     pb626_health_learn(&learned,PB_HEALTH_FULL,900000);
     if (learned.usable!=900000 || learned.cycles!=1 || pb626_health_confirmed(&learned) ||
@@ -1069,11 +1101,11 @@ static int self_test(void){
         pb626_health_endpoint(6,3700000,-100000) ||
         pb626_health_endpoint(6,3500000,-300000) ||
         pb626_cross_boot_limit(1500000,-1)!=1500000/33 ||
-        pb626_cross_boot_limit(1500000,3600)!=1500000) return 1;
+        pb626_cross_boot_limit(1500000,3600)!=1500000) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,1000);
-    if(learned.usable!=900000 || learned.cycles!=1) return 1;
+    if(learned.usable!=900000 || learned.cycles!=1) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,940000);
-    if(learned.usable!=920000 || !pb626_health_confirmed(&learned)) return 1;
+    if(learned.usable!=920000 || !pb626_health_confirmed(&learned)) TEST_FAIL();
     /* Exact accumulation: one large interval and thousands of tiny
      * intervals must give the same charge, for every ADC frequency. */
     for (int hz = 25; hz <= 200; hz *= 2) {
@@ -1093,12 +1125,12 @@ static int self_test(void){
                              (anchor.counter-many.counter)*2048LL*(200/hz);
         if (single.charge45 != many.charge45 || single.soc != many.soc ||
             expected <= 0 || expected >= anchor.full*45LL ||
-            pb626_charge45(&many) != expected) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+            pb626_charge45(&many) != expected) TEST_FAIL();
         PbBatterySample changed = many;
         changed.full=900000; changed.counter -= (unsigned)(hz/40+1);
         changed.boot+=10; changed.active+=10;
         pb626_estimate_battery(&changed,&many,95,true,false,changed.full/33);
-        if (changed.soc > many.soc || many.soc-changed.soc > 100 || changed.window) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        if (changed.soc > many.soc || many.soc-changed.soc > 100 || changed.window) TEST_FAIL();
     }
     /* Signed measurement noise and raw low-voltage excursions must not
      * manufacture a loss of charge. No rounding between samples. */
@@ -1107,11 +1139,11 @@ static int self_test(void){
     PbBatterySample noisy={.boot=160,.active=160,.counter=2,
         .rate=100,.full=1500000,.flow=-1};
     pb626_estimate_battery(&noisy,&base,0,true,false,noisy.full/33);
-    if (pb626_charge45(&noisy) != pb626_charge45(&base)+5*4096LL) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if (pb626_charge45(&noisy) != pb626_charge45(&base)+5*4096LL) TEST_FAIL();
     PbBatterySample recovered={.boot=220,.active=220,.counter=base.counter,
         .rate=100,.full=1500000,.flow=-1};
     pb626_estimate_battery(&recovered,&noisy,99,true,false,recovered.full/33);
-    if (pb626_charge45(&recovered)!=pb626_charge45(&base) || recovered.soc!=50000) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if (pb626_charge45(&recovered)!=pb626_charge45(&base) || recovered.soc!=50000) TEST_FAIL();
     PbBatterySample calm={.boot=1,.active=1,.counter=100,.rate=100,
         .full=1500000,.soc=50000,.rest=1};
     for (int i=1; i<=40; ++i) {
@@ -1119,49 +1151,56 @@ static int self_test(void){
             .full=1500000};
         pb626_estimate_battery(&n,&calm,80,true,false,n.full/33);
         pb626_relax_battery(&n,&calm,true,true,80);
-        if (i<=30 && n.soc != 50000) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        if (i<=30 && n.soc != 50000) TEST_FAIL();
         calm=n;
     }
-    if (calm.soc != 51000 || calm.rest != 1801) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    if (calm.soc != 51000 || calm.rest != 1801) TEST_FAIL();
     PbBatterySample bypass_old=calm;
     bypass_old.usb=1;
     PbBatterySample bypass_next=bypass_old;
     bypass_next.boot+=60; bypass_next.active+=60;
     pb626_relax_battery(&bypass_next,&bypass_old,true,true,20);
-    if (pb626_charge45(&bypass_next)!=pb626_charge45(&bypass_old)) return 1;
+    if (pb626_charge45(&bypass_next)!=pb626_charge45(&bypass_old)) TEST_FAIL();
     PbBatterySample loaded=calm;
     loaded.boot+=60; loaded.active+=60; loaded.flow=-1;
     pb626_relax_battery(&loaded,&calm,true,false,10);
     if (loaded.rest || loaded.soc != calm.soc ||
         !pb626_quiet_battery(0,3800000,3800000) ||
         pb626_quiet_battery(-100000,3800000,3800000) ||
-        pb626_quiet_battery(0,3700000,3800000)) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        pb626_quiet_battery(0,3700000,3800000)) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,500000);
-    if(learned.usable!=920000||learned.full_candidate!=500000||learned.full_count!=1) return 1;
+    if(learned.usable!=920000||learned.full_candidate!=500000||learned.full_count!=1) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,520000);
-    if(learned.usable!=715000||learned.full_candidate||learned.full_count) return 1;
+    if(learned.usable!=715000||learned.full_candidate||learned.full_count) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,1000000);
-    if(learned.usable!=715000) return 1;
+    if(learned.usable!=715000) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,1020000);
-    if (learned.cycles!=6 || learned.usable!=862500) return 1;
+    if (learned.cycles!=6 || learned.usable!=862500) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,1200000);
     pb626_health_learn(&learned,PB_HEALTH_FULL,1200000);
-    if (learned.cycles!=8 || learned.usable!=862500) return 1;
+    if (learned.cycles!=8 || learned.usable!=862500) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,600000);
-    if (learned.usable!=862500) return 1;
+    if (learned.usable!=862500) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,600000);
-    if (learned.cycles!=10 || learned.usable!=862500 || learned.wear_trial!=600000) return 1;
+    if (learned.cycles!=10 || learned.usable!=862500 || learned.wear_trial!=600000) TEST_FAIL();
     pb626_health_learn(&learned,PB_HEALTH_FULL,860000);
     pb626_health_learn(&learned,PB_HEALTH_FULL,860000);
-    if (learned.wear_trial || learned.usable!=862500) return 1;
+    if (learned.wear_trial || learned.usable!=862500) TEST_FAIL();
     for (int i=0;i<4;i++) pb626_health_learn(&learned,PB_HEALTH_FULL,600000);
-    if (learned.cycles!=16 || learned.usable!=819375 || learned.wear_trial) return 1;
+    if (learned.cycles!=16 || learned.usable!=862500 || learned.available!=819375) TEST_FAIL();
+    g_autofree char *trial_text=health_format(learned);
+    Health recovered_trial=health_parse(1500000,trial_text);
+    if (recovered_trial.available!=819375 || recovered_trial.wear_trial!=600000) TEST_FAIL();
+    for (int i=0;i<2;i++) pb626_health_learn(&learned,PB_HEALTH_FULL,600000);
+    if (learned.cycles!=18 || learned.usable!=819375 || learned.wear_trial || learned.available) TEST_FAIL();
+    for (int i=0;i<8;i++) pb626_health_learn(&recovered_trial,PB_HEALTH_FULL,900000);
+    if (recovered_trial.available || recovered_trial.wear_trial || recovered_trial.usable!=862500) TEST_FAIL();
 
     Health pool={.design=1500000};
     if (pb626_pool_segment(&pool,1300000,400,70) || pb626_pool_segment(&pool,1290000,400,70) ||
         pb626_pool_segment(&pool,1340000,100,70)!=1300000 || pool.weight || pool.segments ||
         pb626_pool_segment(&pool,750000,400,70) || pb626_pool_segment(&pool,1300000,400,70) ||
-        pool.segments!=1 || pool.sum!=520000) return 1;
+        pool.segments!=1 || pool.sum!=520000) TEST_FAIL();
     Health repeated={.design=1500000};
     for (int batch=0;batch<4;batch++) {
         int center=batch<2?70:batch==2?50:30;
@@ -1169,15 +1208,39 @@ static int self_test(void){
             int vote=pb626_pool_segment(&repeated,batch?1290000:1300000,400,center);
             if (vote) pb626_health_learn(&repeated,PB_HEALTH_PARTIAL,vote);
         }
-        if (batch==1 && (repeated.cycles!=1 || repeated.usable!=1297500)) return 1;
+        if (batch==1 && (repeated.cycles!=1 || repeated.usable!=1297500)) TEST_FAIL();
     }
-    if (repeated.cycles!=3 || repeated.usable!=1295833) return 1;
+    if (repeated.cycles!=3 || repeated.usable!=1292500) TEST_FAIL();
+    Health returning={.design=1500000}, narrow={.design=1500000};
+    for (int batch=0;batch<9;batch++) {
+        for (int i=0;i<3;i++) {
+            int vote=pb626_pool_segment(&narrow,1300000,400,70);
+            if (vote) pb626_health_learn(&narrow,PB_HEALTH_PARTIAL,vote);
+            if (batch<3) {
+                vote=pb626_pool_segment(&returning,900000,400,batch==1?50:70);
+                if (vote) pb626_health_learn(&returning,PB_HEALTH_PARTIAL,vote);
+                g_autofree char *record=health_format(returning);
+                returning=health_parse(1500000,record);
+            }
+        }
+    }
+    if (returning.cycles!=2 || returning.repeats!=1 || pb626_health_confirmed(&returning) ||
+        returning.coverage!=(pb626_region(70)|pb626_region(50))) TEST_FAIL();
+    if (!narrow.local || narrow.usable!=1300000 || narrow.cycles!=3) TEST_FAIL();
+    for (int i=0;i<6;i++) {
+        int vote=pb626_pool_segment(&narrow,1260000,400,70);
+        if (vote) pb626_health_learn(&narrow,PB_HEALTH_PARTIAL,vote);
+    }
+    if (!narrow.local || narrow.usable!=1295000 || narrow.cycles!=3 || narrow.wear_trial) TEST_FAIL();
+    Health legacy=health_parse(1500000,"1500000 1300000 1 1 0 0 1300000 1 0 0 0 0 0 0 70");
+    if (legacy.coverage!=pb626_region(70)) TEST_FAIL();
+    if (health_parse(1500000,"1500000 1300000 1 1 0 0 1300000 1 v2 0 0 0 0 0 0 1048576 0 0 0 0").usable) TEST_FAIL();
     Partial segment={.raw=80,.ocv=4050000,.net45=-260000*45LL,.gross45=260000*45LL};
     segment_endpoint(&segment,&pool,60,3900000,100000);
-    if (segment.pending!=1300000 || segment.weight!=200) return 1;
+    if (segment.pending!=1300000 || segment.weight!=200) TEST_FAIL();
     segment.rest.span=-5;
     segment_endpoint(&segment,&pool,55,3870000,0);
-    if (segment.pending!=1300000 || segment.weight!=400) return 1;
+    if (segment.pending!=1300000 || segment.weight!=400) TEST_FAIL();
 
     /* Two consecutive readings with a 20-point gap. A one-off sag,
      * suspension or voltage disagreement must not move the baseline. */
@@ -1188,27 +1251,56 @@ static int self_test(void){
     pb626_estimate_battery(&now,&prior,16,true,false,0);
     long long integrated=pb626_charge45(&now);
     pb626_track_discharge(&now,&prior,16,-331000,3630000,3696000);
-    if (pb626_charge45(&now)!=integrated || now.residual>=0) return 1;
+    if (pb626_charge45(&now)!=integrated || now.residual>=0) TEST_FAIL();
     prior=now; now.counter-=45; now.boot+=60; now.active+=60;
     pb626_estimate_battery(&now,&prior,16,true,false,0);
     integrated=pb626_charge45(&now);
     pb626_track_discharge(&now,&prior,16,-331000,3630000,3696000);
-    if (integrated-pb626_charge45(&now)!=9000*45LL) return 1;
+    if (integrated-pb626_charge45(&now)!=9000*45LL) TEST_FAIL();
     now.boot+=3600;
     pb626_track_discharge(&now,&prior,16,-331000,3630000,3696000);
-    if (now.residual) return 1;
+    if (now.residual) TEST_FAIL();
     now.boot-=3600;
+    long long before_sag=pb626_charge45(&now);
     pb626_track_discharge(&now,&prior,2,-331000,3630000,3696000);
-    if (now.residual) return 1;
+    if (pb626_charge45(&now)!=before_sag) TEST_FAIL();
     prior=(PbBatterySample){.full=1500000,.rate=100,.flow=1,.usb=1,.window=120,
                              .average=90000,.soc=90000,.residual=9000};
     now=prior; now.counter=18; now.boot=now.active=60;
     pb626_estimate_battery(&now,&prior,100,true,false,0);
     integrated=pb626_charge45(&now);
-    pb626_track_taper(&now,&prior,100,560000,4211900,4194300);
-    if (now.residual || pb626_charge45(&now)!=integrated) return 1;
-    pb626_track_taper(&now,&prior,100,87500,4211900,4194300);
-    if (pb626_charge45(&now)-integrated!=18*4096LL) return 1;
+    pb626_track_charge(&now,&prior,100,560000,4211900,4194300);
+    if (now.residual || pb626_charge45(&now)!=integrated) TEST_FAIL();
+    pb626_track_charge(&now,&prior,100,87500,4211900,4194300);
+    if (pb626_charge45(&now)-integrated!=18*4096LL) TEST_FAIL();
+    prior.soc=98980;
+    now=prior; now.counter=18; now.boot=now.active=60;
+    pb626_estimate_battery(&now,&prior,100,true,false,0);
+    pb626_track_charge(&now,&prior,100,87500,4211900,4194300);
+    if (now.soc!=99000) TEST_FAIL();
+    PbBatterySample bulk=prior;
+    bulk.soc=30000; bulk.residual=30000; bulk.average=560000;
+    now=bulk; now.counter=102; now.boot=now.active=60;
+    pb626_estimate_battery(&now,&bulk,65,true,false,0);
+    integrated=pb626_charge45(&now);
+    pb626_track_charge(&now,&bulk,65,560000,4015000,3903000);
+    if (now.residual || pb626_charge45(&now)!=integrated) TEST_FAIL();
+    pb626_track_charge(&now,&bulk,37,560000,4015000,3903000);
+    if (pb626_charge45(&now)<=integrated || pb626_charge45(&now)>integrated+102*4096LL) TEST_FAIL();
+    int previous_soc=0;
+    for (int raw_test=0;raw_test<=20;raw_test++) {
+        PbBatterySample start={.full=1500000,.counter=50000,.rate=100,.flow=-1,
+            .soc=37000,.boot=60,.active=60,.window=180,.average=-250000};
+        for (int i=0;i<30;i++) {
+            now=start; now.counter-=45; now.boot+=60; now.active+=60;
+            pb626_estimate_battery(&now,&start,raw_test,true,false,0);
+            pb626_track_discharge(&now,&start,raw_test,-250000,3630000,3680000);
+            if (now.soc>start.soc || start.soc-now.soc>875) TEST_FAIL();
+            start=now;
+        }
+        if (previous_soc && (start.soc<previous_soc || start.soc-previous_soc>1001)) TEST_FAIL();
+        previous_soc=start.soc;
+    }
     long long q=450000*45LL;
     int partial=pb626_partial_capacity(1500000,80,30,4050000,3750000,-q,q);
     if(partial!=900000 ||
@@ -1216,39 +1308,40 @@ static int self_test(void){
         pb626_partial_capacity(1500000,80,30,4050000,3750000,-q,q*2) ||
         pb626_partial_capacity(1500000,80,60,4050000,3950000,-q,q) ||
         pb626_partial_capacity(1500000,80,30,3750000,4050000,-q,q) ||
-        pb626_partial_capacity(1500000,80,30,4050000,4010000,-q,q)) return 1;
+        pb626_partial_capacity(1500000,80,30,4050000,4010000,-q,q)) TEST_FAIL();
     Health weak={.design=1500000};
     for(int i=0;i<3;i++) pb626_health_learn(&weak,PB_HEALTH_PARTIAL,1000000);
-    if(!pb626_health_confirmed(&weak)||weak.usable!=1000000) return 1;
+    if(!pb626_health_confirmed(&weak)||weak.usable!=1000000) TEST_FAIL();
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,700000);
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,710000);
-    if(weak.usable!=1000000||weak.partial_count!=2) return 1;
+    if(weak.usable!=1000000||weak.partial_count!=2) TEST_FAIL();
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,720000);
-    if(weak.usable!=855000||weak.partial_count) return 1;
+    if(weak.usable!=855000||weak.partial_count) TEST_FAIL();
     pb626_health_learn(&weak,PB_HEALTH_FULL,1100000);
-    if(weak.usable!=855000) return 1;
+    if(weak.usable!=855000) TEST_FAIL();
     Health mixed={.design=1500000};
-    pb626_health_learn(&mixed,PB_HEALTH_FULL,850000);
-    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,1000000);
-    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,1010000);
-    if(mixed.full_count!=1||mixed.partial_count!=2||pb626_health_confirmed(&mixed)) return 1;
-    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,1020000);
-    if(mixed.usable!=1010000||!pb626_health_confirmed(&mixed)) return 1;
-    pb626_health_learn(&mixed,PB_HEALTH_FULL,800000);
-    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,880000);
-    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,890000);
-    if(mixed.full_count!=1||mixed.partial_count!=2) return 1;
-    pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,900000);
-    if(mixed.usable!=950000||mixed.full_count||mixed.partial_count) return 1;
+    pb626_health_learn(&mixed,PB_HEALTH_FULL,1325546);
+    for (int i=0;i<3;i++) pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,900000);
+    if (mixed.usable!=1325546 || mixed.full_count!=1 || mixed.partial_count ||
+        mixed.conflict!=900000 || pb626_health_confirmed(&mixed)) TEST_FAIL();
+    g_autofree char *mixed_text=health_format(mixed);
+    Health corroborated=health_parse(1500000,mixed_text);
+    for (int i=0;i<3;i++) pb626_health_learn(&corroborated,PB_HEALTH_PARTIAL,900000);
+    if (!pb626_health_confirmed(&corroborated) || corroborated.usable!=1112773) TEST_FAIL();
+    pb626_health_learn(&mixed,PB_HEALTH_FULL,1325546);
+    if (mixed.usable!=1325546 || mixed.conflict || !pb626_health_confirmed(&mixed)) TEST_FAIL();
+    for (int i=0;i<3;i++) pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,900000);
+    if (mixed.usable!=1325546 || mixed.conflict!=900000) TEST_FAIL();
     if (!pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 0 -20000",&parsed) ||
         parsed.residual!=-20000 ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 0 -100001",&parsed) ||
         !pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 1 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 1802",&parsed))
-        do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+        TEST_FAIL();
     puts("Power policy, exact fuel gauge, solar horizon and schedule validation: OK");return 0;
 }
+#undef TEST_FAIL
 int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--self-test"))return self_test();
     if(geteuid()!=0||argc<2)return 2;
