@@ -982,7 +982,91 @@ static bool schedule_set(int e,const char *time){
     (void)schedule_apply(old,previous);return false;
 }
 #define TEST_FAIL() do { fprintf(stderr, "Power policy self-test failed at %s:%d\n", __FILE__, __LINE__); return 1; } while (0)
+/* Test every initial SOC against every AXP percentage. Keep signed
+ * counter deltas fixed while changing only the reference reading. */
+static int test_soc_range(void)
+{
+    static const struct { int current, ocv, voltage, counts; } profile[]={
+        {560000,3903000,4015000,102}, {90000,4194300,4211900,16},
+        {-250000,3680000,3630000,-45}, {-100000,4100000,4080000,-18}
+    };
+    /* Neither an unchanged bypass counter nor a gap in awake time
+     * supplies evidence for a raw SOC correction. */
+    for (int hz=25;hz<=200;hz*=2) {
+        for (int raw=0;raw<=100;raw++) {
+            PbBatterySample a={.full=1500000,.rate=hz,.soc=50000,.rest=1801,.usb=1};
+            PbBatterySample b=a;
+            b.boot=b.active=60;
+            pb626_estimate_battery(&b,&a,raw,true,false,0);
+            pb626_relax_battery(&b,&a,true,true,raw);
+            if (b.soc!=a.soc || b.residual) TEST_FAIL();
+            a.usb=b.usb=0;
+            b.boot+=36000;
+            pb626_estimate_battery(&b,&a,raw,true,false,0);
+            pb626_relax_battery(&b,&a,true,true,raw);
+            if (b.soc!=a.soc || b.residual || b.window) TEST_FAIL();
+        }
+    }
+    for (unsigned k=0;k<G_N_ELEMENTS(profile);k++) {
+        int current=profile[k].current;
+        for (int start=0;start<=100;start++) {
+            long long previous=-1;
+            for (int raw=0;raw<=100;raw++) {
+                PbBatterySample a={.full=1500000,.counter=50000,.rate=100,.flow=current>0?1:-1,
+                    .usb=current>0,.soc=start*1000,.boot=60,.active=60,.window=180,.average=current};
+                for (int i=0;i<2;i++) {
+                    PbBatterySample b=a;
+                    b.boot+=60; b.active+=60; b.counter+=profile[k].counts;
+                    pb626_estimate_battery(&b,&a,raw,true,false,0);
+                    if (current>0)
+                        pb626_track_charge(&b,&a,raw,current,profile[k].voltage,profile[k].ocv);
+                    else
+                        pb626_track_discharge(&b,&a,raw,current,profile[k].voltage,profile[k].ocv);
+                    long long change=pb626_charge45(&b)-pb626_charge45(&a);
+                    if (b.soc<0 || b.soc>100000 || change*a.flow<0 ||
+                        (current>0 && start<100 && b.soc>99000) ||
+                        (current<0 && a.soc>0 && !change)) {
+                        fprintf(stderr,"SOC direction: %d uA, start %d, raw %d, step %d\n",current,start,raw,i);
+                        TEST_FAIL();
+                    }
+                    a=b;
+                }
+                if (pb626_charge45(&a)<previous) {
+                    fprintf(stderr,"SOC inversion: %d uA, start %d, raw %d\n",current,start,raw);
+                    TEST_FAIL();
+                }
+                previous=pb626_charge45(&a);
+            }
+        }
+    }
+    return 0;
+}
+/* Ideal 1300 mAh cell. Exercise both directions and every possible
+ * pair of integer endpoints independently of the SOC correction. */
+static int test_health_range(void)
+{
+    for (int start=0;start<=100;start++) {
+        Health h={.design=1500000,.usable=1300000,.source=PB_HEALTH_FULL,.cycles=6};
+        for (int i=0;i<4;i++) pb626_health_learn(&h,PB_HEALTH_FULL,start*15000);
+        for (int i=0;i<8;i++) pb626_health_learn(&h,PB_HEALTH_FULL,1350000);
+        if (h.usable!=1300000 || h.available || h.wear_trial) TEST_FAIL();
+        for (int end=0;end<=100;end++) {
+            int span=end-start;
+            long long q=span*13000*45LL;
+            int v0=3350000+start*8000, v1=3350000+end*8000;
+            int capacity=pb626_partial_capacity(h.design,start,end,v0,v1,q,llabs(q));
+            if (capacity!=(abs(span)>=30?1300000:0)) TEST_FAIL();
+            if (span<0) {
+                Partial w={.raw=start,.ocv=v0,.net45=q,.gross45=-q};
+                segment_endpoint(&w,&h,end,v1,0);
+                if (w.pending!=(span<=-4?1300000:0)) TEST_FAIL();
+            }
+        }
+    }
+    return 0;
+}
 static int self_test(void){
+    if (test_soc_range() || test_health_range()) TEST_FAIL();
     Charge c;Solar s;
     PbBatterySample parsed;
     if (!pb626_sample_parse("100 80 4294967295 100 1500000 50000 -100000 60 -1 0", &parsed) ||
@@ -1261,9 +1345,16 @@ static int self_test(void){
     pb626_track_discharge(&now,&prior,16,-331000,3630000,3696000);
     if (now.residual) TEST_FAIL();
     now.boot-=3600;
+    /* A more extreme reading must not cancel an already supported
+     * correction or apply it twice. */
     long long before_sag=pb626_charge45(&now);
+    pb626_estimate_battery(&now,&prior,2,true,false,0);
     pb626_track_discharge(&now,&prior,2,-331000,3630000,3696000);
     if (pb626_charge45(&now)!=before_sag) TEST_FAIL();
+    prior.soc=100; prior.charge45=0; prior.residual=50000;
+    pb626_estimate_battery(&now,&prior,50,true,false,0);
+    pb626_track_discharge(&now,&prior,50,-250000,3630000,3680000);
+    if (pb626_charge45(&now)) TEST_FAIL();
     prior=(PbBatterySample){.full=1500000,.rate=100,.flow=1,.usb=1,.window=120,
                              .average=90000,.soc=90000,.residual=9000};
     now=prior; now.counter=18; now.boot=now.active=60;
@@ -1284,11 +1375,19 @@ static int self_test(void){
     pb626_estimate_battery(&now,&bulk,65,true,false,0);
     integrated=pb626_charge45(&now);
     pb626_track_charge(&now,&bulk,65,560000,4015000,3903000);
-    if (now.residual || pb626_charge45(&now)!=integrated) TEST_FAIL();
+    long long large_lead=pb626_charge45(&now);
+    if (large_lead<integrated || large_lead>integrated+102*4096LL/20) TEST_FAIL();
+    pb626_estimate_battery(&now,&bulk,37,true,false,0);
     pb626_track_charge(&now,&bulk,37,560000,4015000,3903000);
-    if (pb626_charge45(&now)<=integrated || pb626_charge45(&now)>integrated+102*4096LL) TEST_FAIL();
+    if (pb626_charge45(&now)<=integrated || pb626_charge45(&now)>large_lead) TEST_FAIL();
+    pb626_estimate_battery(&now,NULL,100,false,false,0);
+    if (now.soc!=99000 || now.residual) TEST_FAIL();
+    now.boot+=3600;
+    pb626_estimate_battery(&now,&prior,100,true,false,0);
+    if (now.soc!=99000 || now.window) TEST_FAIL();
+    if (pb626_health_candidate(100000,20000) || !pb626_health_candidate(100000,50000)) TEST_FAIL();
     int previous_soc=0;
-    for (int raw_test=0;raw_test<=20;raw_test++) {
+    for (int raw_test=0;raw_test<=100;raw_test++) {
         PbBatterySample start={.full=1500000,.counter=50000,.rate=100,.flow=-1,
             .soc=37000,.boot=60,.active=60,.window=180,.average=-250000};
         for (int i=0;i<30;i++) {

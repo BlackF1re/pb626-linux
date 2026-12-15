@@ -56,7 +56,12 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
     next->average = 0;
     next->window = 0;
     next->rest = 0;
-    pb626_set_charge45(next, pb626_charge_from_soc(next->full, full ? 100000 : raw * 1000));
+    next->residual = 0;
+    /* Reserve the last point while the cell is still accepting charge.
+     * This also covers startup, wakeup and a missing voltage sample. */
+    bool charging=next->usb && next->flow>0;
+    int seed=charging && raw==100 ? 99000 : raw*1000;
+    pb626_set_charge45(next, pb626_charge_from_soc(next->full, full ? 100000 : seed));
     if (full || !old)
         return;
 
@@ -88,6 +93,8 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
      * intervals would create a sampling-dependent discharge bias.
      * AXP209's independent raw shutdown guard is deliberately separate.
      * Do not turn a brief low-voltage excursion into an irreversible SOC jump. */
+    if (charging)
+        charge=pb626_min(charge,pb626_max(baseline,pb626_charge_from_soc(next->full,99000)));
     pb626_set_charge45(next, charge);
 
     /* Only active time at the same power source and flow feeds the ETA. */
@@ -137,8 +144,9 @@ static inline void pb626_track_discharge(PbBatterySample *n, const PbBatterySamp
     /* Clipping an endpoint cannot reverse the indicated direction. */
     if ((target>raw*1000 && error>=0) || (target<raw*1000 && error<=0)) return;
     n->residual=error;
-    if (!old->residual || (error<0)!=(old->residual<0) ||
-        abs(error-old->residual)>5000) return;
+    /* The smaller of two same-sign errors limits a single outlier.
+     * Rejecting a larger error outright would invert the response. */
+    if (!old->residual || (error<0)!=(old->residual<0)) return;
     /* Widen the dead band with load. Filter over six minutes and cap
      * slew at 0.6 percentage points/min. Never rise during discharge. */
     int band=1000+(ocv-voltage)/50;
@@ -146,13 +154,15 @@ static inline void pb626_track_discharge(PbBatterySample *n, const PbBatterySamp
     if (excess<=0) return;
     long long step=pb626_min(excess,3600)*dt*n->full*45LL/36000000;
     step=step*load/1000;
-    long long corrected=pb626_charge45(n)+(error<0 ? -step : pb626_min(step,-delta/2));
-    pb626_set_charge45(n,pb626_min(corrected,pb626_charge45(old)));
+    /* Apply the correction before clipping at empty. Adding it to an
+     * already clamped zero could keep a tiny positive balance forever. */
+    long long corrected=pb626_charge45(old)+delta+(error<0 ? -step : pb626_min(step,-delta/2));
+    pb626_set_charge45(n,corrected);
 }
 
-/* AXP often races ahead during constant-current charge. Give a small
- * sustained discrepancy limited weight, rejecting large leads until the
- * voltage plateau and falling current corroborate the upper endpoint. */
+/* During constant-current charging, cap the correction by measured
+ * throughput. Increasing the AXP lead must never lower the result.
+ * Only relax the cap near termination with voltage and current support. */
 static inline void pb626_track_charge(PbBatterySample *n,const PbBatterySample *old,
                                      int raw,int current,int voltage,int ocv)
 {
@@ -163,16 +173,12 @@ static inline void pb626_track_charge(PbBatterySample *n,const PbBatterySample *
     long long dt=n->active-old->active;
     long long delta=pb626_counter_delta45(n,old);
     if (dt<10 || dt>150 || delta<=0 || n->boot-old->boot>dt+2) return;
-    /* Leave the last point for actual termination. Never drag a previous
-     * full indication down just because the charger restarted. */
     long long ceiling=pb626_max(pb626_charge45(old),pb626_charge_from_soc(n->full,99000));
-    if (pb626_charge45(n)>ceiling) pb626_set_charge45(n,ceiling);
     int error=(int)pb626_min(99000,raw*1000)-n->soc;
     int taper=pb626_ramp(ocv,4050000,4150000)*
         (1000-pb626_ramp(current,n->full/10,n->full/4))/1000;
-    taper=taper*pb626_ramp(raw,85,98)/1000;
-    int bulk=(1000-pb626_ramp(abs(error),5000,15000))*
-        (1000-pb626_ramp(voltage-ocv,25000,150000))/4000;
+    taper=error>0 ? taper*pb626_ramp(raw,85,98)/1000 : 0;
+    int bulk=(1000-pb626_ramp(voltage-ocv,25000,150000))/8;
     int trust=(int)pb626_max(bulk,taper)*
         (1000-pb626_ramp(abs(current-n->average),100000,300000))/1000;
     if (!trust) return;
@@ -184,8 +190,10 @@ static inline void pb626_track_charge(PbBatterySample *n,const PbBatterySample *
     long long step=pb626_min(3600,excess)*dt*n->full*45LL/36000000;
     step=step*trust/1000;
     long long charge=pb626_charge45(n);
-    if (error>0) charge+=pb626_min(step,delta);
-    else charge=pb626_max(pb626_charge45(old),charge-pb626_min(step,delta/2));
+    long long limit=delta*(50+950LL*taper/1000)/1000;
+    step=pb626_min(step,limit);
+    if (error>0) charge+=step;
+    else charge=pb626_max(pb626_charge45(old),charge-step);
     pb626_set_charge45(n,pb626_min(charge,ceiling));
 }
 
@@ -226,7 +234,8 @@ static inline bool pb626_health_endpoint(int raw, int voltage, int current)
 }
 static inline bool pb626_health_candidate(int design, long long delivered)
 {
-    return design >= 50000 && delivered >= design / 10 &&
+    /* A learned capacity must also fit the sample reader's range. */
+    return design >= 50000 && delivered >= pb626_max(50000,design / 10) &&
            delivered <= design * 12LL / 10 && delivered <= 10000000;
 }
 /* Partial capacity uses two settled PMIC references, not the integrated SOC
