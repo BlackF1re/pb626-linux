@@ -39,60 +39,69 @@ sensing and the 500 mA rate are not qualified. Do not use SoC or PMIC die
 temperature as a cell-temperature substitute. The probe reports the current
 settings, USB input limit and battery temperature if exported.
 
-Battery SOC is estimated from the AXP209 net coulomb counter, anchored to its
-hardware gauge and confirmed full charge. Charge is accumulated exactly in
-1/45 microamp-hour units, with rounding only at publication. A capacity
-calibration change preserves fractional SOC until the next full anchor.
+### State of charge
 
-The panel, charge limit, warning, shutdown threshold and charge-only systemd
-target use the same rounded estimate. The raw PMIC gauge remains an independent
-conservative shutdown guard and warns at its critical threshold. Confirmed
-low-battery shutdown logs both SOC estimates, voltage and current. PMIC hardware
-voltage/current protection remains unchanged.
+The gauge starts from a valid checkpoint or raw PMIC SOC and integrates net
+cell charge in 1/45 microamp-hour units. Capacity updates preserve fractional
+SOC. A full anchor requires raw 100%, external power, enabled charging, PMIC
+Full status and battery current below 10 mA in magnitude. A charge limit
+uses estimated SOC with three-point hysteresis and supplies no anchor.
 
-Automatic capacity starts at the reported design capacity. Charging & battery
-status shows usable/design capacity and SOH, evidence type, observation count
-and provisional/confirmed status. A user-entered capacity overrides automatic
-SOC capacity; set it to zero for adaptive operation.
+Bulk charging follows the counters. Three consistent full-to-full intervals
+with sufficient throughput can establish charge efficiency (95-100%).
+Until efficiency or health is confirmed, the gauge allows bounded correction
+during taper. Discharge correction requires persistent disagreement and is
+limited by elapsed time and measured discharge.
 
-A direct observation starts at confirmed full and ends at two low-gauge,
-low-voltage, light-load samples within the same boot. Two consistent direct
-observations establish capacity. No forced deep discharge is performed.
+A rested reference requires continuous awake samples, low current, terminal
+voltage within 25 mV of open-circuit voltage (OCV), stable raw SOC and OCV,
+and stationary counters. One wake sample is insufficient. Without a learned
+curve, correction after 30 minutes uses raw SOC on battery. In bypass it
+requires repeated visits to the same voltage after measurable discharge
+and recharge, with raw SOC close to the displayed estimate. Rest corrections
+are limited to one percentage point per ten minutes.
 
-USB in bypass (or another verified charging-inhibited state) can preserve
-a direct window, including actual cell discharge on a weak supply. Separate
-hardware charge/discharge counters must remain valid; actual charging,
-unverified inhibition while USB is present, counter discontinuity or more
-than 300 microamp-hours of cumulative recharge invalidate the observation.
-SOC and partial learning can still use the legacy net counter if directional
-telemetry is unavailable. Direct windows remain same-boot only.
+Clean same-boot full-to-low discharges associate rested OCV with measured
+charge removed. The persistent `battery-cell` curve requires agreement across
+discharges in each 25 mV band. A disagreement over five percentage points
+between the curve and raw SOC blocks that rested correction and invalidates
+the partial window.
 
-Partial observations use independent-of-userspace-SOC settled PMIC readings
-with at least 30 percentage points and 100 mV of same-direction OCV change.
-Net measured charge must dominate total throughput. A five-point span margin
-makes the capacity estimate conservative. Three consistent partial windows
-establish capacity. PMIC references are not a validated cell-specific OCV curve;
-partial estimates are less reliable than direct measurements.
+### Capacity and health
 
-Partial windows survive orderly shutdown with a matching counter checkpoint,
-valid elapsed time and plausible counter changes. Interrupted or inconsistent
-windows are discarded. Confirmed capacity decreases only after a further
-consistent series of lower observations; a provisional estimate can change
-either way. Reset learned SOC, SOH and pending windows after replacing the
-battery in Power & Battery → Battery calibration, or run
+Automatic capacity starts at design capacity. A nonzero manual setting
+overrides the capacity used for SOC. Charging & battery status displays
+usable and design capacity, SOH, evidence type, count and confirmation state.
+Learning uses measured charge and independent PMIC readings. Displayed SOC
+and the configured charge limit never serve as capacity references.
+
+- Direct observations run from confirmed full to two qualifying low readings.
+  Verified charge inhibition preserves the window across USB changes. Actual
+  discharge still counts. Invalid directional counters, charging or cumulative
+  recharge above 300 microamp-hours invalidate the window.
+- Long partial intervals require at least 30 percentage points and 100 mV
+  of matching OCV change. Net counters alone can support these and SOC.
+- With directional counters, shorter discharges can contribute from two
+  points at rest or four with load. Short charges require at least four
+  points. Weight grows with squared span up to 20 points. Loaded readings,
+  charging and repeated coverage carry less weight. A discharge reserved
+  for a direct observation cannot also count as an independent partial vote.
+
+Both window types can resume once after orderly shutdown if the checkpoint,
+time and counter changes agree. Rest drift is tracked separately from cell
+throughput. When cell temperature is available, learning requires 10-40 C.
+
+Two consistent direct observations or three consistent partial estimates
+confirm capacity. Early estimates can adjust in either direction. Once
+stable, a second consistent lower batch reduces working capacity temporarily.
+A third is required to record wear. After detected removal, two corroborating
+deep discharges can establish a replacement cell. To reset explicitly, use
+Power & Battery > Battery calibration or
 `sudo /usr/sbin/pb626-device-ctl battery-health-reset`.
 Manual capacity and charging preferences are retained.
 
 ETA requires available measurements and excludes CV taper. The displayed
 resistance is the uncalibrated AXP209 compensation coefficient.
-
-A quiet battery with current within 10 mA and terminal voltage within 25 mV
-of reported OCV can slowly correct SOC towards the PMIC estimate after
-30 minutes of continuous observation (at most one percentage point per ten
-minutes). This includes a stationary external supply with no active charging.
-Charging, load, suspend or an observation gap over 150 seconds interrupt
-correction. A qualified quiet wake after long unplugged suspend can provide
-a partial reference. The raw shutdown guard remains independent.
 
 ## Battery measurement history
 
@@ -107,8 +116,8 @@ The locked battery sampler records internal telemetry in
 Rows include boot ID, wall time (zero if invalid), boot/awake time, raw and
 estimated SOC, capacity, cell current/voltage, OCV, PMIC resistance, charger
 state, USB current/voltage, raw counters and SOH evidence. Missing unsigned
-measurements use -1 (raw ADC rate zero). Counter snapshots are independently
-read and may differ from the SOC snapshot by a small sampling delay.
+measurements use -1 (raw ADC rate zero). SOC, health learning and history
+share the same counter snapshot.
 
 History is diagnostic only; it cannot change charging or protection policy.
 The existing sampler writes at minute boundaries, on observed power/flow
@@ -153,13 +162,12 @@ states for bypass and limit-mode inhibition.
 
 Power-supply events share a non-retriggering three-second timer. The fallback
 and critical-battery confirmation timers run independently. Battery checks have
-no start-rate lockout. FULL requires 100% raw and estimated SOC, online USB,
-enabled charging and near-zero current. Inhibition suppresses stale Full/Charging
-states while preserving the coulomb-based estimate.
+no start-rate lockout. Inhibition suppresses stale Full/Charging states.
 
 Normal-boot battery timers start after board restoration via multi-user.target.
-Stale estimated samples show unknown SOC and are excluded from estimated
-shutdown decisions; the independent raw guard remains active. USB wake is
+Stale estimates display as unknown. Warning and shutdown are independently
+enabled. Either raw or estimated SOC can warn. Shutdown requires repeated
+critical raw readings and a final charger check. USB wake is
 restored independently of gadget binding; failed early restoration is retried
 and reports the sysfs path.
 

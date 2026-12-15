@@ -272,6 +272,252 @@ static RawCounters raw_counters(void)
             pb626_counter_rate(v.rate);
     return v;
 }
+/* A limit is an actuator setting, never a measured SOC. Qualify an
+ * uninterrupted window of quiet samples. Count both directions so a
+ * hidden top-up with zero net change cannot look like bypass. */
+#define SETTLE_SAMPLE SAMPLE ".settle"
+#define TRACE_SAMPLE SAMPLE ".trace"
+#define CELL_STATE "battery-cell"
+typedef struct {
+    long long boot, start;
+    unsigned in,out;
+    int lo,hi,raw;
+} Plateau;
+
+static bool plateau_step(Plateau *p,const PbBatterySample *n,const PbBatterySample *old,
+                         RawCounters c,int raw,int ocv)
+{
+    unsigned in=c.valid?c.in:n->counter, out=c.valid?c.out:0;
+    if (!old || n->rest<=1 || !old->rest || p->boot!=old->boot ||
+        p->start<0 || p->start>p->boot || p->lo<3300000 || p->hi>4350000 ||
+        p->lo>p->hi || p->raw<0 || p->raw>100 || abs(p->raw-raw)>1 ||
+        p->in!=in || p->out!=out || old->rate!=n->rate ||
+        MAX(p->hi,ocv)-MIN(p->lo,ocv)>6000) {
+        *p=(Plateau){.boot=n->boot,.start=n->boot,.in=in,.out=out,.lo=ocv,.hi=ocv,.raw=raw};
+        return false;
+    }
+    p->boot=n->boot;
+    p->lo=MIN(p->lo,ocv);
+    p->hi=MAX(p->hi,ocv);
+    /* Five minutes at constant voltage, up to 25 with ADC scatter.
+     * A net-only fallback must also pass the original half-hour test. */
+    return n->boot-p->start>=300+(p->hi-p->lo)/5 && (c.valid || n->rest==1801);
+}
+
+static bool settled(const PbBatterySample *n,const PbBatterySample *old,
+                    RawCounters c,int raw,int ocv)
+{
+    if (!n->rest || ocv<3300000 || ocv>4350000) {
+        if (old && old->rest) unlink(SETTLE_SAMPLE);
+        return false;
+    }
+    Plateau p={0};
+    int directional;
+    char extra;
+    g_autofree char *s=read_text(SETTLE_SAMPLE);
+    if (!s || sscanf(s,"%lld %lld %u %u %d %d %d %d %c",
+            &p.boot,&p.start,&p.in,&p.out,&p.lo,&p.hi,&p.raw,&directional,&extra)!=8 ||
+            directional!=c.valid) old=NULL;
+    bool ready=plateau_step(&p,n,old,c,raw,ocv);
+    g_autofree char *line=g_strdup_printf("%lld %lld %u %u %d %d %d %d",
+        p.boot,p.start,p.in,p.out,p.lo,p.hi,p.raw,c.valid);
+    return g_file_set_contents(SETTLE_SAMPLE,line,-1,NULL) && ready;
+}
+
+/* Store one rested OCV observation per 25 mV band per independent
+ * full-to-low discharge. Label it retrospectively using measured charge
+ * before/after that rest, never the displayed percentage or limit. */
+enum { CELL_BINS=43 };
+typedef struct { int uv,soc,votes; } CellPoint;
+typedef struct { int eta,votes; CellPoint point[CELL_BINS]; } Cell;
+static int cell_bin(int uv) { return (uv-3300000)/25000; }
+
+/* A cell kept under a charge limit may never supply a Full anchor.
+ * In that case compare separate visits to the same rested voltage.
+ * This weak reference is display-only; it never labels the OCV curve or
+ * replaces an independent SOH endpoint. Repeated polls are one visit. */
+#define VISITS_SAMPLE SAMPLE ".visits"
+typedef struct {
+    int rate,design;
+    struct { unsigned in,out; int raw,uv,votes; } point[CELL_BINS];
+} Visits;
+
+static int visit_step(Visits *v,RawCounters c,int raw,int uv,int design)
+{
+    int i=cell_bin(uv);
+    if (v->rate!=c.rate || v->design!=design)
+        *v=(Visits){.rate=c.rate,.design=design};
+    if (v->point[i].votes && v->point[i].raw>=0 && v->point[i].raw<=100 &&
+        v->point[i].uv>=3300000 && v->point[i].uv<=4350000) {
+        long long scale=2048LL*(200/c.rate);
+        long long added=(uint32_t)(c.in-v->point[i].in)*scale;
+        long long removed=(uint32_t)(c.out-v->point[i].out)*scale;
+        bool agree=abs(v->point[i].uv-uv)<=6000 && abs(v->point[i].raw-raw)<=2;
+        /* Require movement in both directions, so idle leakage and a
+         * monotonic pass through this bin cannot qualify as revisits. */
+        if (MAX(added,removed)<=design*135LL) {
+            if (MIN(added,removed)<design*45LL/20)
+                return agree && v->point[i].votes>=2 ? v->point[i].raw*1000 : -1;
+            if (agree) {
+                v->point[i].votes=2;
+                v->point[i].in=c.in; v->point[i].out=c.out;
+                return v->point[i].raw*1000;
+            }
+        }
+    }
+    v->point[i].votes=1;
+    v->point[i].raw=raw; v->point[i].uv=uv;
+    v->point[i].in=c.in; v->point[i].out=c.out;
+    return -1;
+}
+static int visit_reference(RawCounters c,int raw,int uv,int design)
+{
+    Visits v={0};
+    g_autofree char *data=NULL;
+    gsize size=0;
+    if (g_file_get_contents(VISITS_SAMPLE,&data,&size,NULL) && size==sizeof v)
+        memcpy(&v,data,sizeof v);
+    int target=visit_step(&v,c,raw,uv,design);
+    if (!data || size!=sizeof v || memcmp(data,&v,sizeof v)) {
+        if (!g_file_set_contents(VISITS_SAMPLE,(const char *)&v,sizeof v,NULL)) return -1;
+    }
+    return target;
+}
+
+static Cell cell_parse(int design,const char *s)
+{
+    Cell cell={0};
+    int d,end;
+    if (!s || sscanf(s,"1 %d %d %d%n",&d,&cell.eta,&cell.votes,&end)!=3 || d!=design ||
+        cell.votes<0 || cell.votes>8 || (cell.votes ? cell.eta<950 || cell.eta>1000 : cell.eta!=0))
+        return (Cell){0};
+    s+=end;
+    for (int i=0;i<CELL_BINS;i++) {
+        CellPoint *p=&cell.point[i];
+        if (sscanf(s," %d %d %d%n",&p->uv,&p->soc,&p->votes,&end)!=3 ||
+            p->votes<0 || p->votes>8 || p->soc<0 || p->soc>100000 ||
+            (p->votes ? p->uv<3300000 || p->uv>4350000 || cell_bin(p->uv)!=i :
+             p->uv!=0 || p->soc!=0)) return (Cell){0};
+        s+=end;
+    }
+    if (*s) return (Cell){0};
+    return cell;
+}
+static char *cell_format(int design,const Cell *cell)
+{
+    char buf[1536];
+    int len=snprintf(buf,sizeof buf,"1 %d %d %d",design,cell->eta,cell->votes);
+    for (int i=0;i<CELL_BINS;i++) {
+        const CellPoint *p=&cell->point[i];
+        len+=snprintf(buf+len,sizeof buf-len," %d %d %d",p->uv,p->soc,p->votes);
+    }
+    return g_strdup(buf);
+}
+static void cell_point(Cell *cell,int uv,int soc)
+{
+    if (uv<3300000 || uv>4350000 || soc<0 || soc>100000) return;
+    CellPoint *p=&cell->point[cell_bin(uv)];
+    if (p->votes && abs(p->soc-soc)>5000) {
+        if (p->votes>1) { --p->votes; return; }
+        *p=(CellPoint){0};
+    }
+    int w=MIN(p->votes,7);
+    p->uv=(p->uv*w+uv)/(w+1);
+    p->soc=(p->soc*w+soc)/(w+1);
+    p->votes=w+1;
+}
+static int cell_reference(const Cell *cell,int uv)
+{
+    const CellPoint *lo=NULL,*hi=NULL;
+    for (int i=0;i<CELL_BINS;i++) {
+        const CellPoint *p=&cell->point[i];
+        if (p->votes<2) continue;
+        if (p->uv<=uv) lo=p;
+        if (p->uv>=uv) { hi=p; break; }
+    }
+    /* Account for ADC quantisation around a measured point, but do
+     * not extrapolate from a single bin to a new part of the curve. */
+    if (lo && hi && lo!=hi && hi->soc<=lo->soc) return -1;
+    if (lo && uv-lo->uv<=2200) return lo->soc;
+    if (hi && hi->uv-uv<=2200) return hi->soc;
+    if (!lo || !hi) return -1;
+    int span=hi->uv-lo->uv, change=hi->soc-lo->soc;
+    if (span>100000 || change<=0 || change>span/2) return -1;
+    return lo->soc+(int)((long long)(uv-lo->uv)*change/span);
+}
+static void cell_efficiency(Cell *cell,long long added,long long removed,int design)
+{
+    /* Only closed, substantial Full -> Full loops. Reject reversals of
+     * the expected loss and large unexplained losses instead of fitting them. */
+    if (removed<design*45LL/3 || added>design*54LL || removed>added ||
+        removed*100<added*95) return;
+    int eta=(int)((removed*1000+added/2)/added);
+    if (cell->votes && abs(eta-cell->eta)>15) {
+        if (cell->votes>1) { --cell->votes; return; }
+        cell->votes=0;
+    }
+    int w=MIN(cell->votes,7);
+    cell->eta=(w*cell->eta+eta+w/2)/(w+1);
+    cell->votes=w+1;
+}
+/* Volatile trace. A missing tick or a counter reset loses this calibration
+ * opportunity only. Ordinary health checkpoints are independent of it. */
+typedef struct {
+    long long boot,added,removed;
+    unsigned in,out;
+    int design,rate;
+    struct { int uv; long long delivered; } point[CELL_BINS];
+} CellTrace;
+
+static void cell_observe(Cell *cell,int design,const PbBatterySample *n,const PbBatterySample *old,
+                         RawCounters c,bool full,bool stable,int ocv,int direct,bool drift)
+{
+    CellTrace t={0};
+    g_autofree char *data=NULL;
+    gsize size=0;
+    if (!c.valid || drift) { unlink(TRACE_SAMPLE); return; }
+    bool open=old && g_file_get_contents(TRACE_SAMPLE,&data,&size,NULL) && size==sizeof t;
+    if (open) {
+        memcpy(&t,data,sizeof t);
+        open=t.design==design && t.boot==old->boot && t.rate==old->rate && t.rate==n->rate &&
+             (uint32_t)(t.in-t.out)==old->counter && t.added>=0 && t.removed>=0 &&
+             t.added<=design*54LL && t.removed<=design*54LL;
+    }
+    Cell before=*cell;
+    if (open) {
+        long long scale=2048LL*(200/n->rate);
+        long long added=(uint32_t)(c.in-t.in)*scale,removed=(uint32_t)(c.out-t.out)*scale;
+        long long elapsed=n->boot-old->boot;
+        t.added+=added;
+        t.removed+=removed;
+        open=elapsed>=0 && added+removed<=(MIN(elapsed,86400)*2000000/3600+300)*45 &&
+             t.added<=design*54LL && t.removed<=design*54LL;
+        if (open && full) cell_efficiency(cell,t.added,t.removed,design);
+        if (open && t.added<=300*45LL) {
+            if (stable && ocv>=3300000 && ocv<=4350000 && t.removed>t.added) {
+                int i=cell_bin(ocv);
+                t.point[i].uv=ocv;
+                t.point[i].delivered=t.removed-t.added;
+            }
+            if (direct>0) {
+                for (int i=0;i<CELL_BINS;i++) {
+                    long long q=t.point[i].delivered;
+                    if (q<=0 || q>=t.removed-t.added || q>=direct*45LL) continue;
+                    cell_point(cell,t.point[i].uv,100000-(int)(q*100000/(direct*45LL)));
+                }
+            }
+        }
+    }
+    if (memcmp(&before,cell,sizeof before)) {
+        g_autofree char *line=cell_format(design,cell);
+        if (!save(CELL_STATE,line)) fputs("Battery calibration save failed\n",stderr);
+    }
+    if (full) t=(CellTrace){.design=design,.rate=n->rate};
+    else if (!open) { if (data) unlink(TRACE_SAMPLE); return; }
+    t.in=c.in; t.out=c.out; t.boot=n->boot;
+    if (!g_file_set_contents(TRACE_SAMPLE,(const char *)&t,sizeof t,NULL)) unlink(TRACE_SAMPLE);
+}
+
 /* Keep the PMIC and coulomb changes across quiet intervals separately.
  * Signed changes telescope, so a gauge rebound cancels the earlier dip.
  * Never assign a loss per hour. An unchanged cell may wait indefinitely. */
@@ -407,7 +653,7 @@ static void segment_endpoint(Partial *w,const Health *h,int raw,int ocv,int load
     int volts=w->ocv-ocv;
     long long charge=w->rest.net45-w->net45;
     int effective=MIN(span,depth);
-    if (effective<4 || volts<effective*2500 || volts>span*20000 ||
+    if (effective<((load || w->load)?4:2) || volts<effective*2500 || volts>span*20000 ||
         (w->load && load && abs(w->load-load)>75000) ||
         charge<=0 || w->net45>=0 || w->gross45+w->net45>600*45LL) return;
     long long active=charge*100/(45LL*depth);
@@ -424,9 +670,21 @@ static void segment_endpoint(Partial *w,const Health *h,int raw,int ocv,int load
     w->weight=width*width;
     if (load || w->load) w->weight/=2;
 }
+/* A short charge between independently rested endpoints can help
+ * bootstrap a limited cell. Require directional counters, reject mixed
+ * flow, and discount input measurements relative to delivered charge. */
+static int short_charge(const Partial *w,int design,int raw,int ocv,int eta)
+{
+    int span=raw-w->raw, volts=ocv-w->ocv;
+    if (!w->directional || w->load || span<4 || span>=30 || w->rest.span ||
+        volts<span*2500 || volts>span*20000 || w->net45<=0 ||
+        w->gross45-w->net45>600*45LL) return 0;
+    long long value=w->net45*eta/(450LL*span);
+    return pb626_health_candidate(design,value)?(int)MIN(value,design):0;
+}
 static void partial_observe(Health *h, const PbBatterySample *next, const PbBatterySample *old,
                             bool same_boot, long long boot_age, bool reference, int raw, int ocv,
-                            bool discard, bool checkpoint, RawCounters counters, bool anchor, int load, bool full_open)
+                            bool discard, bool checkpoint, RawCounters counters, bool anchor, int load, bool full_open, int eta)
 {
     Partial w={0};
     g_autofree char *text=read_text(same_boot?PARTIAL:STATE PARTIAL_STATE);
@@ -463,10 +721,25 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
         }
     }
     if (reference && raw>=0 && raw<=100 && ocv>=3300000 && ocv<=4350000) {
+        if (valid && raw>w.raw && w.net45>0) {
+            int value=short_charge(&w,h->design,raw,ocv,eta);
+            if (value) {
+                int width=MIN(raw-w.raw,20);
+                health_accept(h,PB_HEALTH_PARTIAL,value,width*width/2,(w.raw+raw)/2);
+                valid=false;
+            }
+        }
         if (valid && !w.load && abs(raw-w.raw)>=30 && abs(raw-w.raw-w.rest.span)>=30) {
+            /* Apply efficiency before the design-capacity clamp, keeping
+             * the same units for both estimates of unmetered drift. */
+            int factor=w.net45>0?eta:1000;
+            long long net=w.net45*factor/1000;
+            RestBalance rest=w.rest;
+            rest.net45=rest.net45*factor/1000;
             int candidate=pb626_partial_capacity(h->design,w.raw,raw,w.ocv,ocv,
-                                                w.net45,w.gross45);
-            candidate=capacity_evidence(h,w.rest,raw-w.raw,w.net45,candidate);
+                                                net,w.gross45*factor/1000);
+            if (w.directional && w.gross45-llabs(w.net45)>600*45LL) candidate=0;
+            candidate=capacity_evidence(h,rest,raw-w.raw,net,candidate);
             if (full_open && raw<w.raw) {
                 /* Reserve this discharge for the full cycle. Release a
                  * single fallback only if charging interrupts it. */
@@ -484,7 +757,10 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
                 valid=false;
             }
         }
-        if (!valid || (anchor && !(full_open && raw<w.raw))) {
+        /* After a partial recharge start the next discharge at its own
+         * rested top, even when the rise is too short for a capacity vote.
+         * Keep the earlier high point through intermediate discharge rests. */
+        if (!valid || w.net45>300*45LL || (anchor && !(full_open && raw<w.raw))) {
             w=(Partial){.design=h->design,.raw=raw,.ocv=ocv,.rest.last=raw};
             valid=true;
         }
@@ -507,11 +783,49 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
         if (checkpoint) unlink(STATE PARTIAL_STATE);
     }
 }
+/* Absence alone can be transient. Only two clean deep discharges after
+ * a recorded removal can establish a materially different cell. */
+#define REMOVAL_STATE "battery-removal"
+static bool replacement_consistent(const Health *h,int prior,int measured)
+{
+    return pb626_health_confirmed(h) && pb626_health_candidate(h->design,prior) &&
+        prior<=h->design && !pb626_agree(prior,h->usable,15) &&
+        !pb626_agree(measured,h->usable,15) && pb626_agree(measured,prior,6);
+}
+static bool replacement_observe(Health *h,int measured)
+{
+    g_autofree char *s=read_text(STATE REMOVAL_STATE);
+    if (!s || !measured) return false;
+    int prior;
+    char extra;
+    if (!pb626_health_confirmed(h) || pb626_agree(measured,h->usable,15) ||
+        sscanf(s,"%d %c",&prior,&extra)!=1) {
+        unlink(STATE REMOVAL_STATE);
+        return false;
+    }
+    if (!replacement_consistent(h,prior,measured)) {
+        g_autofree char *value=g_strdup_printf("%d\n",measured);
+        if (!save(REMOVAL_STATE,value)) unlink(STATE REMOVAL_STATE);
+        return false;
+    }
+    Health fresh={.design=h->design};
+    pb626_health_learn(&fresh,PB_HEALTH_FULL,prior);
+    pb626_health_learn(&fresh,PB_HEALTH_FULL,measured);
+    g_autofree char *line=health_format(fresh);
+    if (!save(HEALTH_STATE,line)) return false;
+    *h=fresh;
+    health_log(h,PB_HEALTH_FULL,measured);
+    unlink(STATE REMOVAL_STATE);
+    unlink(STATE CELL_STATE);
+    unlink(VISITS_SAMPLE);
+    unlink(TRACE_SAMPLE);
+    return true;
+}
 static bool health_observe(Health *h, const PbBatterySample *next,
                            const PbBatterySample *old, bool same_boot,
                            bool is_full, int raw, int current, int inhibit,
                            const char *status, RawCounters counters, int voltage, int ocv,
-                           long long age, bool checkpoint)
+                           long long age, bool checkpoint, int *measured)
 {
     long long delivered=0, charged=0;
     RestBalance rest={.last=raw};
@@ -565,7 +879,10 @@ static bool health_observe(Health *h, const PbBatterySample *next,
         if (endpoint && low && elapsed>=10 && elapsed<=150 &&
             pb626_health_candidate(h->design,capacity)) {
             int evidence=capacity_evidence(h,rest,raw-100,-delivered,(int)MIN(capacity,h->design));
-            if (evidence) health_accept(h,PB_HEALTH_FULL,evidence,0,0);
+            /* Keep a rest-adjusted capacity out of the OCV training labels. */
+            if (!rest.span && evidence && capacity<=h->design) *measured=evidence;
+            if (evidence && !replacement_observe(h,*measured))
+                health_accept(h,PB_HEALTH_FULL,evidence,0,0);
             unlink(CYCLE);
             return true;
         }
@@ -677,6 +994,8 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
         /* No integration across a known absent battery. Record a boundary
          * once, before removing the live sample. */
         if (g_file_test(SAMPLE,G_FILE_TEST_EXISTS)) {
+            if (g_file_test(STATE HEALTH_STATE,G_FILE_TEST_EXISTS) && !save(REMOVAL_STATE,"0\n"))
+                unlink(STATE REMOVAL_STATE);
             PbBatterySample boundary={0};
             boundary.boot=seconds(CLOCK_BOOTTIME);
             boundary.active=seconds(CLOCK_MONOTONIC);
@@ -685,10 +1004,11 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
         }
         bool ok = unlink(SAMPLE) == 0 || errno == ENOENT;
         if (unlink(STATE CHECKPOINT) && errno != ENOENT) ok = false;
+        unlink(SETTLE_SAMPLE); unlink(TRACE_SAMPLE); unlink(VISITS_SAMPLE);
         unlink(REST_SAMPLE); unlink(LOW_SAMPLE); unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL); unlink(STATE CYCLE_STATE);
         if (unlink(STATE PARTIAL_STATE) && errno != ENOENT) ok = false;
         /* A transient absence is not evidence of replacement. Retain
-         * confirmed wear until the explicit calibration reset. */
+         * confirmed wear until corroborated by new measurements. */
         return ok ? SAMPLE_ABSENT : SAMPLE_FAILED;
     }
     RawCounters counters=raw_counters();
@@ -730,6 +1050,9 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
     if (c.mah >= 50) full = c.mah * 1000;
     else if (c.mah) return SAMPLE_FAILED;
     Health health = health_read(full);
+    g_autofree char *calibration=read_text(STATE CELL_STATE);
+    Cell cell=cell_parse(full,calibration);
+    int eta=cell.votes>=3 ? cell.eta : 1000;
     if (!c.mah && pb626_health_confirmed(&health)) full = health.available ? health.available : health.usable;
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
@@ -752,8 +1075,8 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
         !stat(STATE CHECKPOINT, &checkpoint_stat) &&
         checkpoint_stat.st_mtime >= 1700000000 && wall >= checkpoint_stat.st_mtime)
         age = (long long)(wall - checkpoint_stat.st_mtime);
-    pb626_estimate_battery(&next, have_old ? &old : NULL, raw, same_boot, is_full,
-                          pb626_cross_boot_limit(next.full, age));
+    pb626_integrate_battery(&next, have_old ? &old : NULL, raw, same_boot, is_full,
+                            pb626_cross_boot_limit(next.full, age),eta);
     int voltage=0, ocv=0;
     /* Preserve low voltage and OCV for diagnostics even if not quiet. */
     (void)read_int(BAT "voltage_now", 2000000, 5000000, &voltage);
@@ -761,12 +1084,36 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
     bool quiet = pb626_quiet_battery(current, voltage, ocv) &&
                  (!next.usb || strcmp(status,"Charging"));
     if (!is_full)
-        pb626_relax_battery(&next, have_old ? &old : NULL, same_boot, quiet, raw);
+        pb626_relax_battery(&next,have_old?&old:NULL,same_boot,quiet);
+    /* Some AXP boards expose no cell thermistor. Do not substitute
+     * die temperature. Exclude known cold/hot points from calibration. */
+    int temperature;
+    g_autofree char *temp=read_text(BAT "temp");
+    bool thermal=!temp || (sscanf(temp,"%d %c",&temperature,&extra)==1 &&
+                           temperature>=100 && temperature<=400);
+    bool stable=thermal && settled(&next,same_boot?&old:NULL,counters,raw,ocv);
     if (!is_full && counters.valid && same_boot && !strcmp(status,"Discharging"))
         pb626_track_discharge(&next,&old,raw,current,voltage,ocv);
-    if (c.mode!=BYPASS && inhibit==0 && counters.valid && same_boot && !strcmp(status,"Charging"))
+    /* Once calibrated, preserve measured charge through taper as well.
+     * The actual Full event always takes precedence over integration. */
+    if (!pb626_health_confirmed(&health) && cell.votes<3 && c.mode!=BYPASS &&
+        inhibit==0 && counters.valid && same_boot && !strcmp(status,"Charging"))
         pb626_track_charge(&next,&old,raw,current,voltage,ocv);
     bool drift=rest_drift(&next,same_boot?&old:NULL,counters,raw,ocv);
+    int reference=stable ? cell_reference(&cell,ocv) : -1;
+    bool conflict=reference>=0 && abs(reference-raw*1000)>5000;
+    if (stable && same_boot && !drift) {
+        if (reference>=0 && counters.valid) {
+            if (!conflict) pb626_rest_correct(&next,&old,reference);
+        } else if (next.rest==1801 && old.rest==1801) {
+            if (!next.usb) pb626_rest_correct(&next,&old,raw*1000);
+            else if (inhibit==1 && counters.valid) {
+                int target=visit_reference(counters,raw,ocv,health.design);
+                if (target>=0 && abs(target-next.soc)<=5000)
+                    pb626_rest_correct(&next,&old,target);
+            }
+        }
+    }
     /* Confirm low endpoints for SOH only. Display SOC follows the bounded
      * correction above. The independent raw shutdown guard stays active. */
     bool low=false,new_low=false;
@@ -793,17 +1140,14 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
     umask(previous_mask);
     if (ok) {
         if (health.design) {
-            bool direct=health_observe(&health,&next,have_old?&old:NULL,same_boot,is_full,raw,current,
-                                       inhibit,status,counters,voltage,ocv,age,checkpoint);
-            bool rested=quiet && next.rest==1801 && same_boot && old.rest==1801;
-            /* Long, quiet, unplugged suspend provides a weaker reference
-             * immediately after wake only if current/OCV still qualify. */
-            bool slept=same_boot && quiet && !old.usb && !next.usb &&
-                next.rate==old.rate && next.boot-old.boot>=1800 &&
-                next.boot-old.boot<=LLONG_MAX/450000 &&
-                next.boot-old.boot-(next.active-old.active)>=1800 &&
-                llabs(pb626_counter_delta45(&next,&old))<=
-                    (next.boot-old.boot)*10000LL*45/3600+32768;
+            int measured=0;
+            if (!thermal) { unlink(CYCLE); unlink(STATE CYCLE_STATE); }
+            bool direct=thermal && health_observe(&health,&next,have_old?&old:NULL,same_boot,is_full,raw,current,
+                                       inhibit,status,counters,voltage,ocv,age,checkpoint,&measured);
+            cell_observe(&cell,health.design,&next,same_boot?&old:NULL,counters,is_full,
+                         stable,ocv,measured,drift || !thermal);
+            /* A single post-suspend sample cannot prove a plateau. */
+            bool rested=stable && !conflict;
             /* A late unplug before termination is only a partial reference.
              * Never infer a completed charge merely from USB or 100%. */
             bool top=is_full && quiet && ocv>=4000000;
@@ -815,8 +1159,8 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
                 !strcmp(status,"Discharging") && voltage>=3000000 && ocv>=3300000 && ocv<=4350000 &&
                 ocv>=voltage && ocv-voltage<=150000 ? -current : 0;
             partial_observe(&health,&next,have_old?&old:NULL,same_boot,age,
-                            !drift && (rested||slept||edge),raw,ocv,direct || (is_full && !top),
-                            checkpoint,counters,edge,load,g_file_test(CYCLE,G_FILE_TEST_EXISTS));
+                            thermal && !drift && (rested||edge),raw,ocv,direct || conflict || !thermal || (is_full && !top),
+                            checkpoint,counters,edge,thermal?load:0,g_file_test(CYCLE,G_FILE_TEST_EXISTS),eta);
         } else { unlink(CYCLE); unlink(PARTIAL); if(checkpoint) unlink(STATE PARTIAL_STATE); }
         if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
         battery_history(&next,same_boot,checkpoint,
@@ -830,6 +1174,7 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     enum SampleResult result=battery_sample_impl(c,checkpoint);
     if (result==SAMPLE_FAILED) {
         /* Keep the SOC baseline and learned capacity, discard open windows. */
+        unlink(SETTLE_SAMPLE); unlink(TRACE_SAMPLE); unlink(VISITS_SAMPLE);
         unlink(REST_SAMPLE); unlink(LOW_SAMPLE); unlink(CYCLE); unlink(STATE CYCLE_STATE);
         unlink(PARTIAL); unlink(STATE PARTIAL_STATE);
     }
@@ -998,12 +1343,12 @@ static int test_soc_range(void)
             PbBatterySample b=a;
             b.boot=b.active=60;
             pb626_estimate_battery(&b,&a,raw,true,false,0);
-            pb626_relax_battery(&b,&a,true,true,raw);
+            pb626_relax_battery(&b,&a,true,true);
             if (b.soc!=a.soc || b.residual) TEST_FAIL();
             a.usb=b.usb=0;
             b.boot+=36000;
             pb626_estimate_battery(&b,&a,raw,true,false,0);
-            pb626_relax_battery(&b,&a,true,true,raw);
+            pb626_relax_battery(&b,&a,true,true);
             if (b.soc!=a.soc || b.residual || b.window) TEST_FAIL();
         }
     }
@@ -1056,17 +1401,91 @@ static int test_health_range(void)
             int v0=3350000+start*8000, v1=3350000+end*8000;
             int capacity=pb626_partial_capacity(h.design,start,end,v0,v1,q,llabs(q));
             if (capacity!=(abs(span)>=30?1300000:0)) TEST_FAIL();
+            if (span>0) {
+                Partial w={.raw=start,.ocv=v0,.net45=q,.gross45=q,.directional=1};
+                if (short_charge(&w,h.design,end,v1,1000)!=(span>=4 && span<30?1300000:0))
+                    TEST_FAIL();
+                w.gross45+=2*1000*45LL;
+                if (short_charge(&w,h.design,end,v1,1000)) TEST_FAIL();
+            }
             if (span<0) {
                 Partial w={.raw=start,.ocv=v0,.net45=q,.gross45=-q};
                 segment_endpoint(&w,&h,end,v1,0);
-                if (w.pending!=(span<=-4?1300000:0)) TEST_FAIL();
+                if (w.pending!=(span<=-2?1300000:0)) TEST_FAIL();
             }
         }
     }
     return 0;
 }
+static int test_calibration(void)
+{
+    Health prior={.design=1500000,.usable=1000000,.cycles=8,.source=PB_HEALTH_FULL};
+    if (replacement_consistent(&prior,0,1300000) ||
+        replacement_consistent(&prior,1350000,1100000) ||
+        !replacement_consistent(&prior,1350000,1320000)) TEST_FAIL();
+    Cell cell={0};
+    for (int i=0;i<3;i++) {
+        cell_efficiency(&cell,1000000*45LL,985000*45LL,1500000);
+        if (cell.votes!=i+1 || cell.eta!=985) TEST_FAIL();
+    }
+    cell_efficiency(&cell,1000000*45LL,800000*45LL,1500000);
+    cell_efficiency(&cell,10000*45LL,9900*45LL,1500000);
+    if (cell.votes!=3 || cell.eta!=985) TEST_FAIL();
+    for (int i=0;i<2;i++) {
+        cell_point(&cell,3800000,40000);
+        cell_point(&cell,3900000,55000);
+        if (cell_reference(&cell,3850000)!=(i?47500:-1)) TEST_FAIL();
+    }
+    if (cell_reference(&cell,3790000)!=-1 || cell_reference(&cell,4100000)!=-1 ||
+        cell_reference(&cell,3901100)!=55000) TEST_FAIL();
+    g_autofree char *text=cell_format(1500000,&cell);
+    Cell copy=cell_parse(1500000,text);
+    if (copy.eta!=985 || cell_reference(&copy,3850000)!=47500 ||
+        cell_parse(1400000,text).votes || cell_parse(1500000,"1 1500000 985 3").votes) TEST_FAIL();
+    cell_point(&copy,3800000,90000);
+    if (cell_reference(&copy,3850000)!=-1) TEST_FAIL();
+
+    for (int raw=0;raw<=100;raw++) {
+        Visits visits={0};
+        RawCounters visit={.valid=true,.rate=100};
+        if (visit_step(&visits,visit,raw,3850000,1500000)!=-1) TEST_FAIL();
+        visit.in+=1000;
+        if (visit_step(&visits,visit,raw,3850000,1500000)!=-1) TEST_FAIL();
+        visit.out+=1000;
+        if (visit_step(&visits,visit,raw,3850000,1500000)!=raw*1000) TEST_FAIL();
+        if (visit_step(&visits,visit,100-raw,3860000,1500000)!=-1) TEST_FAIL();
+        Plateau p={0};
+        RawCounters counters={.valid=true,.in=400,.out=100,.rate=100};
+        PbBatterySample a={.full=1500000,.soc=raw*1000,.usb=1,.rate=100,.rest=1,.counter=300};
+        for (int minute=0;minute<=5;minute++) {
+            PbBatterySample b=a;
+            b.boot=b.active=60*minute; b.rest=1+60*minute;
+            bool ok=plateau_step(&p,&b,&a,counters,raw,3850000);
+            if (ok!=(minute==5)) TEST_FAIL();
+            a=b;
+        }
+        PbBatterySample b=a;
+        b.boot+=60; b.active+=60;
+        pb626_rest_correct(&b,&a,cell_reference(&cell,3850000));
+        if (abs(b.soc-a.soc)>100 || abs(b.soc-47500)>=abs(a.soc-47500)) TEST_FAIL();
+        Plateau prior=p;
+        if (plateau_step(&p,&b,&a,counters,raw,3860000)) TEST_FAIL();
+        ++counters.in; ++counters.out;
+        if (plateau_step(&prior,&b,&a,counters,raw,3850000)) TEST_FAIL();
+        for (int hz=25;hz<=200;hz*=2) {
+            a.rate=b.rate=hz;
+            b.counter=a.counter+10;
+            pb626_integrate_battery(&b,&a,raw,true,false,0,cell.eta);
+            long long expected=pb626_charge45(&a)+(10*2048LL*(200/hz)*985+500)/1000;
+            if (pb626_charge45(&b)!=MIN(expected,b.full*45LL)) TEST_FAIL();
+            pb626_integrate_battery(&b,&a,raw,true,true,0,cell.eta);
+            if (b.soc!=100000) TEST_FAIL();
+        }
+    }
+    return 0;
+}
 static int self_test(void){
-    if (test_soc_range() || test_health_range()) TEST_FAIL();
+    if (test_soc_range() || test_health_range() || test_calibration()) TEST_FAIL();
     Charge c;Solar s;
     PbBatterySample parsed;
     if (!pb626_sample_parse("100 80 4294967295 100 1500000 50000 -100000 60 -1 0", &parsed) ||
@@ -1234,7 +1653,8 @@ static int self_test(void){
         PbBatterySample n={.boot=1+i*60,.active=1+i*60,.counter=100,.rate=100,
             .full=1500000};
         pb626_estimate_battery(&n,&calm,80,true,false,n.full/33);
-        pb626_relax_battery(&n,&calm,true,true,80);
+        pb626_relax_battery(&n,&calm,true,true);
+        if (calm.rest==1801) pb626_rest_correct(&n,&calm,80000);
         if (i<=30 && n.soc != 50000) TEST_FAIL();
         calm=n;
     }
@@ -1243,11 +1663,11 @@ static int self_test(void){
     bypass_old.usb=1;
     PbBatterySample bypass_next=bypass_old;
     bypass_next.boot+=60; bypass_next.active+=60;
-    pb626_relax_battery(&bypass_next,&bypass_old,true,true,20);
+    pb626_relax_battery(&bypass_next,&bypass_old,true,true);
     if (pb626_charge45(&bypass_next)!=pb626_charge45(&bypass_old)) TEST_FAIL();
     PbBatterySample loaded=calm;
     loaded.boot+=60; loaded.active+=60; loaded.flow=-1;
-    pb626_relax_battery(&loaded,&calm,true,false,10);
+    pb626_relax_battery(&loaded,&calm,true,false);
     if (loaded.rest || loaded.soc != calm.soc ||
         !pb626_quiet_battery(0,3800000,3800000) ||
         pb626_quiet_battery(-100000,3800000,3800000) ||
@@ -1340,7 +1760,7 @@ static int self_test(void){
     pb626_estimate_battery(&now,&prior,16,true,false,0);
     integrated=pb626_charge45(&now);
     pb626_track_discharge(&now,&prior,16,-331000,3630000,3696000);
-    if (integrated-pb626_charge45(&now)!=9000*45LL) TEST_FAIL();
+    if (integrated-pb626_charge45(&now)!=45*4096LL/4) TEST_FAIL();
     now.boot+=3600;
     pb626_track_discharge(&now,&prior,16,-331000,3630000,3696000);
     if (now.residual) TEST_FAIL();
@@ -1376,10 +1796,10 @@ static int self_test(void){
     integrated=pb626_charge45(&now);
     pb626_track_charge(&now,&bulk,65,560000,4015000,3903000);
     long long large_lead=pb626_charge45(&now);
-    if (large_lead<integrated || large_lead>integrated+102*4096LL/20) TEST_FAIL();
+    if (large_lead!=integrated) TEST_FAIL();
     pb626_estimate_battery(&now,&bulk,37,true,false,0);
     pb626_track_charge(&now,&bulk,37,560000,4015000,3903000);
-    if (pb626_charge45(&now)<=integrated || pb626_charge45(&now)>large_lead) TEST_FAIL();
+    if (pb626_charge45(&now)!=integrated) TEST_FAIL();
     pb626_estimate_battery(&now,NULL,100,false,false,0);
     if (now.soc!=99000 || now.residual) TEST_FAIL();
     now.boot+=3600;
@@ -1478,6 +1898,7 @@ int main(int argc,char **argv){
     }
     if (!strcmp(op,"battery-health-reset") && argc == 2) {
         const char *const paths[] = {STATE HEALTH_STATE, STATE CYCLE_STATE, STATE CHECKPOINT, STATE PARTIAL_STATE,
+                                    STATE CELL_STATE, STATE REMOVAL_STATE, SETTLE_SAMPLE, TRACE_SAMPLE, VISITS_SAMPLE,
                                     HEALTH, CYCLE, PARTIAL, SAMPLE,LOW_SAMPLE,REST_SAMPLE,HISTORY_MARK,HISTORY,HISTORY_OLD,STATE OBSERVATIONS};
         for (size_t i = 0; i < sizeof(paths)/sizeof(paths[0]); ++i)
             if (unlink(paths[i]) && errno != ENOENT) return 1;

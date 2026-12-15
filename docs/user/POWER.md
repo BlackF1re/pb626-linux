@@ -17,22 +17,22 @@ observed usable versus design capacity. The estimated health (SOH) includes
 the evidence type, observation count and provisional/confirmed status.
 Set battery capacity to 0 (auto) for adaptive operation.
 
-The system learns during ordinary charging and discharging, including partial
-cycles. A partial estimate needs settled readings at least 30 percentage points
-apart; no forced deep discharge is needed. Before sufficient observations,
-health may be unavailable or provisional. Confirmed SOH only decreases after
-a further consistent series of lower measurements.
+The reader combines measurements from short and long cycles. Wider ranges
+give stronger evidence. You can keep a charge limit and use the reader
+normally. An 80% limit stops charging at the estimated level. Only a confirmed
+full charge recalibrates the top of the scale, even after a partial recharge.
 
-Bypass does not stop battery learning. A full-to-low observation can
-continue across USB connection and disconnection if charging is inhibited
-while connected and the hardware directional counters confirm no significant
-recharge. Rested measurements in bypass can also support partial learning.
-A weak USB source may still discharge the battery.
+In bypass, stable readings can help correct SOC. Time spent idle does not
+count as measured discharge. Learning continues through USB changes when
+the counters confirm that the cell has not significantly recharged.
 
-After battery replacement, open **Power & Battery → Battery calibration**
-and confirm the reset. Charging preferences and manual capacity are retained;
-set capacity to 0 to resume automatic learning. A reset does not discharge
-or charge the battery. See [battery telemetry implementation](../developer/POWER.md#charging-and-telemetry).
+Health may be unavailable at first. Early estimates can move up or down.
+Once the estimate stabilizes, repeated lower measurements are required
+before the reader records permanent capacity loss.
+
+If a replacement battery goes undetected, use **Power & Battery → Battery
+calibration** to reset learning and history. Charging preferences and manual
+capacity are retained. See [battery telemetry](../developer/POWER.md#charging-and-telemetry).
 
 Charge current is managed by the AXP209 controller, including adaptation to
 available input power. The ELAN board selects a fixed 500 mA cell-current
@@ -41,9 +41,9 @@ or software current-search algorithms. This higher rate is not physically
 qualified for the original battery; use a battery and board confirmed
 suitable for it. Do not charge a damaged or swollen cell.
 
-100% SOC does not mean charging has finished. AXP209 terminates charging
-automatically when cell current tapers to its hardware threshold; the charger
-screen shows FULL only after confirmed completion. USB input current can remain
+During charging, the gauge reserves the last percentage point for confirmed
+completion. The charger screen shows FULL when the AXP209 reports completion
+and battery current is near zero. USB input current can remain
 nonzero because it also powers the reader. Charging & battery status shows
 USB input current and signed battery current separately.
 

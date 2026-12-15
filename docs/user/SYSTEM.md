@@ -33,8 +33,12 @@ desktop service drop-in and restart the desktop.
 
 Kaarne handles power-key gestures and sleep artwork. Enable XSecureLock for
 authentication; a visual-only sleep cover provides no authentication. The PMIC emergency hold operates independently. See [suspend](../developer/SUSPEND.md).
-Settings > Power configures low battery warning (10% default) and
-critical shutdown (3% default). [Charge-only boot](POWER.md#charger-only-boot) is opt-in.
+In Power & Battery, you can enable the low battery warning (10% by default)
+and critical shutdown (3% by default) independently. Either the displayed
+estimate or the hardware gauge can trigger a warning. Shutdown requires
+repeated critical hardware readings. Disabling software shutdown leaves
+hardware cutoff active and can cause abrupt power loss.
+[Charge-only boot](POWER.md#charger-only-boot) is opt-in.
 
 ## Storage and experiments
 

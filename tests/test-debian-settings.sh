@@ -1393,26 +1393,48 @@ admin battery-health-reset
 
 # A rested intermediate endpoint is a fallback, not a second vote
 # for the same full discharge. No charging occurs in USB bypass.
+for cycle in 1 2; do
+    printf '4190000\n' >"$tmp/power_supply/battery/voltage_now"
+    printf '4190000\n' >"$tmp/power_supply/battery/voltage_ocv"
+    health_full
+    health_counts 30000 15712
+    partial_move -100000 Discharging 0 14288
+    "$tmp/power-policy" charge-set bypass 80 0
+    partial_rest 60 3900000 14288
+    test -s "$tmp/run/pb626-battery-health-cycle"
+    test "$(cut -d' ' -f17 "$tmp/run/pb626-battery-partial")" = 1299797
+    if [ "$cycle" = 1 ]; then test ! -e "$tmp/state/battery-observations"; fi
+    health_counts 30000 23568
+    printf '5\n' >"$tmp/power_supply/battery/capacity"
+    printf '3450000\n' >"$tmp/power_supply/battery/voltage_now"
+    printf '3480000\n' >"$tmp/power_supply/battery/voltage_ocv"
+    partial_move -100000 Discharging 0 6432
+    advance_clock 60
+    "$tmp/power-policy" battery-tick
+    test "$(cut -d' ' -f3-4 "$tmp/state/battery-health")" = "$cycle 2"
+    test "$(wc -l <"$tmp/state/battery-observations")" -eq "$cycle"
+    # 3900 mV is bin 24. Thirty identical minutes yield one point.
+    test "$(cut -d' ' -f77 "$tmp/state/battery-cell")" = 3900000
+    test "$(cut -d' ' -f79 "$tmp/state/battery-cell")" = "$cycle"
+done
+# With a confirmed curve, a quiet bypass approaches the measured point
+# gradually even when there is no change in either hardware counter.
 printf '4190000\n' >"$tmp/power_supply/battery/voltage_now"
 printf '4190000\n' >"$tmp/power_supply/battery/voltage_ocv"
 health_full
-health_counts 30000 15712
-partial_move -100000 Discharging 0 14288
+health_counts 30000 16000
+partial_move -100000 Discharging 0 14000
 "$tmp/power-policy" charge-set bypass 80 0
-partial_rest 60 3900000 14288
-test -s "$tmp/run/pb626-battery-health-cycle"
-test "$(cut -d' ' -f17 "$tmp/run/pb626-battery-partial")" = 1299797
-test ! -e "$tmp/state/battery-observations"
-health_counts 30000 23568
-printf '5\n' >"$tmp/power_supply/battery/capacity"
-printf '3450000\n' >"$tmp/power_supply/battery/voltage_now"
-printf '3480000\n' >"$tmp/power_supply/battery/voltage_ocv"
-partial_move -100000 Discharging 0 6432
-advance_clock 60
-"$tmp/power-policy" battery-tick
-test "$(cut -d' ' -f3-4 "$tmp/state/battery-health")" = '1 2'
-test "$(wc -l <"$tmp/state/battery-observations")" -eq 1
+before=$(cut -d' ' -f6 "$tmp/run/pb626-battery-sample")
+partial_rest 60 3900000 14000
+after=$(cut -d' ' -f6 "$tmp/run/pb626-battery-sample")
+test "$after" -gt "$before"
+test "$after" -le "$((before+3300))"
+test "$(wc -l <"$tmp/state/battery-observations")" -eq 2
 admin battery-health-reset
+test ! -e "$tmp/state/battery-cell"
+test ! -e "$tmp/run/pb626-battery-sample.trace"
+test ! -e "$tmp/run/pb626-battery-sample.settle"
 printf 'limit 80 0\n' >"$tmp/state/charge-policy"
 printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
 

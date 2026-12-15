@@ -50,8 +50,8 @@ static inline long long pb626_cross_boot_limit(int full, long long age)
 }
 /* Preserve the gauge as a reference and use coulombs to reject voltage
  * rebound. The raw gauge anchors a new cell and the empty/full endpoints. */
-static inline void pb626_estimate_battery(PbBatterySample *next, const PbBatterySample *old,
-                             int raw, bool same_boot, bool full, long long cross_boot_limit)
+static inline void pb626_integrate_battery(PbBatterySample *next, const PbBatterySample *old,
+                             int raw, bool same_boot, bool full, long long cross_boot_limit, int eta)
 {
     next->average = 0;
     next->window = 0;
@@ -83,7 +83,9 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
     if (elapsed < 0 || active < 0 || active > elapsed + 1 || llabs(delta45) > max_delta * 45)
         return;
 
-    long long charge = baseline + delta45;
+    /* Only a measured positive interval can incur a charging loss. */
+    long long stored = delta45>0 ? (delta45*eta+500)/1000 : delta45;
+    long long charge = baseline + stored;
     long long maximum = next->full * 45LL;
     long long candidate = pb626_min(pb626_max(charge, 0), maximum);
     if (!same_boot && llabs(delta45) > next->full * 45LL / 33 &&
@@ -112,6 +114,12 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
     long long window = old->window + active;
     next->window = (int)pb626_min(window, 180);
     next->average = (int)((old->average * (long long)old->window + rate * active) / window);
+}
+
+static inline void pb626_estimate_battery(PbBatterySample *next,const PbBatterySample *old,
+        int raw,bool same_boot,bool full,long long cross_boot_limit)
+{
+    pb626_integrate_battery(next,old,raw,same_boot,full,cross_boot_limit,1000);
 }
 
 /* Linear confidence in thousandths. Inputs are validated telemetry. */
@@ -153,16 +161,18 @@ static inline void pb626_track_discharge(PbBatterySample *n, const PbBatterySamp
     int excess=(int)pb626_min(abs(error),abs(old->residual))-band;
     if (excess<=0) return;
     long long step=pb626_min(excess,3600)*dt*n->full*45LL/36000000;
-    step=step*load/1000;
+    /* A sag cannot spend several times the metered discharge, even
+     * when the nominal capacity is much larger than the current load. */
+    step=pb626_min(step*load/1000,-delta/4);
     /* Apply the correction before clipping at empty. Adding it to an
      * already clamped zero could keep a tiny positive balance forever. */
     long long corrected=pb626_charge45(old)+delta+(error<0 ? -step : pb626_min(step,-delta/2));
     pb626_set_charge45(n,corrected);
 }
 
-/* During constant-current charging, cap the correction by measured
- * throughput. Increasing the AXP lead must never lower the result.
- * Only relax the cap near termination with voltage and current support. */
+/* OCV rebounds on connection. In bulk charge even a persistent AXP
+ * lead is not evidence of incoming charge. Only allow a small upward
+ * correction near termination, backed by both voltage and taper. */
 static inline void pb626_track_charge(PbBatterySample *n,const PbBatterySample *old,
                                      int raw,int current,int voltage,int ocv)
 {
@@ -178,9 +188,7 @@ static inline void pb626_track_charge(PbBatterySample *n,const PbBatterySample *
     int taper=pb626_ramp(ocv,4050000,4150000)*
         (1000-pb626_ramp(current,n->full/10,n->full/4))/1000;
     taper=error>0 ? taper*pb626_ramp(raw,85,98)/1000 : 0;
-    int bulk=(1000-pb626_ramp(voltage-ocv,25000,150000))/8;
-    int trust=(int)pb626_max(bulk,taper)*
-        (1000-pb626_ramp(abs(current-n->average),100000,300000))/1000;
+    int trust=taper*(1000-pb626_ramp(abs(current-n->average),100000,300000))/1000;
     if (!trust) return;
     n->residual=error;
     if (!old->residual || (error<0)!=(old->residual<0)) return;
@@ -189,19 +197,15 @@ static inline void pb626_track_charge(PbBatterySample *n,const PbBatterySample *
     if (excess<=0) return;
     long long step=pb626_min(3600,excess)*dt*n->full*45LL/36000000;
     step=step*trust/1000;
-    long long charge=pb626_charge45(n);
-    long long limit=delta*(50+950LL*taper/1000)/1000;
-    step=pb626_min(step,limit);
-    if (error>0) charge+=step;
-    else charge=pb626_max(pb626_charge45(old),charge-step);
-    pb626_set_charge45(n,pb626_min(charge,ceiling));
+    step=pb626_min(step,delta*taper/1000);
+    pb626_set_charge45(n,pb626_min(pb626_charge45(n)+step,ceiling));
 }
 
 /* A rested PMIC estimate is a weak reference, not an independent OCV curve.
  * No correction during load, charging, sleep, or a telemetry gap. After
  * thirty minutes, approach the reference by at most one pp per ten minutes. */
 static inline void pb626_relax_battery(PbBatterySample *next, const PbBatterySample *old,
-                                      bool same_boot, bool quiet, int raw)
+                                      bool same_boot, bool quiet)
 {
     next->rest = 0;
     if (!quiet || next->flow) return;
@@ -216,13 +220,18 @@ static inline void pb626_relax_battery(PbBatterySample *next, const PbBatterySam
     long long prior = old->rest - 1;
     long long after = prior + active;
     next->rest = (int)pb626_min(after, 1800) + 1;
-    /* Preserve the integrated charge during externally powered bypass. */
-    if (next->usb && next->counter==old->counter) return;
-    long long correction_time = pb626_max(after - 1800, 0) - pb626_max(prior - 1800, 0);
+}
+
+static inline void pb626_rest_correct(PbBatterySample *next,const PbBatterySample *old,
+                                      int target_soc)
+{
+    if (!old || next->rest<=1 || target_soc<0 || target_soc>100000) return;
+    long long correction_time=next->active-old->active;
+    if (correction_time<=0 || correction_time>150) return;
     long long maximum = next->full * 45LL;
     long long limit = maximum * correction_time / 60000;
     long long charge = pb626_charge45(next);
-    long long target = pb626_charge_from_soc(next->full, raw * 1000);
+    long long target = pb626_charge_from_soc(next->full, target_soc);
     pb626_set_charge45(next, charge + pb626_min(pb626_max(target - charge, -limit), limit));
 }
 

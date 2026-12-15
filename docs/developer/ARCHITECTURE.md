@@ -237,26 +237,15 @@ resolve semantic UI tags and app icons with KaarneUI symbolic assets as fallback
 
 ## Battery fuel gauge
 
-The portable `display/kaarne/pb626-fuel-gauge.h` defines counter wrap,
-exact charge integration (1/45 uAh), bounded rested-reference correction,
-cross-boot plausibility and health observation arithmetic. The sample format
-accepts legacy ten-field checkpoints and publishes two additional fields
-for exact charge and quiet-observation duration.
+`display/kaarne/pb626-fuel-gauge.h` provides counter arithmetic, charge
+integration, SOC correction and capacity estimation. During normal boot,
+`pb626-power-policy` shares one counter snapshot across SOC, health learning
+and history. The desktop and systemd charger consume the published estimate.
+The isolated RAM charger uses a volatile anchor and DT capacity with eMMC off.
 
-`pb626-power-policy` owns the normal-boot sample and persistent checkpoint;
-the desktop and charger target consume the rounded estimate. The isolated
-RAM charger uses the same arithmetic with a volatile anchor and DT capacity;
-it does not enable eMMC, modify BT0 or allocate PMIC scratch registers.
-The independent raw-gauge shutdown guard and hardware protection are preserved.
-
-Health observations use qualified full-to-low intervals or non-overlapping
-partial windows between settled PMIC reference readings. Partial windows
-checkpoint with SOC on orderly shutdown; the saved pair is consumed once
-and rejected on discontinuity, invalid clock or mismatched counter/rate.
-
-Two consistent direct observations or three partial observations establish
-automatic capacity. Partial estimates are conservative and not a calibrated
-cell OCV curve. Confirmed usable capacity only decreases after a new consistent
-series; provisional estimates may change either way. An explicit, confirmed
-settings action resets learned state after battery replacement.
+Health learning combines full-to-low observations and independent partial
+intervals. Both can resume from validated single-use shutdown checkpoints.
+The displayed SOC never labels capacity observations. Confirmed calibration
+persists across boots. Rest stability and voltage traces must be observed
+again after boot.
 See [power and telemetry implementation](POWER.md#charging-and-telemetry).
