@@ -24,6 +24,7 @@
 #define SAMPLE "/run/pb626-battery-sample"
 #define CHECKPOINT "battery-sample"
 #define LOW_SAMPLE SAMPLE ".low"
+#define REST_SAMPLE SAMPLE ".rest"
 #define WAKE "/sys/class/power_supply/axp20x-usb/power/wakeup"
 static char *read_text(const char *path){
     char *s=NULL;gsize n=0;
@@ -211,6 +212,68 @@ static RawCounters raw_counters(void)
             pb626_counter_rate(v.rate);
     return v;
 }
+/* BOOTTIME includes suspend. A shutdown gap is unobserved even if the
+ * counters survived. Count low throughput cumulatively across short pauses;
+ * high measured drain during a long awake interval is useful evidence. */
+typedef struct { long long age, idle; } Exposure;
+static bool exposure_advance(Exposure *w, long long elapsed, long long active, long long gross45)
+{
+    if (w->age<0 || w->age>86400 || w->idle<0 || w->idle>w->age ||
+        elapsed<0 || elapsed>86400-w->age || active<0 || active>elapsed+1) return false;
+    w->age+=elapsed;
+    w->idle+=gross45<=elapsed*10000LL*45/3600 ? elapsed : MAX(0LL,elapsed-active);
+    return w->idle<2*3600;
+}
+static bool exposure_strong(Exposure w)
+{
+    return w.age<=12*3600;
+}
+
+/* After a continuous half hour of rest, compare like-for-like readings
+ * at unchanged directional counters. This is evidence of unexplained drift,
+ * not an estimate of chemical leakage. Keep the reference in tmpfs only. */
+static bool rest_drift(PbBatterySample *next, const PbBatterySample *old,
+                       RawCounters c, int raw, int ocv)
+{
+    if (!c.valid || next->rest!=1801 || !old || old->rest!=1801) {
+        if ((old && old->rest==1801) || next->rest==1801) unlink(REST_SAMPLE);
+        return false;
+    }
+    g_autofree char *s=read_text(REST_SAMPLE);
+    unsigned in,out;
+    int level,volts,soc;
+    long long start,pending;
+    char extra;
+    if (!s || sscanf(s,"%u %u %d %d %d %lld %lld %c",
+                     &in,&out,&level,&volts,&soc,&start,&pending,&extra)!=7 ||
+        in!=c.in || out!=c.out || level<0 || level>100 || soc<0 || soc>100000 ||
+        volts<3000000 || volts>4350000 || start<0 || start>old->boot ||
+        pending<0 || (pending && pending<start) || pending>old->boot) {
+        g_autofree char *line=g_strdup_printf("%u %u %d %d %d %lld 0\n",
+            c.in,c.out,raw,ocv,next->soc,next->boot);
+        return !g_file_set_contents(REST_SAMPLE,line,-1,NULL);
+    }
+    bool drop=level-raw>=3 && volts-ocv>=40000;
+    if (drop!=(pending!=0)) {
+        pending=drop?next->boot:0;
+        g_autofree char *line=g_strdup_printf("%u %u %d %d %d %lld %lld\n",
+            in,out,level,volts,soc,start,pending);
+        if (!g_file_set_contents(REST_SAMPLE,line,-1,NULL)) return true;
+    }
+    /* On battery, normal rest correction already runs. In bypass allow
+     * at most one percentage point per ten minutes after confirmation,
+     * bounded by both the observed drop and the current gauge reading. */
+    if (drop && next->usb && next->boot-pending>=120) {
+        int target=MAX(raw*1000,soc-(level-raw)*1000);
+        if (target<next->soc) {
+            long long limit=next->full*45LL*(next->active-old->active)/60000;
+            pb626_set_charge45(next,MAX(pb626_charge45(next)-limit,
+                                       pb626_charge_from_soc(next->full,target)));
+        }
+    }
+    return drop;
+}
+
 /* A partial window is tied to the exact last telemetry record. Keep it in
  * RAM between samples; checkpoint it beside SOC on orderly shutdown. A
  * mismatched pair, unknown clock, rate change or implausible delta discards it. */
@@ -218,23 +281,23 @@ typedef struct {
     int design, raw, ocv, rate;
     unsigned counter, in, out;
     int directional;
-    long long boot, net45, gross45, age;
+    long long boot, net45, gross45;
+    Exposure exposure;
 } Partial;
 static bool partial_read(const char *text, int design, const PbBatterySample *old, Partial *w)
 {
     int version,end=0;
     if (!text || !old ||
-        sscanf(text,"%d %d %d %d %d %u %lld %lld %lld %lld %d %u %u%n",
+        sscanf(text,"%d %d %d %d %d %u %lld %lld %lld %lld %d %u %u %lld%n",
             &version,&w->design,&w->raw,&w->ocv,&w->rate,&w->counter,
-            &w->boot,&w->net45,&w->gross45,&w->age,&w->directional,&w->in,&w->out,&end)!=13 ||
-        !end || text[end] || version!=2 ||
+            &w->boot,&w->net45,&w->gross45,&w->exposure.age,&w->directional,&w->in,&w->out,&w->exposure.idle,&end)!=14 ||
+        !end || text[end] || version!=3 ||
         (w->directional!=0 && w->directional!=1) ||
         (w->directional && (uint32_t)(w->in-w->out)!=w->counter) || w->design!=design ||
         w->raw<0 || w->raw>100 || w->ocv<3300000 || w->ocv>4350000 ||
         w->rate!=old->rate || w->counter!=old->counter || w->boot!=old->boot ||
         w->gross45<0 || w->gross45>design*135LL ||
-        w->net45 < -w->gross45 || w->net45>w->gross45 ||
-        w->age<0 || w->age>7*86400LL) return false;
+        w->net45 < -w->gross45 || w->net45>w->gross45) return false;
     return true;
 }
 static void partial_observe(Health *h, const PbBatterySample *next, const PbBatterySample *old,
@@ -259,12 +322,12 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
             if (added-removed!=delta) valid=false;
         }
         if (!valid || w.directional!=counters.valid || next->rate!=old->rate ||
-            elapsed<0 || elapsed>7*86400LL-w.age ||
-            gross>(elapsed*2000000LL/3600+300)*45 ||
+            !exposure_advance(&w.exposure,elapsed,same_boot?next->active-old->active:0,gross) ||
+            !exposure_strong(w.exposure) || gross>(elapsed*2000000LL/3600+300)*45 ||
             (!same_boot && gross>pb626_cross_boot_limit(h->design,boot_age)*45))
             valid=false;
         else {
-            w.net45+=delta; w.gross45+=gross; w.age+=elapsed;
+            w.net45+=delta; w.gross45+=gross;
             if (w.gross45>h->design*135LL) valid=false;
         }
     }
@@ -285,9 +348,9 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
     }
     if (valid) {
         w.counter=next->counter; w.rate=next->rate; w.boot=next->boot;
-        g_autofree char *line=g_strdup_printf("2 %d %d %d %d %u %lld %lld %lld %lld %d %u %u\n",
-            w.design,w.raw,w.ocv,w.rate,w.counter,w.boot,w.net45,w.gross45,w.age,
-            counters.valid,counters.in,counters.out);
+        g_autofree char *line=g_strdup_printf("3 %d %d %d %d %u %lld %lld %lld %lld %d %u %u %lld\n",
+            w.design,w.raw,w.ocv,w.rate,w.counter,w.boot,w.net45,w.gross45,w.exposure.age,
+            counters.valid,counters.in,counters.out,w.exposure.idle);
         if (!g_file_set_contents(PARTIAL,line,-1,NULL)) valid=false;
         if (checkpoint && valid && !save(PARTIAL_STATE,line)) valid=false;
     }
@@ -300,16 +363,17 @@ static bool health_observe(Health *h, const PbBatterySample *next,
                            const PbBatterySample *old, bool same_boot,
                            bool is_full, int raw, int current, int inhibit,
                            const char *status, RawCounters counters, int voltage, int ocv,
-                           long long age, bool checkpoint)
+                           long long age, bool checkpoint, bool drift)
 {
     long long delivered=0, charged=0;
+    Exposure exposure={0};
     int low=0;
     g_autofree char *s=is_full?NULL:read_text(same_boot?CYCLE:STATE CYCLE_STATE);
     /* Consume a shutdown checkpoint at most once, including on errors. */
     if ((!same_boot || checkpoint) && unlink(STATE CYCLE_STATE) && errno!=ENOENT) {
         unlink(CYCLE); return false;
     }
-    if (!counters.valid) { unlink(CYCLE); return false; }
+    if (drift || !counters.valid) { unlink(CYCLE); return false; }
     if (!is_full) {
         int version, design, rate; unsigned in,out; long long boot; char extra;
         if (!s) return false;
@@ -319,9 +383,9 @@ static bool health_observe(Health *h, const PbBatterySample *next,
             (next->usb && inhibit!=1 &&
              !(inhibit==0 && (!strcmp(status,"Discharging") || !strcmp(status,"Not charging")))) || !strcmp(status,"Charging") ||
             current>=10000 ||
-            sscanf(s,"%lld %d %d %lld %u %u %d %lld %d %c",
-                   &delivered,&low,&version,&charged,&in,&out,&rate,&boot,&design,&extra)!=9 ||
-            version!=3 || design!=h->design || rate!=old->rate || boot!=old->boot ||
+            sscanf(s,"%lld %d %d %lld %u %u %d %lld %d %lld %lld %c",
+                   &delivered,&low,&version,&charged,&in,&out,&rate,&boot,&design,&exposure.age,&exposure.idle,&extra)!=11 ||
+            version!=4 || design!=h->design || rate!=old->rate || boot!=old->boot ||
             (uint32_t)(in-out)!=old->counter ||
             delivered<0 || delivered>h->design*54LL || low<0 || low>1 ||
             charged<0 || charged>300*45LL) {
@@ -335,7 +399,8 @@ static bool health_observe(Health *h, const PbBatterySample *next,
         /* Separate counters detect recharge hidden by a negative net delta.
          * Allow only a small cumulative tolerance, not 300 uAh per sample. */
         if ((!same_boot && added+removed>pb626_cross_boot_limit(h->design,age)*45) ||
-            elapsed<0 || elapsed>86400 || charged+added>300*45LL ||
+            !exposure_advance(&exposure,elapsed,same_boot?next->active-old->active:0,added+removed) ||
+            charged+added>300*45LL ||
             added+removed>(elapsed*2000000LL/3600+300)*45 ||
             added-removed!=pb626_counter_delta45(next,old)) {
             unlink(CYCLE); return false;
@@ -351,14 +416,16 @@ static bool health_observe(Health *h, const PbBatterySample *next,
         long long capacity=delivered*100/(45LL*(100-MIN(raw,10)));
         if (endpoint && low && elapsed>=10 && elapsed<=150 &&
             pb626_health_candidate(h->design,capacity)) {
-            health_record(h,PB_HEALTH_FULL,capacity);
+            /* Long active discharges need the stricter partial quorum.
+             * A prolonged idle interval cannot vote for wear at all. */
+            health_record(h,exposure_strong(exposure)?PB_HEALTH_FULL:PB_HEALTH_PARTIAL,capacity);
             unlink(CYCLE);
             return true;
         }
         low=endpoint?1:0;
     }
-    g_autofree char *line=g_strdup_printf("%lld %d 3 %lld %u %u %d %lld %d\n",
-        delivered,low,charged,counters.in,counters.out,next->rate,next->boot,h->design);
+    g_autofree char *line=g_strdup_printf("%lld %d 4 %lld %u %u %d %lld %d %lld %lld\n",
+        delivered,low,charged,counters.in,counters.out,next->rate,next->boot,h->design,exposure.age,exposure.idle);
     if (!g_file_set_contents(CYCLE,line,-1,NULL)) unlink(CYCLE);
     else if (checkpoint && !save(CYCLE_STATE,line))
         fputs("Battery cycle checkpoint failed\n",stderr);
@@ -471,7 +538,7 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
         }
         bool ok = unlink(SAMPLE) == 0 || errno == ENOENT;
         if (unlink(STATE CHECKPOINT) && errno != ENOENT) ok = false;
-        unlink(LOW_SAMPLE); unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL); unlink(STATE CYCLE_STATE);
+        unlink(REST_SAMPLE); unlink(LOW_SAMPLE); unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL); unlink(STATE CYCLE_STATE);
         if (unlink(STATE PARTIAL_STATE) && errno != ENOENT) ok = false;
         /* A transient absence is not evidence of replacement. Retain
          * confirmed wear until the explicit calibration reset. */
@@ -548,6 +615,7 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
                  (!next.usb || strcmp(status,"Charging"));
     if (!is_full)
         pb626_relax_battery(&next, have_old ? &old : NULL, same_boot, quiet, raw);
+    bool drift=rest_drift(&next,same_boot?&old:NULL,counters,raw,ocv);
     /* A brief load sag cannot re-anchor SOC. Require matching OCV and
      * two consecutive discharge samples, independent of shutdown settings. */
     bool low=false,new_low=false;
@@ -577,7 +645,7 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
     if (ok) {
         if (health.design) {
             bool direct=health_observe(&health,&next,have_old?&old:NULL,same_boot,is_full,raw,current,
-                                       inhibit,status,counters,voltage,ocv,age,checkpoint);
+                                       inhibit,status,counters,voltage,ocv,age,checkpoint,drift);
             bool rested=quiet && next.rest==1801 && same_boot && old.rest==1801;
             /* Long, quiet, unplugged suspend provides a weaker reference
              * immediately after wake only if current/OCV still qualify. */
@@ -595,7 +663,7 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
                 ocv-voltage<=100000 && next.boot-old.boot<=150 && counters.valid;
             bool edge=top || unplugged || new_low;
             partial_observe(&health,&next,have_old?&old:NULL,same_boot,age,
-                            rested||slept||edge,raw,ocv,direct,checkpoint,counters,edge);
+                            !drift && (rested||slept||edge),raw,ocv,direct||drift,checkpoint,counters,edge);
         } else { unlink(CYCLE); unlink(PARTIAL); if(checkpoint) unlink(STATE PARTIAL_STATE); }
         if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
         battery_history(&next,same_boot,checkpoint,
@@ -609,7 +677,7 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     enum SampleResult result=battery_sample_impl(c,checkpoint);
     if (result==SAMPLE_FAILED) {
         /* Keep the SOC baseline and learned capacity, discard open windows. */
-        unlink(LOW_SAMPLE); unlink(CYCLE); unlink(STATE CYCLE_STATE);
+        unlink(REST_SAMPLE); unlink(LOW_SAMPLE); unlink(CYCLE); unlink(STATE CYCLE_STATE);
         unlink(PARTIAL); unlink(STATE PARTIAL_STATE);
     }
     return result;
@@ -846,6 +914,19 @@ static int self_test(void){
     if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    /* A long active trace can still qualify, unlike the same elapsed
+     * time in suspend or across an unobserved shutdown. */
+    Exposure active_trace={0},suspended={0},shutdown={0},idle={0};
+    if (!exposure_advance(&active_trace,39000,39000,1300000*45LL) ||
+        !exposure_strong(active_trace) ||
+        !exposure_advance(&active_trace,6000,6000,100000*45LL) ||
+        exposure_strong(active_trace) ||
+        exposure_advance(&active_trace,42000,42000,500000*45LL) ||
+        exposure_advance(&suspended,39000,60,1300000*45LL) ||
+        exposure_advance(&shutdown,7200,0,300000*45LL) ||
+        exposure_advance(&idle,-1,0,0)) return 1;
+    for (int i=1;i<=120;i++)
+        if (exposure_advance(&idle,60,60,4096)!=(i<120)) return 1;
     Health learned={.design=1500000};
     pb626_health_learn(&learned,PB_HEALTH_FULL,900000);
     if (learned.usable!=900000 || learned.cycles!=1 || pb626_health_confirmed(&learned) ||
@@ -1009,7 +1090,7 @@ int main(int argc,char **argv){
     }
     if (!strcmp(op,"battery-health-reset") && argc == 2) {
         const char *const paths[] = {STATE HEALTH_STATE, STATE CYCLE_STATE, STATE CHECKPOINT, STATE PARTIAL_STATE,
-                                    HEALTH, CYCLE, PARTIAL, SAMPLE,LOW_SAMPLE,HISTORY_MARK,HISTORY,HISTORY_OLD,STATE OBSERVATIONS};
+                                    HEALTH, CYCLE, PARTIAL, SAMPLE,LOW_SAMPLE,REST_SAMPLE,HISTORY_MARK,HISTORY,HISTORY_OLD,STATE OBSERVATIONS};
         for (size_t i = 0; i < sizeof(paths)/sizeof(paths[0]); ++i)
             if (unlink(paths[i]) && errno != ENOENT) return 1;
         return 0;

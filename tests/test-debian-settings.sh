@@ -1054,7 +1054,7 @@ health_full() {
     printf '1\n' >"$tmp/power_supply/usb/online"
     health_counts 30000 10000
     "$tmp/power-policy" battery-tick
-    test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '0 0 3 0'
+    test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '0 0 4 0'
 }
 health_discharge() {
     printf 'Discharging\n' >"$tmp/power_supply/battery/status"
@@ -1063,9 +1063,9 @@ health_discharge() {
     printf '45\n' >"$tmp/power_supply/battery/capacity"
     printf '3800000\n' >"$tmp/power_supply/battery/voltage_now"
     health_counts 30000 15000
-    advance_clock 18000
+    advance_clock "${3:-18000}"
     "$tmp/power-policy" battery-tick
-    test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 3 0'
+    test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 4 0'
     if [ "${2:-}" = bypass ]; then
         "$tmp/power-policy" charge-set bypass 80 0
         printf '1\n' >"$tmp/power_supply/usb/online"
@@ -1073,18 +1073,18 @@ health_discharge() {
         printf '0\n' >"$tmp/power_supply/battery/current_now"
         advance_clock 1800
         "$tmp/power-policy" battery-tick
-        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 3 0'
+        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20480000 0 4 0'
         # Weak USB source: real cell discharge must still be accumulated.
         printf 'Discharging\n' >"$tmp/power_supply/battery/status"
         printf '%s\n' -100000 >"$tmp/power_supply/battery/current_now"
         health_counts 30000 15100
         advance_clock 600
         "$tmp/power-policy" battery-tick
-        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20889600 0 3 0'
+        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20889600 0 4 0'
         printf '0\n' >"$tmp/power_supply/usb/online"
         advance_clock 60
         "$tmp/power-policy" battery-tick
-        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20889600 0 3 0'
+        test "$(cut -d' ' -f1-4 "$tmp/run/pb626-battery-health-cycle")" = '20889600 0 4 0'
     fi
     printf '6\n' >"$tmp/power_supply/battery/capacity"
     printf '3500000\n' >"$tmp/power_supply/battery/voltage_now"
@@ -1279,6 +1279,79 @@ partial_move() {
     advance_clock 18000
     "$tmp/power-policy" battery-tick
 }
+# An active 13-hour discharge counts only as weaker evidence.
+health_full
+health_discharge 10112 normal 28800
+test "$(cat "$tmp/state/battery-health")" = '1500000 957476 1 1 0 0 957476 1'
+admin battery-health-reset
+
+# A relaxed bypass can drift without any measured throughput. Reject a
+# transient dip for SOC, then correct a persistent loss without learning wear.
+printf '1500000 1300000 6 2 0 0 0 0\n' >"$tmp/state/battery-health"
+health_full
+"$tmp/power-policy" charge-set bypass 80 0
+partial_rest 100 4190000 20000
+test -s "$tmp/run/pb626-battery-sample.rest"
+test -s "$tmp/run/pb626-battery-health-cycle"
+test -s "$tmp/run/pb626-battery-partial"
+rest_tick() {
+    printf '%s\n' "$1" >"$tmp/power_supply/battery/capacity"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/voltage_now"
+    printf '%s\n' "$2" >"$tmp/power_supply/battery/voltage_ocv"
+    advance_clock 60
+    "$tmp/power-policy" battery-tick
+}
+rest_tick 92 4190000
+rest_tick 100 4100000
+test -s "$tmp/run/pb626-battery-health-cycle"
+rest_tick 92 4100000
+test ! -e "$tmp/run/pb626-battery-health-cycle"
+test ! -e "$tmp/run/pb626-battery-partial"
+rest_tick 100 4190000
+test "$(cut -d' ' -f6 "$tmp/run/pb626-battery-sample")" = 100000
+rest_tick 92 4100000
+rest_tick 92 4100000
+test "$(cut -d' ' -f6 "$tmp/run/pb626-battery-sample")" = 100000
+rest_tick 92 4100000
+test "$(cut -d' ' -f6 "$tmp/run/pb626-battery-sample")" = 99900
+test "$(cat "$tmp/state/battery-health")" = '1500000 1300000 6 2 0 0 0 0'
+test ! -e "$tmp/state/battery-observations"
+admin battery-health-reset
+test ! -e "$tmp/run/pb626-battery-sample.rest"
+
+# Cold-start checkpoints preserve cumulative idle time across a reboot.
+health_full
+"$tmp/power-policy" charge-set bypass 80 0
+printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+advance_clock 4000
+"$tmp/power-policy" battery-tick
+"$tmp/power-policy" charge-reset
+test "$(cut -d' ' -f11 "$tmp/state/battery-health-cycle")" = 4000
+rm "$tmp/run/pb626-battery-sample" "$tmp/run/pb626-battery-health-cycle"
+PB626_TEST_CLOCK=10
+"$tmp/power-policy" battery-tick
+test -s "$tmp/run/pb626-battery-health-cycle"
+advance_clock 3300
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-health-cycle"
+test ! -e "$tmp/state/battery-health"
+admin battery-health-reset
+
+# A stale partial reference cannot turn a subsequent real discharge into
+# an apparent capacity loss, even when the individual intervals look valid.
+printf 'limit 80 0\n' >"$tmp/state/charge-policy"
+printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
+health_counts 30000 10000
+partial_rest 80 4050000 20000
+advance_clock 8000
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/run/pb626-battery-partial"
+health_counts 30000 14944
+partial_move -100000 Discharging 0 15056
+partial_rest 30 3750000 15056
+test ! -e "$tmp/state/battery-health"
+admin battery-health-reset
+
 # A plausible net discharge hides substantial charging in the same interval.
 health_counts 30000 10000
 partial_rest 80 4050000 20000
