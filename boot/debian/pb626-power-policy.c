@@ -212,21 +212,48 @@ static RawCounters raw_counters(void)
             pb626_counter_rate(v.rate);
     return v;
 }
-/* BOOTTIME includes suspend. A shutdown gap is unobserved even if the
- * counters survived. Count low throughput cumulatively across short pauses;
- * high measured drain during a long awake interval is useful evidence. */
-typedef struct { long long age, idle; } Exposure;
-static bool exposure_advance(Exposure *w, long long elapsed, long long active, long long gross45)
+/* Keep the PMIC and coulomb changes across quiet intervals separately.
+ * Signed changes telescope, so a gauge rebound cancels the earlier dip.
+ * Never assign a loss per hour. An unchanged cell may wait indefinitely. */
+typedef struct {
+    int last, span;
+    long long net45;
+} RestBalance;
+static bool balance_step(RestBalance *r, int raw, long long elapsed, long long active,
+                         bool quiet, long long delta, long long gross)
 {
-    if (w->age<0 || w->age>86400 || w->idle<0 || w->idle>w->age ||
-        elapsed<0 || elapsed>86400-w->age || active<0 || active>elapsed+1) return false;
-    w->age+=elapsed;
-    w->idle+=gross45<=elapsed*10000LL*45/3600 ? elapsed : MAX(0LL,elapsed-active);
-    return w->idle<2*3600;
+    if (r->last<0 || r->last>100 || r->span < -1000 || r->span>1000 ||
+        r->net45 < -1350000000LL || r->net45>1350000000LL ||
+        elapsed<0 || elapsed>LLONG_MAX/2000000 || active<0 || active>elapsed+1 ||
+        gross>(elapsed*2000000/3600+300)*45) return false;
+    if ((quiet || elapsed>active+2) && gross<=elapsed*10000*45/3600+16384) {
+        r->span+=raw-r->last;
+        r->net45+=delta;
+    }
+    r->last=raw;
+    return true;
 }
-static bool exposure_strong(Exposure w)
+
+/* The whole span measures delivered charge. Compare it with the same
+ * observation excluding both the gauge movement and the measured charge
+ * at rest. When the estimates disagree, only the change supported by
+ * both can move an established baseline. Never subtract sleep drain twice. */
+static int capacity_evidence(const Health *h, RestBalance rest, int span,
+                             long long net45, int whole)
 {
-    return w.age<=12*3600;
+    if (!whole || !span || (!rest.span && !rest.net45)) return whole;
+    int moving_span=span-rest.span;
+    long long moving=net45-rest.net45;
+    if (!moving || (moving>0)!=(net45>0) || abs(moving_span)<30 ||
+        (moving_span>0)!=(span>0)) return 0;
+    long long active=llabs(moving)*100/(45LL*abs(moving_span));
+    if (!pb626_health_candidate(h->design,active)) return 0;
+    int measured=(int)MIN(active,h->design);
+    /* Before confirmation, correct only a downward discrepancy at rest.
+     * Voltage recovery on waking must not inflate the discharge span. */
+    if (!pb626_health_confirmed(h))
+        return span<0 ? MAX(whole,measured) : MIN(whole,measured);
+    return CLAMP(h->usable,MIN(whole,measured),MAX(whole,measured));
 }
 
 /* After a continuous half hour of rest, compare like-for-like readings
@@ -282,16 +309,16 @@ typedef struct {
     unsigned counter, in, out;
     int directional;
     long long boot, net45, gross45;
-    Exposure exposure;
+    RestBalance rest;
 } Partial;
 static bool partial_read(const char *text, int design, const PbBatterySample *old, Partial *w)
 {
     int version,end=0;
     if (!text || !old ||
-        sscanf(text,"%d %d %d %d %d %u %lld %lld %lld %lld %d %u %u %lld%n",
+        sscanf(text,"%d %d %d %d %d %u %lld %lld %lld %d %d %u %u %d %lld%n",
             &version,&w->design,&w->raw,&w->ocv,&w->rate,&w->counter,
-            &w->boot,&w->net45,&w->gross45,&w->exposure.age,&w->directional,&w->in,&w->out,&w->exposure.idle,&end)!=14 ||
-        !end || text[end] || version!=3 ||
+            &w->boot,&w->net45,&w->gross45,&w->rest.last,&w->directional,&w->in,&w->out,&w->rest.span,&w->rest.net45,&end)!=15 ||
+        !end || text[end] || version!=4 ||
         (w->directional!=0 && w->directional!=1) ||
         (w->directional && (uint32_t)(w->in-w->out)!=w->counter) || w->design!=design ||
         w->raw<0 || w->raw>100 || w->ocv<3300000 || w->ocv>4350000 ||
@@ -322,9 +349,9 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
             if (added-removed!=delta) valid=false;
         }
         if (!valid || w.directional!=counters.valid || next->rate!=old->rate ||
-            !exposure_advance(&w.exposure,elapsed,same_boot?next->active-old->active:0,gross) ||
-            !exposure_strong(w.exposure) || gross>(elapsed*2000000LL/3600+300)*45 ||
-            (!same_boot && gross>pb626_cross_boot_limit(h->design,boot_age)*45))
+            !balance_step(&w.rest,raw,elapsed,same_boot?next->active-old->active:0,
+                          !same_boot || (!old->flow && !next->flow),delta,gross) ||
+            (!same_boot && gross>h->design*45LL))
             valid=false;
         else {
             w.net45+=delta; w.gross45+=gross;
@@ -332,9 +359,10 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
         }
     }
     if (reference && raw>=0 && raw<=100 && ocv>=3300000 && ocv<=4350000) {
-        if (valid && abs(raw-w.raw)>=30) {
+        if (valid && abs(raw-w.raw)>=30 && abs(raw-w.raw-w.rest.span)>=30) {
             int candidate=pb626_partial_capacity(h->design,w.raw,raw,w.ocv,ocv,
                                                 w.net45,w.gross45);
+            candidate=capacity_evidence(h,w.rest,raw-w.raw,w.net45,candidate);
             if (candidate) health_record(h,PB_HEALTH_PARTIAL,candidate);
             /* Non-overlapping windows: accepted or rejected, consume this
              * span. Never count repeated readings at the same endpoint. */
@@ -342,15 +370,15 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
         } else if (valid && w.gross45>h->design*45LL && llabs(w.net45)*2<w.gross45)
             valid=false;
         if (!valid || anchor) {
-            w=(Partial){.design=h->design,.raw=raw,.ocv=ocv};
+            w=(Partial){.design=h->design,.raw=raw,.ocv=ocv,.rest.last=raw};
             valid=true;
         }
     }
     if (valid) {
         w.counter=next->counter; w.rate=next->rate; w.boot=next->boot;
-        g_autofree char *line=g_strdup_printf("3 %d %d %d %d %u %lld %lld %lld %lld %d %u %u %lld\n",
-            w.design,w.raw,w.ocv,w.rate,w.counter,w.boot,w.net45,w.gross45,w.exposure.age,
-            counters.valid,counters.in,counters.out,w.exposure.idle);
+        g_autofree char *line=g_strdup_printf("4 %d %d %d %d %u %lld %lld %lld %d %d %u %u %d %lld\n",
+            w.design,w.raw,w.ocv,w.rate,w.counter,w.boot,w.net45,w.gross45,w.rest.last,
+            counters.valid,counters.in,counters.out,w.rest.span,w.rest.net45);
         if (!g_file_set_contents(PARTIAL,line,-1,NULL)) valid=false;
         if (checkpoint && valid && !save(PARTIAL_STATE,line)) valid=false;
     }
@@ -363,17 +391,17 @@ static bool health_observe(Health *h, const PbBatterySample *next,
                            const PbBatterySample *old, bool same_boot,
                            bool is_full, int raw, int current, int inhibit,
                            const char *status, RawCounters counters, int voltage, int ocv,
-                           long long age, bool checkpoint, bool drift)
+                           long long age, bool checkpoint)
 {
     long long delivered=0, charged=0;
-    Exposure exposure={0};
+    RestBalance rest={.last=raw};
     int low=0;
     g_autofree char *s=is_full?NULL:read_text(same_boot?CYCLE:STATE CYCLE_STATE);
     /* Consume a shutdown checkpoint at most once, including on errors. */
     if ((!same_boot || checkpoint) && unlink(STATE CYCLE_STATE) && errno!=ENOENT) {
         unlink(CYCLE); return false;
     }
-    if (drift || !counters.valid) { unlink(CYCLE); return false; }
+    if (!counters.valid) { unlink(CYCLE); return false; }
     if (!is_full) {
         int version, design, rate; unsigned in,out; long long boot; char extra;
         if (!s) return false;
@@ -383,9 +411,9 @@ static bool health_observe(Health *h, const PbBatterySample *next,
             (next->usb && inhibit!=1 &&
              !(inhibit==0 && (!strcmp(status,"Discharging") || !strcmp(status,"Not charging")))) || !strcmp(status,"Charging") ||
             current>=10000 ||
-            sscanf(s,"%lld %d %d %lld %u %u %d %lld %d %lld %lld %c",
-                   &delivered,&low,&version,&charged,&in,&out,&rate,&boot,&design,&exposure.age,&exposure.idle,&extra)!=11 ||
-            version!=4 || design!=h->design || rate!=old->rate || boot!=old->boot ||
+            sscanf(s,"%lld %d %d %lld %u %u %d %lld %d %d %d %lld %c",
+                   &delivered,&low,&version,&charged,&in,&out,&rate,&boot,&design,&rest.last,&rest.span,&rest.net45,&extra)!=12 ||
+            version!=5 || design!=h->design || rate!=old->rate || boot!=old->boot ||
             (uint32_t)(in-out)!=old->counter ||
             delivered<0 || delivered>h->design*54LL || low<0 || low>1 ||
             charged<0 || charged>300*45LL) {
@@ -398,10 +426,10 @@ static bool health_observe(Health *h, const PbBatterySample *next,
         long long removed=(uint32_t)(counters.out-out)*scale;
         /* Separate counters detect recharge hidden by a negative net delta.
          * Allow only a small cumulative tolerance, not 300 uAh per sample. */
-        if ((!same_boot && added+removed>pb626_cross_boot_limit(h->design,age)*45) ||
-            !exposure_advance(&exposure,elapsed,same_boot?next->active-old->active:0,added+removed) ||
+        if ((!same_boot && added+removed>h->design*45LL) ||
+            !balance_step(&rest,raw,elapsed,same_boot?next->active-old->active:0,
+                          !same_boot || (!old->flow && !next->flow),added-removed,added+removed) ||
             charged+added>300*45LL ||
-            added+removed>(elapsed*2000000LL/3600+300)*45 ||
             added-removed!=pb626_counter_delta45(next,old)) {
             unlink(CYCLE); return false;
         }
@@ -416,16 +444,15 @@ static bool health_observe(Health *h, const PbBatterySample *next,
         long long capacity=delivered*100/(45LL*(100-MIN(raw,10)));
         if (endpoint && low && elapsed>=10 && elapsed<=150 &&
             pb626_health_candidate(h->design,capacity)) {
-            /* Long active discharges need the stricter partial quorum.
-             * A prolonged idle interval cannot vote for wear at all. */
-            health_record(h,exposure_strong(exposure)?PB_HEALTH_FULL:PB_HEALTH_PARTIAL,capacity);
+            int evidence=capacity_evidence(h,rest,raw-100,-delivered,(int)MIN(capacity,h->design));
+            if (evidence) health_record(h,PB_HEALTH_FULL,evidence);
             unlink(CYCLE);
             return true;
         }
         low=endpoint?1:0;
     }
-    g_autofree char *line=g_strdup_printf("%lld %d 4 %lld %u %u %d %lld %d %lld %lld\n",
-        delivered,low,charged,counters.in,counters.out,next->rate,next->boot,h->design,exposure.age,exposure.idle);
+    g_autofree char *line=g_strdup_printf("%lld %d 5 %lld %u %u %d %lld %d %d %d %lld\n",
+        delivered,low,charged,counters.in,counters.out,next->rate,next->boot,h->design,rest.last,rest.span,rest.net45);
     if (!g_file_set_contents(CYCLE,line,-1,NULL)) unlink(CYCLE);
     else if (checkpoint && !save(CYCLE_STATE,line))
         fputs("Battery cycle checkpoint failed\n",stderr);
@@ -645,13 +672,13 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
     if (ok) {
         if (health.design) {
             bool direct=health_observe(&health,&next,have_old?&old:NULL,same_boot,is_full,raw,current,
-                                       inhibit,status,counters,voltage,ocv,age,checkpoint,drift);
+                                       inhibit,status,counters,voltage,ocv,age,checkpoint);
             bool rested=quiet && next.rest==1801 && same_boot && old.rest==1801;
             /* Long, quiet, unplugged suspend provides a weaker reference
              * immediately after wake only if current/OCV still qualify. */
             bool slept=same_boot && quiet && !old.usb && !next.usb &&
                 next.rate==old.rate && next.boot-old.boot>=1800 &&
-                next.boot-old.boot<=7*86400LL &&
+                next.boot-old.boot<=LLONG_MAX/450000 &&
                 next.boot-old.boot-(next.active-old.active)>=1800 &&
                 llabs(pb626_counter_delta45(&next,&old))<=
                     (next.boot-old.boot)*10000LL*45/3600+32768;
@@ -663,7 +690,7 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
                 ocv-voltage<=100000 && next.boot-old.boot<=150 && counters.valid;
             bool edge=top || unplugged || new_low;
             partial_observe(&health,&next,have_old?&old:NULL,same_boot,age,
-                            !drift && (rested||slept||edge),raw,ocv,direct||drift,checkpoint,counters,edge);
+                            !drift && (rested||slept||edge),raw,ocv,direct,checkpoint,counters,edge);
         } else { unlink(CYCLE); unlink(PARTIAL); if(checkpoint) unlink(STATE PARTIAL_STATE); }
         if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
         battery_history(&next,same_boot,checkpoint,
@@ -914,19 +941,32 @@ static int self_test(void){
     if(!solar_parse("1","0","0","30",&s)||solar_night(s,80,365,720)||!solar_night(s,80,365,0))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     if(!solar_parse("1","89","0","30",&s)||solar_night(s,172,365,0)||!solar_night(s,355,365,720)||solar_parse("1","91","0","30",&s)||solar_parse("1","0","nan","30",&s))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
     if(!time_valid("00:00")||!time_valid("23:59")||time_valid("24:00")||time_valid("01:60")||time_valid("1:00"))do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
-    /* A long active trace can still qualify, unlike the same elapsed
-     * time in suspend or across an unobserved shutdown. */
-    Exposure active_trace={0},suspended={0},shutdown={0},idle={0};
-    if (!exposure_advance(&active_trace,39000,39000,1300000*45LL) ||
-        !exposure_strong(active_trace) ||
-        !exposure_advance(&active_trace,6000,6000,100000*45LL) ||
-        exposure_strong(active_trace) ||
-        exposure_advance(&active_trace,42000,42000,500000*45LL) ||
-        exposure_advance(&suspended,39000,60,1300000*45LL) ||
-        exposure_advance(&shutdown,7200,0,300000*45LL) ||
-        exposure_advance(&idle,-1,0,0)) return 1;
-    for (int i=1;i<=120;i++)
-        if (exposure_advance(&idle,60,60,4096)!=(i<120)) return 1;
+    /* Identical reading sessions, with and without overnight standby. */
+    RestBalance pauses={.last=100};
+    Health baseline={.design=1500000,.usable=1300000,.source=PB_HEALTH_FULL,.cycles=6};
+    for (int day=0;day<10;day++) {
+        int level=100-9*(day+1);
+        if (!balance_step(&pauses,level,3600,3600,false,-117000*45LL,117000*45LL) ||
+            !balance_step(&pauses,level,23*3600,5,false,0,0)) return 1;
+    }
+    if (pauses.span || pauses.net45 ||
+        capacity_evidence(&baseline,pauses,-90,-1170000*45LL,1300000)!=1300000 ||
+        !balance_step(&pauses,5,30*86400,0,true,0,0) ||
+        capacity_evidence(&baseline,pauses,-95,-1170000*45LL,1231578)!=1300000 ||
+        !balance_step(&pauses,10,60,60,true,0,0) || pauses.span ||
+        balance_step(&pauses,10,-1,0,false,0,0)) return 1;
+    /* Real standby current counts, even if there was also unmetered loss. */
+    RestBalance sleep_loss={.last=80};
+    if (!balance_step(&sleep_loss,74,82800,2,false,-52000*45LL,52000*45LL) ||
+        capacity_evidence(&baseline,sleep_loss,-56,-702000*45LL,1253571)!=1300000 ||
+        capacity_evidence(&baseline,sleep_loss,-56,-652000*45LL,1164285)!=1200000 ||
+        capacity_evidence(&baseline,sleep_loss,-6,-52000*45LL,866666)!=0) return 1;
+    Health initial={.design=1500000};
+    RestBalance recovery={.span=1,.net45=-40960};
+    if (capacity_evidence(&initial,recovery,-97,-14126LL*4096,1325546)!=1325546 ||
+        capacity_evidence(&initial,sleep_loss,-56,-702000*45LL,1253571)!=1300000 ||
+        capacity_evidence(&initial,sleep_loss,44,598000*45LL,1359090)!=1300000 ||
+        capacity_evidence(&initial,sleep_loss,-31,-377000*45LL,1216129)!=0) return 1;
     Health learned={.design=1500000};
     pb626_health_learn(&learned,PB_HEALTH_FULL,900000);
     if (learned.usable!=900000 || learned.cycles!=1 || pb626_health_confirmed(&learned) ||
@@ -1096,6 +1136,9 @@ int main(int argc,char **argv){
         return 0;
     }
     if((!strcmp(op,"charge-apply")||!strcmp(op,"charge-suspend")||!strcmp(op,"charge-reset"))&&argc==2){
+        /* Delimit the last reading interval before the clocks diverge. */
+        if(!strcmp(op,"charge-suspend") && charge_config(&c) && battery_sample(c,false)==SAMPLE_FAILED)
+            fputs("Battery pre-suspend sample unavailable\n", stderr);
         if(!strcmp(op,"charge-reset") && charge_config(&c) && battery_sample(c, true) == SAMPLE_FAILED)
             fputs("Battery checkpoint failed\n", stderr);
         bool applying=!strcmp(op,"charge-apply");
