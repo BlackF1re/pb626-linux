@@ -7,7 +7,7 @@ static PtTray tray;
 static PsHost sni;
 static PmMenu tray_menu;
 static unsigned tray_press_serial,tray_press_button;
-static unsigned long tray_press_at;
+static uint64_t tray_press_at;
 static int tray_press_hit=-1;
 static void tray_paint_icon(Shell *s,PtEntry *e,KuRect r){
     if(e->kind==PT_WIDGET){

@@ -114,12 +114,11 @@ jobs:
           gcc -O2 -Wall -Wextra -Werror -I display/kaarne boot/debian/pb626-charge.c -o /tmp/test-pb626-charge
           /tmp/test-pb626-charge --self-test
           python3 tests/test-storage-policy.py
-          if ! pkg-config --exists glib-2.0; then bash scripts/build/install-ubuntu-build-tools.sh libglib2.0-dev; fi
+          bash scripts/build/install-ubuntu-build-tools.sh libglib2.0-dev libnftables-dev nftables
           gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror display/pb626-package-control.c $(pkg-config --cflags --libs glib-2.0) -o /tmp/pb626-package-control
           /tmp/pb626-package-control --self-test
-          gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/pb626-wifi-profile
+          gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror boot/debian/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -lnftables -o /tmp/pb626-wifi-profile
           /tmp/pb626-wifi-profile --self-test
-          bash scripts/build/install-ubuntu-build-tools.sh nftables
           sudo unshare --net -- sh tests/test-wifi-ssh-guard.sh /tmp/pb626-wifi-profile
           gcc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror -I display/kaarne boot/debian/pb626-power-policy.c $(pkg-config --cflags --libs glib-2.0) -lm -o /tmp/pb626-power-policy
           /tmp/pb626-power-policy --self-test

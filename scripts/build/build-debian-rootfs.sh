@@ -137,7 +137,7 @@ sudo install -m 644 BT0-uncaged/read-resume-diagnostic.c "$build/tmp/pb626-resum
 in_build cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-resume-status.c -o /tmp/pb626-resume-status
 sudo install -D -m 755 "$build/tmp/pb626-resume-status" "$pkg/usr/sbin/pb626-resume-status"
 sudo install -m 644 boot/debian/pb626-wifi-profile.c "$build/tmp/pb626-wifi-profile.c"
-in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/pb626-wifi-profile'
+in_build /bin/sh -ec 'cc -std=c11 -Os -Wall -Wextra -Wpedantic -Werror /tmp/pb626-wifi-profile.c $(pkg-config --cflags --libs gio-2.0) -lnftables -o /tmp/pb626-wifi-profile'
 in_build /tmp/pb626-wifi-profile --self-test
 sudo install -D -m 755 "$build/tmp/pb626-wifi-profile" "$pkg/usr/libexec/pb626/wifi-profile"
 sudo install -m 644 boot/debian/pb626-power-policy.c "$build/tmp/pb626-power-policy.c"
@@ -203,7 +203,7 @@ Package: pb626-runtime
 Version: $version
 Architecture: armhf
 Maintainer: BlackF1re <55582873+BlackF1re@users.noreply.github.com>
-Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, iproute2, util-linux-extra, xrdp (>= 0.10.7), x11vnc, libpam-modules, openssl, openssh-server, fail2ban, python3-systemd, xclip
+Depends: libc6, bash, dosfstools, exfatprogs, e2fsprogs, evtest, iputils-ping, systemd, dbus, opendoas, util-linux, xinit, xauth, x11-xserver-utils, x11-xkb-utils, x11-utils, xinput, xserver-xorg-core, xserver-xorg-video-dummy, xserver-xorg-input-evdev, libx11-6, libxext6, libxtst6, libxdamage1, libxfixes3, libxrandr2, libxi6, x11-apps, lxterminal, iwd, iw, libglib2.0-0t64, rfkill, dnsmasq-base, umtp-responder, nftables, libnftables1, iproute2, util-linux-extra, xrdp (>= 0.10.7), x11vnc, libpam-modules, openssl, openssh-server, fail2ban, python3-systemd, xclip
 Description: PocketBook 626 native E Ink hardware and X11 integration
  Includes the scanout worker, X11 bridge and board-specific services.
  Uses the paired PB626 kernel and DTB. No required desktop environment.

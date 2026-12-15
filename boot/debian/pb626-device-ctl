@@ -108,10 +108,11 @@ atomic_save() (
         return 0
     fi
     tmp=$(mktemp "$state/.settings.XXXXXX") || return 1
-    if ! printf '%s\n' "$@" >"$tmp" || ! mv -fT "$tmp" "$state/$file"; then
+    if ! printf '%s\n' "$@" >"$tmp" || ! sync "$tmp" || ! mv -fT "$tmp" "$state/$file"; then
         rm -f "$tmp"
         return 1
     fi
+    sync "$state"
 )
 valid_timer() {
     case "$1" in 0|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]) return 0 ;; *) return 2 ;; esac
@@ -503,7 +504,7 @@ battery_capacity() {
             *) return 1;;
         esac
         case "$discharge" in ''|*[!0-9]*) return 1;; esac
-        [ "${#discharge}" -le 7 ] && [ "$discharge" -ge 50000 ] &&
+        [ "${#discharge}" -le 7 ] && [ "$discharge" -ge 10000 ] &&
             [ "$discharge" -le 2000000 ] || return 1
     fi
     read_scalar "$battery/capacity" && valid_percent "$scalar" || return 1
@@ -524,6 +525,71 @@ read_battery() {
         a= b= extra=
         read -r a b extra <"$state/battery" || :
         if [ -z "$extra" ] && valid_battery "$a" "$b"; then warning=$a critical=$b; fi
+    fi
+}
+check_battery_locked() {
+    capacity=
+    if [ ! -e /run/pb626-sleep-active ]; then
+        if ! capacity=$("$power_policy" battery-update); then
+            capacity=
+            echo "Battery telemetry update failed" >&2
+        fi
+        solar_tick || echo "Solar frontlight update failed" >&2
+    fi
+    read_battery
+    if ! raw_capacity=$(battery_capacity guard-raw); then
+        rm -f /run/pb626-battery-warning
+        if [ -e /run/pb626-battery-critical ]; then
+            rm -f /run/pb626-battery-critical
+            systemctl --no-block stop pb626-battery-confirm.timer || :
+        fi
+        return 0
+    fi
+    # The estimate can warn early. Shutdown requires independent PMIC evidence.
+    if { [ -n "$capacity" ] && [ "$capacity" -le "$warning" ]; } ||
+       [ "$raw_capacity" -le "$critical" ]; then
+        if [ ! -e /run/pb626-battery-warning ]; then
+            # Separate on-demand GUI notification; no modal wait as root.
+            if systemctl is-active --quiet pb626-desktop.service &&
+               [ -s /run/pb626-desktop/ready ]; then
+                systemctl --no-block start pb626-battery-warning.service
+                : > /run/pb626-battery-warning
+            fi
+        fi
+    elif [ -n "$capacity" ] && [ "$capacity" -ge "$((warning+3))" ]; then
+        rm -f /run/pb626-battery-warning
+    fi
+    if [ "$raw_capacity" -le "$critical" ]; then
+        # Confirm across independent samples, not a burst of uevents.
+        read -r uptime rest </proc/uptime
+        now="${uptime%%.*}"
+        first=
+        if [ -r /run/pb626-battery-critical ]; then read -r first </run/pb626-battery-critical || :; fi
+        case "$first" in ''|*[!0-9]*)
+                printf '%s\n' "$now" >/run/pb626-battery-critical
+                # One extra sample only when needed, not a faster polling loop.
+                if ! systemctl --no-block start pb626-battery-confirm.timer; then
+                    rm -f /run/pb626-battery-critical
+                    return 1
+                fi
+                ;;
+            *) if [ "$now" -ge "$((first+10))" ]; then
+                   # Recheck charger state immediately before asking PID 1.
+                   if current_raw=$(battery_capacity guard-raw); then
+                       if [ "$current_raw" -le "$critical" ]; then
+                           voltage=$(cat /sys/class/power_supply/axp20x-battery/voltage_now 2>/dev/null) || voltage=unknown
+                           amps=$(cat /sys/class/power_supply/axp20x-battery/current_now 2>/dev/null) || amps=unknown
+                           echo "PB626 low battery: raw=$current_raw estimated=${capacity:-unknown} threshold=$critical voltage_uV=$voltage current_uA=$amps" >&2
+                           systemctl --no-block poweroff
+                       fi
+                   fi
+               fi ;;
+        esac
+    else
+        if [ -e /run/pb626-battery-critical ]; then
+            rm -f /run/pb626-battery-critical
+            systemctl --no-block stop pb626-battery-confirm.timer || :
+        fi
     fi
 }
 # Only the bound ELAN driver exposes this attribute. Never accept
@@ -687,12 +753,11 @@ restore-board|restore-light)
     if [ "$1" = restore-board ]; then
         restore_cpu_policy
         tune_ondemand
-        "$power_policy" battery-tick || echo "Battery telemetry update failed" >&2
-        "$power_policy" charge-apply || echo "Charge policy restore failed" >&2
+        "$power_policy" battery-update >/dev/null || echo "Battery restore failed" >&2
         "$power_policy" wake-restore || echo "USB wake restore failed" >&2
         "$power_policy" schedule-restore || echo "Poweroff schedule restore failed" >&2
         solar_tick || echo "Solar frontlight restore failed" >&2
-        led_mode=heartbeat
+        led_mode=off
         if [ -r "$state/led" ]; then read -r led_mode <"$state/led"; fi
         apply_preferred_led "$led_mode" || echo "LED restore failed" >&2
         exec 9>&-
@@ -848,8 +913,8 @@ sd-mount|sd-unmount|sd-autounmount)
         fi
         fs=$(blkid -p -s TYPE -o value "$device") || exit 1
         case "$fs" in
-            vfat|exfat) opts=nosuid,nodev,noexec,uid=1000,gid=1000,umask=022 ;;
-            ext4) opts=nosuid,nodev,noexec ;;
+            vfat|exfat) opts=nosuid,nodev,noexec,noatime,uid=1000,gid=1000,umask=022 ;;
+            ext4) opts=nosuid,nodev,noexec,noatime ;;
             *) echo "Unsupported SD filesystem: $fs" >&2; exit 1 ;;
         esac
         rm -f "$sd_needs_check"
@@ -988,8 +1053,8 @@ sleep-indicator)
             apply_light || restore_error=1
             break
         done
-        led_mode=heartbeat
-        if [ -r "$state/led" ]; then read -r led_mode <"$state/led" || led_mode=heartbeat; fi
+        led_mode=off
+        if [ -r "$state/led" ]; then read -r led_mode <"$state/led" || led_mode=off; fi
         if led_path >/dev/null; then apply_led "$led_mode" || restore_error=1; fi
         [ "$restore_error" = 0 ] || exit 1
         rm -f /run/pb626-sleep-indicator
@@ -1031,9 +1096,7 @@ system-sleep-prepare|system-sleep-finish)
     alarm=$rtc/wakealarm
     if [ "$1" = system-sleep-finish ]; then
         rm -f /run/pb626-sleep-request /run/pb626-sleep-active
-        "$power_policy" battery-tick || echo "Battery telemetry resume failed" >&2
-        "$power_policy" charge-apply || echo "Charge policy resume failed" >&2
-        systemctl --no-block start pb626-battery.service || :
+        (check_battery_locked) || echo "Battery resume check failed" >&2
         if [ -r /run/pb626-sleep-alarm ]; then
             read -r target delay before < /run/pb626-sleep-alarm
             rm -f /run/pb626-sleep-alarm
@@ -1365,76 +1428,7 @@ battery-settings)
 battery-check)
     [ "$#" -eq 1 ] || exit 2
     lock_state
-    estimate_ok=0
-    if [ ! -e /run/pb626-sleep-active ]; then
-        if "$power_policy" battery-tick; then estimate_ok=1
-        else echo "Battery telemetry update failed" >&2; fi
-        if [ -r "$state/charge-policy" ]; then
-            "$power_policy" charge-apply || echo "Charge policy update failed" >&2
-        fi
-        solar_tick || echo "Solar frontlight update failed" >&2
-    fi
-    read_battery
-    if ! raw_capacity=$(battery_capacity guard-raw); then
-        rm -f /run/pb626-battery-warning
-        if [ -e /run/pb626-battery-critical ]; then
-            rm -f /run/pb626-battery-critical
-            systemctl --no-block stop pb626-battery-confirm.timer || :
-        fi
-        exit 0
-    fi
-    capacity=
-    if [ "$estimate_ok" = 1 ]; then capacity=$(battery_capacity guard) || capacity=; fi
-    guard_capacity=$raw_capacity
-    if [ -n "$capacity" ] && [ "$capacity" -lt "$guard_capacity" ]; then guard_capacity=$capacity; fi
-    if { [ -n "$capacity" ] && [ "$capacity" -le "$warning" ]; } ||
-       [ "$raw_capacity" -le "$critical" ]; then
-        if [ ! -e /run/pb626-battery-warning ]; then
-            # Separate on-demand GUI notification; no modal wait as root.
-            if systemctl is-active --quiet pb626-desktop.service &&
-               [ -s /run/pb626-desktop/ready ]; then
-                systemctl --no-block start pb626-battery-warning.service
-                : > /run/pb626-battery-warning
-            fi
-        fi
-    elif [ -n "$capacity" ] && [ "$capacity" -ge "$((warning+3))" ]; then
-        rm -f /run/pb626-battery-warning
-    fi
-    if [ "$guard_capacity" -le "$critical" ]; then
-        # Confirm across independent samples, not a burst of uevents.
-        read -r uptime rest </proc/uptime
-        now="${uptime%%.*}"
-        first=
-        if [ -r /run/pb626-battery-critical ]; then read -r first </run/pb626-battery-critical || :; fi
-        case "$first" in ''|*[!0-9]*)
-                printf '%s\n' "$now" >/run/pb626-battery-critical
-                # One extra sample only when needed, not a faster polling loop.
-                if ! systemctl --no-block start pb626-battery-confirm.timer; then
-                    rm -f /run/pb626-battery-critical
-                    exit 1
-                fi
-                ;;
-            *) if [ "$now" -ge "$((first+10))" ]; then
-                   # Recheck charger state immediately before asking PID 1.
-                   if current_raw=$(battery_capacity guard-raw); then
-                       current=
-                       if [ "$estimate_ok" = 1 ]; then current=$(battery_capacity guard) || current=; fi
-                       if [ "$current_raw" -le "$critical" ] ||
-                          { [ -n "$current" ] && [ "$current" -le "$critical" ]; }; then
-                           voltage=$(cat /sys/class/power_supply/axp20x-battery/voltage_now 2>/dev/null) || voltage=unknown
-                           amps=$(cat /sys/class/power_supply/axp20x-battery/current_now 2>/dev/null) || amps=unknown
-                           echo "PB626 low battery: raw=$current_raw estimated=${current:-unknown} threshold=$critical voltage_uV=$voltage current_uA=$amps" >&2
-                           systemctl --no-block poweroff
-                       fi
-                   fi
-               fi ;;
-        esac
-    else
-        if [ -e /run/pb626-battery-critical ]; then
-            rm -f /run/pb626-battery-critical
-            systemctl --no-block stop pb626-battery-confirm.timer || :
-        fi
-    fi
+    check_battery_locked
     ;;
 final-frame)
     [ "$#" -eq 1 ] || exit 2

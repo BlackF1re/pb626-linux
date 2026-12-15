@@ -2,6 +2,7 @@
 /* Root-only editor for an existing iwd profile. No key material is returned. */
 #define _GNU_SOURCE
 #include <gio/gio.h>
+#include <nftables/libnftables.h>
 #include <arpa/inet.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -449,9 +450,11 @@ static int update_visible(int argc,char **argv){
 /* Dedicated input-only SSH gate. The kernel expires grants even if the
  * process stalls. No changes to forwarding or the separate tether table. */
 static bool nft_batch(const char *rules){
-    const char *args[]={"/usr/sbin/nft","-f","-",NULL};
-    g_autoptr(GSubprocess) p=g_subprocess_newv(args,G_SUBPROCESS_FLAGS_STDIN_PIPE|G_SUBPROCESS_FLAGS_STDOUT_SILENCE,NULL);
-    return p&&g_subprocess_communicate_utf8(p,rules,NULL,NULL,NULL,NULL)&&g_subprocess_get_successful(p);
+    struct nft_ctx *ctx=nft_ctx_new(NFT_CTX_DEFAULT);
+    if(!ctx)return false;
+    bool ok=nft_run_cmd_from_buffer(ctx,rules)==0;
+    nft_ctx_free(ctx);
+    return ok;
 }
 static const char ssh_guard_rules[]=
     "add table inet pb626_ssh\n"
@@ -476,6 +479,9 @@ static GVariant *snapshot_props(GVariant *objects,const char *path,const char *i
     }
     return NULL;
 }
+/* Share parsed profiles only within one authoritative iwd snapshot.
+ * Never renew a lease from a previous lookup. */
+static GHashTable *snapshot_profiles;
 static char *snapshot_grant(GVariant *objects,const char *network,const char *station,const char *proto,const char *iface,bool any){
     g_autoptr(GVariant) net=snapshot_props(objects,network,IWD ".Network");
     const char *known=NULL,*device=NULL;gboolean connected=FALSE;
@@ -493,10 +499,19 @@ static char *snapshot_grant(GVariant *objects,const char *network,const char *st
     g_autofree char *expected=g_strdup_printf("%s %s\n",iface,id),*actual=NULL;
     if(g_file_get_contents(override,&actual,NULL,NULL)&&!strcmp(actual,expected))return g_steal_pointer(&id);
     if(!k)return NULL;
-    g_autofree char *path=g_build_filename("/var/lib/iwd",base,NULL);
-    gsize len=0;g_autofree char *data=read_profile(path,&len);
-    g_autoptr(GKeyFile) key=g_key_file_new();
-    return data&&g_key_file_load_from_data(key,data,len,G_KEY_FILE_NONE,NULL)&&remote_allowed(base,key,proto)?remote_id(base):NULL;
+    g_autoptr(GKeyFile) key=NULL;
+    if(snapshot_profiles){
+        GKeyFile *cached=g_hash_table_lookup(snapshot_profiles,base);
+        if(cached)key=g_key_file_ref(cached);
+    }
+    if(!key){
+        g_autofree char *path=g_build_filename("/var/lib/iwd",base,NULL);
+        gsize len=0;g_autofree char *data=read_profile(path,&len);
+        key=g_key_file_new();
+        if(!data||!g_key_file_load_from_data(key,data,len,G_KEY_FILE_NONE,NULL))return NULL;
+        if(snapshot_profiles)g_hash_table_insert(snapshot_profiles,g_strdup(base),g_key_file_ref(key));
+    }
+    return remote_allowed(base,key,proto)?remote_id(base):NULL;
 }
 static char *remote_elements_mode(GVariant *objects,const char *proto,bool current,bool any){
     GString *rules=g_string_new("");
@@ -531,23 +546,25 @@ static int remote_current(const char *proto,bool any){
     if(!*rows)return 1;
     fputs(rows,stdout);return fflush(stdout)==0?0:1;
 }
-typedef struct {GDBusConnection *bus;GMainLoop *loop;bool had_allow;guint pending;} SshMonitor;
+typedef struct {GDBusConnection *bus;GMainLoop *loop;bool had_allow;guint pending;char *association;} SshMonitor;
 static gboolean ssh_refresh(gpointer data){
     SshMonitor *m=data;
     g_autoptr(GVariant) reply=g_dbus_connection_call_sync(m->bus,IWD,"/","org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,
         G_VARIANT_TYPE("(a{oa{sa{sv}}})"),G_DBUS_CALL_FLAGS_NO_AUTO_START,1000,NULL,NULL);
     g_autoptr(GVariant) objects=reply?g_variant_get_child_value(reply,0):NULL;
+    g_autofree char *now=remote_elements_mode(objects,"ssh",true,true);
     for(int i=0;i<2;i++){
         const char *proto=i?"rdp":"ssh";
         g_autofree char *path=g_strdup_printf("/run/pb626-remote/%s.override",proto);
         g_autofree char *saved=NULL;
         if(g_file_get_contents(path,&saved,NULL,NULL)){
-            g_autofree char *now=remote_elements_mode(objects,proto,true,true);
             if(strcmp(saved,now))unlink(path);
         }
     }
+    snapshot_profiles=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)g_key_file_unref);
     g_autofree char *elements=ssh_elements(objects);
     g_autofree char *rdp=remote_elements(objects,"rdp",false);
+    g_clear_pointer(&snapshot_profiles,g_hash_table_unref);
     if(*elements||*rdp||m->had_allow){
         g_autofree char *rules=g_strconcat("flush set inet pb626_ssh allowed\nflush set inet pb626_ssh allowed_rdp\n",elements,rdp,NULL);
         if(!nft_batch(rules)){
@@ -555,6 +572,12 @@ static gboolean ssh_refresh(gpointer data){
         }
         m->had_allow=*elements!=0||*rdp!=0;
     }
+    if(m->association && strcmp(m->association,now)){
+        const char *args[]={"/usr/bin/systemctl","--no-block","start","pb626-remote-reconcile.service",NULL};
+        g_autoptr(GSubprocess) job=g_subprocess_newv(args,G_SUBPROCESS_FLAGS_STDOUT_SILENCE,NULL);
+        if(!job)g_warning("Unable to schedule remote reconciliation");
+    }
+    g_free(m->association);m->association=g_steal_pointer(&now);
     return G_SOURCE_CONTINUE;
 }
 static gboolean ssh_event_refresh(gpointer data){
@@ -579,6 +602,7 @@ static int ssh_monitor(void){
     guint timer=g_timeout_add(1000,ssh_refresh,&m);
     if(ssh_refresh(&m))g_main_loop_run(loop);
     if(m.pending)g_source_remove(m.pending);
+    g_free(m.association);
     (void)timer; /* Process exits immediately; guard remains installed. */
     g_dbus_connection_signal_unsubscribe(bus,props_sub);
     g_dbus_connection_signal_unsubscribe(bus,obj_sub);

@@ -24,7 +24,7 @@ runtime=(
   systemd-sysv systemd-resolved systemd-timesyncd systemd-zram-generator udev
   dbus dbus-user-session libpam-systemd opendoas ca-certificates tzdata locales
   iproute2 iw iwd rfkill wireless-regdb firmware-realtek nftables dnsmasq-base umtp-responder
-  kmod procps psmisc util-linux util-linux-extra e2fsprogs dosfstools exfatprogs usbutils i2c-tools
+  kmod procps psmisc util-linux util-linux-extra e2fsprogs dosfstools exfatprogs usbutils
   lm-sensors v4l-utils curl openssh-server xrdp x11vnc openssl fail2ban python3-systemd xclip nano htop mc evtest iputils-ping
   ncdu less file zip unzip
   libdecor-0-0 libwayland-cursor0 libwayland-egl1
@@ -112,7 +112,7 @@ in_build env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-reco
   build-essential autoconf automake libtool pkg-config gettext autopoint intltool \
   libx11-dev libxext-dev libxft-dev libxrender-dev libxcursor-dev libxfixes-dev \
   libxtst-dev libxdamage-dev libxrandr-dev libxi-dev libxkbcommon-dev libatspi2.0-dev libpng-dev libjpeg-dev libexpat1-dev \
-  libmatchbox-dev libstartup-notification0-dev libcairo2-dev libcrypt-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libnl-genl-3-dev \
+  libmatchbox-dev libstartup-notification0-dev libcairo2-dev libcrypt-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libnl-genl-3-dev libnftables-dev \
   xserver-xorg-dev xutils-dev libpciaccess-dev xvfb python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
 
 in_build env DEBIAN_FRONTEND=noninteractive apt-get build-dep -y --no-install-recommends matchbox-window-manager=1.2.2+git20200512-2

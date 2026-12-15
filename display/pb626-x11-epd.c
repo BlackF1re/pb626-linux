@@ -1695,6 +1695,9 @@ int main(int argc, char **argv)
 	Damage damage = XDamageQueryExtension(display, &damage_event, &damage_error) &&
 			XFixesQueryExtension(display, &fixes_event, &fixes_error) ?
 			XDamageCreate(display, root, XDamageReportNonEmpty) : None;
+	unsigned fallback_us = 250000;
+	if (!damage)
+		fprintf(stderr, "XDamage unavailable, polling screen at 250-1000 ms intervals\n");
 	XserverRegion region = damage ? XFixesCreateRegion(display, NULL, 0) : None;
 	struct controls controls = {0};
 	int button_dropped[8] = {0};
@@ -1986,7 +1989,13 @@ int main(int argc, char **argv)
 			damage_seen = 0;
 			dirty = 0;
 			now = now_us();
-			next_capture = now + (damage ? 16000 : 250000);
+			if (!damage) {
+				if (stats.changed || !has_frame)
+					fallback_us = 250000;
+				else if (fallback_us < 1000000)
+					fallback_us *= 2;
+			}
+			next_capture = now + (damage ? 16000 : fallback_us);
 			if (stats.changed)
 				last_damage = now;
 			refresh_tile_work(now, &pending, &pending_since, &cleanup_count);

@@ -10,7 +10,7 @@ typedef struct {
     PanelCell cells[PN_CELLS];
 } PanelRuntime;
 static PanelRuntime universal[PN_LIMIT];
-static struct {Window panel,client;int item,arg,index;KuRect rect;unsigned long at;} panel_press;
+static struct {Window panel,client;int item,arg,index;KuRect rect;uint64_t at;} panel_press;
 static void universal_cancel(void){memset(&panel_press,0,sizeof panel_press);}
 static int universal_index(Window w){
     if(w)for(int i=0;i<PN_LIMIT;i++)if(universal[i].win==w)return i;
@@ -237,7 +237,7 @@ static void universal_tap(Shell *s,int index,int item,int arg,Window client){
 static int universal_deadline(Shell *s){
     int i=universal_index(panel_press.panel);
     if(i<0||!panel_press.client||i>=s->panel_model.count)return -1;
-    unsigned long elapsed=monotonic_ms()-panel_press.at,hold=(unsigned long)s->panel_model.panels[i].hold;
+    uint64_t elapsed=monotonic_ms()-panel_press.at,hold=(unsigned long)s->panel_model.panels[i].hold;
     return elapsed>=hold?0:(int)(hold-elapsed);
 }
 static void universal_tick(Shell *s){

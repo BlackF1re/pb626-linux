@@ -8,6 +8,11 @@ int main(void){
     const int fields[]={11,8,2,7,1,15,11,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
+    int about=ks_find(c,"kaarne.about");
+    const char *system_info="value\tversion\t0.2.1\nvalue\tos\tDebian GNU/Linux 13 (trixie)\n"
+        "value\tbuild\t00898ee2be3e\nvalue\truntime-version\t0.3+1007+git00898ee2be3e\n"
+        "value\tkernel\t7.2.0-pb626-gfacc87117511-dirty\nvalue\tsession\tX11\n";
+    assert(about>=0&&c->pages[about]->count==6&&ks_state(c->pages[about],system_info,strlen(system_info)));
     int gestures=ks_find(c,"pb626.gestures");assert(gestures>=0&&c->pages[gestures]->count==9&&!strcmp(c->pages[gestures]->parent,"input"));
     int storage_index=ks_find(c,"kaarne.storage");assert(storage_index>=0);
     KsPage *storage=c->pages[storage_index];

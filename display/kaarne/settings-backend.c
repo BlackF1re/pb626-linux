@@ -1133,6 +1133,11 @@ static void pb_charge_telemetry(const char *mode, int limit)
             usable*100LL/design,label,cycles,ru?"набл.":"obs.",confidence);
         value("usable-capacity", capacity_label);
         value("health", health_label);
+    } else if (battery && health_fields==5 && design>=50000 && design<=10000000 &&
+               !cycles && !kind && !usable && !pending) {
+        g_autofree char *label=g_strdup_printf("— / %d mAh",design/1000);
+        value("usable-capacity",label);
+        value("health",ru?"Обучение · 0 наблюдений":"Learning · 0 observations");
     } else {
         value("usable-capacity", "-");
         value("health", "-");

@@ -21,8 +21,8 @@ static Window overlay,pressed_window,wifi_form_window;
 static bool session_suspending,modal,wifi_form_mapped,dropdown,busy;
 static int noverlay,quick_page,root_w=760,dispatched;
 static Target overlay_targets[2];
-static unsigned long now=100;
-static unsigned long monotonic_ms(void){return now;}
+static uint64_t now=UINT64_C(4294967396);
+static uint64_t monotonic_ms(void){return now;}
 static int max(int a,int b){return a>b?a:b;}
 static bool navigation_busy(Shell *s){(void)s;return busy;}
 static bool slider_target(Target t){return t.action==SLIDER;}
@@ -75,6 +75,7 @@ static void check_shell(Shell *s){
     assert(!pg_page.active&&!shell_release(s,200,250)&&!dispatched);
     /* A stationary tap retains the ordinary control path. */
     shell_press(s,400,250,true);
+    assert(pg_page.at==now);
     assert(pg_page.active&&!shell_release(s,404,251)&&s->input==1&&!dispatched);
     /* Left/right navigation, sticky axis, and no release click. */
     shell_press(s,400,250,true);

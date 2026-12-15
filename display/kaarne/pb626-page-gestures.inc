@@ -1,6 +1,6 @@
 /* Included in shell.c after slider/action declarations. */
 #include "pb626-gesture-x11.h"
-static struct {Window window;PgDrag drag;int view,page,app,quick;bool active;unsigned long at;} pg_page;
+static struct {Window window;PgDrag drag;int view,page,app,quick;bool active;uint64_t at;} pg_page;
 static Target *pg_page_target(Shell *s,Window w,int direction){
     Target *t=w==overlay?overlay_targets:s->targets;
     int n=w==overlay?noverlay:s->target_count;

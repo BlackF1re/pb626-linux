@@ -4,6 +4,6 @@ ConditionPathExists=/run/pb626-normal-boot
 
 [Timer]
 OnActiveSec=1s
-OnUnitInactiveSec=5s
+OnUnitInactiveSec=20s
 AccuracySec=1s
 Unit=pb626-remote-reconcile.service

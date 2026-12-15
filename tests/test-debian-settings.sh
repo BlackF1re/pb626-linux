@@ -89,7 +89,7 @@ touch "$tmp/dev/mmcblk0" "$tmp/dev/mmcblk0p1" "$tmp/dev/mmcblk2p1"
 export PB626_TEST_SD="$tmp"
 cat >"$tmp/bin/mount" <<'MOCK'
 #!/bin/sh
-test "$*" = "-t vfat -o nosuid,nodev,noexec,uid=1000,gid=1000,umask=022 $PB626_TEST_SD/dev/mmcblk0p1 $PB626_TEST_SD/media/sdcard" || exit 1
+test "$*" = "-t vfat -o nosuid,nodev,noexec,noatime,uid=1000,gid=1000,umask=022 $PB626_TEST_SD/dev/mmcblk0p1 $PB626_TEST_SD/media/sdcard" || exit 1
 printf '%s\n' "$5" >"$PB626_TEST_SD/mounted"
 MOCK
 cat >"$tmp/bin/umount" <<'MOCK'
@@ -100,6 +100,7 @@ rm "$PB626_TEST_SD/mounted"
 MOCK
 cat >"$tmp/bin/sync" <<'MOCK'
 #!/bin/sh
+case "$1" in */state|*/state/.settings.*) exit 0;; esac
 test "$*" = "-f $PB626_TEST_SD/media/sdcard" || exit 1
 printf '%s\n' "$*" >>"$PB626_TEST_SD/sync.log"
 [ "${PB626_TEST_SYNC_FAIL:-0}" = 0 ]
@@ -459,7 +460,7 @@ test "$(cat "$tmp/backlight/panel/bl_power")" = 4
 : >"$PB626_TEST_POWER_LOG"
 admin restore-board
 # CPUFreq iteration must not replace the executable used by power policy.
-printf '%s\n' 'light-transition 0 37' battery-tick charge-apply wake-restore schedule-restore >"$tmp/expected-power-log"
+printf '%s\n' 'light-transition 0 37' battery-update wake-restore schedule-restore >"$tmp/expected-power-log"
 cmp "$tmp/expected-power-log" "$PB626_TEST_POWER_LOG"
 test "$(cat "$tmp/cpufreq/policy0/scaling_min_freq")" = 120000
 test "$(cat "$tmp/cpufreq/policy0/scaling_max_freq")" = 1008000
@@ -941,10 +942,10 @@ if grep -Fxq -- '--no-block poweroff' "$PB626_TEST_SYSTEMCTL_LOG"; then
     exit 1
 fi
 # A connected source with significant drain must still trigger protection.
-printf '%s\n' -30000 >"$tmp/power_supply/battery/current_now"
+printf '%s\n' -5000 >"$tmp/power_supply/battery/current_now"
 admin battery-check
 test ! -e "$tmp/run/pb626-battery-critical"
-printf '%s\n' -210000 >"$tmp/power_supply/battery/current_now"
+printf '%s\n' -30000 >"$tmp/power_supply/battery/current_now"
 admin battery-check
 test -e "$tmp/run/pb626-battery-critical"
 printf '124.00 0.00\n' >"$tmp/uptime"
@@ -1068,14 +1069,21 @@ health_discharge() {
     test ! -e "$tmp/run/pb626-battery-health-cycle"
 }
 health_full
+# Actual AXP209 termination sequence with auto still enabled.
+printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+printf '%s\n' -1000 >"$tmp/power_supply/battery/current_now"
+advance_clock 70
+"$tmp/power-policy" battery-tick
+test -s "$tmp/run/pb626-battery-health-cycle"
 health_discharge 10112 bypass
-test "$(cat "$tmp/state/battery-health")" = '1500000 900027 1 2 900027 1 0 0'
+test "$(cat "$tmp/state/battery-health")" = '1500000 957476 1 2 957476 1 0 0'
 health_full
 health_discharge 9672
-test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 2 0 0 0 0'
-test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 920052 2 2 0'
+test "$(cat "$tmp/state/battery-health")" = '1500000 978779 2 2 0 0 0 0'
+test "$(wc -l <"$tmp/state/battery-observations")" -eq 2
+test "$(cat "$tmp/run/pb626-battery-health")" = '1500000 978779 2 2 0'
 "$tmp/power-policy" battery-tick
-test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 920052
+test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = 978779
 
 # Charge limit follows the estimated SOC, not a voltage-induced raw rebound.
 # The previous measured discharge has left the estimated SOC below 80%.
@@ -1092,11 +1100,12 @@ test "$(cat "$tmp/power_supply/battery/charge_behaviour")" = auto
 # A transient absence is not a replacement and cannot increase health.
 printf '0\n' >"$tmp/power_supply/battery/present"
 "$tmp/power-policy" battery-tick
-test "$(cat "$tmp/state/battery-health")" = '1500000 920052 2 2 0 0 0 0'
+test "$(cat "$tmp/state/battery-health")" = '1500000 978779 2 2 0 0 0 0'
 printf '1\n' >"$tmp/power_supply/battery/present"
 
 # A reset must clear both persistent and live state under the board lock.
 DOAS_USER=reader admin battery-health-reset
+test ! -e "$tmp/state/battery-observations"
 test ! -e "$tmp/state/battery-health"
 test ! -e "$tmp/run/pb626-battery-health"
 test ! -e "$tmp/run/pb626-battery-sample"
@@ -1134,6 +1143,51 @@ test ! -e "$tmp/run/pb626-battery-health-cycle"
 rm "$tmp/power_supply/battery/axp209_coulomb_raw"
 admin battery-health-reset
 
+# Replay the book's Full, termination, loaded low and recovery samples.
+health_full
+health_counts 15909 14012
+advance_clock 60
+"$tmp/power-policy" battery-tick
+printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+printf '%s\n' -1000 >"$tmp/power_supply/battery/current_now"
+advance_clock 70
+"$tmp/power-policy" battery-tick
+printf '0\n' >"$tmp/power_supply/usb/online"
+printf '2\n' >"$tmp/power_supply/battery/capacity"
+printf '3383600\n' >"$tmp/power_supply/battery/voltage_now"
+printf '3448500\n' >"$tmp/power_supply/battery/voltage_ocv"
+printf '%s\n' -324000 >"$tmp/power_supply/battery/current_now"
+health_counts 15909 28093
+advance_clock 38651
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/state/battery-health"
+printf '3\n' >"$tmp/power_supply/battery/capacity"
+printf '3447400\n' >"$tmp/power_supply/battery/voltage_now"
+printf '3477100\n' >"$tmp/power_supply/battery/voltage_ocv"
+printf '%s\n' -147500 >"$tmp/power_supply/battery/current_now"
+health_counts 15909 28138
+advance_clock 81
+"$tmp/power-policy" battery-tick
+test "$(cut -d' ' -f2-4 "$tmp/state/battery-health")" = '1325546 1 2'
+admin battery-health-reset
+
+# A matching shutdown checkpoint can be consumed only once.
+health_full
+"$tmp/power-policy" charge-reset
+test -s "$tmp/state/battery-health-cycle"
+rm "$tmp/run/pb626-battery-sample" "$tmp/run/pb626-battery-health-cycle"
+printf '0\n' >"$tmp/power_supply/usb/online"
+printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test -s "$tmp/run/pb626-battery-health-cycle"
+test ! -e "$tmp/state/battery-health-cycle"
+rm "$tmp/power_supply/battery/axp209_coulomb_raw" "$tmp/power_supply/battery/axp209_coulomb"
+advance_clock 60
+if "$tmp/power-policy" battery-tick; then exit 1; fi
+test ! -e "$tmp/run/pb626-battery-health-cycle"
+admin battery-health-reset
+
 # Learn from actual partial charging/discharging intervals, with independent
 # rested raw/OCV endpoints. No full-charge flag or low endpoint is supplied.
 printf 'limit 80 0\n' >"$tmp/state/charge-policy"
@@ -1163,6 +1217,15 @@ partial_move() {
     advance_clock 18000
     "$tmp/power-policy" battery-tick
 }
+# A plausible net discharge hides substantial charging in the same interval.
+health_counts 30000 10000
+partial_rest 80 4050000 20000
+health_counts 33000 17944
+partial_move -100000 Discharging 0 15056
+partial_rest 30 3750000 15056
+test ! -e "$tmp/state/battery-health"
+rm "$tmp/power_supply/battery/axp209_coulomb_raw"
+admin battery-health-reset
 partial_rest 80 4050000 20000
 test -s "$tmp/run/pb626-battery-partial"
 # Checkpoint the anchor and recover it after an orderly boot.
@@ -1228,6 +1291,18 @@ advance_clock 60
 "$tmp/power-policy" battery-tick
 test -s "$tmp/state/battery-history.csv.1"
 test "$(wc -c <"$tmp/state/battery-history.csv")" -lt 2048
+printf '0\n' >"$tmp/power_supply/battery/current_now"
+printf 'Not charging\n' >"$tmp/power_supply/battery/status"
+advance_clock 10
+"$tmp/power-policy" battery-tick
+size=$(wc -c <"$tmp/state/battery-history.csv")
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test "$(wc -c <"$tmp/state/battery-history.csv")" = "$size"
+printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+advance_clock 10
+"$tmp/power-policy" battery-tick
+test "$(tail -1 "$tmp/state/battery-history.csv" | cut -d, -f15)" = discharging
 printf '0\n' >"$tmp/power_supply/battery/present"
 "$tmp/power-policy" battery-tick
 test "$(tail -1 "$tmp/state/battery-history.csv" | cut -d, -f15)" = absent

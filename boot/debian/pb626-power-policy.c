@@ -95,6 +95,7 @@ static void estimate_battery(PbBatterySample *next, const PbBatterySample *old,
 }
 #define HEALTH "/run/pb626-battery-health"
 #define CYCLE "/run/pb626-battery-health-cycle"
+#define CYCLE_STATE "battery-health-cycle"
 #define HEALTH_STATE "battery-health"
 #define PARTIAL "/run/pb626-battery-partial"
 #define PARTIAL_STATE "battery-partial"
@@ -156,6 +157,22 @@ static Health health_read(int design)
               stored.usable!=stored.partial_candidate) return h;
     return stored;
 }
+/* Keep the latest 64 accepted observations beyond detailed CSV rotation. */
+#define OBSERVATIONS "battery-observations"
+static void health_log(const Health *h,int source,long long candidate)
+{
+    g_autofree char *previous=read_text(STATE OBSERVATIONS);
+    const char *tail=previous?previous:"";
+    unsigned rows=0;
+    for (const char *p=tail; *p; ++p) rows+=*p=='\n';
+    while (rows>=63) {
+        tail=strchr(tail,'\n')+1;
+        --rows;
+    }
+    g_autofree char *line=g_strdup_printf("%s%s%lld %d %d %lld %d %d\n",
+        tail,*tail?"\n":"",(long long)time(NULL),h->design,source,candidate,h->usable,h->cycles);
+    if (!save(OBSERVATIONS,line)) fputs("Battery observation log failed\n",stderr);
+}
 static void health_record(Health *h,int source,long long candidate)
 {
     Health updated=*h;
@@ -164,34 +181,55 @@ static void health_record(Health *h,int source,long long candidate)
     g_autofree char *line=g_strdup_printf("%d %d %d %d %d %d %d %d\n",updated.design,
         updated.usable,updated.cycles,updated.source,updated.full_candidate,
         updated.full_count,updated.partial_candidate,updated.partial_count);
-    if(save(HEALTH_STATE,line)) *h=updated;
+    if(save(HEALTH_STATE,line)) {
+        *h=updated;
+        health_log(h,source,candidate);
+    }
     else fputs("Battery health checkpoint failed\n",stderr);
 }
 static bool health_publish(Health h)
 {
     int pending=pb626_health_confirmed(&h)?h.full_count+h.partial_count:0;
     g_autofree char *s=g_strdup_printf("%d %d %d %d %d\n",h.design,h.usable,h.cycles,h.source,pending);
+    g_autofree char *previous=NULL;
+    if (g_file_get_contents(HEALTH,&previous,NULL,NULL) && !strcmp(previous,s)) return true;
     mode_t mask=umask(022);
     bool ok=g_file_set_contents_full(HEALTH,s,-1,G_FILE_SET_CONTENTS_CONSISTENT,0644,NULL);
     umask(mask);
     return ok;
+}
+/* Use one hardware snapshot for both net SOC integration and directional
+ * throughput. A missing raw snapshot still permits SOC/partial learning,
+ * but cannot prove a continuous full-to-low discharge. */
+typedef struct { unsigned in, out; int rate; bool valid; } RawCounters;
+static RawCounters raw_counters(void)
+{
+    RawCounters v={0};
+    g_autofree char *s=read_text(BAT "axp209_coulomb_raw");
+    char extra;
+    v.valid=s && sscanf(s,"%u %u %d %c",&v.in,&v.out,&v.rate,&extra)==3 &&
+            pb626_counter_rate(v.rate);
+    return v;
 }
 /* A partial window is tied to the exact last telemetry record. Keep it in
  * RAM between samples; checkpoint it beside SOC on orderly shutdown. A
  * mismatched pair, unknown clock, rate change or implausible delta discards it. */
 typedef struct {
     int design, raw, ocv, rate;
-    unsigned counter;
+    unsigned counter, in, out;
+    int directional;
     long long boot, net45, gross45, age;
 } Partial;
 static bool partial_read(const char *text, int design, const PbBatterySample *old, Partial *w)
 {
     int version,end=0;
     if (!text || !old ||
-        sscanf(text,"%d %d %d %d %d %u %lld %lld %lld %lld%n",
+        sscanf(text,"%d %d %d %d %d %u %lld %lld %lld %lld %d %u %u%n",
             &version,&w->design,&w->raw,&w->ocv,&w->rate,&w->counter,
-            &w->boot,&w->net45,&w->gross45,&w->age,&end)!=10 ||
-        !end || text[end] || version!=1 || w->design!=design ||
+            &w->boot,&w->net45,&w->gross45,&w->age,&w->directional,&w->in,&w->out,&end)!=13 ||
+        !end || text[end] || version!=2 ||
+        (w->directional!=0 && w->directional!=1) ||
+        (w->directional && (uint32_t)(w->in-w->out)!=w->counter) || w->design!=design ||
         w->raw<10 || w->raw>100 || w->ocv<3300000 || w->ocv>4350000 ||
         w->rate!=old->rate || w->counter!=old->counter || w->boot!=old->boot ||
         w->gross45<0 || w->gross45>design*135LL ||
@@ -201,7 +239,7 @@ static bool partial_read(const char *text, int design, const PbBatterySample *ol
 }
 static void partial_observe(Health *h, const PbBatterySample *next, const PbBatterySample *old,
                             bool same_boot, long long boot_age, bool reference, int raw, int ocv,
-                            bool discard, bool checkpoint)
+                            bool discard, bool checkpoint, RawCounters counters)
 {
     Partial w={0};
     g_autofree char *text=read_text(same_boot?PARTIAL:STATE PARTIAL_STATE);
@@ -212,12 +250,21 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
     if (valid) {
         long long elapsed=same_boot?next->boot-old->boot:boot_age;
         long long delta=pb626_counter_delta45(next,old);
-        if (next->rate!=old->rate || elapsed<0 || elapsed>7*86400LL-w.age ||
-            llabs(delta)>(elapsed*2000000LL/3600+300)*45 ||
-            (!same_boot && llabs(delta)>pb626_cross_boot_limit(h->design,boot_age)*45))
+        long long gross=llabs(delta);
+        if (w.directional && counters.valid) {
+            long long scale=2048LL*(200/next->rate);
+            long long added=(uint32_t)(counters.in-w.in)*scale;
+            long long removed=(uint32_t)(counters.out-w.out)*scale;
+            gross=added+removed;
+            if (added-removed!=delta) valid=false;
+        }
+        if (!valid || w.directional!=counters.valid || next->rate!=old->rate ||
+            elapsed<0 || elapsed>7*86400LL-w.age ||
+            gross>(elapsed*2000000LL/3600+300)*45 ||
+            (!same_boot && gross>pb626_cross_boot_limit(h->design,boot_age)*45))
             valid=false;
         else {
-            w.net45+=delta; w.gross45+=llabs(delta); w.age+=elapsed;
+            w.net45+=delta; w.gross45+=gross; w.age+=elapsed;
             if (w.gross45>h->design*135LL) valid=false;
         }
     }
@@ -238,8 +285,9 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
     }
     if (valid) {
         w.counter=next->counter; w.rate=next->rate; w.boot=next->boot;
-        g_autofree char *line=g_strdup_printf("1 %d %d %d %d %u %lld %lld %lld %lld\n",
-            w.design,w.raw,w.ocv,w.rate,w.counter,w.boot,w.net45,w.gross45,w.age);
+        g_autofree char *line=g_strdup_printf("2 %d %d %d %d %u %lld %lld %lld %lld %d %u %u\n",
+            w.design,w.raw,w.ocv,w.rate,w.counter,w.boot,w.net45,w.gross45,w.age,
+            counters.valid,counters.in,counters.out);
         if (!g_file_set_contents(PARTIAL,line,-1,NULL)) valid=false;
         if (checkpoint && valid && !save(PARTIAL_STATE,line)) valid=false;
     }
@@ -248,35 +296,28 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
         if (checkpoint) unlink(STATE PARTIAL_STATE);
     }
 }
-/* Use one hardware snapshot for both net SOC integration and directional
- * throughput. A missing raw snapshot still permits SOC/partial learning,
- * but cannot prove a continuous full-to-low discharge. */
-typedef struct { unsigned in, out; int rate; bool valid; } RawCounters;
-static RawCounters raw_counters(void)
-{
-    RawCounters v={0};
-    g_autofree char *s=read_text(BAT "axp209_coulomb_raw");
-    char extra;
-    v.valid=s && sscanf(s,"%u %u %d %c",&v.in,&v.out,&v.rate,&extra)==3 &&
-            pb626_counter_rate(v.rate);
-    return v;
-}
 static bool health_observe(Health *h, const PbBatterySample *next,
                            const PbBatterySample *old, bool same_boot,
                            bool is_full, int raw, int current, int inhibit,
-                           const char *status, RawCounters counters)
+                           const char *status, RawCounters counters, int voltage, int ocv,
+                           long long age, bool checkpoint)
 {
     long long delivered=0, charged=0;
     int low=0;
+    g_autofree char *s=is_full?NULL:read_text(same_boot?CYCLE:STATE CYCLE_STATE);
+    /* Consume a shutdown checkpoint at most once, including on errors. */
+    if ((!same_boot || checkpoint) && unlink(STATE CYCLE_STATE) && errno!=ENOENT) {
+        unlink(CYCLE); return false;
+    }
     if (!counters.valid) { unlink(CYCLE); return false; }
     if (!is_full) {
-        g_autofree char *s = read_text(CYCLE);
         int version, design, rate; unsigned in,out; long long boot; char extra;
         if (!s) return false;
-        /* USB itself is not charging. A powered, inhibited battery may rest
-         * or discharge; an active/unverified charger is not a valid window. */
-        if (!same_boot || !old || next->rate != old->rate ||
-            (next->usb && inhibit!=1) || !strcmp(status,"Charging") ||
+        /* At termination AXP209 alternates Full and Discharging with
+         * the charger enabled. Directional counts still catch top-ups. */
+        if (!old || next->rate != old->rate ||
+            (next->usb && inhibit!=1 &&
+             !(inhibit==0 && !strcmp(status,"Discharging"))) || !strcmp(status,"Charging") ||
             current>=10000 ||
             sscanf(s,"%lld %d %d %lld %u %u %d %lld %d %c",
                    &delivered,&low,&version,&charged,&in,&out,&rate,&boot,&design,&extra)!=9 ||
@@ -286,13 +327,15 @@ static bool health_observe(Health *h, const PbBatterySample *next,
             charged<0 || charged>300*45LL) {
             unlink(CYCLE); return false;
         }
-        long long elapsed=next->boot-old->boot;
+        long long elapsed=same_boot?next->boot-old->boot:age;
+        if (!same_boot) low=0;
         long long scale=2048LL*(200/next->rate);
         long long added=(uint32_t)(counters.in-in)*scale;
         long long removed=(uint32_t)(counters.out-out)*scale;
         /* Separate counters detect recharge hidden by a negative net delta.
          * Allow only a small cumulative tolerance, not 300 uAh per sample. */
-        if (elapsed<0 || elapsed>86400 || charged+added>300*45LL ||
+        if ((!same_boot && added+removed>pb626_cross_boot_limit(h->design,age)*45) ||
+            elapsed<0 || elapsed>86400 || charged+added>300*45LL ||
             added+removed>(elapsed*2000000LL/3600+300)*45 ||
             added-removed!=pb626_counter_delta45(next,old)) {
             unlink(CYCLE); return false;
@@ -301,12 +344,14 @@ static bool health_observe(Health *h, const PbBatterySample *next,
         delivered+=removed-added;
         if (delivered<0) delivered=0;
         if (delivered>h->design*54LL) { unlink(CYCLE); return false; }
-        int voltage;
-        bool endpoint=read_int(BAT "voltage_now",2500000,5000000,&voltage) &&
-                      pb626_health_endpoint(raw,voltage,current);
+        bool endpoint=pb626_health_endpoint(raw,voltage,current) ||
+            (current < -150000 && current >= -500000 && raw<=5 &&
+             voltage>=2500000 && ocv>=voltage && ocv<=3550000 && ocv-voltage<=150000);
+        /* Compare the same 100-point span as partial observations. */
+        long long capacity=delivered*100/(45LL*(100-MIN(raw,10)));
         if (endpoint && low && elapsed>=10 && elapsed<=150 &&
-            pb626_health_candidate(h->design,delivered/45)) {
-            health_record(h,PB_HEALTH_FULL,delivered/45);
+            pb626_health_candidate(h->design,capacity)) {
+            health_record(h,PB_HEALTH_FULL,capacity);
             unlink(CYCLE);
             return true;
         }
@@ -315,6 +360,8 @@ static bool health_observe(Health *h, const PbBatterySample *next,
     g_autofree char *line=g_strdup_printf("%lld %d 3 %lld %u %u %d %lld %d\n",
         delivered,low,charged,counters.in,counters.out,next->rate,next->boot,h->design);
     if (!g_file_set_contents(CYCLE,line,-1,NULL)) unlink(CYCLE);
+    else if (checkpoint && !save(CYCLE_STATE,line))
+        fputs("Battery cycle checkpoint failed\n",stderr);
     return false;
 }
 static int battery_percent(int raw)
@@ -343,31 +390,40 @@ static int history_int(const char *path,int lo,int hi)
     int value;
     return read_int(path,lo,hi,&value)?value:-1;
 }
-static void battery_history(const PbBatterySample *n,const PbBatterySample *old,
-    bool same_boot,bool checkpoint,int raw,int current,int voltage,int ocv,
-    const char *status,bool full,Health h,RawCounters counters)
+#define HISTORY_MARK SAMPLE ".history"
+static void battery_history(const PbBatterySample *n,bool same_boot,bool checkpoint,
+    int raw,int current,int voltage,int ocv,const char *status,bool full,
+    Health h,RawCounters counters,int inhibit)
 {
-    if (same_boot && !checkpoint && n->boot/60==old->boot/60 &&
-        n->usb==old->usb && n->flow==old->flow &&
-        !(full && old->soc!=100000)) return;
+    const char *st=!strcmp(status,"Charging")?"charging":
+        !strcmp(status,"Discharging")?"discharging":
+        !strcmp(status,"Full")?"full":
+        !strcmp(status,"Not charging")?"idle":
+        !strcmp(status,"Absent")?"absent":"unknown";
+    /* Compare against the last written row, even with frequent uevents. */
+    bool idle=n->usb && !n->flow;
+    g_autofree char *key=g_strdup_printf("%s %d %d %d %d %d %d %d %d",st,
+        n->usb,n->flow,inhibit,full,counters.valid,n->rate,h.cycles,idle?raw:-1);
+    if (same_boot && !checkpoint) {
+        g_autofree char *mark=read_text(HISTORY_MARK);
+        long long last;
+        int offset=0;
+        if (mark && sscanf(mark,"%lld %n",&last,&offset)==1 && offset &&
+            last>=0 && last<=n->boot && n->boot-last<(idle?300:60) &&
+            !strcmp(mark+offset,key)) return;
+    }
     g_autofree char *id=read_text("/proc/sys/kernel/random/boot_id");
     if (!id || strlen(id)!=36 || strspn(id,"0123456789abcdef-")!=36) return;
     bool have=raw>=0 && counters.valid;
     int usb_v=n->usb?history_int(USB "voltage_now",0,6000000):-1;
     int usb_i=n->usb?history_int(USB "current_now",0,3000000):-1;
     int rdc=history_int(BAT "axp209_rdc_microohms",1,9000000);
-    const char *st=!strcmp(status,"Charging")?"charging":
-        !strcmp(status,"Discharging")?"discharging":
-        !strcmp(status,"Full")?"full":
-        !strcmp(status,"Not charging")?"idle":
-        !strcmp(status,"Absent")?"absent":"unknown";
-    int enabled=charge_state();
     time_t now=time(NULL);
     g_autofree char *line=g_strdup_printf(
         "%lld,%s,%lld,%lld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d,%d,%u,%d,%lld,%lld,%d,%d,%d,%d\n",
         now>=1700000000?(long long)now:0LL,id,n->boot,n->active,n->usb,raw,n->soc,n->full,
         voltage?voltage:-1,ocv?ocv:-1,current,usb_v,usb_i,rdc,st,
-        enabled<0?-1:!enabled,full,n->counter,n->rate,
+        inhibit<0?-1:!inhibit,full,n->counter,n->rate,
         have?(long long)counters.in:-1LL,have?(long long)counters.out:-1LL,
         have?counters.rate:0,
         h.usable,h.cycles,h.source);
@@ -386,13 +442,17 @@ static void battery_history(const PbBatterySample *n,const PbBatterySample *old,
     g_autofree char *record=g_strconcat(stbuf.st_size?"\n":history_header,line,NULL);
     ssize_t written;
     do written=write(fd,record,strlen(record)); while(written<0&&errno==EINTR);
-    if (written==(ssize_t)strlen(record) && checkpoint) (void)fdatasync(fd);
+    if (written==(ssize_t)strlen(record)) {
+        if (checkpoint) (void)fdatasync(fd);
+        g_autofree char *mark=g_strdup_printf("%lld %s",n->boot,key);
+        (void)g_file_set_contents(HISTORY_MARK,mark,-1,NULL);
+    }
     close(fd);
 }
 
 enum SampleResult { SAMPLE_UPDATED, SAMPLE_DEFERRED, SAMPLE_FAILED, SAMPLE_ABSENT };
 
-static enum SampleResult battery_sample(Charge c, bool checkpoint)
+static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
 {
     int present, raw, current, full;
     char extra;
@@ -407,11 +467,11 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
             boundary.boot=seconds(CLOCK_BOOTTIME);
             boundary.active=seconds(CLOCK_MONOTONIC);
             if (boundary.active>=0 && boundary.boot>=boundary.active)
-                battery_history(&boundary,NULL,false,false,-1,0,0,0,"Absent",false,(Health){0},(RawCounters){0});
+                battery_history(&boundary,false,false,-1,0,0,0,"Absent",false,(Health){0},(RawCounters){0},-1);
         }
         bool ok = unlink(SAMPLE) == 0 || errno == ENOENT;
         if (unlink(STATE CHECKPOINT) && errno != ENOENT) ok = false;
-        unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL);
+        unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL); unlink(STATE CYCLE_STATE);
         if (unlink(STATE PARTIAL_STATE) && errno != ENOENT) ok = false;
         /* A transient absence is not evidence of replacement. Retain
          * confirmed wear until the explicit calibration reset. */
@@ -453,10 +513,10 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
         } else full = 0;
     }
     if (!full && c.mah < 50) return SAMPLE_FAILED;
-    Health health = health_read(full);
     if (c.mah >= 50) full = c.mah * 1000;
     else if (c.mah) return SAMPLE_FAILED;
-    else if (pb626_health_confirmed(&health)) full = health.usable;
+    Health health = health_read(full);
+    if (!c.mah && pb626_health_confirmed(&health)) full = health.usable;
     next.full = full;
     next.flow = current >= 10000 ? 1 : current <= -10000 ? -1 : 0;
     int inhibit=charge_state();
@@ -501,7 +561,7 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     if (ok) {
         if (health.design) {
             bool direct=health_observe(&health,&next,have_old?&old:NULL,same_boot,is_full,raw,current,
-                                       inhibit,status,counters);
+                                       inhibit,status,counters,voltage,ocv,age,checkpoint);
             bool rested=quiet && next.rest==1801 && same_boot && old.rest==1801;
             /* Long, quiet, unplugged suspend provides a weaker reference
              * immediately after wake only if current/OCV still qualify. */
@@ -513,13 +573,24 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
                     (next.boot-old.boot)*10000LL*45/3600+32768;
             partial_observe(&health,&next,have_old?&old:NULL,same_boot,age,
                             rested||slept||(is_full&&quiet&&ocv>=4000000),
-                            raw,ocv,direct,checkpoint);
+                            raw,ocv,direct,checkpoint,counters);
         } else { unlink(CYCLE); unlink(PARTIAL); if(checkpoint) unlink(STATE PARTIAL_STATE); }
         if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
-        battery_history(&next,have_old?&old:NULL,same_boot,checkpoint,
-                        raw,current,voltage,ocv,status,is_full,health,counters);
+        battery_history(&next,same_boot,checkpoint,
+                        raw,current,voltage,ocv,status,is_full,health,counters,inhibit);
     } else if(checkpoint) unlink(STATE PARTIAL_STATE);
     return ok ? SAMPLE_UPDATED : SAMPLE_FAILED;
+}
+
+static enum SampleResult battery_sample(Charge c, bool checkpoint)
+{
+    enum SampleResult result=battery_sample_impl(c,checkpoint);
+    if (result==SAMPLE_FAILED) {
+        /* Keep the SOC baseline and learned capacity, discard open windows. */
+        unlink(CYCLE); unlink(STATE CYCLE_STATE);
+        unlink(PARTIAL); unlink(STATE PARTIAL_STATE);
+    }
+    return result;
 }
 
 static bool charge_target(Charge c,int cap,bool old){
@@ -874,6 +945,24 @@ int main(int argc,char **argv){
     }
     if(!strcmp(op,"charge-set")&&argc==5)return parse_charge(argv[2],argv[3],argv[4],&c)&&charge_set(c)?0:1;
     if(!strcmp(op,"bypass-toggle")&&argc==2)return charge_config(&c)&&charge_set(charge_toggle(c))?0:1;
+    if (!strcmp(op,"battery-update") && argc == 2) {
+        if (!charge_config(&c)) return 1;
+        enum SampleResult result=battery_sample(c,false);
+        if (g_file_test(STATE "charge-policy",G_FILE_TEST_EXISTS)) {
+            if (charge_apply(c,false)) publish_bypass(c);
+            else {
+                unlink(BYPASS_STATE);
+                fputs("Charge policy update failed\n",stderr);
+            }
+        } else if (charge_state()>=0) publish_bypass(c);
+        else unlink(BYPASS_STATE);
+        if (result==SAMPLE_FAILED) return 1;
+        if (result!=SAMPLE_ABSENT) {
+            int percent=battery_percent(-1);
+            if (percent>=0) printf("%d\n",percent);
+        }
+        return 0;
+    }
     if (!strcmp(op,"battery-tick") && argc == 2)
         return charge_config(&c) && battery_sample(c, false) != SAMPLE_FAILED ? 0 : 1;
     if (!strcmp(op,"battery-percent") && argc == 2) {
@@ -882,8 +971,8 @@ int main(int argc,char **argv){
         printf("%d\n", percent); return 0;
     }
     if (!strcmp(op,"battery-health-reset") && argc == 2) {
-        const char *const paths[] = {STATE HEALTH_STATE, STATE CHECKPOINT, STATE PARTIAL_STATE,
-                                    HEALTH, CYCLE, PARTIAL, SAMPLE,HISTORY,HISTORY_OLD};
+        const char *const paths[] = {STATE HEALTH_STATE, STATE CYCLE_STATE, STATE CHECKPOINT, STATE PARTIAL_STATE,
+                                    HEALTH, CYCLE, PARTIAL, SAMPLE,HISTORY_MARK,HISTORY,HISTORY_OLD,STATE OBSERVATIONS};
         for (size_t i = 0; i < sizeof(paths)/sizeof(paths[0]); ++i)
             if (unlink(paths[i]) && errno != ENOENT) return 1;
         return 0;
