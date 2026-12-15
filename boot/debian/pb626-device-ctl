@@ -520,11 +520,23 @@ valid_battery() {
     [ "$2" -ge 2 ] && [ "$2" -le 10 ] && [ "$1" -gt "$2" ]
 }
 read_battery() {
-    warning=10 critical=3
-    if [ -r "$state/battery" ]; then
-        a= b= extra=
-        read -r a b extra <"$state/battery" || :
-        if [ -z "$extra" ] && valid_battery "$a" "$b"; then warning=$a critical=$b; fi
+    warning=10 critical=3 warn_enabled=1 shutdown_enabled=1
+    [ -r "$state/battery" ] && read_scalar "$state/battery" || return 0
+    read -r a b w c extra <<EOF
+$scalar
+EOF
+    [ -z "$extra" ] && valid_battery "$a" "$b" || return 0
+    case "$w:$c" in
+        :) ;; # Legacy two-threshold configuration
+        [01]:[01]) warn_enabled=$w shutdown_enabled=$c ;;
+        *) return 0 ;;
+    esac
+    warning=$a critical=$b
+}
+cancel_battery_confirmation() {
+    if [ -e /run/pb626-battery-critical ]; then
+        rm -f /run/pb626-battery-critical
+        systemctl --no-block stop pb626-battery-confirm.timer || :
     fi
 }
 check_battery_locked() {
@@ -539,15 +551,14 @@ check_battery_locked() {
     read_battery
     if ! raw_capacity=$(battery_capacity guard-raw); then
         rm -f /run/pb626-battery-warning
-        if [ -e /run/pb626-battery-critical ]; then
-            rm -f /run/pb626-battery-critical
-            systemctl --no-block stop pb626-battery-confirm.timer || :
-        fi
+        cancel_battery_confirmation
         return 0
     fi
     # The estimate can warn early. Shutdown requires independent PMIC evidence.
-    if { [ -n "$capacity" ] && [ "$capacity" -le "$warning" ]; } ||
-       [ "$raw_capacity" -le "$critical" ]; then
+    if [ "$warn_enabled" = 0 ]; then
+        rm -f /run/pb626-battery-warning
+    elif { [ -n "$capacity" ] && [ "$capacity" -le "$warning" ]; } ||
+       [ "$raw_capacity" -le "$warning" ]; then
         if [ ! -e /run/pb626-battery-warning ]; then
             # Separate on-demand GUI notification; no modal wait as root.
             if systemctl is-active --quiet pb626-desktop.service &&
@@ -559,7 +570,7 @@ check_battery_locked() {
     elif [ -n "$capacity" ] && [ "$capacity" -ge "$((warning+3))" ]; then
         rm -f /run/pb626-battery-warning
     fi
-    if [ "$raw_capacity" -le "$critical" ]; then
+    if [ "$shutdown_enabled" = 1 ] && [ "$raw_capacity" -le "$critical" ]; then
         # Confirm across independent samples, not a burst of uevents.
         read -r uptime rest </proc/uptime
         now="${uptime%%.*}"
@@ -586,10 +597,7 @@ check_battery_locked() {
                fi ;;
         esac
     else
-        if [ -e /run/pb626-battery-critical ]; then
-            rm -f /run/pb626-battery-critical
-            systemctl --no-block stop pb626-battery-confirm.timer || :
-        fi
+        cancel_battery_confirmation
     fi
 }
 # Only the bound ELAN driver exposes this attribute. Never accept
@@ -1418,12 +1426,19 @@ ssh-access)
 battery-status)
     [ "$#" -eq 1 ] || exit 2
     read_battery
-    printf '%s %s\n' "$warning" "$critical"
+    printf '%s %s %s %s\n' "$warning" "$critical" "$warn_enabled" "$shutdown_enabled"
     ;;
 battery-settings)
-    [ "$#" -eq 3 ] && valid_battery "$2" "$3" || exit 2
+    { [ "$#" -eq 3 ] || [ "$#" -eq 5 ]; } && valid_battery "$2" "$3" || exit 2
     lock_state
-    atomic_save battery "$2 $3"
+    read_battery
+    if [ "$#" -eq 5 ]; then
+        case "$4:$5" in [01]:[01]) ;; *) exit 2 ;; esac
+        warn_enabled=$4 shutdown_enabled=$5
+    fi
+    atomic_save battery "$2 $3 $warn_enabled $shutdown_enabled"
+    if [ "$shutdown_enabled" = 0 ] || [ "$critical" != "$3" ]; then cancel_battery_confirmation; fi
+    if [ "$warn_enabled" = 0 ]; then rm -f /run/pb626-battery-warning; fi
     ;;
 battery-check)
     [ "$#" -eq 1 ] || exit 2

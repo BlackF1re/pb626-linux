@@ -538,7 +538,7 @@ printf '1 72\n' >"$tmp/state/frontlight"
 admin restore-light
 test "$(admin light-status)" = '1 72'
 test "$(cat "$tmp/backlight/panel/brightness")" = 72
-test "$(admin led-status)" = on
+test "$(admin led-status)" = off
 admin led off
 test "$(admin led-status)" = off
 printf "1\n" >"$tmp/leds/led/brightness"
@@ -672,10 +672,14 @@ test ! -e "$tmp/indicator"
 if admin power-key suspend; then exit 1; fi
 admin desktop-display balanced 24 du srgb 1.0 0 0
 if admin button-bindings Page_Up none F1 Page_Down none F2 keyboard recent-apps none Escape refresh light-toggle; then exit 1; fi
-test "$(admin battery-status)" = '10 3'
+printf '10 3\n' >"$tmp/state/battery"
+test "$(admin battery-status)" = '10 3 1 1'
 admin battery-settings 15 4
-test "$(admin battery-status)" = '15 4'
-for args in 'battery-settings 4 3' 'battery-settings 5 5' 'battery-settings 31 3' 'battery-settings 10 1'; do
+test "$(admin battery-status)" = '15 4 1 1'
+admin battery-settings 15 4 0 0
+test "$(admin battery-status)" = '15 4 0 0'
+admin battery-settings 15 4 1 1
+for args in 'battery-settings 4 3' 'battery-settings 5 5' 'battery-settings 31 3' 'battery-settings 10 1' 'battery-settings 15 4 0' 'battery-settings 15 4 1 2'; do
     if admin $args; then echo "Invalid battery policy: $args" >&2; exit 1; fi
 done
 # Stock-style unattended sleep policy, on synthetic sysfs only.
@@ -920,6 +924,30 @@ printf 'USB\n' >"$tmp/power_supply/usb/type"
 printf '0\n' >"$tmp/power_supply/usb/online"
 printf '100.00 0.00\n' >"$tmp/uptime"
 printf 'ready\n' >"$tmp/run/pb626-desktop/ready"
+# Each switch works independently. Disarming cancels pending confirmation.
+admin battery-settings 15 4 0 1
+admin battery-check
+test -e "$tmp/run/pb626-battery-critical"
+test ! -e "$tmp/run/pb626-battery-warning"
+admin battery-settings 15 4 0 0
+test ! -e "$tmp/run/pb626-battery-critical"
+grep -Fxq -- '--no-block stop pb626-battery-confirm.timer' "$PB626_TEST_SYSTEMCTL_LOG"
+printf '0\n' >"$tmp/power_supply/battery/capacity"
+printf '115.00 0.00\n' >"$tmp/uptime"
+: >"$PB626_TEST_SYSTEMCTL_LOG"
+admin battery-check
+test ! -e "$tmp/run/pb626-battery-critical"
+test ! -e "$tmp/run/pb626-battery-warning"
+if grep -Eq 'poweroff|battery-confirm|battery-warning' "$PB626_TEST_SYSTEMCTL_LOG"; then exit 1; fi
+admin battery-settings 15 4 1 0
+admin battery-check
+test -e "$tmp/run/pb626-battery-warning"
+test ! -e "$tmp/run/pb626-battery-critical"
+admin battery-settings 15 4 0 0
+admin battery-settings 15 4 1 1
+printf '4\n' >"$tmp/power_supply/battery/capacity"
+printf '100.00 0.00\n' >"$tmp/uptime"
+: >"$PB626_TEST_SYSTEMCTL_LOG"
 admin battery-check
 grep -Fxq -- '--no-block start pb626-battery-warning.service' "$PB626_TEST_SYSTEMCTL_LOG"
 grep -Fxq -- '--no-block start pb626-battery-confirm.timer' "$PB626_TEST_SYSTEMCTL_LOG"
@@ -1169,6 +1197,7 @@ health_counts 15909 28138
 advance_clock 81
 "$tmp/power-policy" battery-tick
 test "$(cut -d' ' -f2-4 "$tmp/state/battery-health")" = '1325546 1 2'
+test "$("$tmp/power-policy" battery-percent)" = 3
 admin battery-health-reset
 
 # A matching shutdown checkpoint can be consumed only once.
@@ -1186,6 +1215,39 @@ rm "$tmp/power_supply/battery/axp209_coulomb_raw" "$tmp/power_supply/battery/axp
 advance_clock 60
 if "$tmp/power-policy" battery-tick; then exit 1; fi
 test ! -e "$tmp/run/pb626-battery-health-cycle"
+admin battery-health-reset
+
+# Unplug near the end of charging, without ever reporting Full.
+printf 'auto 80 0\n' >"$tmp/state/charge-policy"
+printf '100\n' >"$tmp/power_supply/battery/capacity"
+printf 'Charging\n' >"$tmp/power_supply/battery/status"
+printf '87500\n' >"$tmp/power_supply/battery/current_now"
+printf '4211900\n' >"$tmp/power_supply/battery/voltage_now"
+printf '4194300\n' >"$tmp/power_supply/battery/voltage_ocv"
+printf '1\n' >"$tmp/power_supply/usb/online"
+health_counts 30329 28145
+advance_clock 60
+"$tmp/power-policy" battery-tick
+printf '0\n' >"$tmp/power_supply/usb/online"
+printf 'Discharging\n' >"$tmp/power_supply/battery/status"
+printf '%s\n' -120000 >"$tmp/power_supply/battery/current_now"
+printf '4166800\n' >"$tmp/power_supply/battery/voltage_now"
+health_counts 30347 28145
+advance_clock 69
+"$tmp/power-policy" battery-tick
+test -s "$tmp/run/pb626-battery-partial"
+test ! -e "$tmp/run/pb626-battery-health-cycle"
+printf '3\n' >"$tmp/power_supply/battery/capacity"
+printf '3447400\n' >"$tmp/power_supply/battery/voltage_now"
+printf '3477100\n' >"$tmp/power_supply/battery/voltage_ocv"
+health_counts 30347 42271
+advance_clock 38000
+"$tmp/power-policy" battery-tick
+test ! -e "$tmp/state/battery-health"
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test "$(cut -d' ' -f2-4 "$tmp/state/battery-health")" = '1325546 1 1'
+rm "$tmp/power_supply/battery/axp209_coulomb_raw"
 admin battery-health-reset
 
 # Learn from actual partial charging/discharging intervals, with independent
@@ -1246,7 +1308,7 @@ partial_move -100000 Discharging 0 15056
 partial_rest 30 3750000 15056
 test "$(cut -d' ' -f3,4 "$tmp/state/battery-health")" = '3 1'
 learned=$(cut -d' ' -f2 "$tmp/state/battery-health")
-test "$learned" -ge 999000 && test "$learned" -le 1001000
+test "$learned" -ge 899000 && test "$learned" -le 901000
 advance_clock 60
 "$tmp/power-policy" battery-tick
 test "$(cut -d' ' -f5 "$tmp/run/pb626-battery-sample")" = "$learned"

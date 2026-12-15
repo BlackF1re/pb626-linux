@@ -5,7 +5,7 @@
 int main(void){
     KsCatalog *c=ks_builtin(false);assert(c&&c->count==54);
     const char *ids[]={"pb626.usb","pb626.wifi-settings","pb626.battery","pb626.eink","pb626.led","pb626.ssh","pb626.diagnostics","pb626.applications"};
-    const int fields[]={11,8,2,7,1,15,11,3};
+    const int fields[]={11,8,5,7,1,15,11,3};
     for(int i=0;i<8;i++){int j=ks_find(c,ids[i]);assert(j>=0&&c->pages[j]->count==fields[i]);}
     assert(ks_find(c,"kaarne.keyboard")>=0&&ks_find(c,"pb626.restart")<0);
     int about=ks_find(c,"kaarne.about");
@@ -37,11 +37,14 @@ int main(void){
     assert(ks_find(c,"pb626.touch")<0);
     p=c->pages[ks_find(c,"pb626.wifi-settings")];assert(p->refresh_field==1&&!p->section&&p->autosave);
     p=c->pages[ks_find(c,"pb626.applications")];assert(*p->confirm&&p->fields[0].dynamic);
-    p=c->pages[ks_find(c,"pb626.charging")];assert(p->count==12&&*p->confirm);
+    p=c->pages[ks_find(c,"pb626.charging")];assert(p->count==13&&*p->confirm);
     assert(!strcmp(p->fields[8].id,"usable-capacity")&&!strcmp(p->fields[9].id,"health"));
-    state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\nvalue\tusable-capacity\t920 / 1500 mAh\nvalue\thealth\t61% (2 obs.)\nvalue\tusb-current\t230 mA\nvalue\tbattery-current\t+0 mA\n";
+    state="value\tmode\tlimit\nvalue\tlimit\t80\nvalue\tnominal\t1500\nvalue\tactual\tCharging\nvalue\tremaining\t~2 h\nvalue\truntime\t-\nvalue\tsource\t-\nvalue\tresistance\t-\nvalue\tusable-capacity\t920 / 1500 mAh\nvalue\thealth\t61% (2 obs.)\nvalue\tusb-current\t230 mA\nvalue\tbattery-current\t+0 mA\nvalue\tlevels\t15% / 2%\n";
     assert(ks_state(p,state,strlen(state))&&ks_visible(p,1));
     assert(ks_find(c,"pb626.charging")<ks_find(c,"pb626.battery"));
+    p=c->pages[ks_find(c,"pb626.battery")];
+    state="value\twarn-enabled\t1\nvalue\twarning\t15\nvalue\tshutdown-enabled\t0\nvalue\tcritical\t5\nvalue\trisk\tUnsaved data may be lost\n";
+    assert(ks_state(p,state,strlen(state))&&ks_visible(p,1)&&!ks_visible(p,3)&&ks_visible(p,4));
     p=c->pages[ks_find(c,"pb626.battery-calibration")];
     assert(p->count==2&&*p->confirm&&!strcmp(p->parent,"power")&&p->fields[1].type==KS_ACTION);
     state="value\tnotice\tAfter battery replacement\n";

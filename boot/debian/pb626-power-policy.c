@@ -23,6 +23,7 @@
 #define USB "/sys/class/power_supply/axp20x-usb/"
 #define SAMPLE "/run/pb626-battery-sample"
 #define CHECKPOINT "battery-sample"
+#define LOW_SAMPLE SAMPLE ".low"
 #define WAKE "/sys/class/power_supply/axp20x-usb/power/wakeup"
 static char *read_text(const char *path){
     char *s=NULL;gsize n=0;
@@ -148,13 +149,12 @@ static Health health_read(int design)
        !health_bucket_valid(design,stored.full_candidate,stored.full_count,PB_HEALTH_FULL) ||
        !health_bucket_valid(design,stored.partial_candidate,stored.partial_count,PB_HEALTH_PARTIAL))
         return h;
-    if(pb626_health_confirmed(&stored)) {
-        if((stored.full_count&&stored.full_candidate>=stored.usable) ||
-           (stored.partial_count&&stored.partial_candidate>=stored.usable)) return h;
-    } else if(stored.source==PB_HEALTH_FULL) {
-        if(stored.cycles!=stored.full_count || stored.usable!=stored.full_candidate) return h;
-    } else if(stored.full_count || stored.cycles!=stored.partial_count ||
-              stored.usable!=stored.partial_candidate) return h;
+    if(!pb626_health_confirmed(&stored)) {
+        if(stored.source==PB_HEALTH_FULL) {
+            if(stored.cycles!=stored.full_count || stored.usable!=stored.full_candidate) return h;
+        } else if(stored.full_count || stored.cycles!=stored.partial_count ||
+                  stored.usable!=stored.partial_candidate) return h;
+    }
     return stored;
 }
 /* Keep the latest 64 accepted observations beyond detailed CSV rotation. */
@@ -230,7 +230,7 @@ static bool partial_read(const char *text, int design, const PbBatterySample *ol
         !end || text[end] || version!=2 ||
         (w->directional!=0 && w->directional!=1) ||
         (w->directional && (uint32_t)(w->in-w->out)!=w->counter) || w->design!=design ||
-        w->raw<10 || w->raw>100 || w->ocv<3300000 || w->ocv>4350000 ||
+        w->raw<0 || w->raw>100 || w->ocv<3300000 || w->ocv>4350000 ||
         w->rate!=old->rate || w->counter!=old->counter || w->boot!=old->boot ||
         w->gross45<0 || w->gross45>design*135LL ||
         w->net45 < -w->gross45 || w->net45>w->gross45 ||
@@ -239,7 +239,7 @@ static bool partial_read(const char *text, int design, const PbBatterySample *ol
 }
 static void partial_observe(Health *h, const PbBatterySample *next, const PbBatterySample *old,
                             bool same_boot, long long boot_age, bool reference, int raw, int ocv,
-                            bool discard, bool checkpoint, RawCounters counters)
+                            bool discard, bool checkpoint, RawCounters counters, bool anchor)
 {
     Partial w={0};
     g_autofree char *text=read_text(same_boot?PARTIAL:STATE PARTIAL_STATE);
@@ -268,7 +268,7 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
             if (w.gross45>h->design*135LL) valid=false;
         }
     }
-    if (reference && raw>=10 && raw<=100 && ocv>=3300000 && ocv<=4350000) {
+    if (reference && raw>=0 && raw<=100 && ocv>=3300000 && ocv<=4350000) {
         if (valid && abs(raw-w.raw)>=30) {
             int candidate=pb626_partial_capacity(h->design,w.raw,raw,w.ocv,ocv,
                                                 w.net45,w.gross45);
@@ -278,7 +278,7 @@ static void partial_observe(Health *h, const PbBatterySample *next, const PbBatt
             valid=false;
         } else if (valid && w.gross45>h->design*45LL && llabs(w.net45)*2<w.gross45)
             valid=false;
-        if (!valid) {
+        if (!valid || anchor) {
             w=(Partial){.design=h->design,.raw=raw,.ocv=ocv};
             valid=true;
         }
@@ -317,7 +317,7 @@ static bool health_observe(Health *h, const PbBatterySample *next,
          * the charger enabled. Directional counts still catch top-ups. */
         if (!old || next->rate != old->rate ||
             (next->usb && inhibit!=1 &&
-             !(inhibit==0 && !strcmp(status,"Discharging"))) || !strcmp(status,"Charging") ||
+             !(inhibit==0 && (!strcmp(status,"Discharging") || !strcmp(status,"Not charging")))) || !strcmp(status,"Charging") ||
             current>=10000 ||
             sscanf(s,"%lld %d %d %lld %u %u %d %lld %d %c",
                    &delivered,&low,&version,&charged,&in,&out,&rate,&boot,&design,&extra)!=9 ||
@@ -471,7 +471,7 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
         }
         bool ok = unlink(SAMPLE) == 0 || errno == ENOENT;
         if (unlink(STATE CHECKPOINT) && errno != ENOENT) ok = false;
-        unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL); unlink(STATE CYCLE_STATE);
+        unlink(LOW_SAMPLE); unlink(CYCLE); unlink(HEALTH); unlink(PARTIAL); unlink(STATE CYCLE_STATE);
         if (unlink(STATE PARTIAL_STATE) && errno != ENOENT) ok = false;
         /* A transient absence is not evidence of replacement. Retain
          * confirmed wear until the explicit calibration reset. */
@@ -548,6 +548,22 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
                  (!next.usb || strcmp(status,"Charging"));
     if (!is_full)
         pb626_relax_battery(&next, have_old ? &old : NULL, same_boot, quiet, raw);
+    /* A brief load sag cannot re-anchor SOC. Require matching OCV and
+     * two consecutive discharge samples, independent of shutdown settings. */
+    bool low=false,new_low=false;
+    if (raw<=10 && current<=-10000 && current>=-500000 && !strcmp(status,"Discharging") &&
+        voltage>=2500000 && ocv>=voltage && ocv<=3550000 && ocv-voltage<=150000) {
+        g_autofree char *prior=read_text(LOW_SAMPLE);
+        long long stamp;
+        int confirmed=0;
+        low=same_boot && prior && sscanf(prior,"%lld %d",&stamp,&confirmed)==2 &&
+            stamp==old.boot && next.boot-old.boot>=10 && next.boot-old.boot<=150 && old.rate==next.rate;
+        new_low=low && !confirmed;
+        g_autofree char *mark=g_strdup_printf("%lld %d",next.boot,low);
+        (void)g_file_set_contents(LOW_SAMPLE,mark,-1,NULL);
+        if (low && next.soc>raw*1000)
+            pb626_set_charge45(&next,pb626_charge_from_soc(next.full,raw*1000));
+    } else if (same_boot && old.flow<0) unlink(LOW_SAMPLE);
     g_autofree char *line = g_strdup_printf("%lld %lld %u %d %d %d %d %d %d %d %lld %d\n",
                                            next.boot, next.active, next.counter, next.rate, next.full,
                                            next.soc, next.average, next.window, next.flow, next.usb,
@@ -571,9 +587,15 @@ static enum SampleResult battery_sample_impl(Charge c, bool checkpoint)
                 next.boot-old.boot-(next.active-old.active)>=1800 &&
                 llabs(pb626_counter_delta45(&next,&old))<=
                     (next.boot-old.boot)*10000LL*45/3600+32768;
+            /* A late unplug before termination is only a partial reference.
+             * Never infer a completed charge merely from USB or 100%. */
+            bool top=is_full && quiet && ocv>=4000000;
+            bool unplugged=same_boot && old.usb && old.flow>0 && !next.usb &&
+                raw==100 && ocv>=4150000 && voltage>=4050000 && voltage<=ocv &&
+                ocv-voltage<=100000 && next.boot-old.boot<=150 && counters.valid;
+            bool edge=top || unplugged || new_low;
             partial_observe(&health,&next,have_old?&old:NULL,same_boot,age,
-                            rested||slept||(is_full&&quiet&&ocv>=4000000),
-                            raw,ocv,direct,checkpoint,counters);
+                            rested||slept||edge,raw,ocv,direct,checkpoint,counters,edge);
         } else { unlink(CYCLE); unlink(PARTIAL); if(checkpoint) unlink(STATE PARTIAL_STATE); }
         if (!health_publish(health)) fputs("Battery health publication failed\n", stderr);
         battery_history(&next,same_boot,checkpoint,
@@ -587,7 +609,7 @@ static enum SampleResult battery_sample(Charge c, bool checkpoint)
     enum SampleResult result=battery_sample_impl(c,checkpoint);
     if (result==SAMPLE_FAILED) {
         /* Keep the SOC baseline and learned capacity, discard open windows. */
-        unlink(CYCLE); unlink(STATE CYCLE_STATE);
+        unlink(LOW_SAMPLE); unlink(CYCLE); unlink(STATE CYCLE_STATE);
         unlink(PARTIAL); unlink(STATE PARTIAL_STATE);
     }
     return result;
@@ -885,6 +907,12 @@ static int self_test(void){
         calm=n;
     }
     if (calm.soc != 51000 || calm.rest != 1801) do { fprintf(stderr, "Power policy self-test failed at line %d\n", __LINE__); return 1; } while (0);
+    PbBatterySample bypass_old=calm;
+    bypass_old.usb=1;
+    PbBatterySample bypass_next=bypass_old;
+    bypass_next.boot+=60; bypass_next.active+=60;
+    pb626_relax_battery(&bypass_next,&bypass_old,true,true,20);
+    if (pb626_charge45(&bypass_next)!=pb626_charge45(&bypass_old)) return 1;
     PbBatterySample loaded=calm;
     loaded.boot+=60; loaded.active+=60; loaded.flow=-1;
     pb626_relax_battery(&loaded,&calm,true,false,10);
@@ -895,12 +923,21 @@ static int self_test(void){
     pb626_health_learn(&learned,PB_HEALTH_FULL,500000);
     if(learned.usable!=920000||learned.full_candidate!=500000||learned.full_count!=1) return 1;
     pb626_health_learn(&learned,PB_HEALTH_FULL,520000);
-    if(learned.usable!=510000||learned.full_candidate||learned.full_count) return 1;
+    if(learned.usable!=715000||learned.full_candidate||learned.full_count) return 1;
     pb626_health_learn(&learned,PB_HEALTH_FULL,1000000);
-    if(learned.usable!=510000) return 1;
+    if(learned.usable!=715000) return 1;
+    pb626_health_learn(&learned,PB_HEALTH_FULL,1020000);
+    if (learned.cycles!=6 || learned.usable!=862500) return 1;
+    pb626_health_learn(&learned,PB_HEALTH_FULL,1200000);
+    pb626_health_learn(&learned,PB_HEALTH_FULL,1200000);
+    if (learned.cycles!=8 || learned.usable!=862500) return 1;
+    pb626_health_learn(&learned,PB_HEALTH_FULL,600000);
+    if (learned.usable!=862500) return 1;
+    pb626_health_learn(&learned,PB_HEALTH_FULL,600000);
+    if (learned.cycles!=10 || learned.usable!=819375) return 1;
     long long q=450000*45LL;
     int partial=pb626_partial_capacity(1500000,80,30,4050000,3750000,-q,q);
-    if(partial!=1000000 ||
+    if(partial!=900000 ||
         pb626_partial_capacity(1500000,30,80,3750000,4050000,q,q)!=partial ||
         pb626_partial_capacity(1500000,80,30,4050000,3750000,-q,q*2) ||
         pb626_partial_capacity(1500000,80,60,4050000,3950000,-q,q) ||
@@ -913,9 +950,9 @@ static int self_test(void){
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,710000);
     if(weak.usable!=1000000||weak.partial_count!=2) return 1;
     pb626_health_learn(&weak,PB_HEALTH_PARTIAL,720000);
-    if(weak.usable!=710000||weak.partial_count) return 1;
+    if(weak.usable!=855000||weak.partial_count) return 1;
     pb626_health_learn(&weak,PB_HEALTH_FULL,1100000);
-    if(weak.usable!=710000) return 1;
+    if(weak.usable!=855000) return 1;
     Health mixed={.design=1500000};
     pb626_health_learn(&mixed,PB_HEALTH_FULL,850000);
     pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,1000000);
@@ -928,7 +965,7 @@ static int self_test(void){
     pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,890000);
     if(mixed.full_count!=1||mixed.partial_count!=2) return 1;
     pb626_health_learn(&mixed,PB_HEALTH_PARTIAL,900000);
-    if(mixed.usable!=890000||mixed.full_count||mixed.partial_count) return 1;
+    if(mixed.usable!=950000||mixed.full_count||mixed.partial_count) return 1;
     if (!pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 1 0",&parsed) ||
         pb626_sample_parse("100 80 1 100 1500000 50000 0 0 0 0 33750001 1802",&parsed))
@@ -972,7 +1009,7 @@ int main(int argc,char **argv){
     }
     if (!strcmp(op,"battery-health-reset") && argc == 2) {
         const char *const paths[] = {STATE HEALTH_STATE, STATE CYCLE_STATE, STATE CHECKPOINT, STATE PARTIAL_STATE,
-                                    HEALTH, CYCLE, PARTIAL, SAMPLE,HISTORY_MARK,HISTORY,HISTORY_OLD,STATE OBSERVATIONS};
+                                    HEALTH, CYCLE, PARTIAL, SAMPLE,LOW_SAMPLE,HISTORY_MARK,HISTORY,HISTORY_OLD,STATE OBSERVATIONS};
         for (size_t i = 0; i < sizeof(paths)/sizeof(paths[0]); ++i)
             if (unlink(paths[i]) && errno != ENOENT) return 1;
         return 0;

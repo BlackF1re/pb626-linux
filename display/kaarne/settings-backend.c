@@ -781,10 +781,22 @@ static bool pb_adapter_read(const char *requested){
         g_str_has_prefix(link,"Connected to ")?"Connected / Подключено":"Not connected / Не подключено";
     value("adapter",id);value("status",status);value("monitor",monitor?"1":"0");value("frequency",freq);return true;
 }
+static bool battery_thresholds(int *warning,int *critical,int *warn_on,int *shutdown_on){
+    g_autofree char *out=PB_READ("battery-status");
+    char extra;
+    *warn_on=*shutdown_on=1;
+    int n=out?sscanf(out,"%d %d %d %d %c",warning,critical,warn_on,shutdown_on,&extra):0;
+    return (n==2||n==4)&&*warning>=5&&*warning<=30&&*critical>=2&&*critical<=10&&
+           *critical<*warning&&(*warn_on==0||*warn_on==1)&&(*shutdown_on==0||*shutdown_on==1);
+}
 static bool pb_battery_read(void){
-    g_autofree char *out=PB_READ("battery-status");int warning,critical;char extra;
-    if(!out||sscanf(out,"%d %d %c",&warning,&critical,&extra)!=2||warning<5||warning>30||critical<2||critical>10||critical>=warning)return false;
-    number("warning",warning);number("critical",critical);return true;
+    int warning,critical,warn_on,shutdown_on;
+    if(!battery_thresholds(&warning,&critical,&warn_on,&shutdown_on))return false;
+    const char *lang=g_getenv("LANGUAGE");if(!lang||!*lang)lang=g_getenv("LANG");
+    number("warn-enabled",warn_on);number("warning",warning);
+    number("shutdown-enabled",shutdown_on);number("critical",critical);
+    value("risk",lang&&!strncmp(lang,"ru",2)?"Возможна потеря данных":"Unsaved data may be lost");
+    return true;
 }
 static bool pb_eink_read(void){
     g_autofree char *config=PB_READ("desktop-status");if(!config)return false;
@@ -1049,11 +1061,10 @@ static bool pb_soc_sample(PbBatterySample *sample)
            !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
            pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, true);
 }
-static bool pb_battery_sample(PbBatterySample *sample)
+static bool pb_battery_stable(const PbBatterySample *sample)
 {
     struct timespec now, awake;
-    return pb_soc_sample(sample) &&
-           !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
+    return !clock_gettime(CLOCK_MONOTONIC, &awake) && !clock_gettime(CLOCK_BOOTTIME, &now) &&
            pb626_sample_fresh(sample, now.tv_sec, awake.tv_sec, false) &&
            sample->window >= 45;
 }
@@ -1113,9 +1124,8 @@ static void pb_charge_telemetry(const char *mode, int limit)
         value("battery-current",v);
     } else value("battery-current","-");
     PbBatterySample sample = {0};
-    bool stable = usb_known && measured && pb_battery_sample(&sample) && sample.usb == online;
-    PbBatterySample soc_sample;
-    bool soc_valid = usb_known && measured && pb_soc_sample(&soc_sample) && soc_sample.usb == online;
+    bool soc_valid = usb_known && measured && pb_soc_sample(&sample) && sample.usb == online;
+    bool stable = soc_valid && pb_battery_stable(&sample);
     g_autofree char *health = file("/run/pb626-battery-health");
     int design, usable, cycles, kind=0, pending=0; char health_extra;
     int health_fields=health?sscanf(health,"%d %d %d %d %d %c",
@@ -1128,11 +1138,15 @@ static void pb_charge_telemetry(const char *mode, int limit)
         bool confirmed=cycles>=(kind==1?3:2);
         g_autofree char *capacity_label = g_strdup_printf("%d / %d mAh", usable / 1000, design / 1000);
         const char *label=kind==1?(ru?"част.":"partial"):(ru?"полн.":"full");
-        const char *confidence=confirmed?(ru?"подтв.":"confirmed"):(ru?"предв.":"provisional");
+        const char *confidence=cycles>=6?(ru?"стаб.":"stable"):
+            confirmed?(ru?"уточн.":"refining"):(ru?"предв.":"provisional");
         g_autofree char *health_label = g_strdup_printf("%lld%% (%s, %d %s, %s)",
             usable*100LL/design,label,cycles,ru?"набл.":"obs.",confidence);
         value("usable-capacity", capacity_label);
-        value("health", health_label);
+        if (pending) {
+            g_autofree char *progress=g_strdup_printf("%s +%d",health_label,pending);
+            value("health",progress);
+        } else value("health", health_label);
     } else if (battery && health_fields==5 && design>=50000 && design<=10000000 &&
                !cycles && !kind && !usable && !pending) {
         g_autofree char *label=g_strdup_printf("— / %d mAh",design/1000);
@@ -1159,31 +1173,33 @@ static void pb_charge_telemetry(const char *mode, int limit)
     bool reached = false;
     if (!bypass && usb_known && online && measured && !charging &&
         pb_read_int64(PB_BAT "capacity", &percent) &&
-        ((target < 100 && soc_valid && pb626_sample_percent(soc_sample.soc) >= target) ||
-         (target == 100 && percent == 100 && soc_valid && pb626_sample_percent(soc_sample.soc) == 100))) {
+        ((target < 100 && soc_valid && pb626_sample_percent(sample.soc) >= target) ||
+         (target == 100 && percent == 100 && soc_valid && pb626_sample_percent(sample.soc) == 100))) {
         reached = target < 100 ? inhibited :
                   pb626_charge_complete((int)percent,true,charger_auto,!strcmp(state,"Full"),current);
     }
     if (reached)
         value("remaining", ru ? "Цель достигнута" : "Target reached");
-    else if (!bypass && online && charging && target==100 && soc_valid && pb626_sample_percent(soc_sample.soc)==100)
+    else if (!bypass && online && charging && target==100 && soc_valid && pb626_sample_percent(sample.soc)==100)
         value("remaining",ru?"Завершение зарядки":"Finishing charge");
     else if (!bypass && stable && online && charging && current >= 10000 && sample.flow == 1)
         pb_battery_duration("remaining", &sample, target * 1000 - sample.soc, sample.average, ru);
     else
         value("remaining", "-");
 
-    int warning, critical;
-    char extra;
-    int minimum_discharge = online ? 50000 : 10000;
-    g_autofree char *thresholds = stable && !strcmp(state, "Discharging") &&
-                                  current <= -minimum_discharge && sample.flow == -1 ?
-                                  PB_READ("battery-status") : NULL;
-    if (thresholds && sscanf(thresholds, "%d %d %c", &warning, &critical, &extra) == 2 &&
-        warning >= 5 && warning <= 30 && critical >= 2 && critical <= 10 && critical < warning)
-        pb_battery_duration("runtime", &sample, sample.soc - critical * 1000, -sample.average, ru);
-    else
-        value("runtime", "-");
+    int warning, critical, warn_on, shutdown_on;
+    if (stable && !strcmp(state,"Discharging") && current<=-10000 && sample.flow==-1 &&
+        battery_thresholds(&warning,&critical,&warn_on,&shutdown_on)) {
+        if (shutdown_on)
+            pb_battery_duration("runtime", &sample, sample.soc - critical * 1000, -sample.average, ru);
+        else value("runtime",ru?"Без автовыключения":"Shutdown disabled");
+    } else value("runtime", "-");
+    if (battery && pb_read_int64(PB_BAT "capacity",&percent) && percent>=0 && percent<=100) {
+        g_autofree char *levels=soc_valid?
+            g_strdup_printf("%d%% / %lld%%",pb626_sample_percent(sample.soc),percent):
+            g_strdup_printf("— / %lld%%",percent);
+        value("levels",levels);
+    } else value("levels","-");
 }
 static bool pb_charging_read(void){
     g_autofree char *out=PB_READ("charge-policy-read");char mode[16],extra;int limit,nominal;
@@ -1242,9 +1258,10 @@ static bool pb_write_args(const char *page,int n,char **v,bool invoke,char **arg
     if(!strcmp(page,"pb626.usb")&&EXACT("mode")&&listed("Charge Console MTP Tethering HID",v[1])){args[4]="usb-mode";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.usb")&&EXACT("default-mode")&&listed("Charge Console MTP Tethering HID",v[1])){args[4]="usb-default-set";args[5]=v[1];args[6]=NULL;}
     else if(!strcmp(page,"pb626.wifi-mode")&&EXACT("adapter","mode")&&pb_name(v[1])&&strcmp(v[1],"none")&&listed("managed monitor",v[3])){args[4]="wifi-mode";args[5]=v[1];args[6]=v[3];args[7]=NULL;}
-    else if(!strcmp(page,"pb626.battery")&&EXACT("warning","critical")){
-        int w,c;if(!integer(v[1],5,30,&w)||!integer(v[3],2,10,&c)||c>=w)return false;
-        args[4]="battery-settings";args[5]=v[1];args[6]=v[3];args[7]=NULL;
+    else if(!strcmp(page,"pb626.battery")&&EXACT("warn-enabled","warning","shutdown-enabled","critical")){
+        int w,c;if(!listed("0 1",v[1])||!listed("0 1",v[5])||
+            !integer(v[3],5,30,&w)||!integer(v[7],2,10,&c)||c>=w)return false;
+        args[4]="battery-settings";args[5]=v[3];args[6]=v[7];args[7]=v[1];args[8]=v[5];args[9]=NULL;
     }
     else if(!strcmp(page,"pb626.eink")&&EXACT("gray","depth","fast","tone","gamma","render")){
         if(!listed("balanced ui photo legacy mono",v[1])||!listed("16 24",v[3])||
@@ -1638,14 +1655,14 @@ static int pb_self_test(void){
        strcmp(dpi_value("invalid"),"96")||strcmp(dpi_value("144"),"144"))return 1;
     char *args[13]={0};
     char *touch[]={"power","0"},*led[]={"mode","heartbeat"},*usb[]={"mode","MTP"};
-    char *wifi[]={"adapter","wlan0","mode","monitor"},*battery[]={"warning","15","critical","5"};
+    char *wifi[]={"adapter","wlan0","mode","monitor"},*battery[]={"warn-enabled","1","warning","15","shutdown-enabled","0","critical","5"};
     char *eink[]={"gray","photo","depth","16","fast","du","tone","srgb","gamma","1.2","render","mixed"};
     char *ssh[]={"enabled","1"},*package[]={"package","example|1.0|20"},*restart[]={"restart"};
     if(pb_write_args("pb626.touch",2,touch,false,args))return 1;
     if(!pb_write_args("pb626.led",2,led,false,args)||strcmp(args[4],"led")||strcmp(args[5],"heartbeat"))return 1;
     if(!pb_write_args("pb626.usb",2,usb,false,args)||strcmp(args[4],"usb-mode")||strcmp(args[5],"MTP"))return 1;
     if(!pb_write_args("pb626.wifi-mode",4,wifi,false,args)||strcmp(args[4],"wifi-mode")||strcmp(args[6],"monitor"))return 1;
-    if(!pb_write_args("pb626.battery",4,battery,false,args)||strcmp(args[4],"battery-settings")||strcmp(args[6],"5"))return 1;
+    if(!pb_write_args("pb626.battery",8,battery,false,args)||strcmp(args[4],"battery-settings")||strcmp(args[6],"5")||strcmp(args[7],"1")||strcmp(args[8],"0"))return 1;
     if(!pb_write_args("pb626.eink",12,eink,false,args)||strcmp(args[4],"desktop-display")||strcmp(args[10],"0")||strcmp(args[11],"1")||args[12])return 1;
     char *remote_policy[]={"auto","1","sleep","0","lock","1","indicator","1","count-label","0"},*remote_start[]={"start"};
     if(!pb_write_args("pb626.ssh",10,remote_policy,false,args)||strcmp(args[4],"remote-policy")||strcmp(args[5],"ssh"))return 1;
@@ -1657,8 +1674,8 @@ static int pb_self_test(void){
        strcmp(args[4],"battery-health-reset")||args[5]||
        pb_write_args("pb626.battery-calibration",1,calibrate,false,args)||
        pb_write_args("pb626.battery-calibration",1,restart,true,args))return 1;
-    touch[1]="unknown";battery[3]="20";wifi[1]="../wlan0";eink[11]="unknown";usb[1]="invalid";
-    if(pb_write_args("pb626.touch",2,touch,false,args)||pb_write_args("pb626.battery",4,battery,false,args)||
+    touch[1]="unknown";battery[7]="20";wifi[1]="../wlan0";eink[11]="unknown";usb[1]="invalid";
+    if(pb_write_args("pb626.touch",2,touch,false,args)||pb_write_args("pb626.battery",8,battery,false,args)||
        pb_write_args("pb626.wifi-mode",4,wifi,false,args)||pb_write_args("pb626.eink",12,eink,false,args)||
        pb_write_args("pb626.usb",2,usb,false,args)||pb_write_args("pb626.restart",1,restart,true,args)||
        pb_write_args("pb626.diagnostics",2,ssh,false,args))return 1;

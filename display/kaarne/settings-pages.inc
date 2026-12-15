@@ -80,7 +80,7 @@
 
     { .id="pb626.charging", .group=0, .slot="-", .parent="power", .icon="battery",
       .en="Charging & battery status", .ru="Зарядка и состояние АКБ", .confirm_en="Apply charging policy? Bypass inhibits charging, but a weak USB supply may still draw from the battery.", .confirm_ru="Применить политику зарядки? В обходном режиме зарядка отключена, но слабый USB-источник может не покрывать нагрузку.",
-      .count=12, .fields=(const FieldDef[]){
+      .count=13, .fields=(const FieldDef[]){
         { .id="mode", .type=KS_CHOICE, .en="Charging mode", .ru="Режим зарядки", .option_count=3, .options=(const OptionDef[]){
             {"auto","Normal","Обычный"},
             {"limit","Limit","Лимит"},
@@ -97,6 +97,7 @@
         { .id="health", .type=KS_STATUS, .en="Estimated usable battery health", .ru="Оценка состояния АКБ" },
         { .id="usb-current", .type=KS_STATUS, .en="USB input current", .ru="Входной ток USB" },
         { .id="battery-current", .type=KS_STATUS, .en="Battery current (+ charge, − discharge)", .ru="Ток АКБ (+ заряд, − разряд)" },
+        { .id="levels", .type=KS_STATUS, .en="Charge (estimate / AXP)", .ru="Заряд (оценка / AXP)" },
       } },
     { .id="pb626.battery-calibration", .group=0, .slot="-", .parent="power", .icon="battery",
       .en="Battery calibration", .ru="Калибровка аккумулятора",
@@ -108,9 +109,12 @@
       } },
     { .id="pb626.battery", .group=0, .slot="battery", .parent="power", .icon="battery",
       .en="Battery protection", .ru="Защита аккумулятора", .confirm_en="", .confirm_ru="", .autosave=true,
-      .count=2, .fields=(const FieldDef[]){
-        { .id="warning", .type=KS_NUMBER, .en="Low-battery warning (%)", .ru="Предупреждение о разряде (%)", .min=5, .max=30, .step=1, },
-        { .id="critical", .type=KS_NUMBER, .en="Safe shutdown (%)", .ru="Безопасное выключение (%)", .min=2, .max=10, .step=1, },
+      .count=5, .fields=(const FieldDef[]){
+        { .id="warn-enabled", .type=KS_SWITCH, .en="Low-battery warning", .ru="Предупреждать о разряде" },
+        { .id="warning", .type=KS_NUMBER, .en="Warning threshold (%)", .ru="Порог предупреждения (%)", .min=5, .max=30, .step=1, .visible_source=1, .visible_value="1" },
+        { .id="shutdown-enabled", .type=KS_SWITCH, .en="Safe shutdown", .ru="Безопасное выключение" },
+        { .id="critical", .type=KS_NUMBER, .en="Shutdown threshold (AXP, %)", .ru="Порог выключения (AXP, %)", .min=2, .max=10, .step=1, .visible_source=3, .visible_value="1" },
+        { .id="risk", .type=KS_STATUS, .en="Hardware cutoff", .ru="Аппаратная отсечка", .visible_source=3, .visible_value="0" },
       } },
 
     { .id="pb626.usb-wake", .group=0, .slot="-", .parent="power", .icon="battery",

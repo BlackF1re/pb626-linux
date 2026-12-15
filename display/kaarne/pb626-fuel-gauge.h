@@ -126,6 +126,8 @@ static inline void pb626_relax_battery(PbBatterySample *next, const PbBatterySam
     long long prior = old->rest - 1;
     long long after = prior + active;
     next->rest = (int)pb626_min(after, 1800) + 1;
+    /* Preserve the integrated charge during externally powered bypass. */
+    if (next->usb && next->counter==old->counter) return;
     long long correction_time = pb626_max(after - 1800, 0) - pb626_max(prior - 1800, 0);
     long long maximum = next->full * 45LL;
     long long limit = maximum * correction_time / 60000;
@@ -134,7 +136,7 @@ static inline void pb626_relax_battery(PbBatterySample *next, const PbBatterySam
     pb626_set_charge45(next, charge + pb626_min(pb626_max(target - charge, -limit), limit));
 }
 
-/* Only measure delivered usable charge; do not extrapolate the raw gauge. */
+/* A low reading under a moderate load must agree with cell voltage. */
 static inline bool pb626_health_endpoint(int raw, int voltage, int current)
 {
     return raw >= 0 && raw <= 10 && voltage >= 2500000 &&
@@ -146,7 +148,7 @@ static inline bool pb626_health_candidate(int design, long long delivered)
            delivered <= design * 12LL / 10 && delivered <= 10000000;
 }
 /* Partial capacity uses two settled PMIC references, not the integrated SOC
- * or an invented cell-specific OCV curve. Allow five points of span error. */
+ * or an invented cell-specific OCV curve. Reject mixed throughput rather than biasing the span. */
 enum { PB_HEALTH_PARTIAL=1, PB_HEALTH_FULL=2 };
 typedef struct {
     int design, usable, cycles, source;
@@ -166,7 +168,7 @@ static inline int pb626_partial_capacity(int design, int raw0, int raw1,
                                         long long net45, long long gross45)
 {
     int span = raw1 - raw0, volts = ocv1 - ocv0;
-    if (raw0 < 10 || raw0 > 100 || raw1 < 10 || raw1 > 100 ||
+    if (raw0 < 0 || raw0 > 100 || raw1 < 0 || raw1 > 100 ||
         ocv0 < 3300000 || ocv0 > 4350000 || ocv1 < 3300000 || ocv1 > 4350000 ||
         abs(span) < 30 || abs(volts) < 100000 ||
         (span > 0) != (volts > 0) || (span > 0) != (net45 > 0) ||
@@ -176,8 +178,7 @@ static inline int pb626_partial_capacity(int design, int raw0, int raw1,
         return 0;
     long long central = llabs(net45) * 100 / (45LL * abs(span));
     if (!pb626_health_candidate(design, central)) return 0;
-    long long conservative = llabs(net45) * 100 / (45LL * (abs(span) - 5));
-    return (int)pb626_min(conservative, design);
+    return (int)pb626_min(central, design);
 }
 /* Separate evidence buckets prevent one direct measurement from blocking
  * partial-cycle learning (or vice versa). */
@@ -198,16 +199,29 @@ static inline void pb626_health_learn(PbBatteryHealth *h,int source,long long de
     bool confirmed=pb626_health_confirmed(h);
     int *value=source==PB_HEALTH_FULL?&h->full_candidate:&h->partial_candidate;
     int *count=source==PB_HEALTH_FULL?&h->full_count:&h->partial_count;
-    int tolerance=source==PB_HEALTH_FULL?20:12;
-    int deadband=source==PB_HEALTH_FULL?2:5;
-    if (confirmed && (long long)candidate*100>=h->usable*(100LL-deadband)) {
-        *value=0; *count=0;
-        return;
-    }
-    pb626_health_bucket(value,count,candidate,tolerance);
+    /* A completed batch must be internally consistent. Until six
+     * observations the baseline can move either way. Once settled, only
+     * repeated downward evidence outside the noise band changes capacity. */
+    pb626_health_bucket(value,count,candidate,source==PB_HEALTH_FULL?10:12);
     if (*count>=pb626_health_required(source)) {
-        h->usable=confirmed?(int)pb626_min(h->usable,*value):*value;
-        h->cycles=*count; h->source=source;
+        if (!confirmed) h->usable=*value;
+        else {
+            bool direct=source==PB_HEALTH_FULL;
+            int band=direct?1:3;
+            long long change=(long long)*value-h->usable;
+            if (h->cycles<6) {
+                /* Give a full discharge precedence over partial estimates. */
+                int weight=direct?2:1;
+                int prior=h->source==PB_HEALTH_FULL?2:1;
+                h->usable=(int)((prior*(long long)h->usable+weight*(long long)*value)/(prior+weight));
+            } else if (-change*100>h->usable*(long long)band) {
+                /* Bound the effect of atypical load or temperature. */
+                long long step=pb626_min(-change/(direct?2:4),h->usable/20);
+                h->usable-=(int)step;
+            }
+        }
+        h->cycles=confirmed?(int)pb626_min(1000,h->cycles+*count):*count;
+        h->source=source;
         h->full_candidate=h->full_count=h->partial_candidate=h->partial_count=0;
     } else if (!confirmed) {
         /* Prefer direct evidence for provisional display without discarding

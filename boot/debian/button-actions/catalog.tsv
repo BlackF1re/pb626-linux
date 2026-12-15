@@ -45,7 +45,7 @@ operation	timezone	1	1
 operation	hostname	1	1
 operation	locale	1	1
 operation	battery-status	0	0
-operation	battery-settings	2	2
+operation	battery-settings	2	4
 operation	battery-health-reset	0	0
 operation	usb-mode-status	0	0
 operation	usb-mode	1	1
