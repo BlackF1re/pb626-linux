@@ -107,6 +107,50 @@ static inline void pb626_estimate_battery(PbBatterySample *next, const PbBattery
     next->average = (int)((old->average * (long long)old->window + rate * active) / window);
 }
 
+/* Correct a sustained discharge discrepancy without feeding the correction
+ * back into SOH or the current average. Require two agreeing errors. */
+static inline void pb626_track_discharge(PbBatterySample *n, const PbBatterySample *old,
+                                         int raw, int current, int voltage, int ocv)
+{
+    n->residual=0;
+    if (!old || n->flow!=-1 || n->window<60 || n->average>=0 ||
+        current > -10000 || current < -500000 || voltage<3000000 ||
+        ocv<voltage || ocv-voltage>150000 || ocv>4350000 ||
+        (raw<=10 && ocv>3550000) || (raw>=95 && ocv<4000000)) return;
+    long long dt=n->active-old->active;
+    long long delta=pb626_counter_delta45(n,old);
+    if (dt<10 || dt>150 || delta>=0 || n->boot-old->boot>dt+2) return;
+    int error=raw*1000-n->soc;
+    n->residual=error;
+    if (!old->residual || (error<0)!=(old->residual<0)) return;
+    /* Widen the dead band with load. Filter over six minutes and cap
+     * slew at 0.6 percentage points/min. Never rise during discharge. */
+    int band=1000+(ocv-voltage)/50;
+    int excess=(int)pb626_min(abs(error),abs(old->residual))-band;
+    if (excess<=0) return;
+    long long step=pb626_min(excess,3600)*dt*n->full*45LL/36000000;
+    long long corrected=pb626_charge45(n)+(error<0 ? -step : pb626_min(step,-delta/2));
+    pb626_set_charge45(n,pb626_min(corrected,pb626_charge45(old)));
+}
+
+/* During fast charge AXP can lead integrated SOC by tens of points.
+ * Only use persistent high OCV during taper, never declare Full here. */
+static inline void pb626_track_taper(PbBatterySample *n,const PbBatterySample *old,
+                                    int raw,int current,int voltage,int ocv)
+{
+    n->residual=0;
+    if (!old || !n->usb || n->flow!=1 || n->window<60 || n->average<=0 ||
+        current<10000 || current>n->full/10 || raw!=100 || ocv<4150000 ||
+        voltage<ocv || voltage>4350000 || voltage-ocv>50000) return;
+    long long dt=n->active-old->active;
+    long long delta=pb626_counter_delta45(n,old);
+    if (dt<10 || dt>150 || delta<=0 || n->boot-old->boot>dt+2) return;
+    n->residual=(int)pb626_max(0,99000-n->soc);
+    if (old->residual<=0 || !n->residual) return;
+    long long step=pb626_min(3600,pb626_min(n->residual,old->residual))*dt*n->full*45LL/36000000;
+    pb626_set_charge45(n,pb626_charge45(n)+pb626_min(step,delta));
+}
+
 /* A rested PMIC estimate is a weak reference, not an independent OCV curve.
  * No correction during load, charging, sleep, or a telemetry gap. After
  * thirty minutes, approach the reference by at most one pp per ten minutes. */
@@ -153,7 +197,10 @@ enum { PB_HEALTH_PARTIAL=1, PB_HEALTH_FULL=2 };
 typedef struct {
     int design, usable, cycles, source;
     int full_candidate, full_count, partial_candidate, partial_count;
+    int wear_trial, segments, weight, centers, last_center;
+    long long sum, squares; /* weighted mAh and mAh squared */
 } PbBatteryHealth;
+
 static inline int pb626_health_required(int source)
 {
     return source == PB_HEALTH_FULL ? 2 : 3;
@@ -162,6 +209,40 @@ static inline bool pb626_health_confirmed(const PbBatteryHealth *h)
 {
     return h->source >= PB_HEALTH_PARTIAL && h->source <= PB_HEALTH_FULL &&
            h->cycles >= pb626_health_required(h->source);
+}
+/* For independent short spans the quantisation error is roughly inversely
+ * proportional to depth. Cap each vote and require at least three spans.
+ * Aggregate to one partial observation only after checking dispersion. */
+static inline int pb626_pool_segment(PbBatteryHealth *h,int candidate,int weight,int center)
+{
+    if (!pb626_health_candidate(h->design,candidate) || weight<1 || weight>400 || center<1 || center>99) return 0;
+    long long mah=(candidate+500)/1000;
+    if (h->weight && llabs(mah*h->weight-h->sum)*5 > h->sum) {
+        h->segments=h->weight=h->centers=0; h->sum=h->squares=0;
+    }
+    ++h->segments;
+    h->weight+=weight;
+    h->centers+=center*weight;
+    h->sum+=mah*weight;
+    h->squares+=mah*mah*weight;
+    if (h->weight<900) return 0;
+    long long variance=h->squares*h->weight-h->sum*h->sum;
+    int value=variance*100<=h->sum*h->sum ? (int)(h->sum*1000/h->weight) : 0;
+    center=h->centers/h->weight;
+    h->segments=h->weight=h->centers=0; h->sum=h->squares=0;
+    if (!value) return 0;
+    /* Repeating one part of a nonlinear gauge curve can be precise but
+     * biased. Refine that provisional estimate without adding votes. */
+    if (h->last_center && abs(center-h->last_center)<15) {
+        if (!pb626_health_confirmed(h) && h->partial_count==1 &&
+            llabs(value-(long long)h->partial_candidate)*100<=h->partial_candidate*12LL) {
+            h->partial_candidate=(3*h->partial_candidate+value)/4;
+            if (!h->full_count) h->usable=h->partial_candidate;
+        }
+        return 0;
+    }
+    h->last_center=center;
+    return value;
 }
 static inline int pb626_partial_capacity(int design, int raw0, int raw1,
                                         int ocv0, int ocv1,
@@ -215,14 +296,19 @@ static inline void pb626_health_learn(PbBatteryHealth *h,int source,long long de
                 int prior=h->source==PB_HEALTH_FULL?2:1;
                 h->usable=(int)((prior*(long long)h->usable+weight*(long long)*value)/(prior+weight));
             } else if (-change*100>h->usable*(long long)band) {
-                /* Bound the effect of atypical load or temperature. */
-                long long step=pb626_min(-change/(direct?2:4),h->usable/20);
-                h->usable-=(int)step;
-            }
+                /* A temporary capacity dip must survive another independent
+                 * batch. Take the smaller supported loss, then limit slew. */
+                if (h->wear_trial && llabs(*value-(long long)h->wear_trial)*100<=h->wear_trial*6LL) {
+                    long long loss=pb626_min(-change,h->usable-h->wear_trial);
+                    h->usable-=(int)pb626_min(loss/(direct?2:4),h->usable/20);
+                    h->wear_trial=0;
+                } else h->wear_trial=*value;
+            } else h->wear_trial=0;
         }
         h->cycles=confirmed?(int)pb626_min(1000,h->cycles+*count):*count;
         h->source=source;
         h->full_candidate=h->full_count=h->partial_candidate=h->partial_count=0;
+        h->last_center=0;
     } else if (!confirmed) {
         /* Prefer direct evidence for provisional display without discarding
          * the independent series. Either can establish the baseline. */

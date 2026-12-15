@@ -1387,6 +1387,55 @@ partial_rest 30 3750000 15056
 test "$(cut -d' ' -f2-4 "$tmp/state/battery-health")" = '900027 1 1'
 admin battery-health-reset
 
+# A rested intermediate endpoint is a fallback, not a second vote
+# for the same full discharge. No charging occurs in USB bypass.
+printf '4190000\n' >"$tmp/power_supply/battery/voltage_now"
+printf '4190000\n' >"$tmp/power_supply/battery/voltage_ocv"
+health_full
+health_counts 30000 15712
+partial_move -100000 Discharging 0 14288
+"$tmp/power-policy" charge-set bypass 80 0
+partial_rest 60 3900000 14288
+test -s "$tmp/run/pb626-battery-health-cycle"
+test "$(cut -d' ' -f17 "$tmp/run/pb626-battery-partial")" = 1299797
+test ! -e "$tmp/state/battery-observations"
+health_counts 30000 23568
+printf '5\n' >"$tmp/power_supply/battery/capacity"
+printf '3450000\n' >"$tmp/power_supply/battery/voltage_now"
+printf '3480000\n' >"$tmp/power_supply/battery/voltage_ocv"
+partial_move -100000 Discharging 0 6432
+advance_clock 60
+"$tmp/power-policy" battery-tick
+test "$(cut -d' ' -f3-4 "$tmp/state/battery-health")" = '1 2'
+test "$(wc -l <"$tmp/state/battery-observations")" -eq 1
+admin battery-health-reset
+printf 'limit 80 0\n' >"$tmp/state/charge-policy"
+printf 'auto\n' >"$tmp/power_supply/battery/charge_behaviour"
+
+# Short discharges are held until measured recharge. A single 80->60
+# interval and repeated resting samples must never be several votes.
+short_in=30000
+short_out=10000
+for leg in 1 2 3; do
+    health_counts "$short_in" "$short_out"
+    partial_rest 80 4050000 20000
+    short_out=$((short_out+2856))
+    health_counts "$short_in" "$short_out"
+    partial_move -100000 Discharging 0 17144
+    partial_rest 60 3900000 17144
+    test ! -e "$tmp/state/battery-observations"
+    short_in=$((short_in+2856))
+    health_counts "$short_in" "$short_out"
+    partial_move 100000 Charging 1 20000
+    if [ "$leg" -lt 3 ]; then
+        test "$(cut -d' ' -f6 "$tmp/run/pb626-battery-health")" = "$leg"
+        test ! -e "$tmp/state/battery-observations"
+    fi
+done
+test "$(cat "$tmp/state/battery-health")" = '1500000 1300000 1 1 0 0 1300000 1 0 0 0 0 0 0 70'
+test "$(wc -l <"$tmp/state/battery-observations")" -eq 1
+admin battery-health-reset
+
 # A plausible net discharge hides substantial charging in the same interval.
 health_counts 30000 10000
 partial_rest 80 4050000 20000
@@ -1401,6 +1450,9 @@ test -s "$tmp/run/pb626-battery-partial"
 # Checkpoint the anchor and recover it after an orderly boot.
 "$tmp/power-policy" charge-reset
 test -s "$tmp/state/battery-partial"
+# Upgrade a version 4 checkpoint from the previous firmware.
+cut -d' ' -f1-15 "$tmp/state/battery-partial" | sed 's/^5 /4 /' >"$tmp/old-partial"
+cp "$tmp/old-partial" "$tmp/state/battery-partial"
 rm "$tmp/run/pb626-battery-sample" "$tmp/run/pb626-battery-partial"
 PB626_TEST_CLOCK=10
 "$tmp/power-policy" battery-tick

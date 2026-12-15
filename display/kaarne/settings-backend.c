@@ -1130,6 +1130,10 @@ static void pb_charge_telemetry(const char *mode, int limit)
     int design, usable, cycles, kind=0, pending=0; char health_extra;
     int health_fields=health?sscanf(health,"%d %d %d %d %d %c",
                                     &design,&usable,&cycles,&kind,&pending,&health_extra):0;
+    int segments=0,trial=0;
+    if (health_fields==6 && sscanf(health,"%d %d %d %d %d %d %d %c",
+            &design,&usable,&cycles,&kind,&pending,&segments,&trial,&health_extra)==7 &&
+            segments>=0 && segments<900 && (trial==0 || trial==1)) health_fields=5;
     if (health_fields==3) kind=2; /* legacy direct observations */
     if (battery && (health_fields==3||health_fields==5) &&
         design >= 50000 && design <= 10000000 && usable >= design / 10 &&
@@ -1143,15 +1147,17 @@ static void pb_charge_telemetry(const char *mode, int limit)
         g_autofree char *health_label = g_strdup_printf("%lld%% (%s, %d %s, %s)",
             usable*100LL/design,label,cycles,ru?"набл.":"obs.",confidence);
         value("usable-capacity", capacity_label);
-        if (pending) {
-            g_autofree char *progress=g_strdup_printf("%s +%d",health_label,pending);
-            value("health",progress);
-        } else value("health", health_label);
+        g_autofree char *votes=pending?g_strdup_printf(" +%d",pending):NULL;
+        g_autofree char *shorts=segments?g_strdup_printf(ru?" · коротких %d":" · short %d",segments):NULL;
+        g_autofree char *progress=g_strconcat(health_label,votes?votes:"",shorts?shorts:"",
+            trial?(ru?" · проверка снижения":" · verifying loss"):"",NULL);
+        value("health",progress);
     } else if (battery && health_fields==5 && design>=50000 && design<=10000000 &&
                !cycles && !kind && !usable && !pending) {
         g_autofree char *label=g_strdup_printf("— / %d mAh",design/1000);
         value("usable-capacity",label);
-        value("health",ru?"Обучение · 0 наблюдений":"Learning · 0 observations");
+        g_autofree char *learning=g_strdup_printf(ru?"Обучение · коротких %d":"Learning · short %d",segments);
+        value("health",segments?learning:(ru?"Обучение · 0 наблюдений":"Learning · 0 observations"));
     } else {
         value("usable-capacity", "-");
         value("health", "-");
