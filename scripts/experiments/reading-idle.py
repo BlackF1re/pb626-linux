@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare panel parking delays on battery. Turn one page at each prompt."""
+"""Compare panel parking or CPU idle states on battery."""
 import argparse
 import signal
 import time
@@ -64,9 +64,67 @@ def cpu_trial(power, seconds):
         switch.write_text("1")
 
 
+def ddr_trial(power, seconds, profile):
+    base = Path("/sys/devices/system/cpu/cpu0/cpuidle")
+    states = [base / "state1", base / "state2"]
+    if [(s / "name").read_text().strip() for s in states] != ["A13-idle", "A13-DDR"]:
+        raise RuntimeError("Unexpected cpuidle driver")
+    if any(int((s / "disable").read_text()) != 1 for s in states):
+        raise RuntimeError("Start with both experimental states disabled")
+
+    def debug(name):
+        return Path("/sys/kernel/debug") / ("pb626_ddr_" + name)
+
+    def check():
+        if int(debug("profile").read_text()) != profile or int(debug("faults").read_text()):
+            raise RuntimeError("DDR profile not qualified or idle fault detected")
+
+    check()
+    budget = debug("budget")
+    currents = []
+    try:
+        for n in (0, 1, 0):
+            state = states[n]
+            check()
+            sample(power)
+            if n:
+                budget.write_text(str(1000 * (seconds + 3)))
+            (state / "disable").write_text("0")
+            time.sleep(2)
+            check()
+            start = [int((state / k).read_text()) for k in ("usage", "time")]
+            first = sample(power)
+            time.sleep(seconds)
+            last = sample(power)
+            end = [int((state / k).read_text()) for k in ("usage", "time")]
+            (state / "disable").write_text("1")
+            check()
+            ma, active, parked = measure(first, last, stationary=True)
+            entries = end[0] - start[0]
+            residency = (end[1] - start[1]) / 1e6
+            print(f"state{n+1} {profile=} {ma:.2f} mA {entries=} idle={residency:.3f}s "
+                  f"panel_ms={active} parked_ms={parked} raw={first[2]}->{last[2]}", flush=True)
+            if entries <= 0 or residency <= 0 or active or parked <= 0:
+                raise RuntimeError("Missing idle residency or panel not continuously parked")
+            if n and not int(budget.read_text()):
+                raise RuntimeError("DDR trial budget exhausted")
+            currents.append(ma)
+    finally:
+        try:
+            (states[1] / "disable").write_text("1")
+            (states[0] / "disable").write_text("1")
+        finally:
+            budget.write_text("0")
+    baseline = (currents[0] + currents[2]) / 2
+    print(f"DDR saving vs A13-idle: {100 * (1 - currents[1] / baseline):.1f}%")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cpu", action="store_true",
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--ddr", type=int, choices=(1, 2, 3),
+                       help="Compare A13-idle with an already qualified DDR profile")
+    group.add_argument("--cpu", action="store_true",
                         help="Exercise A13-idle on a stationary page, without changing panel delay")
     parser.add_argument("video", help="E Ink device name, e.g. video0")
     parser.add_argument("--seconds", type=int, default=60, choices=range(20, 601),
@@ -88,6 +146,9 @@ def main():
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, stop)
     sample(power)
+    if args.ddr:
+        ddr_trial(power, args.seconds, args.ddr)
+        return
     if args.cpu:
         cpu_trial(power, args.seconds)
         return

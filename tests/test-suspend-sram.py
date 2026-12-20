@@ -165,7 +165,7 @@ def run(code, entry, fatal, *, failure=None, stuck=None, cut=True, mask=0x555555
         require(marker == MAGIC, "valid PMIC resume record lost")
     return result
 
-def retention(code, entry, *, bus=0x20183, profile=1, reject=0, stuck=False, bad_port=False):
+def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad_port=False):
     # Relocate separately from the deep blob. Check each reversible clock transition.
     uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     ccu = TWI
@@ -182,7 +182,8 @@ def retention(code, entry, *, bus=0x20183, profile=1, reject=0, stuck=False, bad
     uc.reg_write(UC_ARM_REG_R0, DRAM)
     uc.reg_write(UC_ARM_REG_R1, ccu)
     uc.reg_write(UC_ARM_REG_R2, profile)
-    slow = bus | 0x10
+    mode = profile & ~4
+    slow = bus + 0x10
     hosc = (slow & ~0x30000) | 0x10000
     uc.reg_write(UC_ARM_REG_SP, SP)
     uc.reg_write(UC_ARM_REG_LR, RETURN)
@@ -211,7 +212,7 @@ def retention(code, entry, *, bus=0x20183, profile=1, reject=0, stuck=False, bad
 
     def wake(u, addr, size, _):
         require(commands == [0x15, 0x12], "unexpected idle sequence")
-        require(get(u, ccu + 0x54) == (bus, slow, hosc)[profile], "wrong idle clock")
+        require(get(u, ccu + 0x54) == (bus, slow, hosc)[mode], "wrong idle clock")
         require(all(not get(u, DRAM + HPCR + i*4) & 1 for i in range(31)), "active port")
         wakes.append(addr)
         u.reg_write(UC_ARM_REG_PC, addr + 4)
@@ -227,18 +228,18 @@ def retention(code, entry, *, bus=0x20183, profile=1, reject=0, stuck=False, bad
                 and uc.reg_read(UC_ARM_REG_SP) != SP,
                 "command timeout returned to DRAM")
         return
-    eligible = (profile in (0, 4) or
-                (profile in (1, 2) and bus & 0xf0 == 0x80 and
-                 (profile == 1 or bus & 0x30000 == 0x20000)))
+    eligible = (mode == 0 or
+                (mode in (1, 2) and bus & 0xf0 == 0x90 and
+                 (mode == 1 or bus & 0x30000 == 0x20000)))
     require(uc.reg_read(UC_ARM_REG_PC) == RETURN and uc.reg_read(UC_ARM_REG_SP) == SP,
             "retention did not return")
     require([uc.reg_read(r) for r in REGS] == VALUES, "register corruption")
     require(commands == ([0x15, 0x12, 0x17, 0x13] if eligible else []), "DDR sequence")
     expected = []
-    if eligible and profile in (1, 2):
-        expected = [slow, hosc, slow, bus] if profile == 2 and reject != 1 else [slow, bus]
+    if eligible and mode in (1, 2):
+        expected = [slow, hosc, slow, bus] if mode == 2 and reject != 1 else [slow, bus]
     require(clocks == expected and get(uc, ccu + 0x54) == bus, "clock rollback")
-    require(len(wakes) == int(eligible and profile != 4 and not reject), "wrong wake count")
+    require(len(wakes) == int(eligible and profile < 4 and not reject), "wrong wake count")
     require(uc.reg_read(UC_ARM_REG_R0) == int(not eligible or bool(reject) or bad_port), "wrong return status")
     if bad_port:
         original[0] ^= 1
@@ -256,7 +257,9 @@ def main():
     entry, fatal = syms["sun5i_standby_blob"], syms["fatal_wait"]
     for case in ({}, {"profile": 0, "bus": 0x20143}, {"profile": 2},
                  {"profile": 4}, {"profile": 4, "stuck": True}, {"profile": 4, "bad_port": True},
-                 {"profile": 3}, {"profile": 2, "bus": 0x30183},
+                 {"profile": 5}, {"profile": 6}, {"profile": 6, "reject": 2},
+                 {"profile": 3}, {"profile": 7}, {"profile": 8},
+                 {"profile": 2, "bus": 0x30192}, {"profile": 1, "bus": 0x20183},
                  {"bus": 0x20143}, {"reject": 1}, {"stuck": True},
                  {"profile": 2, "reject": 1}, {"profile": 2, "reject": 2}):
         retention(code, syms["pb626_retention_blob"], **case)
