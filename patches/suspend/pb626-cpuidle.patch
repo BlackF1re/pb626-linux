@@ -1,0 +1,99 @@
+diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
+--- a/arch/arm/mach-sunxi/pm-sun5i.c
++++ b/arch/arm/mach-sunxi/pm-sun5i.c
+@@ -27,6 +27,95 @@
+ #include <asm/fncpy.h>
+ #include <asm/suspend.h>
+ #include "pb626-resume-contract.h"
++#include <linux/cpuidle.h>
++#include <linux/io.h>
++#include <linux/ioport.h>
++#include <linux/module.h>
++#include <asm/proc-fns.h>
++
++#ifdef CONFIG_CPU_IDLE
++/* A13 User Manual v1.5, sections 4.2 and 4.3.43. The PMU switches
++ * the CPU divider on idle entry and ramps it back on interrupt.
++ * Keep the normal interrupt path, timers, I2C and DMA operational.
++ */
++#define PB626_IDLE_CTRL		0x01c254f8
++#define PB626_AUTO_SWITCH	BIT(7)
++
++static void __iomem *pb626_idle_ctrl;
++
++static int pb626_idle_enter(struct cpuidle_device *dev,
++			    struct cpuidle_driver *drv, int index)
++{
++	if (!index || readl(pb626_idle_ctrl)) {
++		cpu_do_idle();
++		return 0;
++	}
++
++	/* Single CPU, IRQs masked until after the original state is back.
++	 * Never replay counter latch/clear commands or an external setting.
++	 */
++	writel(PB626_AUTO_SWITCH, pb626_idle_ctrl);
++	if (readl(pb626_idle_ctrl) != PB626_AUTO_SWITCH) {
++		writel(0, pb626_idle_ctrl);
++		index = 0;
++	}
++	cpu_do_idle();
++	writel(0, pb626_idle_ctrl);
++	readl(pb626_idle_ctrl);
++	return index;
++}
++
++static struct cpuidle_driver pb626_idle_driver = {
++	.name = "pb626",
++	.owner = THIS_MODULE,
++	.safe_state_index = 0,
++	.state_count = 2,
++	.states = {
++		{
++			.enter = pb626_idle_enter,
++			.exit_latency = 1,
++			.target_residency = 1,
++			.name = "WFI",
++			.desc = "ARM wait for interrupt",
++		}, {
++			.enter = pb626_idle_enter,
++			/* Conservative policy estimates pending board trials. */
++			.exit_latency = 100,
++			.target_residency = 5000,
++			.flags = CPUIDLE_FLAG_OFF,
++			.name = "A13-idle",
++			.desc = "WFI with automatic CPU divider",
++		},
++	},
++};
++
++static int __init pb626_idle_init(void)
++{
++	int ret;
++
++	if (!of_machine_is_compatible("pocketbook,touch-lux-3") ||
++	    !of_machine_is_compatible("allwinner,sun5i-a13") ||
++	    num_possible_cpus() != 1)
++		return 0;
++
++	if (!request_mem_region(PB626_IDLE_CTRL, 4, "pb626-idle"))
++		return -EBUSY;
++	pb626_idle_ctrl = ioremap(PB626_IDLE_CTRL, 4);
++	if (!pb626_idle_ctrl) {
++		ret = -ENOMEM;
++		goto release;
++	}
++	ret = cpuidle_register(&pb626_idle_driver, NULL);
++	if (!ret)
++		return 0;
++	iounmap(pb626_idle_ctrl);
++release:
++	release_mem_region(PB626_IDLE_CTRL, 4);
++	return ret;
++}
++late_initcall(pb626_idle_init);
++#endif
++
+ 
+ #define SUN5I_SRAM_A1_BASE		0x00000000
+ #define SUN5I_DRAMC_BASE		0x01c01000

@@ -450,7 +450,7 @@ diff --git a/drivers/video/fbdev/sun5i-eink.c b/drivers/video/fbdev/sun5i-eink.c
 +	if (ret)
 +		goto err_unreg_v4l2;
 +	pm_runtime_get_noresume(dev);
-+	pm_runtime_set_autosuspend_delay(dev, 5000);
++	pm_runtime_set_autosuspend_delay(dev, 2000);
 +	pm_runtime_use_autosuspend(dev);
 +	pm_runtime_enable(dev);
  	ret = video_register_device(&eink->vdev, VFL_TYPE_VIDEO, -1);
