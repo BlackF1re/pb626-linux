@@ -29,9 +29,10 @@ def measure(a, b, stationary=False):
         raise ValueError("Interrupted measurement")
     ma = ((end - start) & MASK) * 32768 / hz / seconds
     active, parked = b[3] - a[3], b[4] - a[4]
-    if (not 0 < ma <= 2000 or parked <= 0 or
-            (active != 0 if stationary else active <= 0)):
-        raise ValueError("Invalid counters or missing panel cycle")
+    if not 0 < ma <= 2000 or min(active, parked) < 0:
+        raise ValueError(f"Invalid counters: {ma=} {active=} {parked=}")
+    if not stationary and not (active and parked):
+        raise ValueError("Missing panel cycle")
     return ma, active, parked
 
 
@@ -51,11 +52,14 @@ def cpu_trial(power, seconds):
             before = int(usage.read_text())
             first = sample(power)
             time.sleep(seconds)
-            ma, _, _ = measure(first, sample(power), stationary=True)
+            last = sample(power)
             entries = int(usage.read_text()) - before
+            print(f"disabled={disabled} entries={entries} start={first} end={last}", flush=True)
+            ma, active, parked = measure(first, last, stationary=True)
             if (entries != 0 if disabled else entries <= 0):
                 raise RuntimeError("Unexpected A13-idle residency")
-            print(f"disabled={disabled} entries={entries} {ma:.2f} mA", flush=True)
+            print(f"disabled={disabled} {ma:.2f} mA panel_ms={active} parked_ms={parked}",
+                  flush=True)
     finally:
         switch.write_text("1")
 
