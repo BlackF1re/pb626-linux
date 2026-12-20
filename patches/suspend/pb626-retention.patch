@@ -1,7 +1,7 @@
 diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i.S
 --- a/arch/arm/mach-sunxi/sleep-sun5i.S
 +++ b/arch/arm/mach-sunxi/sleep-sun5i.S
-@@ -222,3 +222,136 @@
+@@ -222,3 +222,154 @@
  	.globl	sun5i_standby_blob_sz
  sun5i_standby_blob_sz:
  	.word	. - sun5i_standby_blob
@@ -10,6 +10,7 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 + * SRAM mapping and watchdog recovery have been verified on this board.
 + * r0 = DRAMC, r1 = CCU. IRQ/FIQ masked, DMA stopped, watchdog armed.
 + * r2 = 0 DDR only, 1 also halve AHB, 2 also source CPU from HOSC.
++ * r2 = 4 bounded DDR-only round trip without waiting for an IRQ.
 + * The caller must copy this whole range to SRAM before entry.
 + */
 +	.arm
@@ -18,6 +19,8 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	push	{r4-r11, r12, lr}
 +	mov	r12, r2
 +	mov	r2, #1
++	cmp	r12, #4
++	beq	.Lcheck_ddr
 +	cmp	r12, #2
 +	bhi	.Ldone
 +	cmp	r12, #0
@@ -57,6 +60,14 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	bl	.Lcommand
 +	mov	r6, #0x12
 +	bl	.Lcommand
++	cmp	r12, #4
++	bne	.Lclock_trial
++	mov	r7, #0x10000
++6:	subs	r7, r7, #1
++	bne	6b
++	mov	r2, #0
++	b	.Lexit_ddr
++.Lclock_trial:
 +	/* AHB 300 -> 150 MHz, APB0 follows. Preserve AXI, MBUS and DDR.
 +	 * PLL-periph is still required by MBUS. CCF owns unused PLL gates.
 +	 */
@@ -107,10 +118,14 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	add	r3, r0, #SDR_HPCR
 +	mov	r4, #31
 +2:	ldr	r5, [r3]
++	bic	r5, r5, #1
 +	and	r9, r8, #1
 +	orr	r5, r5, r9
 +	lsr	r8, r8, #1
-+	str	r5, [r3], #4
++	str	r5, [r3]
++	ldr	r6, [r3], #4
++	cmp	r6, r5
++	movne	r2, #1
 +	subs	r4, r4, #1
 +	bne	2b
 +	dsb
@@ -138,3 +153,112 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	bne	5b
 +	bx	lr
 +ENDPROC(pb626_retention_blob)
++	.globl	pb626_retention_blob_sz
++pb626_retention_blob_sz:
++	.word	. - pb626_retention_blob
+diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
+--- a/arch/arm/mach-sunxi/pm-sun5i.c
++++ b/arch/arm/mach-sunxi/pm-sun5i.c
+@@ -14,6 +14,7 @@
+  * See pb626-resume-contract.h for the shared one-shot handoff ABI.
+  */
+ 
++#include <linux/debugfs.h>
+ #include <linux/cpu_pm.h>
+ #include <linux/delay.h>
+ #include <linux/init.h>
+@@ -529,10 +530,74 @@
+ 	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
+ }
+ 
++extern int pb626_retention_blob(void __iomem *, void __iomem *, u32);
++extern u32 pb626_retention_blob_sz;
++
++/* Only the task performing the explicit debugfs write can request the
++ * trial. Keep standby out of the regular power/state and mem_sleep lists.
++ */
++static struct task_struct *trial_owner;
++static bool trial_completed;
++
++static int pb626_trial_set(void *unused, u64 value)
++{
++	int ret;
++
++	if (value != 1)
++		return -EINVAL;
++	if (cmpxchg(&trial_owner, NULL, current))
++		return -EBUSY;
++	trial_completed = false;
++	ret = pm_suspend(PM_SUSPEND_STANDBY);
++	if (!ret && !trial_completed)
++		ret = -EAGAIN;
++	WRITE_ONCE(trial_owner, NULL);
++	return ret;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(pb626_trial_fops, NULL, pb626_trial_set, "%llu\n");
++
++/* Called after device and syscore suspend, before any deep-sleep PMIC
++ * transaction. No PLL changes, no pad latch and no external wake needed.
++ */
++static int pb626_ddr_trial(void)
++{
++	int (*run)(void __iomem *, void __iomem *, u32);
++	void __iomem *mode = pm.timer + SUN5I_TIMER_WDOG_MODE;
++	u32 saved = readl(mode);
++	u32 guard = SUN5I_WDOG_10S | SUN5I_WDOG_RESET | SUN5I_WDOG_ENABLE;
++	unsigned long flags;
++	int ret = -EIO;
++
++	if (saved & SUN5I_WDOG_ENABLE)
++		return -EBUSY;
++	if (!irqs_disabled() || num_online_cpus() != 1 ||
++	    !pb626_retention_blob_sz || pb626_retention_blob_sz > SZ_4K)
++		return -EINVAL;
++
++	run = fncpy(pm.sram, &pb626_retention_blob, pb626_retention_blob_sz);
++	local_save_flags(flags);
++	local_fiq_disable();
++	writel(guard, mode);
++	writel(SUN5I_WDOG_RELOAD, pm.timer + SUN5I_TIMER_WDOG_CTL);
++	if (readl(mode) == guard) {
++		flush_cache_all();
++		ret = run(pm.dramc, pm.ccu, 4) ? -EIO : 0;
++	}
++	writel(saved, mode);
++	if (readl(mode) != saved)
++		ret = -EIO;
++	local_irq_restore(flags);
++	trial_completed = !ret;
++	pr_info("sun5i-pm: bounded DDR self-refresh returned %d\n", ret);
++	return ret;
++}
++
+ static int sun5i_pm_enter(suspend_state_t state)
+ {
+ 	int ret;
+ 
++	if (state == PM_SUSPEND_STANDBY && READ_ONCE(trial_owner) == current)
++		return pb626_ddr_trial();
+ 	if (state != PM_SUSPEND_MEM)
+ 		return -EINVAL;
+ 	if (readl(pm.timer + SUN5I_TIMER_WDOG_MODE) & SUN5I_WDOG_ENABLE)
+@@ -592,7 +657,8 @@
+ 
+ static int sun5i_pm_valid(suspend_state_t state)
+ {
+-	return state == PM_SUSPEND_MEM;
++	return state == PM_SUSPEND_MEM ||
++	       (state == PM_SUSPEND_STANDBY && READ_ONCE(trial_owner) == current);
+ }
+ 
+ static const struct platform_suspend_ops sun5i_pm_ops = {
+@@ -633,6 +699,9 @@
+ 	}
+ 
+ 	suspend_set_ops(&sun5i_pm_ops);
++	if (of_machine_is_compatible("allwinner,sun5i-a13"))
++		debugfs_create_file("pb626_ddr_trial", 0200, NULL, NULL,
++				    &pb626_trial_fops);
+ 	pr_info("sun5i-pm: suspend to RAM available\n");
+ 
+ 	return 0;
