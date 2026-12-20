@@ -1,7 +1,7 @@
 diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i.S
 --- a/arch/arm/mach-sunxi/sleep-sun5i.S
 +++ b/arch/arm/mach-sunxi/sleep-sun5i.S
-@@ -222,3 +222,98 @@
+@@ -222,3 +222,136 @@
  	.globl	sun5i_standby_blob_sz
  sun5i_standby_blob_sz:
  	.word	. - sun5i_standby_blob
@@ -9,18 +9,30 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +/* Qualification payload only. No live cpuidle caller until DMA quiescence,
 + * SRAM mapping and watchdog recovery have been verified on this board.
 + * r0 = DRAMC, r1 = CCU. IRQ/FIQ masked, DMA stopped, watchdog armed.
++ * r2 = 0 DDR only, 1 also halve AHB, 2 also source CPU from HOSC.
 + * The caller must copy this whole range to SRAM before entry.
 + */
 +	.arm
 +	.align 3
 +ENTRY(pb626_retention_blob)
 +	push	{r4-r11, r12, lr}
++	mov	r12, r2
 +	mov	r2, #1
++	cmp	r12, #2
++	bhi	.Ldone
++	cmp	r12, #0
++	beq	.Lcheck_ddr
 +	ldr	r10, [r1, #0x54]
 +	/* Require PLL-periph/2 feeding AHB without an extra divider. */
 +	and	r3, r10, #0xf0
 +	cmp	r3, #0x80
 +	bne	.Ldone
++	cmp	r12, #2
++	bne	.Lcheck_ddr
++	and	r3, r10, #(3 << 16)
++	cmp	r3, #(2 << 16)
++	bne	.Ldone
++.Lcheck_ddr:
 +	ldr	r3, [r0, #SDR_DPCR]
 +	tst	r3, #1
 +	bne	.Ldone
@@ -48,20 +60,46 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	/* AHB 300 -> 150 MHz, APB0 follows. Preserve AXI, MBUS and DDR.
 +	 * PLL-periph is still required by MBUS. CCF owns unused PLL gates.
 +	 */
++	cmp	r12, #0
++	beq	.Lidle
 +	orr	r11, r10, #0x10
 +	str	r11, [r1, #0x54]
 +	ldr	r5, [r1, #0x54]
 +	cmp	r5, r11
 +	bne	.Lrestore
++	cmp	r12, #2
++	bne	.Lidle
++	/* AXI follows CPU. Keep PLL-core running for immediate return. */
++	bic	r3, r11, #(3 << 16)
++	orr	r3, r3, #(1 << 16)
 +	dsb
++	str	r3, [r1, #0x54]
++	ldr	r5, [r1, #0x54]
++	cmp	r5, r3
++	bne	.Lrestore_cpu
++.Lidle:
++	dsb
++	isb
 +	wfi
 +	mov	r2, #0
++	cmp	r12, #0
++	beq	.Lexit_ddr
++	cmp	r12, #2
++	bne	.Lrestore
++.Lrestore_cpu:
++	str	r11, [r1, #0x54]
++	ldr	r5, [r1, #0x54]
++	cmp	r5, r11
++	bne	.Lhalt
++	dsb
++	isb
 +.Lrestore:
 +	str	r10, [r1, #0x54]
 +	ldr	r5, [r1, #0x54]
 +	cmp	r5, r10
 +	bne	.Lhalt
 +	dsb
++.Lexit_ddr:
 +	mov	r6, #0x17
 +	bl	.Lcommand
 +	mov	r6, #0x13
