@@ -330,14 +330,14 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +}
 +
 +/* Only this A13 board, with MMC, display, VE, GPU and USB hosts gated.
-+ * The remaining MUSB gadget uses PIO or sun4i DDMA, never internal DMA.
++ * Optional MUSB (AHB bit 0) uses PIO or sun4i DDMA, never internal DMA.
 + * Check both DMA banks while the only CPU has interrupts masked.
 + */
 +static bool pb626_bus_idle(void)
 +{
 +	int i;
 +
-+	if (readl(pm.ccu + 0x60) != 0x1000c041 || readl(pm.ccu + 0x64) ||
++	if ((readl(pm.ccu + 0x60) & ~BIT(0)) != 0x1000c040 || readl(pm.ccu + 0x64) ||
 +	    readl(trial_dma) || readl(trial_dma + 4))
 +		return false;
 +	for (i = 0; i < 8; i++)

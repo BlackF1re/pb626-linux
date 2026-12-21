@@ -19,9 +19,20 @@ DRIVER = BUS / "drivers/musb-sunxi"
 GADGET = Path("/sys/kernel/config/usb_gadget/pb626")
 UDC = GADGET / "UDC"
 PENDING = Path("/run/pb626-musb-probe")
+DDR_PENDING = Path("/run/pb626-musb-ddr")
 USB = idle["USB"]
 POWER = Path("/sys/class/video4linux/video0/device/power")
 FLAGS = ("usb-locked", "usb-charge-only", "hid-mode", "usb-sleep-udc")
+SYMBOLS = Path("/proc/kallsyms")
+TAINT = Path("/proc/sys/kernel/tainted")
+
+
+def require_safe_driver():
+    if int(TAINT.read_text()) & 128:
+        raise RuntimeError("Kernel oops detected, reboot before touching MUSB")
+    with SYMBOLS.open() as symbols:
+        if not any(line.split()[2:3] == ["sunxi_musb_unregister_phy"] for line in symbols):
+            raise RuntimeError("Missing MUSB PHY lifetime fix")
 
 
 def allowed():
@@ -39,9 +50,21 @@ def bound():
     return (PORT / "driver").resolve() == DRIVER.resolve(strict=True)
 
 
+def stop_ddr():
+    try:
+        (idle["IDLE"] / "state2/disable").write_text("1")
+    finally:
+        idle["debug"]("trial").write_text("0")
+    DDR_PENDING.unlink()
+
+
 def restore():
+    if DDR_PENDING.exists():
+        stop_ddr()
     if not PENDING.exists():
         return
+    require_safe_driver()
+    idle["idle_states"]()
     for _ in range(15):
         try:
             if not bound():
@@ -83,6 +106,8 @@ def console():
 
 
 def park():
+    require_safe_driver()
+    idle["idle_states"]()
     console()
     check()
     PENDING.touch(mode=0o600, exist_ok=False)
@@ -120,6 +145,34 @@ def measure(seconds, light, expected):
     return ma, active / (active + parked), 32768 / a[2][2] / (b[0] - a[0])
 
 
+def interval(seconds, light, expected, profile):
+    if not profile:
+        return measure(seconds, light, expected)
+    check()
+    if clocks() != expected:
+        raise RuntimeError("Unexpected clocks before DDR qualification")
+    state = idle["idle_states"]()[1]
+    debug = idle["debug"]
+    DDR_PENDING.touch(mode=0o600, exist_ok=False)
+    try:
+        idle["qualify"](POWER, profile, light)
+        check()
+        if int(debug("profile").read_text()) != profile or int(debug("faults").read_text()):
+            raise RuntimeError("DDR qualification failed")
+        debug("budget").write_text(str(1000 * (seconds + 10)))
+        start = int((state / "time").read_text())
+        (state / "disable").write_text("0")
+        result = measure(seconds, light, expected)
+        residency = (int((state / "time").read_text()) - start) / 1e6
+        print(f"{profile=} DDR idle {residency:.2f}s including settling", flush=True)
+        if (residency < seconds * 0.75 or not int(debug("budget").read_text())
+                or int(debug("faults").read_text()) or int(debug("profile").read_text()) != profile):
+            raise RuntimeError("Invalid DDR interval")
+        return result
+    finally:
+        stop_ddr()
+
+
 def comparison(a, b, c):
     delta = (a[0] + c[0]) / 2 - b[0]
     drift = c[0] - a[0]
@@ -133,9 +186,10 @@ def comparison(a, b, c):
 
 
 def preflight():
+    require_safe_driver()
     if (b"pocketbook,touch-lux-3" not in Path("/proc/device-tree/compatible").read_bytes().split(b"\0")
             or (PORT / "of_node/dr_mode").read_bytes().rstrip(b"\0") != b"peripheral"
-            or PENDING.exists()):
+            or PENDING.exists() or DDR_PENDING.exists()):
         raise RuntimeError("Wrong board, port mode or outstanding recovery")
     console()
     idle["idle_states"]()
@@ -144,8 +198,12 @@ def preflight():
         raise RuntimeError("Expected device only, Wi-Fi host off")
 
 
-def run(seconds):
+def run(seconds, profile=None):
     preflight()
+    if profile:
+        idle["require_profile"](profile)
+        if any(int(idle["debug"](k).read_text()) for k in ("profile", "faults")):
+            raise RuntimeError("Expected clean DDR state")
     print("Waiting for unplug", flush=True)
     for _ in range(1800):
         if unplugged():
@@ -156,14 +214,14 @@ def run(seconds):
     time.sleep(10)
     light = idle["lighting"]()
     on = (1, 1, 0, 0)
-    a = measure(seconds, light, on)
+    a = interval(seconds, light, on, profile)
     try:
         park()
-        b = measure(seconds, light, (0, 0, 0, 0))
+        b = interval(seconds, light, (0, 0, 0, 0), profile)
     finally:
         restore()
     console()
-    c = measure(seconds, light, on)
+    c = interval(seconds, light, on, profile)
     print(comparison(a, b, c), flush=True)
 
 
@@ -177,6 +235,7 @@ if __name__ == "__main__":
     action.add_argument("--restore", action="store_true")
     action.add_argument("--preflight", action="store_true")
     action.add_argument("--seconds", type=int, choices=range(60, 301), metavar="60..300")
+    parser.add_argument("--profile", type=int, choices=(3, 4), help="Use DDR idle in all three windows")
     args = parser.parse_args()
     if args.preflight:
         preflight()
@@ -185,4 +244,4 @@ if __name__ == "__main__":
     else:
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGHUP, stop)
-        run(args.seconds)
+        run(args.seconds, args.profile)
