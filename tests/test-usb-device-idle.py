@@ -35,6 +35,15 @@ class UsbDeviceIdle(unittest.TestCase):
         self.assertFalse(self.g["PENDING"].exists())
         self.assertFalse((self.g["DRIVER"] / "unbind").exists())
 
+    def test_comparison(self):
+        compare = self.g["comparison"]
+        a = (100, 0.05, 1.37)
+        b = (90, 0.05, 1.37)
+        self.assertIn("+10.00 mA", compare(a, b, a))
+        for mid, end in [((99, 0.05, 1.37), a), ((90, 0.08, 1.37), a),
+                         (b, (91, 0.05, 1.37))]:
+            self.assertIn("Inconclusive", compare(a, mid, end))
+
     def test_rebind_new_udc(self):
         self.names = []
         self.g["park"]()

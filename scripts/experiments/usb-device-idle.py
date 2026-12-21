@@ -59,7 +59,7 @@ def restore():
                         continue
                 if UDC.read_text().strip() == names[0]:
                     PENDING.unlink()
-                    print("Restored", names[0], flush=True)
+                    print("UDC bound, host enumeration unverified", names[0], flush=True)
                     return
         except OSError as exc:
             print("Retrying restore", exc, flush=True)
@@ -117,7 +117,19 @@ def measure(seconds, light, expected):
         raise RuntimeError("Clock or lighting change")
     ma, active, parked = idle["measure"](a, b, stationary=True)
     print(f"{expected=} {ma=:.2f} {active=} {parked=} raw={a[2]}->{b[2]}", flush=True)
-    return ma
+    return ma, active / (active + parked), 32768 / a[2][2] / (b[0] - a[0])
+
+
+def comparison(a, b, c):
+    delta = (a[0] + c[0]) / 2 - b[0]
+    drift = c[0] - a[0]
+    bound = (a[2] + c[2]) / 2 + b[2]
+    duty = [x[1] for x in (a, b, c)]
+    matched = max(duty) - min(duty) <= 0.01
+    resolved = abs(delta) > bound + abs(drift) / 2
+    label = "USB on minus off" if matched and resolved else "Inconclusive USB comparison"
+    return (f"{label} {delta:+.2f} mA, counter bound {bound:.2f} mA, "
+            f"baseline drift {drift:+.2f} mA, panel matched={matched}")
 
 
 def preflight():
@@ -152,7 +164,7 @@ def run(seconds):
         restore()
     console()
     c = measure(seconds, light, on)
-    print(f"Unadjusted saving {(a + c)/2 - b:.2f} mA, baseline drift {c-a:+.2f} mA")
+    print(comparison(a, b, c), flush=True)
 
 
 def stop(signum, frame):
