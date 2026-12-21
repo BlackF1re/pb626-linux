@@ -171,10 +171,11 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  #include <linux/cpu_pm.h>
  #include <linux/delay.h>
  #include <linux/init.h>
-@@ -43,9 +45,17 @@
+@@ -43,9 +45,18 @@
  
  static void __iomem *pb626_idle_ctrl;
  
++static void __init pb626_register_trials(void);
 +static u32 trial_pending;
 +static void pb626_try_qualified_idle(void);
 +
@@ -189,7 +190,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  	if (!index || readl(pb626_idle_ctrl)) {
  		cpu_do_idle();
  		return 0;
-@@ -65,11 +75,14 @@
+@@ -65,11 +76,14 @@
  	return index;
  }
  
@@ -205,7 +206,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  	.states = {
  		{
  			.enter = pb626_idle_enter,
-@@ -85,6 +98,13 @@
+@@ -85,6 +99,13 @@
  			.flags = CPUIDLE_FLAG_OFF,
  			.name = "A13-idle",
  			.desc = "WFI with automatic CPU divider",
@@ -219,15 +220,18 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  		},
  	},
  };
-@@ -109,6 +129,7 @@
- 	if (!ret)
+@@ -109,6 +130,9 @@
+-	if (!ret)
++	if (!ret) {
++		pb626_register_trials();
  		return 0;
++	}
  	iounmap(pb626_idle_ctrl);
 +	pb626_idle_ctrl = NULL;
  release:
  	release_mem_region(PB626_IDLE_CTRL, 4);
  	return ret;
-@@ -528,6 +549,175 @@
+@@ -528,6 +552,199 @@
  	flush_cache_all();
  	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
  }
@@ -399,27 +403,41 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	cpu_do_idle();
 +	return 0;
 +}
++
++/* Platform PM and cpuidle can initialize in either order. Only the
++ * second successful init may expose SRAM trials to userspace.
++ */
++static bool pb626_pm_ready __initdata;
++
++static void __init pb626_register_trials(void)
++{
++	if (!pb626_pm_ready || !pb626_idle_ctrl || trial_dma)
++		return;
++	trial_dma = ioremap(0x01c02000, SZ_4K);
++	if (!trial_dma) {
++		pr_warn("sun5i-pm: DDR trials unavailable (DMA mapping failed)\n");
++		return;
++	}
++	debugfs_create_u32("pb626_ddr_idle_entries", 0400, NULL, &idle_entries);
++	debugfs_create_u32("pb626_ddr_profile", 0400, NULL, &qualified);
++	debugfs_create_u32("pb626_ddr_budget", 0600, NULL, &idle_budget);
++	debugfs_create_u32("pb626_ddr_bus_skips", 0400, NULL, &bus_skips);
++	debugfs_create_u32("pb626_ddr_timer_skips", 0400, NULL, &timer_skips);
++	debugfs_create_u32("pb626_ddr_faults", 0400, NULL, &idle_faults);
++	debugfs_create_file("pb626_ddr_trial", 0200, NULL, NULL,
++			    &pb626_trial_fops);
++}
 +#endif
  
  static int sun5i_pm_enter(suspend_state_t state)
  {
-@@ -633,6 +823,20 @@
+@@ -633,6 +850,10 @@
  	}
  
  	suspend_set_ops(&sun5i_pm_ops);
 +#ifdef CONFIG_CPU_IDLE
-+	if (pb626_idle_ctrl && of_machine_is_compatible("allwinner,sun5i-a13") &&
-+	    num_possible_cpus() == 1) {
-+		trial_dma = ioremap(0x01c02000, SZ_4K);
-+		debugfs_create_u32("pb626_ddr_idle_entries", 0400, NULL, &idle_entries);
-+		debugfs_create_u32("pb626_ddr_profile", 0400, NULL, &qualified);
-+		debugfs_create_u32("pb626_ddr_budget", 0600, NULL, &idle_budget);
-+		debugfs_create_u32("pb626_ddr_bus_skips", 0400, NULL, &bus_skips);
-+		debugfs_create_u32("pb626_ddr_timer_skips", 0400, NULL, &timer_skips);
-+		debugfs_create_u32("pb626_ddr_faults", 0400, NULL, &idle_faults);
-+		debugfs_create_file("pb626_ddr_trial", 0200, NULL, NULL,
-+				    &pb626_trial_fops);
-+	}
++	pb626_pm_ready = true;
++	pb626_register_trials();
 +#endif
  	pr_info("sun5i-pm: suspend to RAM available\n");
  
