@@ -1,7 +1,7 @@
 diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i.S
 --- a/arch/arm/mach-sunxi/sleep-sun5i.S
 +++ b/arch/arm/mach-sunxi/sleep-sun5i.S
-@@ -222,3 +222,157 @@
+@@ -222,3 +222,160 @@
  	.globl	sun5i_standby_blob_sz
  sun5i_standby_blob_sz:
  	.word	. - sun5i_standby_blob
@@ -9,7 +9,8 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +/* Experimental SRAM idle and bounded qualification paths.
 + * r0 = DRAMC, r1 = CCU. IRQ/FIQ masked, DMA stopped, watchdog armed.
 + * r2 = 0 DDR only, 1 also halve AHB, 2 also source CPU from HOSC.
-+ * r2 = 4..6 bounded equivalents without waiting for an IRQ.
++ * r2 = 3 like 2 with AHB divider /8 instead of /4 (A13 manual 4.3).
++ * r2 = 4..7 bounded equivalents without waiting for an IRQ.
 + * The caller must copy this whole range to SRAM before entry.
 + */
 +	.arm
@@ -19,7 +20,7 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	bic	r12, r2, #4
 +	and	r2, r2, #4
 +	orr	r2, r2, #1
-+	cmp	r12, #2
++	cmp	r12, #3
 +	bhi	.Ldone
 +	cmp	r12, #0
 +	beq	.Lcheck_ddr
@@ -29,7 +30,7 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	cmp	r3, #0x90
 +	bne	.Ldone
 +	cmp	r12, #2
-+	bne	.Lcheck_ddr
++	blo	.Lcheck_ddr
 +	and	r3, r10, #(3 << 16)
 +	cmp	r3, #(2 << 16)
 +	bne	.Ldone
@@ -64,18 +65,20 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	bl	.Lcommand
 +	mov	r6, #0x12
 +	bl	.Lcommand
-+	/* Halve AHB, APB0 follows. Preserve the AXI divider, MBUS and DDR.
++	/* Slow AHB, APB0 follows. Preserve the AXI divider, MBUS and DDR.
 +	 * PLL-periph is still required by MBUS. CCF owns unused PLL gates.
 +	 */
 +	cmp	r12, #0
 +	beq	.Lidle
-+	add	r11, r10, #0x10
++	cmp	r12, #3
++	addeq	r11, r10, #0x20
++	addne	r11, r10, #0x10
 +	str	r11, [r1, #0x54]
 +	ldr	r5, [r1, #0x54]
 +	cmp	r5, r11
 +	bne	.Lrestore
 +	cmp	r12, #2
-+	bne	.Lidle
++	blo	.Lidle
 +	/* AXI follows CPU. Keep PLL-core running for immediate return. */
 +	bic	r3, r11, #(3 << 16)
 +	orr	r3, r3, #(1 << 16)
@@ -98,7 +101,7 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	cmp	r12, #0
 +	beq	.Lexit_ddr
 +	cmp	r12, #2
-+	bne	.Lrestore
++	blo	.Lrestore
 +.Lrestore_cpu:
 +	str	r11, [r1, #0x54]
 +	ldr	r5, [r1, #0x54]
@@ -231,7 +234,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  release:
  	release_mem_region(PB626_IDLE_CTRL, 4);
  	return ret;
-@@ -528,6 +552,199 @@
+@@ -528,6 +552,201 @@
  	flush_cache_all();
  	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
  }
@@ -244,6 +247,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +static int trial_result;
 +static u32 idle_entries;
 +static u32 qualified;
++static u32 max_profile = 4;
 +static u32 idle_faults;
 +static u32 idle_budget;
 +static u32 bus_skips;
@@ -259,7 +263,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	int ret = 0;
 +	int i;
 +
-+	if (value > 3)
++	if (value > max_profile)
 +		return -EINVAL;
 +	if (!mutex_trylock(&trial_lock))
 +		return -EBUSY;
@@ -419,6 +423,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +		return;
 +	}
 +	debugfs_create_u32("pb626_ddr_idle_entries", 0400, NULL, &idle_entries);
++	debugfs_create_u32("pb626_ddr_max_profile", 0400, NULL, &max_profile);
 +	debugfs_create_u32("pb626_ddr_profile", 0400, NULL, &qualified);
 +	debugfs_create_u32("pb626_ddr_budget", 0600, NULL, &idle_budget);
 +	debugfs_create_u32("pb626_ddr_bus_skips", 0400, NULL, &bus_skips);
@@ -431,7 +436,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  
  static int sun5i_pm_enter(suspend_state_t state)
  {
-@@ -633,6 +850,10 @@
+@@ -633,6 +852,10 @@
  	}
  
  	suspend_set_ops(&sun5i_pm_ops);

@@ -88,8 +88,11 @@ def lighting():
     return {p.parent.name: int(p.read_text()) for p in BACKLIGHT.glob("*/brightness")}
 
 
-def ddr_trial(power, seconds, profile, expected_light=None):
+def ddr_trial(power, seconds, profile, expected_light=None, *, compare_bus=False):
     states = idle_states()
+    panels = []
+    if compare_bus and (profile != 4 or expected_light is None):
+        raise ValueError("Bus comparison requires the supervised profile 4 sweep")
 
     def check():
         if expected_light is not None and lighting() != expected_light:
@@ -97,12 +100,17 @@ def ddr_trial(power, seconds, profile, expected_light=None):
         if int(debug("profile").read_text()) != profile or int(debug("faults").read_text()):
             raise RuntimeError("DDR profile not qualified or idle fault detected")
 
-    check()
+    if not compare_bus:
+        check()
     budget = debug("budget")
     currents = []
     steps = []
     try:
-        for n in (0, 1, 0):
+        for target in ((3, 4, 3) if compare_bus else (0, profile, 0)):
+            if compare_bus:
+                profile = target
+                qualify(power, profile, expected_light)
+            n = int(bool(target))
             state = states[n]
             check()
             sample(power)
@@ -131,11 +139,15 @@ def ddr_trial(power, seconds, profile, expected_light=None):
             residency = (end[1] - start[1]) / 1e6
             print(f"state{n+1} {profile=} {ma:.2f} mA {entries=} idle={residency:.3f}s "
                   f"panel_ms={active} parked_ms={parked} raw={first[2]}->{last[2]}", flush=True)
-            if entries <= 0 or residency <= 0 or active or parked <= 0:
-                raise RuntimeError("Missing idle residency or panel not continuously parked")
+            if entries <= 0 or residency <= 0 or parked <= 0:
+                raise RuntimeError("Missing idle or panel residency")
             if n and not int(budget.read_text()):
                 raise RuntimeError("DDR trial budget exhausted")
             currents.append(ma)
+            panels.append(active)
+            if compare_bus:
+                budget.write_text("0")
+                checkpoint(profile, "after-interval")
             steps.append(32768 / first[2][2] / (last[0] - first[0]))
     finally:
         try:
@@ -145,7 +157,17 @@ def ddr_trial(power, seconds, profile, expected_light=None):
             budget.write_text("0")
     baseline = (currents[0] + currents[2]) / 2
     quantization = steps[1] + (steps[0] + steps[2]) / 2
-    print(f"Profile {profile} vs A13-idle: {baseline - currents[1]:.2f} mA saved, "
+    comparison = "Profile 4 vs 3" if compare_bus else f"Profile {profile} vs A13-idle"
+    # Preserve raw intervals across UI updates. Do not infer a saving when
+    # panel duty differs by over one percentage point or counts overlap.
+    if max(panels) - min(panels) > seconds * 10:
+        print(f"{comparison} inconclusive: unmatched panel activity {panels} ms", flush=True)
+        return
+    if abs(baseline - currents[1]) <= quantization:
+        print(f"{comparison} inconclusive: delta={baseline - currents[1]:+.2f} mA "
+              f"within counter quantization bound={quantization:.2f} mA", flush=True)
+        return
+    print(f"{comparison}: {baseline - currents[1]:.2f} mA saved, "
           f"{100 * (1 - currents[1] / baseline):.1f}%, "
           f"baseline drift={currents[2] - currents[0]:+.2f} mA, "
           f"counter quantization bound={quantization:.2f} mA", flush=True)
@@ -198,7 +220,22 @@ def smoke(profile):
         debug("trial").write_text("0")
 
 
-def ddr_sweep(power, seconds):
+def qualify(power, profile, light):
+    sample(power)
+    if lighting() != light:
+        raise RuntimeError("Brightness changed before qualification")
+    checkpoint(profile, "before-bounded")
+    debug("trial").write_text(str(profile))
+    checkpoint(profile, "after-bounded")
+    for _ in range(30):
+        time.sleep(1)
+        sample(power)
+        if (power / "runtime_status").read_text().strip() == "suspended":
+            return
+    raise RuntimeError("Display did not park after qualification")
+
+
+def ddr_sweep(power, seconds, compare_bus=False):
     require_idle_trial()
     idle_states()
     if int(debug("profile").read_text()) or int(debug("faults").read_text()):
@@ -208,43 +245,46 @@ def ddr_sweep(power, seconds):
         raise RuntimeError("No brightness control found")
     print(f"Stationary page, {light=} {seconds=} per interval", flush=True)
     try:
+        if compare_bus:
+            require_profile(4)
+            # First qualify only after the battery/brightness checks.
+            return ddr_trial(power, seconds, 4, light, compare_bus=True)
         for profile in (1, 2, 3):
-            sample(power)
-            if lighting() != light:
-                raise RuntimeError("Brightness changed before qualification")
-            checkpoint(profile, "before-bounded")
-            debug("trial").write_text(str(profile))
-            checkpoint(profile, "after-bounded")
-            for _ in range(30):
-                time.sleep(1)
-                sample(power)
-                if (power / "runtime_status").read_text().strip() == "suspended":
-                    break
-            else:
-                raise RuntimeError("Display did not park after qualification")
+            qualify(power, profile, light)
             ddr_trial(power, seconds, profile, light)
             checkpoint(profile, "after-comparison")
     finally:
         debug("trial").write_text("0")
 
 
+def require_profile(profile):
+    require_idle_trial()
+    if profile == 4 and (not debug("max_profile").exists() or
+                         int(debug("max_profile").read_text()) < 4):
+        raise RuntimeError("Kernel does not advertise DDR profile 4")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--smoke", type=int, choices=(1, 2, 3),
+    group.add_argument("--smoke", type=int, choices=(1, 2, 3, 4),
                        help="Run one profile in bounded batches with journal checkpoints")
     group.add_argument("--ddr-all", action="store_true",
                        help="Qualify each DDR profile through idle and run three A/B/A tests")
-    group.add_argument("--ddr", type=int, choices=(1, 2, 3),
+    group.add_argument("--bus", action="store_true",
+                       help="Compare profiles 3/4/3 on battery after smoke testing profile 4")
+    group.add_argument("--ddr", type=int, choices=(1, 2, 3, 4),
                        help="Compare A13-idle with an already qualified DDR profile")
     group.add_argument("--cpu", action="store_true",
                         help="Exercise A13-idle on a stationary page, without changing panel delay")
     parser.add_argument("--wait-usb", type=int, default=0, metavar="SECONDS",
-                        help="Wait for battery discharge before --ddr-all")
+                        help="Wait for battery discharge before --ddr-all or --bus")
     parser.add_argument("video", help="E Ink device name, e.g. video0")
     parser.add_argument("--seconds", type=int, default=60, choices=range(20, 601),
                         metavar="20..600")
     args = parser.parse_args()
+    if args.bus or args.smoke == 4 or args.ddr == 4:
+        require_profile(4)
     if not args.video.startswith("video") or not args.video[5:].isdigit():
         parser.error("Expected videoN")
     device = Path("/sys/class/video4linux") / args.video
@@ -261,8 +301,8 @@ def main():
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, stop)
     if args.wait_usb:
-        if not args.ddr_all or not 1 <= args.wait_usb <= 1800:
-            parser.error("--wait-usb requires --ddr-all and 1..1800 seconds")
+        if not (args.ddr_all or args.bus) or not 1 <= args.wait_usb <= 1800:
+            parser.error("--wait-usb requires --ddr-all or --bus and 1..1800 seconds")
         deadline = time.monotonic() + args.wait_usb
         while (USB.read_text().strip() != "0" or
                (BAT / "status").read_text().strip() != "Discharging"):
@@ -274,8 +314,8 @@ def main():
         smoke(args.smoke)
         return
     sample(power)
-    if args.ddr_all:
-        ddr_sweep(power, args.seconds)
+    if args.ddr_all or args.bus:
+        ddr_sweep(power, args.seconds, args.bus)
         return
     if args.ddr:
         ddr_trial(power, args.seconds, args.ddr)

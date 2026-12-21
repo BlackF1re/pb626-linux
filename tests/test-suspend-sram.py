@@ -183,7 +183,7 @@ def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad
     uc.reg_write(UC_ARM_REG_R1, ccu)
     uc.reg_write(UC_ARM_REG_R2, profile)
     mode = profile & ~4
-    slow = bus + 0x10
+    slow = (bus & ~0x30) | (0x30 if mode == 3 else 0x20)
     hosc = (slow & ~0x30000) | 0x10000
     uc.reg_write(UC_ARM_REG_SP, SP)
     uc.reg_write(UC_ARM_REG_LR, RETURN)
@@ -214,7 +214,7 @@ def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad
 
     def wake(u, addr, size, _):
         require(commands == [0x15, 0x12], "unexpected idle sequence")
-        require(get(u, ccu + 0x54) == (bus, slow, hosc)[mode], "wrong idle clock")
+        require(get(u, ccu + 0x54) == (bus, slow, hosc, hosc)[mode], "wrong idle clock")
         require(all(not get(u, DRAM + HPCR + i*4) & 1 for i in range(31)), "active port")
         wakes.append(addr)
         u.reg_write(UC_ARM_REG_PC, addr + 4)
@@ -231,15 +231,15 @@ def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad
                 "command timeout returned to DRAM")
         return
     eligible = not busy_port and (mode == 0 or
-                (mode in (1, 2) and bus & 0xf0 == 0x90 and
+                (mode in (1, 2, 3) and bus & 0xf0 == 0x90 and
                  (mode == 1 or bus & 0x30000 == 0x20000)))
     require(uc.reg_read(UC_ARM_REG_PC) == RETURN and uc.reg_read(UC_ARM_REG_SP) == SP,
             "retention did not return")
     require([uc.reg_read(r) for r in REGS] == VALUES, "register corruption")
     require(commands == ([0x15, 0x12, 0x17, 0x13] if eligible else []), "DDR sequence")
     expected = []
-    if eligible and mode in (1, 2):
-        expected = [slow, hosc, slow, bus] if mode == 2 and reject != 1 else [slow, bus]
+    if eligible and mode in (1, 2, 3):
+        expected = [slow, hosc, slow, bus] if mode >= 2 and reject != 1 else [slow, bus]
     require(clocks == expected and get(uc, ccu + 0x54) == bus, "clock rollback")
     require(len(wakes) == int(eligible and profile < 4 and not reject), "wrong wake count")
     require(uc.reg_read(UC_ARM_REG_R0) == int(not eligible or bool(reject) or bad_port), "wrong return status")
@@ -262,6 +262,10 @@ def main():
                  {"profile": 2, "busy_port": True}, {"profile": 4, "busy_port": True},
                  {"profile": 5}, {"profile": 6}, {"profile": 6, "reject": 2},
                  {"profile": 3}, {"profile": 7}, {"profile": 8},
+                 {"profile": 3, "reject": 1}, {"profile": 3, "reject": 2},
+                 {"profile": 7, "reject": 1}, {"profile": 7, "reject": 2},
+                 {"profile": 3, "bus": 0x30192}, {"profile": 7, "bus": 0x201b2},
+                 {"profile": 3, "busy_port": True}, {"profile": 7, "bad_port": True},
                  {"profile": 2, "bus": 0x30192}, {"profile": 1, "bus": 0x20183},
                  {"bus": 0x20143}, {"reject": 1}, {"stuck": True},
                  {"profile": 2, "reject": 1}, {"profile": 2, "reject": 2}):

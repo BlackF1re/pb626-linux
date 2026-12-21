@@ -1,0 +1,61 @@
+diff --git a/src/shell.c b/src/shell.c
+index beda3f1..ec73862 100644
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -4958,9 +4958,20 @@ int main(int argc,char **argv){
+     touch_refresh();panels(s);idle_init(s);
+     uint64_t battery_last=monotonic_ms(),resource_at=battery_last+15000;
+     int last_touch_state=touch_cached;
++    KaIdleStage clock_resume={0};
+     while(s->running){
+         if(touch_cached!=last_touch_state){last_touch_state=touch_cached;draw_panels(s,1,0);}
+-        while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
++        while(XPending(s->d)){
++            XEvent e;XNextEvent(s->d,&e);
++            if(clock_resume.alarm&&e.type==s->idle_event_base+XSyncAlarmNotify){
++                XSyncAlarmNotifyEvent *notice=(XSyncAlarmNotifyEvent *)&e;
++                if(notice->alarm==clock_resume.alarm&&notice->state!=XSyncAlarmDestroyed){
++                    ka_idle_destroy(s->d,&clock_resume);
++                    clock_minute=-1;
++                }
++            }
++            event(s,&e);
++        }
+         ps_dispatch(&sni);
+         if(tray.changed){tray.changed=false;draw_panels(s,1,1);if(s->view==TRAY_VIEW||s->view==PANEL_CONSTRUCTOR||s->view==STATUS_ORDER_VIEW||s->view==TRAY_MENU_VIEW){s->dirty=1;s->damage=(KuRect){0};}}
+         if(tray_menu.changed){tray_menu.changed=false;if(s->view==TRAY_MENU_VIEW){s->dirty=1;s->damage=(KuRect){0};}}
+@@ -5127,7 +5138,8 @@ int main(int argc,char **argv){
+         XFlush(s->d);
+         if(XPending(s->d))continue;
+         struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0},{s->lifecycle_job.eof?-1:s->lifecycle_job.fd,POLLIN|POLLHUP,0},{link_fd,POLLIN,0},{mode_fd,POLLIN,0}};
+-        int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
++        int timeout=!panel_mode&&!fullscreen_active?
++            (clock_minute<0?0:(int)((60-time(NULL)%60)*1000)):-1;
+         /* Keep the fallback deadline independent of unrelated input or jobs. */
+         if(!panel_mode&&!fullscreen_active){
+             uint64_t elapsed=monotonic_ms()-battery_last;
+@@ -5233,8 +5245,23 @@ int main(int argc,char **argv){
+             if(s->visible&&(s->view==NETWORK_SETTINGS||s->view==STATUS||s->view==EXT_SETTINGS_VIEW)){s->dirty=1;s->damage=(KuRect){0};}
+         }
+         int minute=(int)(time(NULL)/60);
+-        if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;if(s->wifi!=1)s->wifi_connectivity=0;draw_panels(s,1,0);if(s->quick&&quick_widget_mask(s)&&!modal)quick_update(s);else home_widgets_refresh(s);}
++        if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){
++            clock_minute=minute;if(s->wifi!=1)s->wifi_connectivity=0;
++            /* Defer only the minute tick on stationary pages. Input, app
++             * damage and battery events continue to run independently. */
++            if(s->idle_counter&&!s->quick&&!modal&&access("/run/pb626-defer-clock",F_OK)==0){
++                clock_resume.threshold=15000;
++                if(ka_idle_due(s->d,s->idle_counter,&clock_resume)){
++                    if(!clock_resume.alarm)ka_idle_arm(s->d,s->idle_counter,&clock_resume,true);
++                    if(clock_resume.alarm)continue;
++                }
++            }
++            ka_idle_destroy(s->d,&clock_resume);
++            draw_panels(s,1,0);
++            if(s->quick&&quick_widget_mask(s)&&!modal)quick_update(s);else home_widgets_refresh(s);
++        }
+     }
++    ka_idle_destroy(s->d,&clock_resume);
+     ka_idle_destroy(s->d,&s->idle_sleep);ka_idle_destroy(s->d,&s->idle_dim);
+     ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
+     ps_stop(&sni);pt_stop(&tray);universal_cancel();quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);

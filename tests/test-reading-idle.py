@@ -87,6 +87,26 @@ class ReadingIdleTest(unittest.TestCase):
             self.sweep(self.power, 30)
         self.check_cleanup()
 
+    def test_bus_series(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(RuntimeError, "profile 4"):
+                self.sweep(self.power, 30, True)
+            self.assertEqual(self.profiles, [])
+            self.g["debug"]("max_profile").write_text("4")
+            self.sweep(self.power, 30, True)
+        self.assertEqual(self.profiles, ["3", "4", "3"])
+        self.assertIn("Profile 4 vs 3 inconclusive", output.getvalue())
+        self.check_cleanup()
+
+    def test_screen_activity(self):
+        panel = self.power / "runtime_active_time"
+        self.inject = lambda: panel.write_text(str(int(panel.read_text()) + 500))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.sweep(self.power, 30)
+        self.assertEqual(output.getvalue().count("unmatched panel activity"), 3)
+        self.assertNotIn("mA saved", output.getvalue())
+        self.check_cleanup()
+
     def test_invalid_interval(self):
         for key in ("online", "pb626_ddr_faults", "led/brightness"):
             with self.subTest(key=key), contextlib.redirect_stdout(io.StringIO()):
