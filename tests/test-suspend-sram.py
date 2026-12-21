@@ -165,7 +165,7 @@ def run(code, entry, fatal, *, failure=None, stuck=None, cut=True, mask=0x555555
         require(marker == MAGIC, "valid PMIC resume record lost")
     return result
 
-def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad_port=False):
+def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad_port=False, busy_port=False):
     # Relocate separately from the deep blob. Check each reversible clock transition.
     uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     ccu = TWI
@@ -207,6 +207,8 @@ def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad
                 put(u, addr, bus if reject == 1 else slow)
         elif write:
             require(DRAM + HPCR <= addr < DRAM + HPCR + 124, "unexpected MMIO write")
+        elif busy_port and addr == DRAM + HPCR + 4 and not commands:
+            put(u, addr, get(u, addr) | 1)
         elif bad_port and commands and commands[-1] == 0x13 and addr == DRAM + HPCR:
             put(u, addr, get(u, addr) ^ 1)
 
@@ -228,7 +230,7 @@ def retention(code, entry, *, bus=0x20192, profile=1, reject=0, stuck=False, bad
                 and uc.reg_read(UC_ARM_REG_SP) != SP,
                 "command timeout returned to DRAM")
         return
-    eligible = (mode == 0 or
+    eligible = not busy_port and (mode == 0 or
                 (mode in (1, 2) and bus & 0xf0 == 0x90 and
                  (mode == 1 or bus & 0x30000 == 0x20000)))
     require(uc.reg_read(UC_ARM_REG_PC) == RETURN and uc.reg_read(UC_ARM_REG_SP) == SP,
@@ -257,6 +259,7 @@ def main():
     entry, fatal = syms["sun5i_standby_blob"], syms["fatal_wait"]
     for case in ({}, {"profile": 0, "bus": 0x20143}, {"profile": 2},
                  {"profile": 4}, {"profile": 4, "stuck": True}, {"profile": 4, "bad_port": True},
+                 {"profile": 2, "busy_port": True}, {"profile": 4, "busy_port": True},
                  {"profile": 5}, {"profile": 6}, {"profile": 6, "reject": 2},
                  {"profile": 3}, {"profile": 7}, {"profile": 8},
                  {"profile": 2, "bus": 0x30192}, {"profile": 1, "bus": 0x20183},

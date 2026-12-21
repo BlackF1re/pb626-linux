@@ -1,7 +1,7 @@
 diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i.S
 --- a/arch/arm/mach-sunxi/sleep-sun5i.S
 +++ b/arch/arm/mach-sunxi/sleep-sun5i.S
-@@ -222,3 +222,150 @@
+@@ -222,3 +222,157 @@
  	.globl	sun5i_standby_blob_sz
  sun5i_standby_blob_sz:
  	.word	. - sun5i_standby_blob
@@ -43,6 +43,7 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	dsb
 +	add	r3, r0, #SDR_HPCR
 +	mov	r4, #31
++	mov	r7, #0
 +	mov	r8, #0
 +	mov	r9, #1
 +1:	ldr	r5, [r3]
@@ -50,10 +51,15 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	orrne	r8, r8, r9
 +	lsl	r9, r9, #1
 +	bic	r5, r5, #1
-+	str	r5, [r3], #4
++	str	r5, [r3]
++	ldr	r6, [r3], #4
++	orr	r7, r7, r6
 +	subs	r4, r4, #1
 +	bne	1b
 +	dsb
++	/* Never precharge if any host port failed to stop. */
++	tst	r7, #1
++	bne	.Lrestore_ports
 +	mov	r6, #0x15
 +	bl	.Lcommand
 +	mov	r6, #0x12
@@ -111,6 +117,7 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 +	bl	.Lcommand
 +	mov	r6, #0x13
 +	bl	.Lcommand
++.Lrestore_ports:
 +	add	r3, r0, #SDR_HPCR
 +	mov	r4, #31
 +2:	ldr	r5, [r3]
@@ -155,15 +162,34 @@ diff --git a/arch/arm/mach-sunxi/sleep-sun5i.S b/arch/arm/mach-sunxi/sleep-sun5i
 diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 --- a/arch/arm/mach-sunxi/pm-sun5i.c
 +++ b/arch/arm/mach-sunxi/pm-sun5i.c
-@@ -14,6 +14,7 @@
+@@ -14,6 +14,8 @@
   * See pb626-resume-contract.h for the shared one-shot handoff ABI.
   */
  
 +#include <linux/debugfs.h>
++#include <linux/mutex.h>
  #include <linux/cpu_pm.h>
  #include <linux/delay.h>
  #include <linux/init.h>
-@@ -65,11 +66,14 @@
+@@ -43,9 +45,17 @@
+ 
+ static void __iomem *pb626_idle_ctrl;
+ 
++static u32 trial_pending;
++static void pb626_try_qualified_idle(void);
++
+ static int pb626_idle_enter(struct cpuidle_device *dev,
+ 			    struct cpuidle_driver *drv, int index)
+ {
++	if (unlikely(READ_ONCE(trial_pending))) {
++		pb626_try_qualified_idle();
++		cpu_do_idle();
++		return 0;
++	}
+ 	if (!index || readl(pb626_idle_ctrl)) {
+ 		cpu_do_idle();
+ 		return 0;
+@@ -65,11 +75,14 @@
  	return index;
  }
  
@@ -179,7 +205,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  	.states = {
  		{
  			.enter = pb626_idle_enter,
-@@ -85,6 +89,13 @@
+@@ -85,6 +98,13 @@
  			.flags = CPUIDLE_FLAG_OFF,
  			.name = "A13-idle",
  			.desc = "WFI with automatic CPU divider",
@@ -193,19 +219,26 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
  		},
  	},
  };
-@@ -529,10 +540,148 @@
+@@ -109,6 +129,7 @@
+ 	if (!ret)
+ 		return 0;
+ 	iounmap(pb626_idle_ctrl);
++	pb626_idle_ctrl = NULL;
+ release:
+ 	release_mem_region(PB626_IDLE_CTRL, 4);
+ 	return ret;
+@@ -528,6 +549,175 @@
+ 	flush_cache_all();
  	return pm.standby(pm.dramc, pm.twi, pm.axp_sleep_val, pm.timer);
  }
- 
++
 +extern int pb626_retention_blob(void __iomem *, void __iomem *, u32);
 +extern u32 pb626_retention_blob_sz;
 +
-+/* Only the task performing the explicit debugfs write can request the
-+ * trial. Keep standby out of the regular power/state and mem_sleep lists.
-+ */
-+static struct task_struct *trial_owner;
-+static bool trial_completed;
-+static u32 trial_profile;
++#ifdef CONFIG_CPU_IDLE
++static DEFINE_MUTEX(trial_lock);
++static int trial_result;
++static u32 idle_entries;
 +static u32 qualified;
 +static u32 idle_faults;
 +static u32 idle_budget;
@@ -213,30 +246,46 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +static u32 timer_skips;
 +static void __iomem *trial_dma;
 +
++/* Submit a bounded test to the normal idle loop. Never suspend devices
++ * or tear down MUSB for a qualification. On this single-CPU board the
++ * writer cannot run concurrently with the IRQ-masked idle callback.
++ */
 +static int pb626_trial_set(void *unused, u64 value)
 +{
-+	int ret;
++	int ret = 0;
++	int i;
 +
 +	if (value > 3)
 +		return -EINVAL;
-+	if (cmpxchg(&trial_owner, NULL, current))
++	if (!mutex_trylock(&trial_lock))
 +		return -EBUSY;
++
 +	WRITE_ONCE(qualified, 0);
 +	WRITE_ONCE(idle_budget, 0);
-+	if (!value) {
-+		WRITE_ONCE(trial_owner, NULL);
-+		return 0;
++	if (!value)
++		goto out;
++	if (READ_ONCE(idle_faults)) {
++		ret = -EIO;
++		goto out;
 +	}
-+	trial_profile = value;
-+	trial_completed = false;
-+	ret = pm_suspend(PM_SUSPEND_STANDBY);
-+	if (!ret && !trial_completed)
-+		ret = -EAGAIN;
++	WRITE_ONCE(trial_result, -ETIMEDOUT);
++	WRITE_ONCE(trial_pending, value);
++	for (i = 0; i < 200 && READ_ONCE(trial_pending); i++) {
++		if (msleep_interruptible(50)) {
++			ret = -EINTR;
++			break;
++		}
++	}
++	WRITE_ONCE(trial_pending, 0);
++	if (!ret)
++		ret = READ_ONCE(trial_result);
 +	if (!ret) {
 +		WRITE_ONCE(idle_budget, 1);
-+		WRITE_ONCE(qualified, trial_profile);
++		WRITE_ONCE(qualified, value);
 +	}
-+	WRITE_ONCE(trial_owner, NULL);
++	pr_info("sun5i-pm: bounded idle profile %u returned %d\n", (u32)value, ret);
++out:
++	mutex_unlock(&trial_lock);
 +	return ret;
 +}
 +DEFINE_DEBUGFS_ATTRIBUTE(pb626_trial_fops, NULL, pb626_trial_set, "%llu\n");
@@ -272,16 +321,6 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	return ret;
 +}
 +
-+static int pb626_ddr_trial(void)
-+{
-+	int ret = pb626_run_sram(4 + trial_profile - 1);
-+
-+	trial_completed = !ret;
-+	pr_info("sun5i-pm: bounded DDR profile %u returned %d\n", trial_profile, ret);
-+	return ret;
-+}
-+
-+#ifdef CONFIG_CPU_IDLE
 +/* Only this A13 board, with MMC, display, VE, GPU and USB hosts gated.
 + * The remaining MUSB gadget uses PIO or sun4i DDMA, never internal DMA.
 + * Check both DMA banks while the only CPU has interrupts masked.
@@ -300,19 +339,46 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	return true;
 +}
 +
++static bool pb626_idle_ready(void)
++{
++	if (!trial_dma || pm_suspend_target_state != PM_SUSPEND_ON ||
++	    !irqs_disabled() || readl(pb626_idle_ctrl))
++		return false;
++	if (!pb626_bus_idle()) {
++		bus_skips++;
++		return false;
++	}
++	return true;
++}
++
++static void pb626_try_qualified_idle(void)
++{
++	u32 profile = READ_ONCE(trial_pending);
++	int ret;
++
++	if (!profile || !pb626_idle_ready())
++		return;
++	ret = pb626_run_sram(4 + profile - 1);
++	if (ret == -EBUSY)
++		return;
++	if (ret)
++		idle_faults++;
++	WRITE_ONCE(trial_result, ret);
++	WRITE_ONCE(trial_pending, 0);
++}
++
 +static int pb626_retention_enter(struct cpuidle_device *dev,
 +				 struct cpuidle_driver *drv, int index)
 +{
 +	u32 profile = READ_ONCE(qualified);
 +	s64 us;
 +
-+	if (!profile || !READ_ONCE(idle_budget) || !trial_dma ||
-+	    pm_suspend_target_state != PM_SUSPEND_ON)
-+		goto fallback;
-+	if (readl(pb626_idle_ctrl) || !pb626_bus_idle()) {
-+		bus_skips++;
++	if (unlikely(READ_ONCE(trial_pending))) {
++		pb626_try_qualified_idle();
 +		goto fallback;
 +	}
++	if (!profile || !READ_ONCE(idle_budget) || !pb626_idle_ready())
++		goto fallback;
 +
 +	/* Leave a wide margin below the ten-second hardware reset guard. */
 +	us = ktime_us_delta(dev->next_hrtimer, ktime_get());
@@ -321,8 +387,10 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +		goto fallback;
 +	}
 +	WRITE_ONCE(idle_budget, READ_ONCE(idle_budget) - 1);
-+	if (!pb626_run_sram(profile - 1))
++	if (!pb626_run_sram(profile - 1)) {
++		idle_entries++;
 +		return index;
++	}
 +	WRITE_ONCE(qualified, 0);
 +	idle_faults++;
 +	return -EIO;
@@ -332,32 +400,18 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +	return 0;
 +}
 +#endif
-+
+ 
  static int sun5i_pm_enter(suspend_state_t state)
  {
- 	int ret;
- 
-+	if (state == PM_SUSPEND_STANDBY && READ_ONCE(trial_owner) == current)
-+		return pb626_ddr_trial();
- 	if (state != PM_SUSPEND_MEM)
- 		return -EINVAL;
- 	if (readl(pm.timer + SUN5I_TIMER_WDOG_MODE) & SUN5I_WDOG_ENABLE)
-@@ -592,7 +741,8 @@
- 
- static int sun5i_pm_valid(suspend_state_t state)
- {
--	return state == PM_SUSPEND_MEM;
-+	return state == PM_SUSPEND_MEM ||
-+	       (state == PM_SUSPEND_STANDBY && READ_ONCE(trial_owner) == current);
- }
- 
- static const struct platform_suspend_ops sun5i_pm_ops = {
-@@ -633,6 +783,16 @@
+@@ -633,6 +823,20 @@
  	}
  
  	suspend_set_ops(&sun5i_pm_ops);
-+	if (of_machine_is_compatible("allwinner,sun5i-a13")) {
++#ifdef CONFIG_CPU_IDLE
++	if (pb626_idle_ctrl && of_machine_is_compatible("allwinner,sun5i-a13") &&
++	    num_possible_cpus() == 1) {
 +		trial_dma = ioremap(0x01c02000, SZ_4K);
++		debugfs_create_u32("pb626_ddr_idle_entries", 0400, NULL, &idle_entries);
 +		debugfs_create_u32("pb626_ddr_profile", 0400, NULL, &qualified);
 +		debugfs_create_u32("pb626_ddr_budget", 0600, NULL, &idle_budget);
 +		debugfs_create_u32("pb626_ddr_bus_skips", 0400, NULL, &bus_skips);
@@ -366,6 +420,7 @@ diff --git a/arch/arm/mach-sunxi/pm-sun5i.c b/arch/arm/mach-sunxi/pm-sun5i.c
 +		debugfs_create_file("pb626_ddr_trial", 0200, NULL, NULL,
 +				    &pb626_trial_fops);
 +	}
++#endif
  	pr_info("sun5i-pm: suspend to RAM available\n");
  
  	return 0;

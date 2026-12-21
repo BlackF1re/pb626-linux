@@ -18,6 +18,7 @@ class ReadingIdleTest(unittest.TestCase):
         self.g = self.sweep.__globals__
         self.g.update(time=self, DEBUG=root, IDLE=root, BACKLIGHT=root, BAT=root,
                       USB=root / "online")
+        self.g["checkpoint"] = lambda *args: None
         self.power = root
         self.t = self.raw = 0
         self.profiles = []
@@ -34,7 +35,7 @@ class ReadingIdleTest(unittest.TestCase):
         self.light.write_text("1")
         for key, value in dict(online=0, status="Discharging", runtime_status="suspended",
                                runtime_active_time=0, pb626_ddr_faults=0, pb626_ddr_trial=0,
-                               pb626_ddr_profile=0, pb626_ddr_budget=0).items():
+                               pb626_ddr_profile=0, pb626_ddr_budget=0, pb626_ddr_idle_entries=0).items():
             (root / key).write_text(str(value))
         self.sleep(0)
 
@@ -97,6 +98,36 @@ class ReadingIdleTest(unittest.TestCase):
                 self.check_cleanup()
                 path.write_text(old)
                 self.g["debug"]("profile").write_text("0")
+
+    def test_smoke_batches(self):
+        debug = self.g["debug"]
+        phases = []
+
+        def checkpoint(profile, phase):
+            self.assertTrue(all(p.read_text() == "1" for p in self.switches))
+            phases.append(phase)
+            if phase == "after-bounded":
+                debug("profile").write_text(str(profile))
+
+        def complete_batch():
+            count = int(debug("budget").read_text())
+            debug("budget").write_text("0")
+            entries = debug("idle_entries")
+            entries.write_text(str(int(entries.read_text()) + count))
+
+        self.g["checkpoint"] = checkpoint
+        self.inject = complete_batch
+        self.g["smoke"](2)
+        self.assertEqual(phases, ["before-bounded", "after-bounded", "before-1",
+                                  "after-1", "before-10", "after-10", "before-50", "after-50"])
+        self.assertEqual(debug("idle_entries").read_text(), "61")
+        self.check_cleanup()
+
+    def test_refuse_legacy_suspend(self):
+        self.g["debug"]("idle_entries").unlink()
+        with self.assertRaisesRegex(RuntimeError, "system suspend"):
+            self.sweep(self.power, 30)
+        self.check_cleanup()
 
     def test_counter_wrap(self):
         start = (0, 0, (0, 2**32 - 2, 100), 0, 0)

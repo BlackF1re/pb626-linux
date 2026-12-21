@@ -2,6 +2,7 @@
 """Compare panel parking or CPU idle states on battery."""
 import argparse
 import signal
+import subprocess
 import time
 from pathlib import Path
 
@@ -150,7 +151,55 @@ def ddr_trial(power, seconds, profile, expected_light=None):
           f"counter quantization bound={quantization:.2f} mA", flush=True)
 
 
+def require_idle_trial():
+    if not debug("idle_entries").exists():
+        raise RuntimeError("Old DDR trial uses system suspend. Refusing automatic qualification")
+
+
+def checkpoint(profile, stage):
+    import syslog
+    msg = f"pb626-ddr profile={profile} stage={stage} entries={debug('idle_entries').read_text().strip()}"
+    print(msg, flush=True)
+    syslog.syslog(syslog.LOG_NOTICE, msg)
+    subprocess.run(["journalctl", "--sync"], check=True, timeout=15)
+
+
+def smoke(profile):
+    """Checkpoint each isolated phase while the DDR idle state is disabled."""
+    require_idle_trial()
+    state = idle_states()[1]
+    if int(debug("profile").read_text()) or int(debug("faults").read_text()):
+        raise RuntimeError("Expected an unqualified, fault-free state")
+    light = lighting()
+    try:
+        checkpoint(profile, "before-bounded")
+        debug("trial").write_text(str(profile))
+        checkpoint(profile, "after-bounded")
+        for count in (1, 10, 50):
+            if int(debug("profile").read_text()) != profile:
+                raise RuntimeError("Qualification failed")
+            checkpoint(profile, f"before-{count}")
+            before = int(debug("idle_entries").read_text())
+            debug("budget").write_text(str(count))
+            (state / "disable").write_text("0")
+            try:
+                for _ in range(150):
+                    time.sleep(0.1)
+                    if int(debug("faults").read_text()) or not int(debug("budget").read_text()):
+                        break
+            finally:
+                (state / "disable").write_text("1")
+            after = int(debug("idle_entries").read_text())
+            if (after - before != count or int(debug("faults").read_text())
+                    or lighting() != light):
+                raise RuntimeError(f"Failed {count} entries, observed {after - before}")
+            checkpoint(profile, f"after-{count}")
+    finally:
+        debug("trial").write_text("0")
+
+
 def ddr_sweep(power, seconds):
+    require_idle_trial()
     idle_states()
     if int(debug("profile").read_text()) or int(debug("faults").read_text()):
         raise RuntimeError("Expected unqualified, fault-free DDR state")
@@ -163,8 +212,9 @@ def ddr_sweep(power, seconds):
             sample(power)
             if lighting() != light:
                 raise RuntimeError("Brightness changed before qualification")
-            print(f"Qualifying DDR profile {profile}", flush=True)
+            checkpoint(profile, "before-bounded")
             debug("trial").write_text(str(profile))
+            checkpoint(profile, "after-bounded")
             for _ in range(30):
                 time.sleep(1)
                 sample(power)
@@ -173,6 +223,7 @@ def ddr_sweep(power, seconds):
             else:
                 raise RuntimeError("Display did not park after qualification")
             ddr_trial(power, seconds, profile, light)
+            checkpoint(profile, "after-comparison")
     finally:
         debug("trial").write_text("0")
 
@@ -180,8 +231,10 @@ def ddr_sweep(power, seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--smoke", type=int, choices=(1, 2, 3),
+                       help="Run one profile in bounded batches with journal checkpoints")
     group.add_argument("--ddr-all", action="store_true",
-                       help="Qualify each DDR profile via shallow suspend and run three A/B/A tests")
+                       help="Qualify each DDR profile through idle and run three A/B/A tests")
     group.add_argument("--ddr", type=int, choices=(1, 2, 3),
                        help="Compare A13-idle with an already qualified DDR profile")
     group.add_argument("--cpu", action="store_true",
@@ -217,6 +270,9 @@ def main():
                 raise RuntimeError("Timed out waiting for USB disconnect")
             time.sleep(1)
         time.sleep(10)
+    if args.smoke:
+        smoke(args.smoke)
+        return
     sample(power)
     if args.ddr_all:
         ddr_sweep(power, args.seconds)
