@@ -64,24 +64,42 @@ def cpu_trial(power, seconds):
         switch.write_text("1")
 
 
-def ddr_trial(power, seconds, profile):
-    base = Path("/sys/devices/system/cpu/cpu0/cpuidle")
-    states = [base / "state1", base / "state2"]
+DEBUG = Path("/sys/kernel/debug")
+IDLE = Path("/sys/devices/system/cpu/cpu0/cpuidle")
+BACKLIGHT = Path("/sys/class/backlight")
+
+
+def debug(name):
+    return DEBUG / ("pb626_ddr_" + name)
+
+
+def idle_states():
+    states = [IDLE / "state1", IDLE / "state2"]
     if [(s / "name").read_text().strip() for s in states] != ["A13-idle", "A13-DDR"]:
         raise RuntimeError("Unexpected cpuidle driver")
     if any(int((s / "disable").read_text()) != 1 for s in states):
         raise RuntimeError("Start with both experimental states disabled")
 
-    def debug(name):
-        return Path("/sys/kernel/debug") / ("pb626_ddr_" + name)
+    return states
+
+
+def lighting():
+    return {p.parent.name: int(p.read_text()) for p in BACKLIGHT.glob("*/brightness")}
+
+
+def ddr_trial(power, seconds, profile, expected_light=None):
+    states = idle_states()
 
     def check():
+        if expected_light is not None and lighting() != expected_light:
+            raise RuntimeError("Brightness changed during comparison")
         if int(debug("profile").read_text()) != profile or int(debug("faults").read_text()):
             raise RuntimeError("DDR profile not qualified or idle fault detected")
 
     check()
     budget = debug("budget")
     currents = []
+    steps = []
     try:
         for n in (0, 1, 0):
             state = states[n]
@@ -94,7 +112,15 @@ def ddr_trial(power, seconds, profile):
             check()
             start = [int((state / k).read_text()) for k in ("usage", "time")]
             first = sample(power)
-            time.sleep(seconds)
+            deadline = time.monotonic() + seconds
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(5, remaining))
+                check()
+                if USB.read_text().strip() != "0":
+                    raise RuntimeError("USB reconnected")
             last = sample(power)
             end = [int((state / k).read_text()) for k in ("usage", "time")]
             (state / "disable").write_text("1")
@@ -109,6 +135,7 @@ def ddr_trial(power, seconds, profile):
             if n and not int(budget.read_text()):
                 raise RuntimeError("DDR trial budget exhausted")
             currents.append(ma)
+            steps.append(32768 / first[2][2] / (last[0] - first[0]))
     finally:
         try:
             (states[1] / "disable").write_text("1")
@@ -116,16 +143,51 @@ def ddr_trial(power, seconds, profile):
         finally:
             budget.write_text("0")
     baseline = (currents[0] + currents[2]) / 2
-    print(f"DDR saving vs A13-idle: {100 * (1 - currents[1] / baseline):.1f}%")
+    quantization = steps[1] + (steps[0] + steps[2]) / 2
+    print(f"Profile {profile} vs A13-idle: {baseline - currents[1]:.2f} mA saved, "
+          f"{100 * (1 - currents[1] / baseline):.1f}%, "
+          f"baseline drift={currents[2] - currents[0]:+.2f} mA, "
+          f"counter quantization bound={quantization:.2f} mA", flush=True)
+
+
+def ddr_sweep(power, seconds):
+    idle_states()
+    if int(debug("profile").read_text()) or int(debug("faults").read_text()):
+        raise RuntimeError("Expected unqualified, fault-free DDR state")
+    light = lighting()
+    if not light:
+        raise RuntimeError("No brightness control found")
+    print(f"Stationary page, {light=} {seconds=} per interval", flush=True)
+    try:
+        for profile in (1, 2, 3):
+            sample(power)
+            if lighting() != light:
+                raise RuntimeError("Brightness changed before qualification")
+            print(f"Qualifying DDR profile {profile}", flush=True)
+            debug("trial").write_text(str(profile))
+            for _ in range(30):
+                time.sleep(1)
+                sample(power)
+                if (power / "runtime_status").read_text().strip() == "suspended":
+                    break
+            else:
+                raise RuntimeError("Display did not park after qualification")
+            ddr_trial(power, seconds, profile, light)
+    finally:
+        debug("trial").write_text("0")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--ddr-all", action="store_true",
+                       help="Qualify each DDR profile via shallow suspend and run three A/B/A tests")
     group.add_argument("--ddr", type=int, choices=(1, 2, 3),
                        help="Compare A13-idle with an already qualified DDR profile")
     group.add_argument("--cpu", action="store_true",
                         help="Exercise A13-idle on a stationary page, without changing panel delay")
+    parser.add_argument("--wait-usb", type=int, default=0, metavar="SECONDS",
+                        help="Wait for battery discharge before --ddr-all")
     parser.add_argument("video", help="E Ink device name, e.g. video0")
     parser.add_argument("--seconds", type=int, default=60, choices=range(20, 601),
                         metavar="20..600")
@@ -145,7 +207,20 @@ def main():
 
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, stop)
+    if args.wait_usb:
+        if not args.ddr_all or not 1 <= args.wait_usb <= 1800:
+            parser.error("--wait-usb requires --ddr-all and 1..1800 seconds")
+        deadline = time.monotonic() + args.wait_usb
+        while (USB.read_text().strip() != "0" or
+               (BAT / "status").read_text().strip() != "Discharging"):
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Timed out waiting for USB disconnect")
+            time.sleep(1)
+        time.sleep(10)
     sample(power)
+    if args.ddr_all:
+        ddr_sweep(power, args.seconds)
+        return
     if args.ddr:
         ddr_trial(power, args.seconds, args.ddr)
         return
